@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lock screen background: the Frosted wallpaper shapes (Wallpaper.qml),
+     dimmed the way the login screen dims them, so the unlock ring and white
+     text read on it. Rendered to lock.png by scripts/branding.sh. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="2880" height="1800" viewBox="0 0 1440 900">
+  <rect width="1440" height="900" fill="#E3EBF7"/>
+  <g opacity="0.55">
+    <circle cx="250" cy="750" r="330" fill="#3B82F6"/>
+    <circle cx="1310" cy="110" r="290" fill="#818CF8"/>
+    <circle cx="1340" cy="800" r="210" fill="none" stroke="#38BDF8" stroke-width="60"/>
+    <circle cx="780" cy="880" r="160" fill="#93C5FD"/>
+  </g>
+  <rect width="1440" height="900" fill="#0F172A" fill-opacity="0.45"/>
+</svg>

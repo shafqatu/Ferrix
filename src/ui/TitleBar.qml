@@ -1,0 +1,92 @@
+import QtQuick
+import Ferrix.Ui
+
+// The title bar of a Ferrix app window, as the design draws the Notes window:
+// window buttons on the left, the title in the middle (between pinstripes in
+// the classic themes) and an optional slot on the right, as wide as the
+// buttons so the title stays centred. The app wires the signals to its window.
+Item {
+    id: bar
+    property string title: ""
+    property bool active: true
+    property bool maximized: false
+    property real radius: 0                 // top corners, 0 when maximized
+    default property alias trailing: trailingSlot.data
+    signal closeClicked()
+    signal minimizeClicked()
+    signal maximizeClicked()
+    signal dragStarted()                    // start a system move
+    readonly property var t: Theme.t
+    height: 40
+
+    // Background, rounded at the top only
+    Item {
+        anchors.fill: parent
+        clip: true
+        Rectangle {
+            width: parent.width; height: parent.height + bar.radius
+            radius: bar.radius
+            gradient: Gradient {
+                GradientStop { position: 0; color: bar.t.toolGrad.length === 2 ? bar.t.toolGrad[0] : bar.t.toolBg }
+                GradientStop { position: 1; color: bar.t.toolGrad.length === 2 ? bar.t.toolGrad[1] : bar.t.toolBg }
+            }
+        }
+    }
+    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: bar.t.toolBorder }
+
+    // Empty space moves the window; a double click maximizes it.
+    MouseArea {
+        anchors.fill: parent
+        property point pressAt
+        onPressed: (e) => pressAt = Qt.point(e.x, e.y)
+        onPositionChanged: (e) => { if (pressed && (Math.abs(e.x - pressAt.x) > 3 || Math.abs(e.y - pressAt.y) > 3)) bar.dragStarted() }
+        onDoubleClicked: bar.maximizeClicked()
+    }
+
+    WindowButtons {
+        id: buttons
+        x: 12; anchors.verticalCenter: parent.verticalCenter
+        active: bar.active
+        maximized: bar.maximized
+        onCloseClicked: bar.closeClicked()
+        onMinimizeClicked: bar.minimizeClicked()
+        onMaximizeClicked: bar.maximizeClicked()
+    }
+
+    readonly property real sideWidth: Math.max(buttons.width, trailingSlot.childrenRect.width)
+
+    Stripes {
+        anchors.left: parent.left; anchors.leftMargin: 12 + bar.sideWidth + 16
+        anchors.right: titleText.left; anchors.rightMargin: 8
+        anchors.verticalCenter: parent.verticalCenter
+        height: 11
+    }
+    Text {
+        id: titleText
+        anchors.centerIn: parent
+        width: Math.min(implicitWidth, bar.width - 2 * (12 + bar.sideWidth + 40))
+        horizontalAlignment: Text.AlignHCenter
+        elide: Text.ElideMiddle
+        text: bar.title
+        color: bar.t.toolText
+        opacity: bar.active ? 1 : 0.6
+        font.family: bar.t.font; font.pixelSize: 13; font.weight: Font.DemiBold
+        // In the striped themes the title sits on a plain band
+        leftPadding: bar.t.stripeA !== "" ? 8 : 0
+        rightPadding: leftPadding
+        Rectangle { z: -1; anchors.fill: parent; visible: bar.t.stripeA !== ""; color: bar.t.toolBg }
+    }
+    Stripes {
+        anchors.left: titleText.right; anchors.leftMargin: 8
+        anchors.right: parent.right; anchors.rightMargin: 12 + bar.sideWidth + 16
+        anchors.verticalCenter: parent.verticalCenter
+        height: 11
+    }
+
+    Item {
+        id: trailingSlot
+        anchors.right: parent.right; anchors.rightMargin: 12
+        anchors.top: parent.top; anchors.bottom: parent.bottom
+        width: childrenRect.width
+    }
+}

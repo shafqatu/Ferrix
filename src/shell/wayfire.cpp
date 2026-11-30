@@ -1,0 +1,76 @@
+#include "wayfire.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QTimer>
+#include <QtEndian>
+#include <QDebug>
+
+WayfireIpc::WayfireIpc(QObject *parent) : QObject(parent)
+{
+    connect(&m_socket, &QLocalSocket::readyRead, this, &WayfireIpc::readIncoming);
+    connect(&m_socket, &QLocalSocket::connected, this, [this] { m_retries = 0; emit connectedChanged(); });
+    connect(&m_socket, &QLocalSocket::disconnected, this, [this] {
+        emit connectedChanged();
+        QTimer::singleShot(1000, this, &WayfireIpc::connectToCompositor);
+    });
+    connect(&m_socket, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError) {
+        if (m_socket.state() != QLocalSocket::ConnectedState && ++m_retries < 30)
+            QTimer::singleShot(500, this, &WayfireIpc::connectToCompositor);
+    });
+    connectToCompositor();
+}
+
+void WayfireIpc::connectToCompositor()
+{
+    if (m_socket.state() != QLocalSocket::UnconnectedState) return;
+    const QString path = qEnvironmentVariable("WAYFIRE_SOCKET");
+    if (path.isEmpty()) { qWarning("ferrix-shell: WAYFIRE_SOCKET is not set; window features are off"); return; }
+    m_socket.connectToServer(path);
+}
+
+void WayfireIpc::call(const QString &method, const QJsonObject &data, Reply reply)
+{
+    if (!connected()) { if (reply) reply(QJsonObject{{"error", "not connected"}}); return; }
+    QJsonObject msg{{"method", method}, {"data", data}};
+    const QByteArray body = QJsonDocument(msg).toJson(QJsonDocument::Compact);
+    QByteArray frame(4, 0);
+    qToLittleEndian<quint32>(quint32(body.size()), frame.data());
+    frame += body;
+    m_pending.push(std::move(reply));
+    m_socket.write(frame);
+}
+
+void WayfireIpc::watch(const QStringList &events)
+{
+    QJsonObject data;
+    if (!events.isEmpty()) data["events"] = QJsonArray::fromStringList(events);
+    call("window-rules/events/watch", data);
+}
+
+void WayfireIpc::readIncoming()
+{
+    m_buffer += m_socket.readAll();
+    while (m_buffer.size() >= 4) {
+        const quint32 len = qFromLittleEndian<quint32>(m_buffer.constData());
+        if (quint64(m_buffer.size()) < 4 + quint64(len)) return;
+        const QJsonDocument doc = QJsonDocument::fromJson(m_buffer.mid(4, int(len)));
+        m_buffer.remove(0, 4 + int(len));
+        // Replies are handed to callers as {"result": <whatever the compositor
+        // sent>}, since data methods answer with a bare array or object while
+        // actions answer {"result": "ok"} or {"error": ...}.
+        QJsonObject reply;
+        if (doc.isArray()) {
+            reply["result"] = doc.array();
+        } else {
+            const QJsonObject obj = doc.object();
+            if (obj.contains("event")) { emit event(obj.value("event").toString(), obj); continue; }
+            reply["result"] = obj;
+            if (obj.contains("error")) reply["error"] = obj.value("error");
+        }
+        if (!m_pending.empty()) {
+            Reply r = std::move(m_pending.front());
+            m_pending.pop();
+            if (r) r(reply);
+        }
+    }
+}

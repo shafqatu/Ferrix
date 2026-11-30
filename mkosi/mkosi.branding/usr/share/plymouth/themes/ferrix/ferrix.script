@@ -1,0 +1,40 @@
+# Ferrix boot splash (Plymouth script theme).
+# Matches the boot screen in the design mockup: a black background, the
+# blue-steel vault door and "Ferrix" (splash.png), and a small spinner.
+# Images come from branding/*.svg via scripts/branding.sh.
+# Still to come: status text ("System verified") with verified boot (M6), and
+# the disk-unlock prompt with disk encryption (M5).
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+mark.image = Image("splash.png");
+spinner.image = Image("spinner.png");
+
+# The mockup centres one column: the logo and name, a 40 px gap, then a
+# 170 px status area that starts with the spinner.
+column = mark.image.GetHeight() + 40 + 170;
+centre_x = Window.GetX() + Window.GetWidth() / 2;
+top = Window.GetY() + Window.GetHeight() / 2 - column / 2;
+
+mark.sprite = Sprite(mark.image);
+mark.sprite.SetPosition(centre_x - mark.image.GetWidth() / 2, top, 1);
+mark.sprite.SetOpacity(0);
+
+spinner.sprite = Sprite(spinner.image);
+spinner.sprite.SetPosition(centre_x - spinner.image.GetWidth() / 2, top + mark.image.GetHeight() + 40, 1);
+spinner.sprite.SetOpacity(0);
+
+frame = 0;
+fun refresh_callback () {
+  # Plymouth calls this about 50 times a second.
+  global.frame = global.frame + 1;
+  # Fade in over the first 0.45 s, like the mockup.
+  opacity = global.frame / 22;
+  if (opacity > 1) opacity = 1;
+  mark.sprite.SetOpacity(opacity);
+  spinner.sprite.SetOpacity(opacity);
+  # The spinner turns once every 0.9 s.
+  spinner.sprite.SetImage(spinner.image.Rotate(global.frame * 2 * Math.Pi / 45));
+}
+Plymouth.SetRefreshFunction(refresh_callback);

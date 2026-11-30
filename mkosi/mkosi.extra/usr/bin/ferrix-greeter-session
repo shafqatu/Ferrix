@@ -1,0 +1,20 @@
+#!/bin/sh
+# Runs the Ferrix login screen under cage, as the _greetd user.
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=Ferrix
+export QT_QPA_PLATFORM=wayland
+export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+export XCURSOR_THEME=Adwaita XCURSOR_SIZE=24
+# Software rendering is allowed for machines without a usable GPU driver
+# (virtual machines, first boot before the hardware probe). Real GPUs are
+# still used when present.
+export WLR_RENDERER_ALLOW_SOFTWARE=1
+export WLR_NO_HARDWARE_CURSORS=1
+# Qt stops drawing a window whose frame callback is late (100 ms by default)
+# and treats it as hidden; on slow machines that leaves panels half drawn.
+# Wait longer before deciding a window is hidden.
+export QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=3000
+# Same reason as in ferrix-session: without a GPU, have llvmpipe finish each
+# frame before it goes on screen.
+ferrix-gpu-accelerated || export LP_NUM_THREADS=0
+exec cage -s -d -- ferrix-greeter >"$XDG_RUNTIME_DIR/ferrix-greeter.log" 2>&1

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Exits 0 when a real GPU driver is bound to the first graphics card, 1 when
+# the machine draws in software (virtual machines, simple framebuffers).
+# The shell, the greeter and the session scripts all use this one answer.
+for card in /sys/class/drm/card[0-9]*; do
+    [ -e "$card" ] || continue
+    case "$card" in *-*) continue ;; esac
+    driver=$(basename "$(readlink -f "$card/device/driver" 2>/dev/null)" 2>/dev/null)
+    [ -n "$driver" ] || continue
+    case "$driver" in
+        virtio_gpu|virtio-pci|bochs-drm|bochs|simpledrm|simple-framebuffer|vkms|cirrus|vboxvideo|vmwgfx) exit 1 ;;
+        *) exit 0 ;;
+    esac
+done
+exit 1

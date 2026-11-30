@@ -1,0 +1,32 @@
+# Lima VM that builds Ferrix images on macOS (Apple Silicon).
+# Create it with scripts/vm.sh create, which also mounts this repository into the VM.
+
+vmType: vz
+cpus: 6
+memory: "8GiB"
+disk: "60GiB"
+
+images:
+  - location: "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-arm64.qcow2"
+    arch: "aarch64"
+
+mountType: virtiofs
+
+# No container runtime needed: mkosi builds images directly.
+containerd:
+  system: false
+  user: false
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      # mkosi pulls in systemd-repart, systemd-ukify, systemd-boot-efi and friends.
+      # qemu-user-static lets this arm64 VM build x86_64 images.
+      apt-get install -y --no-install-recommends mkosi qemu-user-static uidmap rsync git
+      # scripts/branding.sh renders the logo SVGs with these.
+      apt-get install -y --no-install-recommends librsvg2-bin fonts-sora
+      systemctl restart systemd-binfmt || true

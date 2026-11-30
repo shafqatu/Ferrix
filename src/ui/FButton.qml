@@ -1,0 +1,47 @@
+import QtQuick
+import Ferrix.Ui
+
+// A themed button. primary: the accent-filled action; otherwise the secondary look.
+Item {
+    id: button
+    property string text: ""
+    property bool primary: false
+    property bool danger: false
+    property bool enabled: true
+    property int padding: 14
+    property alias font: label.font
+    signal clicked()
+    readonly property var t: Theme.t
+
+    implicitWidth: label.implicitWidth + padding * 2
+    implicitHeight: 32
+    opacity: enabled ? 1 : 0.5
+
+    Rectangle {
+        id: face
+        anchors.fill: parent
+        radius: button.t.pRadius
+        border.width: button.primary ? (button.t.pBorder === "transparent" ? 0 : 1) : 1
+        border.color: button.primary ? button.t.pBorder : button.t.sBorder
+        gradient: Gradient {
+            GradientStop { position: 0; color: button.danger ? button.t.danger : (button.primary ? button.t.pBg : button.t.sBg) }
+            GradientStop { position: 1; color: button.danger ? button.t.danger : (button.primary ? button.t.pBg2 : button.t.sBg2) }
+        }
+        Rectangle { anchors.fill: parent; radius: parent.radius; color: mouse.pressed ? Qt.rgba(0, 0, 0, 0.12) : (mouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : "transparent") }
+        Rectangle {   // classic ring around a default button
+            visible: button.primary && button.t.bevel
+            anchors.fill: parent; anchors.margins: -3; radius: parent.radius + 3
+            color: "transparent"; border.width: 1; border.color: button.t.text
+        }
+    }
+    Text {
+        id: label
+        anchors.centerIn: parent
+        text: button.text
+        color: button.danger || button.primary ? button.t.pText : button.t.sText
+        font.family: button.t.font
+        font.pixelSize: 13
+        font.weight: Font.DemiBold
+    }
+    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; enabled: button.enabled; onClicked: button.clicked() }
+}

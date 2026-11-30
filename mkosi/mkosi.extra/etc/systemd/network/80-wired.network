@@ -1,0 +1,6 @@
+# Bring up any wired interface with DHCP (QEMU's user network, real Ethernet).
+[Match]
+Type=ether
+
+[Network]
+DHCP=yes

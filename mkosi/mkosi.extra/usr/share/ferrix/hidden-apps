@@ -1,0 +1,5 @@
+# Desktop entries kept out of Ferrix's launcher and dock: helpers that apps
+# install for themselves, not things people open. One desktop id per line.
+# Add your own in ~/.config/ferrix/hidden-apps.
+foot-server
+footclient

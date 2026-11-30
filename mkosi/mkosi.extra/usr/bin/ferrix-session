@@ -1,0 +1,33 @@
+#!/bin/sh
+# Starts a Ferrix desktop session: the Wayfire compositor with Ferrix's
+# configuration. Wayfire's autostart section then starts the shell.
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=Ferrix
+export XDG_SESSION_DESKTOP=ferrix
+export QT_QPA_PLATFORM=wayland
+export GDK_BACKEND=wayland
+export MOZ_ENABLE_WAYLAND=1
+export XCURSOR_THEME=Adwaita XCURSOR_SIZE=24
+export WLR_RENDERER_ALLOW_SOFTWARE=1
+# Qt stops drawing a window whose frame callback is late (100 ms by default)
+# and treats it as hidden; on slow machines that leaves panels half drawn.
+# Wait longer before deciding a window is hidden.
+export QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=3000
+export WLR_NO_HARDWARE_CURSORS=1
+
+# The session bus lives in the runtime folder (dbus-user-session).
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/wayfire.ini"
+[ -r "$CONFIG" ] || CONFIG=/etc/ferrix/wayfire.ini
+# The compositor's and the shell's messages, kept in the private runtime
+# folder for this login only (it is wiped at logout).
+LOG="$XDG_RUNTIME_DIR/ferrix-session.log"
+
+# Without a usable GPU (virtual machines, simple framebuffers) Mesa draws
+# with llvmpipe, whose worker threads can still be filling a frame when it is
+# put on screen, leaving parts of panels and windows unpainted. Draw on the
+# calling thread there, so every frame is complete before it is shown.
+ferrix-gpu-accelerated || export LP_NUM_THREADS=0
+
+exec wayfire -c "$CONFIG" >"$LOG" 2>&1

@@ -1,0 +1,8 @@
+# Lock the screen after 10 minutes idle, and before the computer sleeps.
+# "loginctl lock-session" (Super+L and the shell's Lock button) locks it at once.
+# swaylock -f returns once the lock is in place; the shell then repaints the
+# screen so Wayfire draws the lock screen straight away (Wayfire 0.9 otherwise
+# waits for the next change on screen before showing it).
+timeout 600 'swaylock -f && ferrix-shell --repaint'
+before-sleep 'swaylock -f && ferrix-shell --repaint'
+lock 'swaylock -f && ferrix-shell --repaint'

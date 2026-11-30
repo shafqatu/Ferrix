@@ -1,0 +1,24 @@
+[Default Applications]
+# Folders open in Ferrix Files.
+inode/directory=org.ferrix.Files.desktop
+# Text opens in Ferrix Notes.
+text/plain=org.ferrix.Notes.desktop
+text/markdown=org.ferrix.Notes.desktop
+text/x-log=org.ferrix.Notes.desktop
+text/csv=org.ferrix.Notes.desktop
+text/x-readme=org.ferrix.Notes.desktop
+application/x-shellscript=org.ferrix.Notes.desktop
+text/x-python=org.ferrix.Notes.desktop
+text/x-python3=org.ferrix.Notes.desktop
+text/x-csrc=org.ferrix.Notes.desktop
+text/x-chdr=org.ferrix.Notes.desktop
+text/x-c++src=org.ferrix.Notes.desktop
+text/x-c++hdr=org.ferrix.Notes.desktop
+text/x-cmake=org.ferrix.Notes.desktop
+text/x-makefile=org.ferrix.Notes.desktop
+application/json=org.ferrix.Notes.desktop
+application/xml=org.ferrix.Notes.desktop
+text/xml=org.ferrix.Notes.desktop
+application/x-yaml=org.ferrix.Notes.desktop
+application/toml=org.ferrix.Notes.desktop
+text/x-ini-file=org.ferrix.Notes.desktop

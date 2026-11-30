@@ -1,0 +1,20 @@
+#!/bin/sh
+# Runs inside the image after packages are installed.
+set -eu
+
+# Networking and time.
+systemctl enable systemd-networkd.service systemd-resolved.service systemd-timesyncd.service
+
+# Default fonts for the desktop (Inter for the UI, Sora for the brand).
+fc-cache -f >/dev/null 2>&1 || true
+
+if [ "${FERRIX_DEV:-0}" = 1 ]; then
+    # DEVELOPMENT BUILDS ONLY. A user to log in with on the login screen,
+    # with a known password. The release profile sets FERRIX_DEV=0 and the
+    # Welcome (M8) creates the real user instead.
+    if ! id dev >/dev/null 2>&1; then
+        useradd --create-home --shell /bin/bash --comment "Ferrix Developer" \
+            --groups audio,video,input,render dev
+        echo 'dev:ferrix' | chpasswd
+    fi
+fi

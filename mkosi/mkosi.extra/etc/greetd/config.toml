@@ -1,0 +1,9 @@
+# Ferrix login screen. greetd runs the greeter as the unprivileged _greetd
+# user inside cage, a single-window Wayland compositor. After a successful
+# login it starts the user's session on the same virtual terminal.
+[terminal]
+vt = 7
+
+[default_session]
+command = "ferrix-greeter-session"
+user = "_greetd"

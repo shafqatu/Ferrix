@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="240" height="280" viewBox="0 0 240 280">
+  <!-- Boot splash mark, laid out as on the mockup's boot screen: the 208 px
+       blue-steel vault door, then "Ferrix" in Sora SemiBold 36 px, 22 px below. -->
+  <image x="16" y="10" width="208" height="208" xlink:href="ferrix-mark-metal.svg"/>
+  <text x="120" y="269" text-anchor="middle" font-family="Sora" font-weight="600" font-size="36" letter-spacing="-0.8" fill="#FFFFFF">Ferrix</text>
+</svg>

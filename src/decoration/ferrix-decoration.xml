@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="ferrix-decoration">
+		<_short>Ferrix window frames</_short>
+		<_long>Title bars and frames in the style of the current Ferrix theme.</_long>
+		<category>Window Management</category>
+		<option name="theme" type="string">
+			<_short>Theme</_short>
+			<_long>Frosted, Glass, Gel, Unix Classic, Gray Classic or Mono. The Ferrix shell sets this.</_long>
+			<default>Frosted</default>
+		</option>
+		<option name="ignore_views" type="string">
+			<_short>Windows not to frame</_short>
+			<default>none</default>
+		</option>
+	</plugin>
+</wayfire>

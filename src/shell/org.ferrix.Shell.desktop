@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrix Shell
+Comment=The Ferrix desktop's top bar, dock and launcher
+Exec=ferrix-shell
+Icon=ferrix
+NoDisplay=true
+X-Ferrix-Internal=true

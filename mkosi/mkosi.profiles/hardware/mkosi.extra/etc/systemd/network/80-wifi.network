@@ -1,0 +1,7 @@
+# Wi-Fi gets an address by DHCP once iwd has joined a network.
+[Match]
+Type=wlan
+
+[Network]
+DHCP=yes
+IgnoreCarrierLoss=3s

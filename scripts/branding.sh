@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Render the branding SVGs in branding/ to the PNGs the image uses.
+# Runs inside the build VM, which has rsvg-convert and the Sora font.
+# Usage: scripts/branding.sh   (commit the PNGs it writes)
+set -euo pipefail
+
+VM=ferrix-build
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+THEME="$ROOT/mkosi/mkosi.branding/usr/share/plymouth/themes/ferrix"
+SHARE="$ROOT/mkosi/mkosi.extra/usr/share/ferrix"
+
+limactl shell "$VM" -- bash -euo pipefail -c "
+  cd '$ROOT/branding'
+  rsvg-convert -o '$THEME/splash.png' splash.svg
+  rsvg-convert -o '$THEME/spinner.png' spinner.svg
+  rsvg-convert -o '$SHARE/lock.png' lock.svg
+"
+ls -l "$THEME"/*.png "$SHARE"/*.png

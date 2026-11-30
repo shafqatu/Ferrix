@@ -1,0 +1,12 @@
+# Built images and caches
+/out/
+mkosi.output/
+mkosi.cache/
+mkosi.workspace/
+*.raw
+*.qcow2
+*.fd
+
+# Editors and OS
+.DS_Store
+*.swp

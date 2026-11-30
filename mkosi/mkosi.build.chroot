@@ -1,0 +1,14 @@
+#!/bin/sh
+# Compiles Ferrix's own programs (src/, mounted at $SRCDIR/ferrix) and installs
+# them into the image. Runs inside the image with BuildPackages= available.
+set -eu
+
+BUILD="${BUILDDIR:-/tmp/ferrix-build}/ferrix"
+mkdir -p "$BUILD"
+cmake -G Ninja -S "$SRCDIR/ferrix" -B "$BUILD" \
+    -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DFERRIX_VERSION="${IMAGE_VERSION:-0.0.1}" \
+    -DFERRIX_BRANDING_DIR="$SRCDIR/branding"
+cmake --build "$BUILD" --parallel
+DESTDIR="$DESTDIR" cmake --install "$BUILD"

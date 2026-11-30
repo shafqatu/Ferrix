@@ -1,0 +1,502 @@
+#include "deco-theme.hpp"
+#include <wayfire/core.hpp>
+#include <wayfire/opengl.hpp>
+#include <algorithm>
+#include <cmath>
+
+namespace wf
+{
+namespace decor
+{
+namespace
+{
+wf::color_t hex(uint32_t rgb, double a = 1.0)
+{
+    return {((rgb >> 16) & 0xFF) / 255.0, ((rgb >> 8) & 0xFF) / 255.0, (rgb & 0xFF) / 255.0, a};
+}
+
+paint_t solid(wf::color_t c)
+{
+    return {paint_t::SOLID, {{0.0, c}}};
+}
+
+paint_t vertical(std::vector<std::pair<double, wf::color_t>> stops)
+{
+    return {paint_t::VERTICAL, std::move(stops)};
+}
+
+void set_paint(cairo_t *cr, const paint_t& p, double x, double y, double w, double h)
+{
+    if ((p.kind == paint_t::SOLID) || (p.stops.size() < 2))
+    {
+        const auto& c = p.stops.empty() ? wf::color_t{0, 0, 0, 0} : p.stops.front().second;
+        cairo_set_source_rgba(cr, c.r, c.g, c.b, c.a);
+        return;
+    }
+
+    cairo_pattern_t *pat = nullptr;
+    switch (p.kind)
+    {
+      case paint_t::VERTICAL:
+        pat = cairo_pattern_create_linear(x, y, x, y + h);
+        break;
+
+      case paint_t::DIAGONAL:
+        pat = cairo_pattern_create_linear(x, y, x + w, y + h);
+        break;
+
+      default: // RADIAL: light from the top centre, like a gel button
+        pat = cairo_pattern_create_radial(x + w / 2, y + h * 0.3, 0, x + w / 2, y + h * 0.3, w * 0.72);
+        break;
+    }
+
+    for (const auto& [pos, c] : p.stops)
+    {
+        cairo_pattern_add_color_stop_rgba(pat, pos, c.r, c.g, c.b, c.a);
+    }
+
+    cairo_set_source(cr, pat);
+    cairo_pattern_destroy(pat);
+}
+
+void shape_path(cairo_t *cr, const style_t& s, double x, double y, double w, double h)
+{
+    switch (s.button_shape)
+    {
+      case style_t::CIRCLE:
+        cairo_new_path(cr);
+        cairo_arc(cr, x + w / 2, y + h / 2, std::min(w, h) / 2, 0, 2 * M_PI);
+        break;
+
+      case style_t::ROUNDED:
+      {
+        double r = std::min(s.button_radius * w / s.button_size, std::min(w, h) / 2);
+        cairo_new_path(cr);
+        cairo_arc(cr, x + w - r, y + r, r, -M_PI / 2, 0);
+        cairo_arc(cr, x + w - r, y + h - r, r, 0, M_PI / 2);
+        cairo_arc(cr, x + r, y + h - r, r, M_PI / 2, M_PI);
+        cairo_arc(cr, x + r, y + r, r, M_PI, 3 * M_PI / 2);
+        cairo_close_path(cr);
+        break;
+      }
+
+      default:
+        cairo_new_path(cr);
+        cairo_rectangle(cr, x, y, w, h);
+        break;
+    }
+}
+
+/** Premultiplied copy of a colour, for GL rectangle fills. */
+wf::color_t premultiplied(wf::color_t c)
+{
+    return {c.r * c.a, c.g * c.a, c.b * c.a, c.a};
+}
+} // namespace
+
+style_t style_for_theme(const std::string& name)
+{
+    style_t s;
+    if (name == "Glass")
+    {
+        s.name = name;
+        s.title_height  = 36;
+        s.outline_color = hex(0xFFFFFF, 0.35);
+        s.bar = vertical({{0.0, hex(0xFFFFFF)}, {1.0, hex(0xF1F5F9)}});
+        s.bar_inactive = solid(hex(0xF1F5F9));
+        s.bar_line = hex(0x0F172A, 0.10);
+        s.title    = hex(0x0F172A);
+        s.title_inactive = hex(0x64748B);
+        s.button_shape   = style_t::ROUNDED;
+        s.button_radius  = 4;
+        s.button_size    = 14;
+        s.button_fill    = vertical({{0.0, hex(0xFFFFFF, 0.95)}, {1.0, hex(0xCBD5E1, 0.9)}});
+        s.button_fill_inactive = solid(hex(0xE2E8F0));
+        s.button_border = true;
+        s.button_border_color = hex(0x0F172A, 0.25);
+        s.glyph = hex(0x0F172A);
+        s.glyph_inactive = hex(0x94A3B8);
+    } else if (name == "Gel")
+    {
+        s.name = name;
+        s.title_height  = 36;
+        s.outline_color = hex(0x000000, 0.28);
+        s.bar = vertical({{0.0, hex(0xF7F8FA)}, {1.0, hex(0xE3E7ED)}});
+        s.bar_inactive = vertical({{0.0, hex(0xF6F7F9)}, {1.0, hex(0xEDEFF3)}});
+        s.bar_line = hex(0xB9C0CB);
+        s.title    = hex(0x111827);
+        s.title_inactive = hex(0x6B7280);
+        s.button_shape   = style_t::CIRCLE;
+        s.button_size    = 14;
+        s.button_fill    = {paint_t::RADIAL,
+            {{0.0, hex(0xDCEBFF)}, {0.45, hex(0x6FA5EE)}, {1.0, hex(0x1E5FC9)}}};
+        s.button_fill_inactive = {paint_t::RADIAL,
+            {{0.0, hex(0xF3F4F6)}, {0.45, hex(0xD1D5DB)}, {1.0, hex(0x9CA3AF)}}};
+        s.button_border = true;
+        s.button_border_color = hex(0x1A4E9E);
+        s.button_gloss = true;
+        s.glyph = hex(0x0B2E66);
+        s.glyph_inactive = hex(0x4B5563);
+    } else if (name == "Unix Classic")
+    {
+        s.name = name;
+        s.title_height  = 32;
+        s.outline_color = hex(0x2A2D38);
+        s.shadow = 4;
+        s.shadow_color = hex(0x000000, 0.3);
+        s.bar = solid(hex(0x5D6F99));
+        s.bar_inactive = solid(hex(0xB4B8C5));
+        s.bar_line = hex(0x2A2D38);
+        s.font     = "IBM Plex Sans";
+        s.title    = hex(0xFFFFFF);
+        s.title_inactive = hex(0x2F3440);
+        s.button_shape   = style_t::SQUARE;
+        s.button_size    = 16;
+        s.button_gap     = 6;
+        s.button_left    = 9;
+        s.button_fill    = solid(hex(0xB4B8C5));
+        s.button_fill_inactive = solid(hex(0xB4B8C5));
+        s.button_border = true;
+        s.button_border_color = hex(0x2A2D38);
+        s.button_bevel = true;
+        s.bevel_light  = hex(0xE6E8EE);
+        s.bevel_dark   = hex(0x5E6373);
+        s.glyph = hex(0x111111);
+        s.glyph_inactive = hex(0x2F3440);
+    } else if (name == "Gray Classic")
+    {
+        s.name = name;
+        s.title_height  = 30;
+        s.outline_color = hex(0x000000);
+        s.shadow = 2;
+        s.shadow_color = hex(0x000000, 0.3);
+        s.bar = solid(hex(0xE4E4E4));
+        s.bar_inactive = solid(hex(0xE4E4E4));
+        s.bar_line  = hex(0x000000);
+        s.stripes   = true;
+        s.stripe_bg = hex(0xE4E4E4);
+        s.stripe_line = hex(0xA8A8A8);
+        s.font  = "Chivo";
+        s.title = hex(0x000000);
+        s.title_inactive = hex(0x8A8A8A);
+        s.button_shape   = style_t::SQUARE;
+        s.button_size    = 13;
+        s.button_gap     = 6;
+        s.button_left    = 10;
+        s.button_fill    = {paint_t::DIAGONAL, {{0.0, hex(0xFFFFFF)}, {1.0, hex(0xBBBBBB)}}};
+        s.button_fill_inactive = solid(hex(0xE4E4E4));
+        s.button_border = true;
+        s.button_border_color = hex(0x000000);
+        s.glyph = hex(0x000000);
+        s.glyph_inactive = hex(0xA8A8A8);
+    } else if (name == "Mono")
+    {
+        s.name = name;
+        s.title_height  = 30;
+        s.outline_color = hex(0x000000);
+        s.shadow = 2;
+        s.shadow_color = hex(0x000000);
+        s.bar = solid(hex(0xFFFFFF));
+        s.bar_inactive = solid(hex(0xFFFFFF));
+        s.bar_line  = hex(0x000000);
+        s.stripes   = true;
+        s.stripe_bg = hex(0xFFFFFF);
+        s.stripe_line = hex(0x000000);
+        s.font    = "Pixelify Sans";
+        s.font_px = 14;
+        s.title   = hex(0x000000);
+        s.title_inactive = hex(0x000000);
+        s.button_shape   = style_t::SQUARE;
+        s.button_size    = 13;
+        s.button_gap     = 6;
+        s.button_left    = 10;
+        s.button_fill    = solid(hex(0xFFFFFF));
+        s.button_fill_inactive = solid(hex(0xFFFFFF));
+        s.button_border = true;
+        s.button_border_color = hex(0x000000);
+        s.glyph = hex(0x000000);
+        s.glyph_inactive = hex(0x000000);
+    } else
+    {
+        // Frosted, the default.
+        s.name = "Frosted";
+        s.title_height  = 36;
+        s.outline_color = hex(0x0F172A, 0.16);
+        s.bar = solid(hex(0xFFFFFF));
+        s.bar_inactive = solid(hex(0xF8FAFC));
+        s.bar_line = hex(0x0F172A, 0.08);
+        s.title    = hex(0x0F172A);
+        s.title_inactive = hex(0x64748B);
+        s.button_shape   = style_t::CIRCLE;
+        s.button_size    = 13;
+        s.button_fill    = solid(hex(0xCBD5E1));
+        s.button_fill_inactive = solid(hex(0xE2E8F0));
+        s.glyph = hex(0x334155);
+        s.glyph_inactive = hex(0x94A3B8);
+    }
+
+    return s;
+}
+
+decoration_theme_t::decoration_theme_t(bool frame_only) : frame_only(frame_only)
+{
+    s = style_for_theme(theme_name);
+    if (frame_only)
+    {
+        s.title_height = 0;
+        // Rounded themes: the app draws its own rounded outline.
+        if ((s.name == "Frosted") || (s.name == "Glass") || (s.name == "Gel"))
+        {
+            s.outline = 0;
+        }
+    }
+}
+
+void decoration_theme_t::set_buttons(button_type_t flags)
+{
+    button_flags = flags;
+}
+
+int decoration_theme_t::button_count() const
+{
+    int n = 0;
+    for (auto b : {BUTTON_CLOSE, BUTTON_MINIMIZE, BUTTON_TOGGLE_MAXIMIZE})
+    {
+        n += (button_flags & b) ? 1 : 0;
+    }
+
+    return n;
+}
+
+int decoration_theme_t::buttons_extent() const
+{
+    int n = button_count();
+    return s.button_left + n * s.button_size + std::max(0, n - 1) * s.button_gap + 10;
+}
+
+void decoration_theme_t::render_frame(const wf::render_target_t& fb, wf::geometry_t v,
+    const wf::geometry_t& scissor, bool active, bool with_shadow) const
+{
+    OpenGL::render_begin(fb);
+    fb.logic_scissor(scissor);
+    const auto matrix = fb.get_orthographic_projection();
+
+    if (with_shadow && (s.shadow > 0))
+    {
+        const auto c = premultiplied(s.shadow_color);
+        // Right strip, then bottom strip; they do not overlap.
+        OpenGL::render_rectangle({v.x + v.width, v.y + s.shadow, s.shadow, v.height}, c, matrix);
+        OpenGL::render_rectangle({v.x + s.shadow, v.y + v.height, v.width - s.shadow, s.shadow}, c, matrix);
+    }
+
+    if (s.outline > 0)
+    {
+        auto c = s.outline_color;
+        if (!active && (s.name == "Frosted"))
+        {
+            c.a *= 0.7;
+        }
+
+        c = premultiplied(c);
+        const int o = s.outline;
+        OpenGL::render_rectangle({v.x, v.y, v.width, o}, c, matrix);
+        OpenGL::render_rectangle({v.x, v.y + v.height - o, v.width, o}, c, matrix);
+        OpenGL::render_rectangle({v.x, v.y + o, o, v.height - 2 * o}, c, matrix);
+        OpenGL::render_rectangle({v.x + v.width - o, v.y + o, o, v.height - 2 * o}, c, matrix);
+    }
+
+    OpenGL::render_end();
+}
+
+cairo_surface_t*decoration_theme_t::render_titlebar(const std::string& title,
+    int width, int height, double scale, bool active) const
+{
+    auto surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, std::max(1, width), std::max(1, height));
+    if ((width <= 0) || (height <= 0))
+    {
+        return surface;
+    }
+
+    auto cr = cairo_create(surface);
+    cairo_scale(cr, scale, scale);
+    const double W = width / scale;
+    const double H = height / scale;
+
+    // Fill
+    set_paint(cr, active ? s.bar : s.bar_inactive, 0, 0, W, H);
+    cairo_rectangle(cr, 0, 0, W, H);
+    cairo_fill(cr);
+
+    // Title, centred over the whole bar
+    const double reserve = buttons_extent();
+    const bool stripes   = s.stripes && (active || s.stripes_inactive);
+    const double gap     = stripes ? 8 : 0;
+    const double max_title = std::max(0.0, W - 2 * reserve - 2 * gap - (stripes ? 24 : 0));
+
+    PangoFontDescription *font = pango_font_description_from_string(s.font.c_str());
+    pango_font_description_set_weight(font, PANGO_WEIGHT_SEMIBOLD);
+    pango_font_description_set_absolute_size(font, s.font_px * PANGO_SCALE);
+    PangoLayout *layout = pango_cairo_create_layout(cr);
+    pango_layout_set_font_description(layout, font);
+    pango_layout_set_text(layout, title.c_str(), -1);
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+    pango_layout_set_width(layout, (int)(max_title * PANGO_SCALE));
+    pango_layout_set_single_paragraph_mode(layout, true);
+    int tw = 0, th = 0;
+    pango_layout_get_pixel_size(layout, &tw, &th);
+    const double tx = std::round(std::max(reserve + gap, (W - tw) / 2));
+    const double ty = std::round((H - th) / 2);
+
+    // Pinstripes on both sides of the title
+    if (stripes)
+    {
+        const double band = 11;
+        const double by   = std::round((H - band) / 2);
+        auto draw_band = [&] (double x0, double x1)
+        {
+            if (x1 - x0 < 6)
+            {
+                return;
+            }
+
+            cairo_set_source_rgba(cr, s.stripe_bg.r, s.stripe_bg.g, s.stripe_bg.b, s.stripe_bg.a);
+            cairo_rectangle(cr, x0, by, x1 - x0, band);
+            cairo_fill(cr);
+            cairo_set_source_rgba(cr, s.stripe_line.r, s.stripe_line.g, s.stripe_line.b, s.stripe_line.a);
+            for (double y = by + 1; y < by + band; y += 2)
+            {
+                cairo_rectangle(cr, x0, y, x1 - x0, 1);
+            }
+
+            cairo_fill(cr);
+        };
+        if (!title.empty())
+        {
+            draw_band(reserve, tx - gap);
+            draw_band(tx + tw + gap, W - reserve);
+        } else
+        {
+            draw_band(reserve, W - reserve);
+        }
+    }
+
+    const auto& tc = active ? s.title : s.title_inactive;
+    cairo_set_source_rgba(cr, tc.r, tc.g, tc.b, tc.a);
+    cairo_move_to(cr, tx, ty);
+    pango_cairo_show_layout(cr, layout);
+    g_object_unref(layout);
+    pango_font_description_free(font);
+
+    // Line under the bar
+    if (s.bar_line.a > 0)
+    {
+        cairo_set_source_rgba(cr, s.bar_line.r, s.bar_line.g, s.bar_line.b, s.bar_line.a);
+        cairo_rectangle(cr, 0, H - 1, W, 1);
+        cairo_fill(cr);
+    }
+
+    cairo_destroy(cr);
+    return surface;
+}
+
+cairo_surface_t*decoration_theme_t::get_button_surface(button_type_t button,
+    const button_state_t& state) const
+{
+    const int px = std::max(1, (int)std::round(state.size));
+    cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
+    auto cr = cairo_create(surface);
+    cairo_set_antialias(cr, CAIRO_ANTIALIAS_BEST);
+
+    const double k = px / (double)s.button_size;   // pixels per logical px
+    const double w = px, h = px;
+    const bool pressed = state.hover_progress < -1e-3;
+
+    // Face
+    shape_path(cr, s, 0, 0, w, h);
+    set_paint(cr, state.active ? s.button_fill : s.button_fill_inactive, 0, 0, w, h);
+    cairo_fill_preserve(cr);
+    if (std::fabs(state.hover_progress) > 1e-3)
+    {
+        double a = pressed ? 0.22 * -state.hover_progress / 0.7 : 0.10 * state.hover_progress;
+        cairo_set_source_rgba(cr, 0, 0, 0, std::min(0.3, a));
+        cairo_fill_preserve(cr);
+    }
+
+    cairo_new_path(cr);
+
+    // Gloss: a bright cap on the top half
+    if (s.button_gloss && state.active)
+    {
+        cairo_save(cr);
+        cairo_translate(cr, w / 2, h * 0.3);
+        cairo_scale(cr, w * 0.32, h * 0.2);
+        cairo_arc(cr, 0, 0, 1, 0, 2 * M_PI);
+        cairo_restore(cr);
+        cairo_set_source_rgba(cr, 1, 1, 1, 0.65);
+        cairo_fill(cr);
+    }
+
+    // Bevel: raised, or sunken while pressed
+    if (s.button_bevel)
+    {
+        const double b = std::max(1.0, std::round(k));
+        const auto& tl = pressed ? s.bevel_dark : s.bevel_light;
+        const auto& br = pressed ? s.bevel_light : s.bevel_dark;
+        cairo_set_source_rgba(cr, tl.r, tl.g, tl.b, tl.a);
+        cairo_rectangle(cr, b, b, w - 2 * b, b);
+        cairo_rectangle(cr, b, b, b, h - 2 * b);
+        cairo_fill(cr);
+        cairo_set_source_rgba(cr, br.r, br.g, br.b, br.a);
+        cairo_rectangle(cr, b, h - 2 * b, w - 2 * b, b);
+        cairo_rectangle(cr, w - 2 * b, b, b, h - 2 * b);
+        cairo_fill(cr);
+    }
+
+    // Outline
+    if (s.button_border)
+    {
+        const double lw = std::max(1.0, std::round(k));
+        shape_path(cr, s, lw / 2, lw / 2, w - lw, h - lw);
+        const auto& c = (!state.active && (s.name == "Gray Classic")) ? s.glyph_inactive : s.button_border_color;
+        cairo_set_source_rgba(cr, c.r, c.g, c.b, c.a);
+        cairo_set_line_width(cr, lw);
+        cairo_stroke(cr);
+    }
+
+    // Glyph, drawn in a 24-unit box like the design's icons
+    const double box = std::round(w * 0.62);
+    const double ox  = (w - box) / 2, oy = (h - box) / 2;
+    const double u   = box / 24.0;
+    const auto& g    = state.active ? s.glyph : s.glyph_inactive;
+    cairo_set_source_rgba(cr, g.r, g.g, g.b, g.a);
+    cairo_set_line_width(cr, std::max(1.2 * k, 3.5 * u));
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    auto P = [&] (double x, double y) { return std::pair<double, double>{ox + x * u, oy + y * u}; };
+    auto move = [&] (double x, double y) { auto [a, b] = P(x, y); cairo_move_to(cr, a, b); };
+    auto line = [&] (double x, double y) { auto [a, b] = P(x, y); cairo_line_to(cr, a, b); };
+    switch (button)
+    {
+      case BUTTON_CLOSE:
+        move(6, 6); line(18, 18);
+        move(18, 6); line(6, 18);
+        break;
+
+      case BUTTON_MINIMIZE:
+        move(5, 12); line(19, 12);
+        break;
+
+      case BUTTON_TOGGLE_MAXIMIZE:
+        move(9, 4); line(4, 4); line(4, 9);
+        move(15, 4); line(20, 4); line(20, 9);
+        move(15, 20); line(20, 20); line(20, 15);
+        move(9, 20); line(4, 20); line(4, 15);
+        break;
+    }
+
+    cairo_stroke(cr);
+    cairo_destroy(cr);
+    return surface;
+}
+}
+}
