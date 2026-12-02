@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Power &amp; Battery">
+    <defs>
+      <linearGradient id="ti-Frosted-power-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#d5eede"/>
+        <stop offset="1" stop-color="#a2dab7"/>
+      </linearGradient>
+      <linearGradient id="bl-Frosted-power-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#68c389"/>
+        <stop offset="1" stop-color="#16A34A"/>
+      </linearGradient>
+      <radialGradient id="br-Frosted-power-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#68c389"/>
+        <stop offset="0.55" stop-color="#16A34A"/>
+        <stop offset="1" stop-color="#0f7234"/>
+      </radialGradient>
+      <radialGradient id="ar-Frosted-power-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#7fcc9b"/>
+        <stop offset="1" stop-color="#149343"/>
+      </radialGradient>
+      <linearGradient id="pa-Frosted-power-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Frosted-power-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Frosted-power-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Frosted-power-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#0c5a29"/>
+        <rect x="1" y="1" width="1" height="1" fill="#0c5a29"/>
+      </pattern>
+      <pattern id="dg-Frosted-power-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Frosted-power-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>
+
+    <g filter="url(#sh-Frosted-power-128)">
+      <path d="M4 18a14 14 0 0 1 14-14h28a14 14 0 0 1 14 14v28a14 14 0 0 1-14 14H18a14 14 0 0 1-14-14z" fill="url(#ti-Frosted-power-128)" stroke="rgba(15,23,42,0.08)" stroke-width="1"/>
+    </g>
+    <g transform="translate(8.96 8.96) scale(0.72)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 20a5 5 0 0 1 5-5h40a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z M55 26h5v12h-5z" fill="#1E293B" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M8 19h42v26H8z" fill="#FFFFFF" stroke="#96d6ae" stroke-width="1.2" opacity="1"/>
+      <path d="M10 21h28v22H10z" fill="url(#bl-Frosted-power-128)" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M27 24l-7 9h8l-6 8" fill="none" stroke="#FFFFFF" stroke-width="3.4" opacity="1"/>
+      </g>
+  </svg>

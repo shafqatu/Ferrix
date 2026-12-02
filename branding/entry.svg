@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="44" viewBox="0 0 240 44">
+  <!-- The disk PIN field on the startup screen: dark glass with a gold edge. -->
+  <rect x="3" y="3" width="234" height="38" rx="8" fill="none" stroke="#DDAE48" stroke-opacity="0.25" stroke-width="6"/>
+  <rect x="3.5" y="3.5" width="233" height="37" rx="8" fill="#FFFFFF" fill-opacity="0.06" stroke="#DDAE48" stroke-width="1"/>
+</svg>

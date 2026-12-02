@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Network">
+    <defs>
+      <linearGradient id="ti-Mono-network-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#d2f2f7"/>
+        <stop offset="1" stop-color="#9be2ee"/>
+      </linearGradient>
+      <linearGradient id="bl-Mono-network-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#5dd0e3"/>
+        <stop offset="1" stop-color="#06B6D4"/>
+      </linearGradient>
+      <radialGradient id="br-Mono-network-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#5dd0e3"/>
+        <stop offset="0.55" stop-color="#06B6D4"/>
+        <stop offset="1" stop-color="#047f94"/>
+      </radialGradient>
+      <radialGradient id="ar-Mono-network-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#76d7e7"/>
+        <stop offset="1" stop-color="#05a4bf"/>
+      </radialGradient>
+      <linearGradient id="pa-Mono-network-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Mono-network-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Mono-network-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Mono-network-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#000000"/>
+        <rect x="1" y="1" width="1" height="1" fill="#000000"/>
+      </pattern>
+      <pattern id="dg-Mono-network-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Mono-network-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>
+
+    <g filter="none">
+      </g>
+    <g transform="translate(2 2) scale(0.94)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 26a35 35 0 0 1 50 0 M14.5 34a24 24 0 0 1 35 0 M22 42a13 13 0 0 1 20 0" fill="none" stroke="#000000" stroke-width="5" opacity="1"/>
+      <path d="M27 51a5 5 0 1 0 10 0a5 5 0 1 0-10 0z" fill="#FFFFFF" stroke="#000000" stroke-width="2.6" opacity="1"/>
+      </g>
+  </svg>

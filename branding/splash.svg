@@ -1,6 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="240" height="280" viewBox="0 0 240 280">
-  <!-- Boot splash mark, laid out as on the mockup's boot screen: the 208 px
-       blue-steel vault door, then "Ferrix" in Sora SemiBold 36 px, 22 px below. -->
-  <image x="16" y="10" width="208" height="208" xlink:href="ferrix-mark-metal.svg"/>
-  <text x="120" y="269" text-anchor="middle" font-family="Sora" font-weight="600" font-size="36" letter-spacing="-0.8" fill="#FFFFFF">Ferrix</text>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="300" height="300" viewBox="0 0 300 300">
+  <!-- Startup screen, as designed: the steel-and-gold vault door, "FERRIX"
+       in brushed silver below it, and a gold hairline. -->
+  <defs>
+    <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F7F8FA"/><stop offset="0.5" stop-color="#C9CED6"/><stop offset="0.55" stop-color="#E6E9EE"/><stop offset="1" stop-color="#AEB4BE"/>
+    </linearGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#DDAE48" stop-opacity="0"/><stop offset="0.5" stop-color="#DDAE48"/><stop offset="1" stop-color="#DDAE48" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <image x="58" y="8" width="184" height="184" xlink:href="ferrix-mark-steelgold.svg"/>
+  <text x="150" y="252" text-anchor="middle" font-family="Sora" font-weight="600" font-size="38" letter-spacing="2.5" fill="url(#silver)">FERRIX</text>
+  <rect x="90" y="276" width="120" height="1.5" fill="url(#hair)"/>
 </svg>

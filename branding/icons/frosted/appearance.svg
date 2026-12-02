@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Appearance">
+    <defs>
+      <linearGradient id="ti-Frosted-appearance-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#fcdeed"/>
+        <stop offset="1" stop-color="#f7b6d6"/>
+      </linearGradient>
+      <linearGradient id="bl-Frosted-appearance-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#f388bd"/>
+        <stop offset="1" stop-color="#EC4899"/>
+      </linearGradient>
+      <radialGradient id="br-Frosted-appearance-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#f388bd"/>
+        <stop offset="0.55" stop-color="#EC4899"/>
+        <stop offset="1" stop-color="#a5326b"/>
+      </radialGradient>
+      <radialGradient id="ar-Frosted-appearance-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#faca79"/>
+        <stop offset="1" stop-color="#dd8e0a"/>
+      </radialGradient>
+      <linearGradient id="pa-Frosted-appearance-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Frosted-appearance-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Frosted-appearance-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Frosted-appearance-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#822854"/>
+        <rect x="1" y="1" width="1" height="1" fill="#822854"/>
+      </pattern>
+      <pattern id="dg-Frosted-appearance-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Frosted-appearance-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>
+
+    <g filter="url(#sh-Frosted-appearance-128)">
+      <path d="M4 18a14 14 0 0 1 14-14h28a14 14 0 0 1 14 14v28a14 14 0 0 1-14 14H18a14 14 0 0 1-14-14z" fill="url(#ti-Frosted-appearance-128)" stroke="rgba(15,23,42,0.08)" stroke-width="1"/>
+    </g>
+    <g transform="translate(8.96 8.96) scale(0.72)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M32 7C17 7 6 17 6 30c0 13 10 22 22 22 4 0 6-2 6-5 0-3-2-4-2-7s2-5 6-5h8c8 0 12-5 12-11C58 14 46 7 32 7z" fill="url(#bl-Frosted-appearance-128)" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M15 29a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0z M22 18a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0z M35 16a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0z M45 25a4 4 0 1 0 8 0a4 4 0 1 0-8 0z" fill="#F59E0B" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M18 41a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0z" fill="#FFFFFF" stroke="#f6add1" stroke-width="1.2" opacity="1"/>
+      </g>
+  </svg>

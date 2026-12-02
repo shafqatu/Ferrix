@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Keyboard &amp; Mouse">
+    <defs>
+      <linearGradient id="ti-Gray-Classic-input-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#e3e6ea"/>
+        <stop offset="1" stop-color="#c1c7d1"/>
+      </linearGradient>
+      <linearGradient id="bl-Gray-Classic-input-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#9aa5b4"/>
+        <stop offset="1" stop-color="#64748B"/>
+      </linearGradient>
+      <radialGradient id="br-Gray-Classic-input-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#9aa5b4"/>
+        <stop offset="0.55" stop-color="#64748B"/>
+        <stop offset="1" stop-color="#465161"/>
+      </radialGradient>
+      <radialGradient id="ar-Gray-Classic-input-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#93bafa"/>
+        <stop offset="1" stop-color="#3575dd"/>
+      </radialGradient>
+      <linearGradient id="pa-Gray-Classic-input-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Gray-Classic-input-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Gray-Classic-input-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Gray-Classic-input-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#b9c0cb"/>
+        <rect width="1" height="1" fill="#505d6f"/>
+        <rect x="1" y="1" width="1" height="1" fill="#505d6f"/>
+      </pattern>
+      <pattern id="dg-Gray-Classic-input-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Gray-Classic-input-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>
+
+    <g filter="none">
+      </g>
+    <g transform="translate(2 2) scale(0.94)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 22a4 4 0 0 1 4-4h48a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#333333" stroke="#000000" stroke-width="2" opacity="1"/>
+      <path d="M9 23h5v5H9z M17 23h5v5h-5z M25 23h5v5h-5z M33 23h5v5h-5z M41 23h5v5h-5z M49 23h6v5h-6z M9 31h5v5H9z M17 31h5v5h-5z M25 31h5v5h-5z M33 31h5v5h-5z M41 31h5v5h-5z M49 31h6v5h-6z M17 39h30v5H17z" fill="#FFFFFF" stroke="#000000" stroke-width="2" opacity="1"/>
+      <path d="M32 18c0-6 4-9 10-9h6" fill="none" stroke="#000000" stroke-width="3" opacity="1"/>
+      </g>
+  </svg>

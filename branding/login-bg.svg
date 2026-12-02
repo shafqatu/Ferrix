@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2560" height="1600" viewBox="0 0 2560 1600">
+  <!-- Login background: brushed steel lit from above in warm gold. -->
+  <defs>
+    <radialGradient id="steel" cx="0.5" cy="-0.1" r="1.15"><stop offset="0" stop-color="#3A3426"/><stop offset="0.45" stop-color="#1C1E23"/><stop offset="1" stop-color="#0E0F12"/></radialGradient>
+    <radialGradient id="glow" cx="0.5" cy="0" r="0.6"><stop offset="0" stop-color="#E3B64D" stop-opacity="0.16"/><stop offset="1" stop-color="#E3B64D" stop-opacity="0"/></radialGradient>
+    <pattern id="brush" width="2560" height="3" patternUnits="userSpaceOnUse"><rect width="2560" height="1" fill="#FFFFFF" opacity="0.018"/></pattern>
+    <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="table" tableValues="0 0.05"/></feComponentTransfer></filter>
+  </defs>
+  <rect width="2560" height="1600" fill="url(#steel)"/>
+  <rect width="2560" height="1600" fill="url(#brush)"/>
+  <rect width="2560" height="1600" fill="url(#glow)"/>
+  <rect width="2560" height="1600" filter="url(#grain)"/>
+</svg>

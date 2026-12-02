@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Security Center">
+    <defs>
+      <linearGradient id="ti-Gel-security-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#d5eede"/>
+        <stop offset="1" stop-color="#a2dab7"/>
+      </linearGradient>
+      <linearGradient id="bl-Gel-security-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#96d6ae"/>
+        <stop offset="1" stop-color="#2dac5c"/>
+      </linearGradient>
+      <radialGradient id="br-Gel-security-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#96d6ae"/>
+        <stop offset="0.55" stop-color="#2dac5c"/>
+        <stop offset="1" stop-color="#117a38"/>
+      </radialGradient>
+      <radialGradient id="ar-Gel-security-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#85dfa6"/>
+        <stop offset="1" stop-color="#1fb155"/>
+      </radialGradient>
+      <linearGradient id="pa-Gel-security-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Gel-security-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Gel-security-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.85"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Gel-security-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#0c5a29"/>
+        <rect x="1" y="1" width="1" height="1" fill="#0c5a29"/>
+      </pattern>
+      <pattern id="dg-Gel-security-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Gel-security-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="2.5" stdDeviation="1.8" flood-color="#000000" flood-opacity="0.35"/>
+      </filter>
+    </defs>
+
+    <g filter="none">
+      </g>
+    <g transform="translate(2 1) scale(0.94)" filter="url(#sh-Gel-security-128)" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M32 4l24 9v17c0 14-10 24-24 30C18 54 8 44 8 30V13z" fill="url(#br-Gel-security-128)" stroke="#0d622c" stroke-width="1.2" opacity="1"/>
+      <path d="M32 4v56C18 54 8 44 8 30V13z" fill="url(#bl-Gel-security-128)" stroke="#0f7234" stroke-width="1.2" opacity="1"/>
+      <path d="M20 32l8 8 16-16" fill="none" stroke="#FFFFFF" stroke-width="4.6" opacity="1"/>
+      <path d="M14 10h36v8H14z" fill="url(#gl-Gel-security-128)"/>
+    </g>
+  </svg>

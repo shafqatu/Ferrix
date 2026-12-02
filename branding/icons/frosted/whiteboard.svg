@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Whiteboard">
+    <defs>
+      <linearGradient id="ti-Frosted-whiteboard-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#d8e3fb"/>
+        <stop offset="1" stop-color="#a8c1f7"/>
+      </linearGradient>
+      <linearGradient id="bl-Frosted-whiteboard-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#719af2"/>
+        <stop offset="1" stop-color="#2563EB"/>
+      </linearGradient>
+      <radialGradient id="br-Frosted-whiteboard-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#719af2"/>
+        <stop offset="0.55" stop-color="#2563EB"/>
+        <stop offset="1" stop-color="#1a45a5"/>
+      </radialGradient>
+      <radialGradient id="ar-Frosted-whiteboard-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#faca79"/>
+        <stop offset="1" stop-color="#dd8e0a"/>
+      </radialGradient>
+      <linearGradient id="pa-Frosted-whiteboard-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Frosted-whiteboard-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Frosted-whiteboard-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Frosted-whiteboard-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#143681"/>
+        <rect x="1" y="1" width="1" height="1" fill="#143681"/>
+      </pattern>
+      <pattern id="dg-Frosted-whiteboard-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Frosted-whiteboard-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>
+
+    <g filter="url(#sh-Frosted-whiteboard-128)">
+      <path d="M4 18a14 14 0 0 1 14-14h28a14 14 0 0 1 14 14v28a14 14 0 0 1-14 14H18a14 14 0 0 1-14-14z" fill="url(#ti-Frosted-whiteboard-128)" stroke="rgba(15,23,42,0.08)" stroke-width="1"/>
+    </g>
+    <g transform="translate(8.96 8.96) scale(0.72)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 50l-6 10 M43 50l6 10 M32 50v7" fill="none" stroke="#143681" stroke-width="3.4" opacity="1"/>
+      <path d="M5 10a4 4 0 0 1 4-4h46a4 4 0 0 1 4 4v36a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z" fill="url(#bl-Frosted-whiteboard-128)" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M10 11h44v34H10z" fill="#FFFFFF" stroke="#9db9f6" stroke-width="1.2" opacity="1"/>
+      <path d="M37 15h13v13H37z" fill="#F59E0B" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M15 38c4-9 8-11 12-6s7 3 9-5 M30 22l5 5 6-2" fill="none" stroke="#F59E0B" stroke-width="3.2" opacity="1"/>
+      </g>
+  </svg>

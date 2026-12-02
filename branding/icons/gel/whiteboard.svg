@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Whiteboard">
+    <defs>
+      <linearGradient id="ti-Gel-whiteboard-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#d8e3fb"/>
+        <stop offset="1" stop-color="#a8c1f7"/>
+      </linearGradient>
+      <linearGradient id="bl-Gel-whiteboard-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#9db9f6"/>
+        <stop offset="1" stop-color="#3b73ed"/>
+      </linearGradient>
+      <radialGradient id="br-Gel-whiteboard-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#9db9f6"/>
+        <stop offset="0.55" stop-color="#3b73ed"/>
+        <stop offset="1" stop-color="#1c4ab0"/>
+      </radialGradient>
+      <radialGradient id="ar-Gel-whiteboard-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#faca79"/>
+        <stop offset="1" stop-color="#dd8e0a"/>
+      </radialGradient>
+      <linearGradient id="pa-Gel-whiteboard-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Gel-whiteboard-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Gel-whiteboard-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.85"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Gel-whiteboard-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#143681"/>
+        <rect x="1" y="1" width="1" height="1" fill="#143681"/>
+      </pattern>
+      <pattern id="dg-Gel-whiteboard-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Gel-whiteboard-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="2.5" stdDeviation="1.8" flood-color="#000000" flood-opacity="0.35"/>
+      </filter>
+    </defs>
+
+    <g filter="none">
+      </g>
+    <g transform="translate(2 1) scale(0.94)" filter="url(#sh-Gel-whiteboard-128)" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 50l-6 10 M43 50l6 10 M32 50v7" fill="none" stroke="#143681" stroke-width="3.4" opacity="1"/>
+      <path d="M5 10a4 4 0 0 1 4-4h46a4 4 0 0 1 4 4v36a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z" fill="url(#br-Gel-whiteboard-128)" stroke="#163b8d" stroke-width="1.2" opacity="1"/>
+      <path d="M10 11h44v34H10z" fill="url(#pa-Gel-whiteboard-128)" stroke="#9CA3AF" stroke-width="1.2" opacity="1"/>
+      <path d="M37 15h13v13H37z" fill="url(#ar-Gel-whiteboard-128)" stroke="#935f07" stroke-width="1.2" opacity="1"/>
+      <path d="M15 38c4-9 8-11 12-6s7 3 9-5 M30 22l5 5 6-2" fill="none" stroke="#d08609" stroke-width="3.2" opacity="1"/>
+      <path d="M8 10h48v7H8z" fill="url(#gl-Gel-whiteboard-128)"/>
+    </g>
+  </svg>

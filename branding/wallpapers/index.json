@@ -1,0 +1,165 @@
+{
+  "defaults": {
+    "Frosted": "lake",
+    "Glass": "ocean",
+    "Gel": "sky"
+  },
+  "themes": {
+    "Frosted": [
+      {
+        "id": "lake",
+        "name": "Lake (photo)"
+      },
+      {
+        "id": "frosted-cascade",
+        "name": "Cascade"
+      },
+      {
+        "id": "frosted-pebbles",
+        "name": "Pebbles"
+      },
+      {
+        "id": "frosted-veil",
+        "name": "Veil"
+      },
+      {
+        "id": "ocean",
+        "name": "Ocean (photo)"
+      },
+      {
+        "id": "sky",
+        "name": "Sky (photo)"
+      }
+    ],
+    "Glass": [
+      {
+        "id": "ocean",
+        "name": "Ocean (photo)"
+      },
+      {
+        "id": "glass-liquid",
+        "name": "Liquid"
+      },
+      {
+        "id": "glass-orbs",
+        "name": "Orbs"
+      },
+      {
+        "id": "glass-ribbon",
+        "name": "Ribbon"
+      },
+      {
+        "id": "lake",
+        "name": "Lake (photo)"
+      },
+      {
+        "id": "sky",
+        "name": "Sky (photo)"
+      }
+    ],
+    "Gel": [
+      {
+        "id": "sky",
+        "name": "Sky (photo)"
+      },
+      {
+        "id": "gel-droplets",
+        "name": "Droplets"
+      },
+      {
+        "id": "gel-ripple",
+        "name": "Ripple"
+      },
+      {
+        "id": "gel-swirl",
+        "name": "Swirl"
+      },
+      {
+        "id": "lake",
+        "name": "Lake (photo)"
+      },
+      {
+        "id": "ocean",
+        "name": "Ocean (photo)"
+      }
+    ],
+    "Unix Classic": [
+      {
+        "id": "unix-dunes",
+        "name": "Dunes"
+      },
+      {
+        "id": "unix-rings",
+        "name": "Rings"
+      },
+      {
+        "id": "unix-slabs",
+        "name": "Slabs"
+      },
+      {
+        "id": "unix-lake",
+        "name": "Lake (photo)"
+      },
+      {
+        "id": "unix-ocean",
+        "name": "Ocean (photo)"
+      },
+      {
+        "id": "unix-sky",
+        "name": "Sky (photo)"
+      }
+    ],
+    "Gray Classic": [
+      {
+        "id": "gray-spheres",
+        "name": "Spheres"
+      },
+      {
+        "id": "gray-swirl",
+        "name": "Swirl"
+      },
+      {
+        "id": "gray-tiles",
+        "name": "Tiles"
+      },
+      {
+        "id": "gray-lake",
+        "name": "Lake (photo)"
+      },
+      {
+        "id": "gray-ocean",
+        "name": "Ocean (photo)"
+      },
+      {
+        "id": "gray-sky",
+        "name": "Sky (photo)"
+      }
+    ],
+    "Mono": [
+      {
+        "id": "mono-knot",
+        "name": "Knot"
+      },
+      {
+        "id": "mono-pebbles",
+        "name": "Pebbles"
+      },
+      {
+        "id": "mono-ripple",
+        "name": "Ripple"
+      },
+      {
+        "id": "mono-lake",
+        "name": "Lake (photo)"
+      },
+      {
+        "id": "mono-ocean",
+        "name": "Ocean (photo)"
+      },
+      {
+        "id": "mono-sky",
+        "name": "Sky (photo)"
+      }
+    ]
+  }
+}

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="AI Assistant">
+    <defs>
+      <linearGradient id="ti-Gray-Classic-ai-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ecdafb"/>
+        <stop offset="1" stop-color="#d4adf7"/>
+      </linearGradient>
+      <linearGradient id="bl-Gray-Classic-ai-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#b97af1"/>
+        <stop offset="1" stop-color="#9333EA"/>
+      </linearGradient>
+      <radialGradient id="br-Gray-Classic-ai-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#b97af1"/>
+        <stop offset="0.55" stop-color="#9333EA"/>
+        <stop offset="1" stop-color="#6724a4"/>
+      </radialGradient>
+      <radialGradient id="ar-Gray-Classic-ai-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#f9b1d7"/>
+        <stop offset="1" stop-color="#dc67a4"/>
+      </radialGradient>
+      <linearGradient id="pa-Gray-Classic-ai-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Gray-Classic-ai-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Gray-Classic-ai-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Gray-Classic-ai-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#cea3f6"/>
+        <rect width="1" height="1" fill="#7629bb"/>
+        <rect x="1" y="1" width="1" height="1" fill="#7629bb"/>
+      </pattern>
+      <pattern id="dg-Gray-Classic-ai-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Gray-Classic-ai-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>
+
+    <g filter="none">
+      </g>
+    <g transform="translate(2 2) scale(0.94)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M27 5l5.5 16.5L49 27l-16.5 5.5L27 49l-5.5-16.5L5 27l16.5-5.5z" fill="#b370f0" stroke="#000000" stroke-width="2" opacity="1"/>
+      <path d="M48 36l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#f68ec5" stroke="#000000" stroke-width="2" opacity="1"/>
+      </g>
+  </svg>

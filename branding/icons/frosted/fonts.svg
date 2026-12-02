@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Fonts">
+    <defs>
+      <linearGradient id="ti-Frosted-fonts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#fdeed3"/>
+        <stop offset="1" stop-color="#fbd89d"/>
+      </linearGradient>
+      <linearGradient id="bl-Frosted-fonts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#f9c060"/>
+        <stop offset="1" stop-color="#F59E0B"/>
+      </linearGradient>
+      <radialGradient id="br-Frosted-fonts-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#f9c060"/>
+        <stop offset="0.55" stop-color="#F59E0B"/>
+        <stop offset="1" stop-color="#ac6f08"/>
+      </radialGradient>
+      <radialGradient id="ar-Frosted-fonts-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#d6a078"/>
+        <stop offset="1" stop-color="#a24b08"/>
+      </radialGradient>
+      <linearGradient id="pa-Frosted-fonts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Frosted-fonts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Frosted-fonts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Frosted-fonts-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#875706"/>
+        <rect x="1" y="1" width="1" height="1" fill="#875706"/>
+      </pattern>
+      <pattern id="dg-Frosted-fonts-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Frosted-fonts-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>
+
+    <g filter="url(#sh-Frosted-fonts-128)">
+      <path d="M4 18a14 14 0 0 1 14-14h28a14 14 0 0 1 14 14v28a14 14 0 0 1-14 14H18a14 14 0 0 1-14-14z" fill="url(#ti-Frosted-fonts-128)" stroke="rgba(15,23,42,0.08)" stroke-width="1"/>
+    </g>
+    <g transform="translate(8.96 8.96) scale(0.72)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 10a4 4 0 0 1 4-4h38a4 4 0 0 1 4 4v44a4 4 0 0 1-4 4H13a4 4 0 0 1-4-4z" fill="#FFFFFF" stroke="#fbd391" stroke-width="1.2" opacity="1"/>
+      <path d="M15 47L26 16h2l11 31 M19.5 37h15" fill="none" stroke="#875706" stroke-width="4.2" opacity="1"/>
+      <path d="M41 40a6 6 0 1 0 12 0a6 6 0 1 0-12 0 M53 33v14" fill="none" stroke="#B45309" stroke-width="3.6" opacity="1"/>
+      </g>
+  </svg>

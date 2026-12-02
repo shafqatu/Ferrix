@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Nearby Share">
+    <defs>
+      <linearGradient id="ti-Glass-nearby-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#37c3b3"/>
+        <stop offset="1" stop-color="#0d786c"/>
+      </linearGradient>
+      <linearGradient id="bl-Glass-nearby-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#66d1c5"/>
+        <stop offset="1" stop-color="#14B8A6"/>
+      </linearGradient>
+      <radialGradient id="br-Glass-nearby-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#66d1c5"/>
+        <stop offset="0.55" stop-color="#14B8A6"/>
+        <stop offset="1" stop-color="#0e8174"/>
+      </radialGradient>
+      <radialGradient id="ar-Glass-nearby-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#7ed8ce"/>
+        <stop offset="1" stop-color="#12a695"/>
+      </radialGradient>
+      <linearGradient id="pa-Glass-nearby-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Glass-nearby-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Glass-nearby-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Glass-nearby-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#0b655b"/>
+        <rect x="1" y="1" width="1" height="1" fill="#0b655b"/>
+      </pattern>
+      <pattern id="dg-Glass-nearby-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Glass-nearby-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#000000" flood-opacity="0.35"/>
+      </filter>
+    </defs>
+
+    <g filter="url(#sh-Glass-nearby-128)">
+      <path d="M4 18a14 14 0 0 1 14-14h28a14 14 0 0 1 14 14v28a14 14 0 0 1-14 14H18a14 14 0 0 1-14-14z" fill="url(#ti-Glass-nearby-128)" stroke="rgba(255,255,255,0.45)" stroke-width="1.2"/>
+    </g>
+    <path d="M6 18a12 12 0 0 1 12-12h28a12 12 0 0 1 12 12v8H6z" fill="url(#gl-Glass-nearby-128)"/>
+
+    <g transform="translate(8.96 8.96) scale(0.72)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 14a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v36a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z" fill="rgba(2,6,23,0.55)" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M9 16h14v30H9z" fill="rgba(255,255,255,0.6)" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M39 20h19a2 2 0 0 1 2 2v20H37V22a2 2 0 0 1 2-2z" fill="#FFFFFF" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M33 44h31l-3 6H36z" fill="rgba(2,6,23,0.55)" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M28 25c3 4 3 10 0 14 M31.5 21.5c5 6 5 15 0 21" fill="none" stroke="#13af9e" stroke-width="2.6" opacity="1"/>
+      </g>
+  </svg>

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Notes">
+    <defs>
+      <linearGradient id="ti-Mono-notes-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#fdeed3"/>
+        <stop offset="1" stop-color="#fbd89d"/>
+      </linearGradient>
+      <linearGradient id="bl-Mono-notes-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#f9c060"/>
+        <stop offset="1" stop-color="#F59E0B"/>
+      </linearGradient>
+      <radialGradient id="br-Mono-notes-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#f9c060"/>
+        <stop offset="0.55" stop-color="#F59E0B"/>
+        <stop offset="1" stop-color="#ac6f08"/>
+      </radialGradient>
+      <radialGradient id="ar-Mono-notes-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#f59ac7"/>
+        <stop offset="1" stop-color="#d4418a"/>
+      </radialGradient>
+      <linearGradient id="pa-Mono-notes-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Mono-notes-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Mono-notes-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Mono-notes-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#000000"/>
+        <rect x="1" y="1" width="1" height="1" fill="#000000"/>
+      </pattern>
+      <pattern id="dg-Mono-notes-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Mono-notes-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>
+
+    <g filter="none">
+      </g>
+    <g transform="translate(2 2) scale(0.94)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 8h28l9 9v39a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3V11a3 3 0 0 1 3-3z" fill="#FFFFFF" stroke="#000000" stroke-width="2.6" opacity="1"/>
+      <path d="M11 11a3 3 0 0 1 3-3h28l4 4v6H11z" fill="#FFFFFF" stroke="#000000" stroke-width="2.6" opacity="1"/>
+      <path d="M17 27h26 M17 34h26 M17 41h20 M17 48h12" fill="none" stroke="#000000" stroke-width="2.4" opacity="1"/>
+      <path d="M38 52l15-15 6 6-15 15-8 2z" fill="url(#dg-Mono-notes-128)" stroke="#000000" stroke-width="2.6" opacity="1"/>
+      <path d="M36 60l2-8 6 6z" fill="#000000" stroke="#000000" stroke-width="2.6" opacity="1"/>
+      </g>
+  </svg>

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Hardware">
+    <defs>
+      <linearGradient id="ti-Mono-hardware-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#dadde0"/>
+        <stop offset="1" stop-color="#adb3bb"/>
+      </linearGradient>
+      <linearGradient id="bl-Mono-hardware-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#7a8491"/>
+        <stop offset="1" stop-color="#334155"/>
+      </linearGradient>
+      <radialGradient id="br-Mono-hardware-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#7a8491"/>
+        <stop offset="0.55" stop-color="#334155"/>
+        <stop offset="1" stop-color="#242e3c"/>
+      </radialGradient>
+      <radialGradient id="ar-Mono-hardware-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#faca79"/>
+        <stop offset="1" stop-color="#dd8e0a"/>
+      </radialGradient>
+      <linearGradient id="pa-Mono-hardware-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Mono-hardware-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Mono-hardware-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Mono-hardware-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#000000"/>
+        <rect x="1" y="1" width="1" height="1" fill="#000000"/>
+      </pattern>
+      <pattern id="dg-Mono-hardware-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Mono-hardware-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>
+
+    <g filter="none">
+      </g>
+    <g transform="translate(2 2) scale(0.94)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M22 6v10 M32 6v10 M42 6v10 M22 48v10 M32 48v10 M42 48v10 M6 22h10 M6 32h10 M6 42h10 M48 22h10 M48 32h10 M48 42h10" fill="none" stroke="#000000" stroke-width="3.2" opacity="1"/>
+      <path d="M19 16h26a3 3 0 0 1 3 3v26a3 3 0 0 1-3 3H19a3 3 0 0 1-3-3V19a3 3 0 0 1 3-3z" fill="#FFFFFF" stroke="#000000" stroke-width="2.6" opacity="1"/>
+      <path d="M25 25h14v14H25z" fill="url(#dg-Mono-hardware-128)" stroke="#000000" stroke-width="2.6" opacity="1"/>
+      </g>
+  </svg>

@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ferrix icon</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: {{ size }}px; height: {{ size }}px;">
+  <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 64 64" role="img" aria-label="{{ label }}">
+    <defs>
+      <linearGradient id="{{ ids.tile }}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="{{ g.tileA }}"/>
+        <stop offset="1" stop-color="{{ g.tileB }}"/>
+      </linearGradient>
+      <linearGradient id="{{ ids.bodyL }}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="{{ g.bodyA }}"/>
+        <stop offset="1" stop-color="{{ g.bodyB }}"/>
+      </linearGradient>
+      <radialGradient id="{{ ids.bodyR }}" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="{{ g.bodyA }}"/>
+        <stop offset="0.55" stop-color="{{ g.bodyB }}"/>
+        <stop offset="1" stop-color="{{ g.bodyC }}"/>
+      </radialGradient>
+      <radialGradient id="{{ ids.accR }}" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="{{ g.accA }}"/>
+        <stop offset="1" stop-color="{{ g.accB }}"/>
+      </radialGradient>
+      <linearGradient id="{{ ids.paper }}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="{{ g.paperB }}"/>
+      </linearGradient>
+      <linearGradient id="{{ ids.dark }}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="{{ g.darkA }}"/>
+        <stop offset="1" stop-color="{{ g.darkB }}"/>
+      </linearGradient>
+      <linearGradient id="{{ ids.gloss }}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="{{ g.glossTop }}"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="{{ ids.checker }}" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="{{ g.ditherLight }}"/>
+        <rect width="1" height="1" fill="{{ g.ditherDark }}"/>
+        <rect x="1" y="1" width="1" height="1" fill="{{ g.ditherDark }}"/>
+      </pattern>
+      <pattern id="{{ ids.diag }}" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="{{ ids.shadow }}" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="{{ g.shadowY }}" stdDeviation="{{ g.shadowBlur }}" flood-color="#000000" flood-opacity="{{ g.shadowOpacity }}"/>
+      </filter>
+    </defs>
+
+    <g filter="{{ tileFilter }}">
+      <path d="{{ tile.d }}" fill="{{ tile.fill }}" stroke="{{ tile.stroke }}" stroke-width="{{ tile.sw }}"/>
+    </g>
+    <path d="{{ tile.bevelLight }}" fill="none" stroke="#E6E8EE" stroke-width="3"/>
+    <path d="{{ tile.bevelDark }}" fill="none" stroke="#5E6373" stroke-width="3"/>
+    <path d="{{ tile.gloss }}" fill="url(#{{ ids.gloss }})"/>
+
+    <g transform="{{ objTransform }}" filter="{{ objFilter }}" stroke-linecap="round" stroke-linejoin="round">
+      <path d="{{ l0.d }}" fill="{{ l0.fill }}" stroke="{{ l0.stroke }}" stroke-width="{{ l0.sw }}" opacity="{{ l0.op }}"/>
+      <path d="{{ l1.d }}" fill="{{ l1.fill }}" stroke="{{ l1.stroke }}" stroke-width="{{ l1.sw }}" opacity="{{ l1.op }}"/>
+      <path d="{{ l2.d }}" fill="{{ l2.fill }}" stroke="{{ l2.stroke }}" stroke-width="{{ l2.sw }}" opacity="{{ l2.op }}"/>
+      <path d="{{ l3.d }}" fill="{{ l3.fill }}" stroke="{{ l3.stroke }}" stroke-width="{{ l3.sw }}" opacity="{{ l3.op }}"/>
+      <path d="{{ l4.d }}" fill="{{ l4.fill }}" stroke="{{ l4.stroke }}" stroke-width="{{ l4.sw }}" opacity="{{ l4.op }}"/>
+      <path d="{{ l5.d }}" fill="{{ l5.fill }}" stroke="{{ l5.stroke }}" stroke-width="{{ l5.sw }}" opacity="{{ l5.op }}"/>
+      <path d="{{ l6.d }}" fill="{{ l6.fill }}" stroke="{{ l6.stroke }}" stroke-width="{{ l6.sw }}" opacity="{{ l6.op }}"/>
+      <path d="{{ l7.d }}" fill="{{ l7.fill }}" stroke="{{ l7.stroke }}" stroke-width="{{ l7.sw }}" opacity="{{ l7.op }}"/>
+      <path d="{{ objGloss }}" fill="url(#{{ ids.gloss }})"/>
+    </g>
+  </svg>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"iconId":{"editor":"enum","options":["files","notes","terminal","controlpanel","taskmanager","console","diskusage","software","trash","nearby","cast","home","documents","downloads","pictures","mail","calculator","passwords","pdfmason","installer","netmonitor","downloadmanager","screenshot","whiteboard"],"default":"files"},"theme":{"editor":"enum","options":["Frosted","Glass","Gel","Unix Classic","Gray Classic","Mono"],"default":"Frosted"},"size":{"editor":"int","min":16,"max":256,"default":128},"$preview":{"width":160,"height":160}}'>
+class Component extends DCLogic {
+  mix(hex, other, amount) {
+    const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const a = p(hex), b = p(other);
+    return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * amount).toString(16).padStart(2, '0')).join('');
+  }
+
+  // Each icon is one drawing on a 64-unit grid, made of a few shapes with a
+  // role (body, light body, paper, dark, accent, lines, a glowing line on a
+  // dark screen, a white emblem). Each theme paints the roles its own way.
+  icons() {
+    const folderBack = ['body2', 'M7 17a4 4 0 0 1 4-4h14l5 5h23a4 4 0 0 1 4 4v26a4 4 0 0 1-4 4H11a4 4 0 0 1-4-4z'];
+    const folderFront = ['body', 'M5 28a4 4 0 0 1 4-4h46a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z'];
+    const folderGloss = 'M7 26h50v9H7z';
+    return {
+      files: { label: 'Files', hue: '#3B82F6', accent: '#F59E0B', gloss: folderGloss, layers: [folderBack, ['paper', 'M13 21h38v12H13z'], folderFront] },
+      notes: { label: 'Notes', hue: '#F59E0B', accent: '#EC4899', gloss: 'M11 9h33v5H11z', layers: [
+        ['paper', 'M14 8h28l9 9v39a3 3 0 0 1-3 3H14a3 3 0 0 1-3-3V11a3 3 0 0 1 3-3z'],
+        ['body', 'M11 11a3 3 0 0 1 3-3h28l4 4v6H11z'],
+        ['line', 'M17 27h26 M17 34h26 M17 41h20 M17 48h12', 2.4],
+        ['accent', 'M38 52l15-15 6 6-15 15-8 2z'],
+        ['dark', 'M36 60l2-8 6 6z']] },
+      terminal: { label: 'Terminal', hue: '#475569', accent: '#22C55E', gloss: 'M7 9h50v12H7z', layers: [
+        ['dark', 'M5 13a6 6 0 0 1 6-6h42a6 6 0 0 1 6 6v38a6 6 0 0 1-6 6H11a6 6 0 0 1-6-6z'],
+        ['body', 'M5 13a6 6 0 0 1 6-6h42a6 6 0 0 1 6 6v4H5z'],
+        ['glow', 'M15 28l9 7-9 7', 4],
+        ['glow', 'M29 44h14', 4]] },
+      controlpanel: { label: 'Control Panel', hue: '#7C3AED', accent: '#06B6D4', gloss: 'M10 8h44v12H10z', layers: [
+        ['body2', 'M8 12a6 6 0 0 1 6-6h36a6 6 0 0 1 6 6v40a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6z'],
+        ['line', 'M20 14v36 M32 14v36 M44 14v36', 2.2],
+        ['body', 'M14 22h12v8H14z'],
+        ['accent', 'M26 36h12v8H26z'],
+        ['body', 'M38 17h12v8H38z']] },
+      taskmanager: { label: 'Task Manager', hue: '#16A34A', accent: '#16A34A', gloss: 'M8 8h48v10H8z', layers: [
+        ['paper', 'M6 11a5 5 0 0 1 5-5h42a5 5 0 0 1 5 5v34a5 5 0 0 1-5 5H11a5 5 0 0 1-5-5z'],
+        ['body2', 'M11 42l10-12 8 6 11-16 13 10v10H11z'],
+        ['accentLine', 'M11 42l10-12 8 6 11-16 13 10', 3.2],
+        ['dark', 'M26 50h12v6H26z'],
+        ['dark', 'M18 56h28v3H18z']] },
+      console: { label: 'Console', hue: '#64748B', accent: '#EF4444', gloss: 'M14 7h28v8H14z', layers: [
+        ['paper', 'M14 5h28l10 10v42a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z'],
+        ['line', 'M42 5v10h10', 2],
+        ['line', 'M18 21h22 M18 27h26 M18 33h16', 2.2],
+        ['accent', 'M40 34l13 22H27z'],
+        ['markLine', 'M40 42v7 M40 52v1', 3]] },
+      diskusage: { label: 'Disk Usage', hue: '#EAB308', accent: '#F97316', gloss: 'M14 8h26v7H14z', layers: [
+        ['dark', 'M6 42a4 4 0 0 1 4-4h44a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z'],
+        ['glow', 'M44 48h6', 3],
+        ['body', 'M28 6a17 17 0 1 0 17 17H28z'],
+        ['accent', 'M32 3a17 17 0 0 1 17 17H32z']] },
+      software: { label: 'Software', hue: '#0EA5E9', accent: '#0EA5E9', gloss: 'M12 24h40v8H12z', layers: [
+        ['line', 'M22 22v-6a10 10 0 0 1 20 0v6', 3.2],
+        ['body', 'M10 22h44l-4 34a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3z'],
+        ['markLine', 'M32 32v16 M24 40h16', 3.6]] },
+      trash: { label: 'Trash', hue: '#64748B', accent: '#64748B', gloss: 'M18 20h28v8H18z', layers: [
+        ['body2', 'M16 18h32l-3 37a3 3 0 0 1-3 3H22a3 3 0 0 1-3-3z'],
+        ['line', 'M26 26v24 M32 26v24 M38 26v24', 2.4],
+        ['body', 'M11 13h42v6H11z'],
+        ['line', 'M26 13v-4h12v4', 2.4]] },
+      nearby: { label: 'Nearby Share', hue: '#14B8A6', accent: '#14B8A6', gloss: 'M8 12h16v8H8z', layers: [
+        ['dark', 'M6 14a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v36a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z'],
+        ['body2', 'M9 16h14v30H9z'],
+        ['body', 'M39 20h19a2 2 0 0 1 2 2v20H37V22a2 2 0 0 1 2-2z'],
+        ['dark', 'M33 44h31l-3 6H36z'],
+        ['accentLine', 'M28 25c3 4 3 10 0 14 M31.5 21.5c5 6 5 15 0 21', 2.6]] },
+      cast: { label: 'Cast', hue: '#DB2777', accent: '#DB2777', gloss: 'M8 8h48v10H8z', layers: [
+        ['dark', 'M6 10a4 4 0 0 1 4-4h44a4 4 0 0 1 4 4v30a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z'],
+        ['body2', 'M10 10h44v30H10z'],
+        ['line', 'M24 56h16 M32 44v12', 3],
+        ['accentLine', 'M14 36a6 6 0 0 1 6 6 M14 29a13 13 0 0 1 13 13 M14 22a20 20 0 0 1 20 20', 3]] },
+      home: { label: 'Home', hue: '#3B82F6', accent: '#3B82F6', gloss: folderGloss, layers: [folderBack, folderFront, ['markLine', 'M24 44l8-7 8 7 M27 42v8h10v-8', 2.6]] },
+      documents: { label: 'Documents', hue: '#3B82F6', accent: '#3B82F6', gloss: folderGloss, layers: [folderBack, folderFront, ['markLine', 'M24 36h16 M24 41h16 M24 46h10', 2.4]] },
+      downloads: { label: 'Downloads', hue: '#3B82F6', accent: '#3B82F6', gloss: folderGloss, layers: [folderBack, folderFront, ['markLine', 'M32 33v13 M26.5 40.5l5.5 5.5 5.5-5.5', 2.8]] },
+      pictures: { label: 'Pictures', hue: '#3B82F6', accent: '#3B82F6', gloss: folderGloss, layers: [folderBack, folderFront, ['markLine', 'M23 47l6-7 4.5 4.5 3.5-3.5 5 6 M38 34.5h.1', 2.6]] },
+      // ---- Ferrix's other apps (added 2026-12-01) ----
+      mail: { label: 'Mail', hue: '#0EA5E9', accent: '#F59E0B', gloss: 'M8 14h48v8H8z', layers: [
+        ['body', 'M5 18a5 5 0 0 1 5-5h44a5 5 0 0 1 5 5v28a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5z'],
+        ['body2', 'M5 48l20-17 7 5.5 7-5.5 20 17a5 5 0 0 1-5 3H10a5 5 0 0 1-5-3z'],
+        ['markLine', 'M8 17l24 19 24-19', 3.4],
+        ['accent', 'M46 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0z']] },
+      calculator: { label: 'Calculator', hue: '#0EA5E9', accent: '#F97316', gloss: 'M12 6h40v6H12z', layers: [
+        ['dark', 'M15 3h34a6 6 0 0 1 6 6v46a6 6 0 0 1-6 6H15a6 6 0 0 1-6-6V9a6 6 0 0 1 6-6z'],
+        ['body', 'M15 9h34v13H15z'],
+        ['markLine', 'M31 15.5h12', 3.2],
+        ['paper', 'M15 27h9v8h-9z M27.5 27h9v8h-9z M15 39h9v8h-9z M27.5 39h9v8h-9z M15 51h21.5v4H15z'],
+        ['accent', 'M40 27h9v8h-9z M40 39h9v16h-9z']] },
+      passwords: { label: 'Passwords', hue: '#6366F1', accent: '#F59E0B', gloss: 'M10 22h24v6H10z', layers: [
+        ['accent', 'M33 28h24v8h-4v6h-5v-6h-3v4h-5v-4h-7z'],
+        ['body', 'M6 32a15 15 0 1 0 30 0a15 15 0 1 0-30 0z'],
+        ['dark', 'M14 32a5 5 0 1 0 10 0a5 5 0 1 0-10 0z']] },
+      pdfmason: { label: 'PDFMason', hue: '#DC2626', accent: '#DC2626', gloss: 'M12 6h24v6H12z', layers: [
+        ['paper', 'M14 3h25l15 15v38a5 5 0 0 1-5 5H14a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5z'],
+        ['body2', 'M39 3v11a4 4 0 0 0 4 4h11z'],
+        ['line', 'M16 15h17 M16 22h28', 2.6],
+        ['accent', 'M15 31h17v10H15z M35 31h13v10H35z M15 44h8v10h-8z M26 44h22v10H26z']] },
+      installer: { label: 'Installer', hue: '#D97706', accent: '#0EA5E9', gloss: '', layers: [
+        ['paper', 'M9 27l23-10 23 10-23 10z'],
+        ['body', 'M9 27l23 10v24L9 51z'],
+        ['body2', 'M55 27L32 37v24l23-10z'],
+        ['accentLine', 'M32 3v17 M25 13l7 7 7-7', 4.4]] },
+      netmonitor: { label: 'Network Monitor', hue: '#0EA5E9', accent: '#F97316', gloss: 'M14 10h36v7H14z', layers: [
+        ['body', 'M6 32a26 26 0 1 0 52 0a26 26 0 1 0-52 0z'],
+        ['markLine', 'M8 32h48 M32 7c8 7 12 15 12 25s-4 18-12 25 M32 7c-8 7-12 15-12 25s4 18 12 25', 2.4],
+        ['accentLine', 'M15 45C19 30 33 20 49 20', 3.6],
+        ['accent', 'M45 20a5 5 0 1 0 10 0a5 5 0 1 0-10 0z M10 45a5 5 0 1 0 10 0a5 5 0 1 0-10 0z']] },
+      // Downloads, the app ("downloads" above is the folder): the file arrives in
+      // pieces, so a ring of eight pieces (five here, amber) round an arrow.
+      downloadmanager: { label: 'Downloads', hue: '#0891B2', accent: '#F59E0B', gloss: 'M20 15h24v6H20z', layers: [
+        ['accent', 'M33.8 2.56A29.5 29.5 0 0 1 51.55 9.91L46.91 15.15A22.5 22.5 0 0 0 33.37 9.54z M54.09 12.45A29.5 29.5 0 0 1 61.44 30.2L54.46 30.63A22.5 22.5 0 0 0 48.85 17.09z M61.44 33.8A29.5 29.5 0 0 1 54.09 51.55L48.85 46.91A22.5 22.5 0 0 0 54.46 33.37z M51.55 54.09A29.5 29.5 0 0 1 33.8 61.44L33.37 54.46A22.5 22.5 0 0 0 46.91 48.85z M30.2 61.44A29.5 29.5 0 0 1 12.45 54.09L17.09 48.85A22.5 22.5 0 0 0 30.63 54.46z'],
+        ['body2', 'M9.91 51.55A29.5 29.5 0 0 1 2.56 33.8L9.54 33.37A22.5 22.5 0 0 0 15.15 46.91z M2.56 30.2A29.5 29.5 0 0 1 9.91 12.45L15.15 17.09A22.5 22.5 0 0 0 9.54 30.63z M12.45 9.91A29.5 29.5 0 0 1 30.2 2.56L30.63 9.54A22.5 22.5 0 0 0 17.09 15.15z'],
+        ['body', 'M13 32a19 19 0 1 0 38 0a19 19 0 1 0-38 0z'],
+        ['markLine', 'M32 19.5v18 M24.5 30.5l7.5 7.5 7.5-7.5 M23.5 44.5h17', 4.6]] },
+      // Screenshot, the app: a screen with a selection drawn on it. A placeholder
+      // until a drawing is chosen on the canvas, as Downloads' ring was.
+      screenshot: { label: 'Screenshot', hue: '#0D9488', accent: '#F59E0B', gloss: 'M8 12h48v8H8z', layers: [
+        ['line', 'M24 57h16 M32 51v6', 3.4],
+        ['body', 'M5 14a4 4 0 0 1 4-4h46a4 4 0 0 1 4 4v33a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z'],
+        ['paper', 'M11 16h42v29H11z'],
+        ['accentLine', 'M17 27v-6h6 M41 21h6v6 M47 34v6h-6 M23 40h-6v-6', 3.4]] },
+      // Whiteboard, the app: a board on its stand, a sticky note and a doodled
+      // arrow. A placeholder until a drawing is chosen on the canvas.
+      whiteboard: { label: 'Whiteboard', hue: '#2563EB', accent: '#F59E0B', gloss: 'M8 10h48v7H8z', layers: [
+        ['line', 'M21 50l-6 10 M43 50l6 10 M32 50v7', 3.4],
+        ['body', 'M5 10a4 4 0 0 1 4-4h46a4 4 0 0 1 4 4v36a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z'],
+        ['paper', 'M10 11h44v34H10z'],
+        ['accent', 'M37 15h13v13H37z'],
+        ['accentLine', 'M15 38c4-9 8-11 12-6s7 3 9-5 M30 22l5 5 6-2', 3.2]] },
+      // ---- Control Panel items ----
+      appearance: { label: 'Appearance', hue: '#EC4899', accent: '#F59E0B', gloss: 'M12 10h36v8H12z', layers: [
+        ['body', 'M32 7C17 7 6 17 6 30c0 13 10 22 22 22 4 0 6-2 6-5 0-3-2-4-2-7s2-5 6-5h8c8 0 12-5 12-11C58 14 46 7 32 7z'],
+        ['accent', 'M15 29a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0z M22 18a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0z M35 16a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0z M45 25a4 4 0 1 0 8 0a4 4 0 1 0-8 0z'],
+        ['paper', 'M18 41a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0z']] },
+      wallpaper: { label: 'Wallpaper', hue: '#0EA5E9', accent: '#F59E0B', gloss: 'M10 12h44v8H10z', layers: [
+        ['paper', 'M5 12a4 4 0 0 1 4-4h46a4 4 0 0 1 4 4v40a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z'],
+        ['dark', 'M10 13h44v38H10z'],
+        ['accent', 'M37 22a6 6 0 1 0 12 0a6 6 0 1 0-12 0z'],
+        ['body', 'M10 51V41l13-14 10 11 7-7 14 15v5z']] },
+      fonts: { label: 'Fonts', hue: '#F59E0B', accent: '#B45309', gloss: 'M12 8h40v8H12z', layers: [
+        ['paper', 'M9 10a4 4 0 0 1 4-4h38a4 4 0 0 1 4 4v44a4 4 0 0 1-4 4H13a4 4 0 0 1-4-4z'],
+        ['line', 'M15 47L26 16h2l11 31 M19.5 37h15', 4.2],
+        ['accentLine', 'M41 40a6 6 0 1 0 12 0a6 6 0 1 0-12 0 M53 33v14', 3.6]] },
+      desktop: { label: 'Desktop & Dock', hue: '#6366F1', accent: '#22D3EE', gloss: 'M9 10h46v8H9z', layers: [
+        ['dark', 'M4 10a4 4 0 0 1 4-4h48a4 4 0 0 1 4 4v32a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z'],
+        ['body', 'M8 10h48v32H8z'],
+        ['paper', 'M19 33h26a3 3 0 0 1 3 3v1a3 3 0 0 1-3 3H19a3 3 0 0 1-3-3v-1a3 3 0 0 1 3-3z'],
+        ['accent', 'M21 35h4v3h-4z M28 35h4v3h-4z M35 35h4v3h-4z'],
+        ['dark', 'M27 46h10l2 7H25z M18 53h28v4H18z']] },
+      notifications: { label: 'Notifications', hue: '#F43F5E', accent: '#F59E0B', gloss: 'M20 14h24v8H20z', layers: [
+        ['body', 'M32 6a4 4 0 0 1 4 4v1.5c8 2 13 9 13 18v10l5 7H10l5-7v-10c0-9 5-16 13-18V10a4 4 0 0 1 4-4z'],
+        ['dark', 'M26 50a6 6 0 0 0 12 0z'],
+        ['accent', 'M45 13a7 7 0 1 0 14 0a7 7 0 1 0-14 0z']] },
+      language: { label: 'Language & Region', hue: '#22C55E', accent: '#3B82F6', gloss: 'M14 10h36v8H14z', layers: [
+        ['body', 'M6 32a26 26 0 1 0 52 0a26 26 0 1 0-52 0z'],
+        ['line', 'M6 32h52 M32 6c-10 8-10 44 0 52 M32 6c10 8 10 44 0 52 M10 19h44 M10 45h44', 2.4]] },
+      accessibility: { label: 'Accessibility', hue: '#3B82F6', accent: '#3B82F6', gloss: 'M14 10h36v8H14z', layers: [
+        ['body', 'M6 32a26 26 0 1 0 52 0a26 26 0 1 0-52 0z'],
+        ['paper', 'M28 17a4 4 0 1 0 8 0a4 4 0 1 0-8 0z'],
+        ['markLine', 'M17 25l15 3 15-3 M32 28v10 M32 38l-7 13 M32 38l7 13', 3.8]] },
+      users: { label: 'Users', hue: '#A855F7', accent: '#EC4899', gloss: 'M12 12h20v6H12z', layers: [
+        ['body2', 'M37 19a8 8 0 1 0 16 0a8 8 0 1 0-16 0z M31 51c0-10 6-16 14-16s14 6 14 16z'],
+        ['body', 'M12 24a9 9 0 1 0 18 0a9 9 0 1 0-18 0z M4 58c0-12 8-19 17-19s17 7 17 19z']] },
+      displays: { label: 'Displays', hue: '#2563EB', accent: '#93C5FD', gloss: 'M8 10h48v8H8z', layers: [
+        ['dark', 'M4 10a4 4 0 0 1 4-4h48a4 4 0 0 1 4 4v32a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z'],
+        ['body', 'M8 10h48v32H8z'],
+        ['body2', 'M8 10h22L16 42H8z'],
+        ['dark', 'M27 46h10l2 7H25z M18 53h28v4H18z']] },
+      sound: { label: 'Sound', hue: '#DB2777', accent: '#F472B6', gloss: 'M10 24h20v6H10z', layers: [
+        ['body', 'M7 24a3 3 0 0 1 3-3h8l14-12v46L18 43h-8a3 3 0 0 1-3-3z'],
+        ['accentLine', 'M40 24a10 10 0 0 1 0 16 M46 16a20 20 0 0 1 0 32', 4]] },
+      network: { label: 'Network', hue: '#06B6D4', accent: '#06B6D4', gloss: '', layers: [
+        ['accentLine', 'M7 26a35 35 0 0 1 50 0 M14.5 34a24 24 0 0 1 35 0 M22 42a13 13 0 0 1 20 0', 5],
+        ['body', 'M27 51a5 5 0 1 0 10 0a5 5 0 1 0-10 0z']] },
+      bluetooth: { label: 'Bluetooth', hue: '#4F46E5', accent: '#4F46E5', gloss: 'M14 8h36v8H14z', layers: [
+        ['body', 'M22 4h20a12 12 0 0 1 12 12v32a12 12 0 0 1-12 12H22a12 12 0 0 1-12-12V16A12 12 0 0 1 22 4z'],
+        ['markLine', 'M22 22l19 19-9 9V14l9 9-19 19', 3.8]] },
+      input: { label: 'Keyboard & Mouse', hue: '#64748B', accent: '#3B82F6', gloss: 'M8 22h48v6H8z', layers: [
+        ['dark', 'M4 22a4 4 0 0 1 4-4h48a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z'],
+        ['paper', 'M9 23h5v5H9z M17 23h5v5h-5z M25 23h5v5h-5z M33 23h5v5h-5z M41 23h5v5h-5z M49 23h6v5h-6z M9 31h5v5H9z M17 31h5v5h-5z M25 31h5v5h-5z M33 31h5v5h-5z M41 31h5v5h-5z M49 31h6v5h-6z M17 39h30v5H17z'],
+        ['accentLine', 'M32 18c0-6 4-9 10-9h6', 3]] },
+      printers: { label: 'Printers & Scanners', hue: '#78716C', accent: '#3B82F6', gloss: 'M8 20h48v6H8z', layers: [
+        ['paper', 'M17 5h30v16H17z'],
+        ['body', 'M5 23a4 4 0 0 1 4-4h46a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z'],
+        ['glow', 'M48 27h5', 3],
+        ['paper', 'M15 36h34v22H15z'],
+        ['line', 'M21 43h22 M21 49h16', 2.2]] },
+      power: { label: 'Power & Battery', hue: '#16A34A', accent: '#16A34A', gloss: 'M8 18h44v6H8z', layers: [
+        ['dark', 'M4 20a5 5 0 0 1 5-5h40a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z M55 26h5v12h-5z'],
+        ['paper', 'M8 19h42v26H8z'],
+        ['body', 'M10 21h28v22H10z'],
+        ['markLine', 'M27 24l-7 9h8l-6 8', 3.4]] },
+      hardware: { label: 'Hardware', hue: '#334155', accent: '#F59E0B', gloss: 'M18 18h28v6H18z', layers: [
+        ['line', 'M22 6v10 M32 6v10 M42 6v10 M22 48v10 M32 48v10 M42 48v10 M6 22h10 M6 32h10 M6 42h10 M48 22h10 M48 32h10 M48 42h10', 3.2],
+        ['body', 'M19 16h26a3 3 0 0 1 3 3v26a3 3 0 0 1-3 3H19a3 3 0 0 1-3-3V19a3 3 0 0 1 3-3z'],
+        ['accent', 'M25 25h14v14H25z']] },
+      drivers: { label: 'Drivers', hue: '#F97316', accent: '#475569', gloss: 'M10 20h28v6H10z', layers: [
+        ['line', 'M15 13v6 M25 13v6 M35 13v6 M15 49v6 M25 49v6 M35 49v6', 3],
+        ['body2', 'M8 22a3 3 0 0 1 3-3h28a3 3 0 0 1 3 3v24a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3z'],
+        ['accent', 'M52 9a10 10 0 0 0-12 12L24 37a4.5 4.5 0 1 0 6.4 6.4L46 27a10 10 0 0 0 12-12l-6 6-6-1-1-6z']] },
+      env: { label: 'Environment & Aliases', hue: '#7C3AED', accent: '#A855F7', gloss: 'M10 8h44v8H10z', layers: [
+        ['dark', 'M5 11a5 5 0 0 1 5-5h44a5 5 0 0 1 5 5v42a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5z'],
+        ['body', 'M5 11a5 5 0 0 1 5-5h44a5 5 0 0 1 5 5v5H5z'],
+        ['glow', 'M24 23c-4 0-5 3-5 7s-1 7-4 8c3 1 4 4 4 8s1 7 5 7 M40 23c4 0 5 3 5 7s1 7 4 8c-3 1-4 4-4 8s-1 7-5 7', 3.2],
+        ['glow', 'M29 38h6', 3.6]] },
+      updates: { label: 'Updates & Recovery', hue: '#10B981', accent: '#10B981', gloss: 'M14 10h36v8H14z', layers: [
+        ['body', 'M6 32a26 26 0 1 0 52 0a26 26 0 1 0-52 0z'],
+        ['markLine', 'M45 25a14 14 0 0 0-25-4 M19 39a14 14 0 0 0 25 4 M20 13v8h8 M44 51v-8h-8', 3.8]] },
+      backup: { label: 'Backup', hue: '#0284C7', accent: '#0284C7', gloss: 'M14 10h36v8H14z', layers: [
+        ['body2', 'M14 8h36l6 30H8z'],
+        ['dark', 'M8 38h48v16a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4z'],
+        ['glow', 'M45 48h6', 3.2],
+        ['accentLine', 'M32 13v18 M25 24l7 7 7-7', 3.8]] },
+      about: { label: 'About', hue: '#64748B', accent: '#64748B', gloss: 'M14 10h36v8H14z', layers: [
+        ['body', 'M6 32a26 26 0 1 0 52 0a26 26 0 1 0-52 0z'],
+        ['paper', 'M28.5 19a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0z'],
+        ['markLine', 'M32 29v17', 5.2]] },
+      security: { label: 'Security Center', hue: '#16A34A', accent: '#22C55E', gloss: 'M14 10h36v8H14z', layers: [
+        ['body', 'M32 4l24 9v17c0 14-10 24-24 30C18 54 8 44 8 30V13z'],
+        ['body2', 'M32 4v56C18 54 8 44 8 30V13z'],
+        ['markLine', 'M20 32l8 8 16-16', 4.6]] },
+      certificates: { label: 'Certificates', hue: '#4338CA', accent: '#F59E0B', gloss: 'M8 12h48v6H8z', layers: [
+        ['paper', 'M5 13a4 4 0 0 1 4-4h46a4 4 0 0 1 4 4v28a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z'],
+        ['line', 'M12 19h34 M12 26h22 M12 33h16', 2.4],
+        ['body', 'M40 47l-3 14 6-4 3 4 1-13z M54 47l3 14-6-4-3 4-1-13z'],
+        ['accent', 'M37 40a10 10 0 1 0 20 0a10 10 0 1 0-20 0z']] },
+      privacy: { label: 'Privacy', hue: '#D97706', accent: '#92400E', gloss: '', layers: [
+        ['paper', 'M3 32C11 18 21 12 32 12s21 6 29 20c-8 14-18 20-29 20S11 46 3 32z'],
+        ['body', 'M19 32a13 13 0 1 0 26 0a13 13 0 1 0-26 0z'],
+        ['dark', 'M26 32a6 6 0 1 0 12 0a6 6 0 1 0-12 0z']] },
+      ai: { label: 'AI Assistant', hue: '#9333EA', accent: '#F472B6', gloss: '', layers: [
+        ['body', 'M27 5l5.5 16.5L49 27l-16.5 5.5L27 49l-5.5-16.5L5 27l16.5-5.5z'],
+        ['accent', 'M48 36l3 8 8 3-8 3-3 8-3-8-8-3 8-3z']] },
+    };
+  }
+
+  renderVals() {
+    const themeName = this.props.theme ?? 'Frosted';
+    const id = this.props.iconId ?? 'files';
+    const size = this.props.size ?? 128;
+    const ic = this.icons()[id] ?? this.icons().files;
+    const H = ic.hue, A = ic.accent;
+    const W = '#FFFFFF', K = '#000000';
+    const key = (themeName + '-' + id + '-' + size).replace(/[^A-Za-z0-9]+/g, '-');
+    const ids = { tile: 'ti-' + key, bodyL: 'bl-' + key, bodyR: 'br-' + key, accR: 'ar-' + key, paper: 'pa-' + key, dark: 'dk-' + key, gloss: 'gl-' + key, checker: 'ch-' + key, diag: 'dg-' + key, shadow: 'sh-' + key };
+    const url = (x) => 'url(#' + x + ')';
+    const squircle = 'M4 18a14 14 0 0 1 14-14h28a14 14 0 0 1 14 14v28a14 14 0 0 1-14 14H18a14 14 0 0 1-14-14z';
+    const none = 'none';
+
+    // Gradient and pattern colours per theme
+    const g = {
+      tileA: this.mix(H, W, 0.82), tileB: this.mix(H, W, 0.6),
+      bodyA: this.mix(H, W, 0.35), bodyB: H, bodyC: this.mix(H, K, 0.3),
+      accA: this.mix(A, W, 0.45), accB: this.mix(A, K, 0.1),
+      paperB: '#E5E7EB', darkA: '#334155', darkB: '#0F172A',
+      glossTop: 0.8, ditherLight: W, ditherDark: this.mix(H, K, 0.45),
+      shadowY: 1.5, shadowBlur: 1.5, shadowOpacity: 0.18
+    };
+
+    // How each theme paints a role: [fill, stroke, strokeWidth]
+    let roles, tile, objTransform, objFilter = none, tileFilter = none, objGloss = '', strokeAll = null;
+    const inTile = 'translate(8.96 8.96) scale(0.72)';
+    switch (themeName) {
+      case 'Glass':
+        g.tileA = this.mix(H, W, 0.15); g.tileB = this.mix(H, K, 0.35); g.glossTop = 0.55; g.shadowOpacity = 0.35; g.shadowY = 2; g.shadowBlur = 2;
+        tile = { d: squircle, fill: url(ids.tile), stroke: 'rgba(255,255,255,0.45)', sw: 1.2, gloss: 'M6 18a12 12 0 0 1 12-12h28a12 12 0 0 1 12 12v8H6z' };
+        tileFilter = url(ids.shadow); objTransform = inTile;
+        roles = {
+          body: [W, none], body2: ['rgba(255,255,255,0.6)', none], paper: [W, none], dark: ['rgba(2,6,23,0.55)', none],
+          accent: [this.mix(A, W, 0.25), none], line: [none, this.mix(H, K, 0.3)], glow: [none, this.mix(A, W, 0.45)],
+          accentLine: [none, this.mix(A, K, 0.05)], markLine: [none, H]
+        };
+        break;
+      case 'Gel':
+        g.shadowOpacity = 0.35; g.shadowY = 2.5; g.shadowBlur = 1.8; g.glossTop = 0.85;
+        tile = { d: '', fill: none, stroke: none, sw: 0, gloss: '' };
+        objTransform = 'translate(2 1) scale(0.94)'; objFilter = url(ids.shadow); objGloss = ic.gloss;
+        roles = {
+          body: [url(ids.bodyR), this.mix(H, K, 0.4), 1.2], body2: [url(ids.bodyL), this.mix(H, K, 0.3), 1.2],
+          paper: [url(ids.paper), '#9CA3AF', 1.2], dark: [url(ids.dark), '#0F172A', 1],
+          accent: [url(ids.accR), this.mix(A, K, 0.4), 1.2], line: [none, this.mix(H, K, 0.45)], glow: [none, this.mix(A, W, 0.25)],
+          accentLine: [none, this.mix(A, K, 0.15)], markLine: [none, W]
+        };
+        g.bodyA = this.mix(H, W, 0.55); g.bodyB = this.mix(H, W, 0.1); g.bodyC = this.mix(H, K, 0.25);
+        break;
+      case 'Unix Classic': {
+        const muted = this.mix(H, '#8A8F9E', 0.45), light = this.mix(H, '#C3C7D2', 0.7);
+        tile = { d: 'M4 4h56v56H4z', fill: '#B4B8C5', stroke: '#2A2D38', sw: 1, gloss: '', bevelLight: 'M5.5 58.5V5.5h53', bevelDark: 'M5.5 58.5h53V5.5' };
+        objTransform = inTile; strokeAll = ['#2A2D38', 2.2];
+        roles = {
+          body: [muted], body2: [light], paper: ['#E6E8EE'], dark: ['#2A2D38'], accent: [this.mix(A, '#8A8F9E', 0.4)],
+          line: [none, '#2A2D38'], glow: [none, '#8FD6A8'], accentLine: [none, this.mix(A, '#2A2D38', 0.35)], markLine: [none, '#E6E8EE']
+        };
+        break;
+      }
+      case 'Gray Classic':
+        tile = { d: '', fill: none, stroke: none, sw: 0, gloss: '' };
+        objTransform = 'translate(2 2) scale(0.94)'; strokeAll = [K, 2];
+        g.ditherDark = this.mix(H, K, 0.2); g.ditherLight = this.mix(H, W, 0.55);
+        roles = {
+          body: [this.mix(H, W, 0.3)], body2: [url(ids.checker)], paper: [W], dark: ['#333333'], accent: [this.mix(A, W, 0.2)],
+          line: [none, K], glow: [none, W], accentLine: [none, K], markLine: [none, K]
+        };
+        break;
+      case 'Mono':
+        tile = { d: '', fill: none, stroke: none, sw: 0, gloss: '' };
+        objTransform = 'translate(2 2) scale(0.94)'; strokeAll = [K, 2.6];
+        g.ditherDark = K; g.ditherLight = W;
+        roles = {
+          body: [W], body2: [url(ids.checker)], paper: [W], dark: [K], accent: [url(ids.diag)],
+          line: [none, K], glow: [none, W], accentLine: [none, K], markLine: [none, K]
+        };
+        break;
+      default: // Frosted
+        tile = { d: squircle, fill: url(ids.tile), stroke: 'rgba(15,23,42,0.08)', sw: 1, gloss: '' };
+        tileFilter = url(ids.shadow); objTransform = inTile;
+        roles = {
+          body: [url(ids.bodyL), none], body2: [this.mix(H, W, 0.55), none], paper: [W, this.mix(H, W, 0.55), 1.2], dark: ['#1E293B', none],
+          accent: [A, none], line: [none, this.mix(H, K, 0.45)], glow: [none, this.mix(A, W, 0.35)],
+          accentLine: [none, A], markLine: [none, W]
+        };
+    }
+    tile.bevelLight = tile.bevelLight || '';
+    tile.bevelDark = tile.bevelDark || '';
+
+    const strokeRoles = ['line', 'glow', 'accentLine', 'markLine'];
+    const layer = (i) => {
+      const l = ic.layers[i];
+      if (!l) return { d: '', fill: none, stroke: none, sw: 0, op: 1 };
+      const [role, d, width] = l;
+      const r = roles[role] || [none, none];
+      if (strokeRoles.includes(role)) return { d, fill: none, stroke: r[1], sw: width || 2.4, op: 1 };
+      const stroke = strokeAll ? strokeAll[0] : (r[1] || none);
+      const sw = strokeAll ? strokeAll[1] : (r[2] || 0);
+      return { d, fill: r[0], stroke, sw, op: 1 };
+    };
+
+    return {
+      size, label: ic.label, ids, g, tile, objTransform, objFilter, tileFilter, objGloss,
+      l0: layer(0), l1: layer(1), l2: layer(2), l3: layer(3), l4: layer(4), l5: layer(5), l6: layer(6), l7: layer(7)
+    };
+  }
+}
+</script>
+</body>
+</html>
