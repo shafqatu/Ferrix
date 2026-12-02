@@ -1,6 +1,6 @@
 [Plymouth Theme]
 Name=Ferrix
-Description=Ferrix boot splash: the vault door, the name and a spinner on black.
+Description=Ferrix startup screen: the steel-and-gold vault door and a gold spinner on brushed steel.
 ModuleName=script
 
 [script]

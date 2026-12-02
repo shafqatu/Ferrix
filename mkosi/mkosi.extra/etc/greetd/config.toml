@@ -4,6 +4,13 @@
 [terminal]
 vt = 7
 
+# Don't run the person's ~/.profile before their session: anything they run
+# can write it (or put a "ferrix-session" or "wayfire" in ~/.local/bin, which
+# Debian's ~/.profile puts first in PATH) and so get into the compositor.
+# ferrix-session reads /etc/profile itself.
+[general]
+source_profile = false
+
 [default_session]
 command = "ferrix-greeter-session"
 user = "_greetd"

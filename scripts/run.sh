@@ -33,6 +33,17 @@ if [ -z "$IMG" ]; then
   echo "No image in out/$TARGET. Run: scripts/build.sh $ARCH${PROFILE:+ $PROFILE}" >&2
   exit 1
 fi
+# The VM runs on its own copy of the image, made again when the image is
+# newer: an APFS clone, so it's instant and takes no space until written,
+# grown to 16 GB as if it were a disk. On first boot Ferrix grows its system
+# partition to fill it, as on a USB stick. The image itself stays as built,
+# for scripts/usb.sh.
+DISKFILE="$ROOT/out/$TARGET/vm-disk.img"
+if [ ! -f "$DISKFILE" ] || [ "$IMG" -nt "$DISKFILE" ]; then
+  rm -f "$DISKFILE"
+  cp -c "$IMG" "$DISKFILE" 2>/dev/null || cp "$IMG" "$DISKFILE"
+  truncate -s 16G "$DISKFILE"
+fi
 VARS="$ROOT/out/$TARGET/efi-vars.fd"
 # The firmware keeps its settings (boot order and so on) in efi-vars.fd. A new
 # image is a new machine, so start it with fresh settings.
@@ -56,7 +67,7 @@ GUI_ARGS=(-smbios "type=11,value=io.systemd.stub.kernel-cmdline-extra=console=tt
 
 COMMON=(-smp 4 -m 4G
   -device qemu-xhci,id=xhci
-  -drive "if=none,id=disk0,format=raw,file=$IMG" "${DISK[@]}"
+  -drive "if=none,id=disk0,format=raw,file=$DISKFILE" "${DISK[@]}"
   -netdev user,id=net0
   -device virtio-net-pci,netdev=net0,romfile=
   -device usb-kbd,bus=xhci.0 -device usb-tablet,bus=xhci.0)

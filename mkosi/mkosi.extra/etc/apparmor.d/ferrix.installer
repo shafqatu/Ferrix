@@ -1,0 +1,49 @@
+# Ferrix: the Installer reads software packages from anyone, so a booby-trapped
+# package must not reach the rest of your account while it is being looked at.
+# It may read packages in your home folder and on removable drives, put
+# single-file apps in ~/Applications with their entries, keep its cache, and
+# hand a package to the administrator's helper (pkexec), but not read the
+# secret dotfiles, and it can't use the network.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile ferrix-installer /usr/bin/ferrix-installer {
+  include <abstractions/base>
+  include <abstractions/fonts>
+  include <abstractions/freedesktop.org>
+  include <abstractions/qt6>
+  include <abstractions/wayland>
+  include <abstractions/mesa>
+  include <abstractions/dri-enumerate>
+  include <abstractions/nameservice-strict>
+  include <abstractions/user-tmp>
+  include <abstractions/private-files-strict>
+
+  deny network inet,
+  deny network inet6,
+  network unix,
+  unix,
+  dbus,
+
+  /usr/bin/ferrix-installer mr,
+  /usr/share/** r,
+  /usr/lib/@{multiarch}/** mr,
+  /etc/** r,
+  /dev/dri/* rw,
+  @{sys}/devices/** r,
+  @{sys}/class/** r,
+  @{PROC}/@{pid}/** r,
+  /var/lib/dpkg/** r,
+
+  owner @{HOME}/ r,
+  owner @{HOME}/** rwkl,
+  owner /media/*/** rk,
+  owner @{run}/user/@{uid}/** rw,
+
+  # Installing for everyone: the administrator's helper, after the password
+  /usr/bin/pkexec Ux,
+  # Opening the installed app
+  /usr/bin/systemd-run Ux,
+
+  include if exists <local/ferrix.installer>
+}

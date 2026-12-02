@@ -8,13 +8,131 @@ systemctl enable systemd-networkd.service systemd-resolved.service systemd-times
 # Default fonts for the desktop (Inter for the UI, Sora for the brand).
 fc-cache -f >/dev/null 2>&1 || true
 
+# zsh is the shell for every new account (Ferrix's defaults come from
+# /etc/skel/.zshrc); root keeps bash.
+sed -i 's|^#\?DSHELL=.*|DSHELL=/bin/zsh|' /etc/adduser.conf
+if grep -q '^#\?SHELL=' /etc/default/useradd; then
+    sed -i 's|^#\?SHELL=.*|SHELL=/bin/zsh|' /etc/default/useradd
+else
+    echo 'SHELL=/bin/zsh' >> /etc/default/useradd
+fi
+
+# Ferrix Terminal answers to x-terminal-emulator, which other apps call.
+update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator /usr/bin/ferrix-terminal 60
+
+# iwd's D-Bus rules let the netdev group use Wi-Fi, but Debian 13 has no such
+# group until something makes it (BlueZ makes "bluetooth" itself)
+getent group netdev >/dev/null || groupadd --system netdev
+getent group bluetooth >/dev/null || groupadd --system bluetooth
+
 if [ "${FERRIX_DEV:-0}" = 1 ]; then
     # DEVELOPMENT BUILDS ONLY. A user to log in with on the login screen,
     # with a known password. The release profile sets FERRIX_DEV=0 and the
     # Welcome (M8) creates the real user instead.
     if ! id dev >/dev/null 2>&1; then
-        useradd --create-home --shell /bin/bash --comment "Ferrix Developer" \
-            --groups audio,video,input,render dev
+        useradd --create-home --shell /bin/zsh --comment "Ferrix Developer" \
+            --groups audio,video,input,render,netdev,bluetooth,systemd-journal dev
         echo 'dev:ferrix' | chpasswd
     fi
+    # Console shows the whole system's log to members of systemd-journal
+    # (the Welcome will add the first person too).
+    usermod -a -G systemd-journal dev
+    # The first person is this computer's administrator (polkit's rule for
+    # Debian: members of "sudo"), who can uninstall apps with their password.
+    # The Welcome does the same for the real first user.
+    usermod -a -G sudo dev
+    # Administrators add printers (CUPS lets the lpadmin group do that)
+    getent group lpadmin >/dev/null && usermod -a -G lpadmin dev
+    usermod -a -G netdev,bluetooth dev
 fi
+
+# Wi-Fi (iwd) and Bluetooth (BlueZ) answer the members of netdev and
+# bluetooth: every person with an account here, as on other desktops
+sed -i 's|^#\?ADD_EXTRA_GROUPS=.*|ADD_EXTRA_GROUPS=1|' /etc/adduser.conf
+sed -i 's|^#\?EXTRA_GROUPS=.*|EXTRA_GROUPS="audio video input render netdev bluetooth"|' /etc/adduser.conf
+
+# Everything the image comes with is part of Ferrix: the Software helper
+# refuses to remove these (or anything whose removal would take one along),
+# so the desktop and its libraries can't be uninstalled by dragging an app
+# to the Trash. Apps installed later are not on the list.
+dpkg-query -W -f '${db:Status-Status} ${Package}\n' | awk '$1 == "installed" { print $2 }' | sort > /usr/share/ferrix/base-packages
+
+# The programs that came with Ferrix: at the Standard level they go online
+# without a question (src/securityd reads this list). Everything installed now
+# is part of Ferrix; Ferrix's own programs come from the image build, not
+# dpkg, so they're added by folder. Programs installed later aren't listed.
+{
+    cat /var/lib/dpkg/info/*.list
+    printf '%s\n' /usr/bin/ferrix-* /usr/libexec/ferrix/*
+} | grep -E '^/(usr/)?(s?bin|lib|libexec|games)/' | grep -v -E '\.(so[.0-9]*|py|pm|pl|sh|txt|json|conf)$' | sort -u |
+    while IFS= read -r f; do
+        [ -f "$f" ] && [ -x "$f" ] && readlink -f "$f"
+    done | sort -u > /usr/share/ferrix/base-programs
+
+# USB control: no device remembered yet (the ones connected at start are
+# allowed by usbguard-daemon.conf's PresentDevicePolicy)
+install -d -m 0700 /etc/usbguard /var/log/usbguard
+[ -f /etc/usbguard/rules.conf ] || install -m 0600 /dev/null /etc/usbguard/rules.conf
+chmod 0600 /etc/usbguard/rules.conf /etc/usbguard/usbguard-daemon.conf
+# The app firewall's rules are root's alone
+chmod 0700 /etc/opensnitchd/rules
+chmod 0600 /etc/opensnitchd/rules/*.json
+
+# Remote login: off, and no host keys in the image, so every computer makes
+# its own the first time remote login is turned on (ssh-keygen -A)
+systemctl disable ssh.service ssh.socket 2>/dev/null || true
+rm -f /etc/ssh/ssh_host_*
+
+# The login keyring (src/keyring): the password typed on the login screen
+# unlocks it. "-" makes each line harmless if the module were missing; the
+# lines come after greetd's own auth and session stacks (pam_unix,
+# pam_systemd), which the module needs. A changed login password re-wraps the
+# keyring's keys (common-password, through pam-auth-update). The keyring
+# starts on demand from its socket, in every account.
+if ! grep -q pam_ferrix_keyring /etc/pam.d/greetd; then
+    printf '%s\n' '-auth     optional  pam_ferrix_keyring.so' '-session  optional  pam_ferrix_keyring.so' >> /etc/pam.d/greetd
+fi
+pam-auth-update --enable ferrix-keyring
+systemctl --global enable ferrix-keyring.socket
+
+# Papirus, trimmed to the sizes Ferrix draws: 16 and 24 px for small symbols,
+# 48 and 64 for apps, files and places (it's all SVG, so those scale to the
+# dock's sizes). The other sizes and the Dark and Light variants nothing
+# uses would cost about 115 MB on disk, mostly as tens of thousands of small
+# files.
+PAPIRUS=/usr/share/icons/Papirus
+for size in 8x8 18x18 22x22 32x32 42x42 84x84 96x96 128x128; do
+    rm -rf "$PAPIRUS/$size" "$PAPIRUS/$size@2x"
+done
+for size in 16x16 24x24 48x48 64x64; do rm -rf "$PAPIRUS/$size@2x"; done
+rm -rf /usr/share/icons/Papirus-Dark /usr/share/icons/Papirus-Light
+sed -i -E '/^(Scaled)?Directories=/{
+    s/(=|,)(8x8|18x18|22x22|32x32|42x42|84x84|96x96|128x128)(@2x)?\/[^,]*/\1/g
+    s/(=|,)(16x16|24x24|48x48|64x64)@2x\/[^,]*/\1/g
+    s/,+/,/g; s/=,/=/; s/,$//
+}' "$PAPIRUS/index.theme"
+gtk-update-icon-cache -f -q "$PAPIRUS"
+
+# Two of Wayfire's plugins are for testing it and must never load in a
+# session: stipc types keys, clicks and starts programs for any program that
+# asks over IPC, and demo-ipc is an example. Nor its ipc plugin, which
+# answers every program; the ferrix-capture plugin serves the socket to
+# Ferrix's own programs instead. Removed here; dpkg leaves them out of later
+# updates (/etc/dpkg/dpkg.cfg.d/ferrix-wayfire).
+rm -f /usr/lib/*-linux-gnu/wayfire/libstipc.so /usr/lib/*-linux-gnu/wayfire/libdemo-ipc.so \
+    /usr/lib/*-linux-gnu/wayfire/libipc.so
+
+# Ferrix's two programs that may read the screen run setgid ferrix-capture,
+# a group with no members and no files (like ssh-agent's _ssh). Started that
+# way, the kernel makes them non-dumpable from the first instruction, so no
+# app can attach to them, not even one that started them, and it records the
+# group on the sockets they connect, which is how the compositor knows them
+# (src/capture/capture.h). They drop the group once connected.
+getent group ferrix-capture >/dev/null || groupadd --system ferrix-capture
+for capture in /usr/bin/ferrix-screenshot /usr/libexec/xdg-desktop-portal-ferrix; do
+    chown root:ferrix-capture "$capture"
+    chmod 2755 "$capture"
+done
+
+# File types Ferrix's apps install themselves (Passwords' .ferrixpasswords)
+update-mime-database /usr/share/mime

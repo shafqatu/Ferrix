@@ -64,7 +64,18 @@ echo "About to ERASE /dev/$DISK and write Ferrix to it."
 echo "  Disk:   $(get MediaName) ($(get BusProtocol)), $(gb "$SIZE")"
 echo "  Now on it:"
 diskutil list "/dev/$DISK" | tail -n +2 | sed 's/^/    /'
-echo "  Image:  $IMG ($(gb "$IMG_SIZE"))"
+IMG_TIME="$(stat -f %m "$IMG")"
+echo "  Image:  $IMG ($(gb "$IMG_SIZE")), built $(date -r "$IMG_TIME" '+%-d %b at %H:%M')"
+# A USB image much older than the newest VM build of the same machine type
+# is missing recent work (on 1 Dec 2026 a stick got the 30 Nov image, which
+# had no desktop yet): say so before anything is erased.
+BASE="${TARGET%-hardware}"
+VM_IMG="$(ls -t "$ROOT/out/$BASE"/*.raw 2>/dev/null | head -1 || true)"
+if [ "$BASE" != "$TARGET" ] && [ -n "$VM_IMG" ] && [ $(( $(stat -f %m "$VM_IMG") - IMG_TIME )) -gt 3600 ]; then
+  echo
+  echo "  WARNING: this USB image is older than the latest $BASE build ($(date -r "$(stat -f %m "$VM_IMG")" '+%-d %b at %H:%M'))."
+  echo "  It is probably missing recent work. Build a fresh one first:  scripts/build.sh $BASE hardware"
+fi
 echo
 read -r -p "Type $DISK to erase it, or anything else to stop: " ANSWER
 [ "$ANSWER" = "$DISK" ] || { echo "Stopped. Nothing was written."; exit 1; }
@@ -83,6 +94,12 @@ Done. To boot Ferrix on a PC:
   2. Plug in the stick and open the boot menu while the PC starts:
      usually F12 (Dell, Lenovo, Gigabyte), F11 (MSI), F8 (ASUS), F9 or Esc (HP).
   3. Choose the USB stick (the UEFI entry).
-Ferrix starts as root with no password: development builds only.
-For Wi-Fi: iwctl station wlan0 scan, then iwctl station wlan0 connect "NAME".
+  4. Ferrix's menu shows for 4 seconds. If the login screen doesn't appear
+     (some NVIDIA cards), restart and choose "Ferrix (safe graphics)".
+Ferrix starts at its login screen. Development builds have the account
+"dev" with the password "ferrix" (known to everyone: test builds only).
+A wired network works by itself. For Wi-Fi, open Terminal and run
+  sudo iwctl station wlan0 scan
+  sudo iwctl station wlan0 connect "NAME"
+(iwctl device list shows the Wi-Fi's name if it isn't wlan0).
 EOF

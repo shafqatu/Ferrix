@@ -10,5 +10,57 @@ cmake -G Ninja -S "$SRCDIR/ferrix" -B "$BUILD" \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -DFERRIX_VERSION="${IMAGE_VERSION:-0.0.1}" \
     -DFERRIX_BRANDING_DIR="$SRCDIR/branding"
-cmake --build "$BUILD" --parallel
-DESTDIR="$DESTDIR" cmake --install "$BUILD"
+# One compile per 2 GB of free memory: QML compiled to C++ is large, and an
+# image for the other architecture compiles under emulation, which needs more
+JOBS=$(awk '/MemAvailable/ { j = int($2 / 2000000); print (j < 1 ? 1 : j) }' /proc/meminfo)
+[ "$JOBS" -gt "$(nproc)" ] && JOBS=$(nproc)
+cmake --build "$BUILD" --parallel "$JOBS"
+# Installed without their debugging information (a 48 MB shell is 10 MB
+# without it); the build directory keeps the full programs for debugging
+DESTDIR="$DESTDIR" cmake --install "$BUILD" --strip
+
+# Ferrix's wallpapers (branding/wallpapers), kept as WebP at 3840×2400: the
+# 3D renders (renders/, made by render/), lossless where they are dithered
+# (the classic themes' PNGs, whose dots lossy compression would smear), and
+# the photographs. index.json says which belong to which theme.
+WALLS="$DESTDIR/usr/share/ferrix/wallpapers"
+mkdir -p "$WALLS"
+for pic in "$SRCDIR/branding/wallpapers/renders/"*.jpg; do
+    [ -e "$pic" ] || continue
+    cwebp -quiet -q 88 -m 6 "$pic" -o "$WALLS/$(basename "$pic" .jpg).webp"
+done
+for pic in "$SRCDIR/branding/wallpapers/renders/"*.png; do
+    [ -e "$pic" ] || continue
+    cwebp -quiet -lossless -z 9 "$pic" -o "$WALLS/$(basename "$pic" .png).webp"
+done
+install -m 0644 "$SRCDIR/branding/wallpapers/index.json" "$WALLS/index.json"
+# The photographs (branding/wallpapers/photos/photos.txt): cropped to 16:10
+grep -v '^#' "$SRCDIR/branding/wallpapers/photos/photos.txt" | while read -r file id theme top rest; do
+    [ -n "$file" ] || continue
+    cwebp -quiet -q 88 -m 6 -crop 0 "$top" 3840 2400 "$SRCDIR/branding/wallpapers/photos/$file" -o "$WALLS/$id.webp"
+done
+install -m 0644 "$SRCDIR/branding/wallpapers/CREDITS.md" "$WALLS/CREDITS.md"
+
+# Ferrix's illustrated icons, one set per theme (branding/icons, generated
+# from the design canvas's icon component), rendered here to PNG: Qt's SVG
+# support lacks the filters and patterns the drawings use.
+for dir in "$SRCDIR/branding/icons/"*/; do
+    theme="$(basename "$dir")"
+    mkdir -p "$DESTDIR/usr/share/ferrix/icons/$theme"
+    for svg in "$dir"*.svg; do
+        rsvg-convert -w 128 -h 128 "$svg" -o "$DESTDIR/usr/share/ferrix/icons/$theme/$(basename "$svg" .svg).png"
+    done
+done
+
+# Network Monitor's countries: tor-geoipdb's address ranges (country only),
+# read on this computer and never looked up online. Only the data files are
+# copied, so the image doesn't carry Tor. They are updated with Ferrix.
+if [ -f /usr/share/tor/geoip ]; then
+    install -D -m 0644 /usr/share/tor/geoip "$DESTDIR/usr/share/ferrix/geoip/geoip"
+    install -D -m 0644 /usr/share/tor/geoip6 "$DESTDIR/usr/share/ferrix/geoip/geoip6"
+fi
+# Where each country is and what it's called: tzdata's tables, kept here for
+# Network Monitor (the image has tzdata too since 2 December 2026)
+for tab in zone.tab zone1970.tab iso3166.tab; do
+    [ -f "/usr/share/zoneinfo/$tab" ] && install -D -m 0644 "/usr/share/zoneinfo/$tab" "$DESTDIR/usr/share/ferrix/geoip/$tab"
+done

@@ -3,7 +3,6 @@
 inode/directory=org.ferrix.Files.desktop
 # Text opens in Ferrix Notes.
 text/plain=org.ferrix.Notes.desktop
-text/markdown=org.ferrix.Notes.desktop
 text/x-log=org.ferrix.Notes.desktop
 text/csv=org.ferrix.Notes.desktop
 text/x-readme=org.ferrix.Notes.desktop
@@ -22,3 +21,28 @@ text/xml=org.ferrix.Notes.desktop
 application/x-yaml=org.ferrix.Notes.desktop
 application/toml=org.ferrix.Notes.desktop
 text/x-ini-file=org.ferrix.Notes.desktop
+# Web pages and links open in Firefox.
+text/html=firefox-esr.desktop
+application/xhtml+xml=firefox-esr.desktop
+x-scheme-handler/http=firefox-esr.desktop
+x-scheme-handler/https=firefox-esr.desktop
+# PDFs and Markdown open in PDFMason (Markdown with its pictures; "Open in
+# Notes to edit" is one click away there).
+application/pdf=org.ferrix.PDFMason.desktop
+text/markdown=org.ferrix.PDFMason.desktop
+text/x-markdown=org.ferrix.PDFMason.desktop
+# Exported passwords (.ferrixpasswords) open in Passwords' Import sheet.
+application/x-ferrix-passwords=org.ferrix.Passwords.desktop
+# Email links open in Ferrix Mail.
+x-scheme-handler/mailto=org.ferrix.Mail.desktop
+# Software packages open in Ferrix's installer, which shows the app inside and
+# installs nothing until asked (single-file apps are never run from here).
+application/vnd.debian.binary-package=org.ferrix.Installer.desktop
+application/x-deb=org.ferrix.Installer.desktop
+application/vnd.appimage=org.ferrix.Installer.desktop
+application/x-rpm=org.ferrix.Installer.desktop
+application/x-redhat-package-manager=org.ferrix.Installer.desktop
+application/vnd.flatpak=org.ferrix.Installer.desktop
+application/vnd.flatpak.ref=org.ferrix.Installer.desktop
+# Whiteboard boards (.fxboard) open in Whiteboard.
+application/x-ferrix-board=org.ferrix.Whiteboard.desktop

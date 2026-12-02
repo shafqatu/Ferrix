@@ -13,6 +13,11 @@ limactl shell "$VM" -- bash -euo pipefail -c "
   cd '$ROOT/branding'
   rsvg-convert -o '$THEME/splash.png' splash.svg
   rsvg-convert -o '$THEME/spinner.png' spinner.svg
+  rsvg-convert -o '$THEME/background.png' startup-bg.svg
+  rsvg-convert -o '$THEME/entry.png' entry.svg
+  rsvg-convert -o '$THEME/bullet.png' bullet.svg
+  rsvg-convert -o '$THEME/prompt.png' pin-prompt.svg
+  rsvg-convert -o '$SHARE/login.png' login-bg.svg
   rsvg-convert -o '$SHARE/lock.png' lock.svg
 "
 ls -l "$THEME"/*.png "$SHARE"/*.png

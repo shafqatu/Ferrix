@@ -1,40 +1,107 @@
-# Ferrix boot splash (Plymouth script theme).
-# Matches the boot screen in the design mockup: a black background, the
-# blue-steel vault door and "Ferrix" (splash.png), and a small spinner.
+# Ferrix startup screen (Plymouth script theme), in steel and gold:
+# brushed dark steel with a gold glow (background.png), the steel-and-gold
+# vault door with "FERRIX" in silver (splash.png), and a gold spinner. When
+# the disk is encrypted, the PIN is asked for on the same screen.
 # Images come from branding/*.svg via scripts/branding.sh.
-# Still to come: status text ("System verified") with verified boot (M6), and
-# the disk-unlock prompt with disk encryption (M5).
 
-Window.SetBackgroundTopColor(0, 0, 0);
-Window.SetBackgroundBottomColor(0, 0, 0);
+Window.SetBackgroundTopColor(0.09, 0.10, 0.12);
+Window.SetBackgroundBottomColor(0.04, 0.05, 0.06);
+
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+screen_x = Window.GetX();
+screen_y = Window.GetY();
+
+# The steel background, stretched over the whole screen
+bg.image = Image("background.png");
+bg.sprite = Sprite(bg.image.Scale(screen_w, screen_h));
+bg.sprite.SetPosition(screen_x, screen_y, -10);
 
 mark.image = Image("splash.png");
 spinner.image = Image("spinner.png");
 
-# The mockup centres one column: the logo and name, a 40 px gap, then a
-# 170 px status area that starts with the spinner.
-column = mark.image.GetHeight() + 40 + 170;
-centre_x = Window.GetX() + Window.GetWidth() / 2;
-top = Window.GetY() + Window.GetHeight() / 2 - column / 2;
+# One centred column: the mark and name, a 40 px gap, then the status area.
+column = mark.image.GetHeight() + 40 + 120;
+centre_x = screen_x + screen_w / 2;
+top = screen_y + screen_h / 2 - column / 2;
+status_y = top + mark.image.GetHeight() + 40;
 
 mark.sprite = Sprite(mark.image);
 mark.sprite.SetPosition(centre_x - mark.image.GetWidth() / 2, top, 1);
 mark.sprite.SetOpacity(0);
 
 spinner.sprite = Sprite(spinner.image);
-spinner.sprite.SetPosition(centre_x - spinner.image.GetWidth() / 2, top + mark.image.GetHeight() + 40, 1);
+spinner.sprite.SetPosition(centre_x - spinner.image.GetWidth() / 2, status_y, 1);
 spinner.sprite.SetOpacity(0);
 
+asking = 0;
 frame = 0;
 fun refresh_callback () {
   # Plymouth calls this about 50 times a second.
   global.frame = global.frame + 1;
-  # Fade in over the first 0.45 s, like the mockup.
+  # Fade in over the first 0.45 s.
   opacity = global.frame / 22;
   if (opacity > 1) opacity = 1;
   mark.sprite.SetOpacity(opacity);
-  spinner.sprite.SetOpacity(opacity);
+  if (global.asking) spinner.sprite.SetOpacity(0);
+  else spinner.sprite.SetOpacity(opacity);
   # The spinner turns once every 0.9 s.
   spinner.sprite.SetImage(spinner.image.Rotate(global.frame * 2 * Math.Pi / 45));
 }
 Plymouth.SetRefreshFunction(refresh_callback);
+
+# ---- the disk PIN (encrypted disks) ------------------------------------------
+entry.image = Image("entry.png");
+bullet.image = Image("bullet.png");
+entry.sprite = Sprite(entry.image);
+entry.sprite.SetPosition(centre_x - entry.image.GetWidth() / 2, status_y + 28, 2);
+entry.sprite.SetOpacity(0);
+prompt.sprite = Sprite();
+prompt.sprite.SetPosition(centre_x, status_y, 2);
+# Sixteen dots, made once; one shows per character typed
+for (i = 0; i < 16; i++) {
+  bullets[i] = Sprite(bullet.image);
+  bullets[i].SetOpacity(0);
+}
+
+# The question is a picture (prompt.png): the initrd has no text renderer.
+prompt.image = Image("prompt.png");
+prompt.sprite.SetImage(prompt.image);
+prompt.sprite.SetOpacity(0);
+
+fun display_password_callback (prompt_text, count) {
+  global.asking = 1;
+  prompt.sprite.SetPosition(centre_x - prompt.image.GetWidth() / 2, status_y, 2);
+  prompt.sprite.SetOpacity(1);
+  entry.sprite.SetOpacity(1);
+  # One gold dot per character typed, centred in the field
+  shown = count;
+  if (shown > 16) shown = 16;
+  gap = bullet.image.GetWidth() + 6;
+  first = centre_x - (shown * gap) / 2;
+  for (i = 0; i < 16; i++) {
+    bullets[i].SetPosition(first + i * gap, status_y + 28 + entry.image.GetHeight() / 2 - bullet.image.GetHeight() / 2, 3);
+    if (i < shown) bullets[i].SetOpacity(1);
+    else bullets[i].SetOpacity(0);
+  }
+}
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+
+fun display_normal_callback () {
+  global.asking = 0;
+  prompt.sprite.SetOpacity(0);
+  entry.sprite.SetOpacity(0);
+  for (i = 0; i < 16; i++) bullets[i].SetOpacity(0);
+}
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+
+# ---- messages (for example while an update installs) ---------------------------
+# Image.Text needs Plymouth's label plugin, which the initrd leaves out to stay
+# small, so messages only show where the plugin is installed.
+message.sprite = Sprite();
+fun message_callback (text) {
+  global.message.image = Image.Text(text, 0.68, 0.71, 0.75, 1, "Sans 11");
+  message.sprite.SetImage(message.image);
+  message.sprite.SetPosition(centre_x - message.image.GetWidth() / 2, status_y + 90, 2);
+}
+Plymouth.SetMessageFunction(message_callback);

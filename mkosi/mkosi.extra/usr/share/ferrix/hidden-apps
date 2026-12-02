@@ -3,3 +3,8 @@
 # Add your own in ~/.config/ferrix/hidden-apps.
 foot-server
 footclient
+# foot stays installed as a fallback; Ferrix Terminal is the terminal.
+foot
+org.codeberg.dnkl.foot
+org.codeberg.dnkl.foot-server
+org.codeberg.dnkl.footclient

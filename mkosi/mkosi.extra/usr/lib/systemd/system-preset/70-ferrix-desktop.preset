@@ -1,3 +1,32 @@
 enable greetd.service
 enable pipewire.socket
 enable wireplumber.service
+# Security baseline: firewall, app firewall, USB control, app isolation, and
+# Ferrix's security service that ties them to the desktop
+enable nftables.service
+enable opensnitch.service
+enable usbguard.service
+enable usbguard-dbus.service
+enable apparmor.service
+enable ferrix-securityd.service
+# Remote login stays off until Control Panel > Sharing turns it on (the
+# security service starts and stops it; it is never enabled at boot)
+disable ssh.service
+disable ssh.socket
+# Power mode and battery charge limit, applied again at every start
+# (Control Panel > Power & Battery)
+enable ferrix-power.service
+# Wi-Fi and Bluetooth (Control Panel > Network, Bluetooth)
+enable iwd.service
+enable bluetooth.service
+# Printing: cupsd starts when something prints or asks, and stops when idle;
+# Avahi starts when something looks for printers (D-Bus), never at boot;
+# scanners on this computer are never shared (saned)
+disable cups.service
+enable cups.socket
+disable cups-browsed.service
+disable avahi-daemon.service
+disable avahi-daemon.socket
+disable saned.socket
+# Start in recovery mode once, when Control Panel › Updates & Recovery asked
+enable ferrix-recovery.service

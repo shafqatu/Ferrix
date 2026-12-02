@@ -1,0 +1,27 @@
+{
+    "Server":
+    {
+        "Address": "unix:///run/ferrix-security/opensnitch.sock",
+        "LogFile": "/var/log/opensnitchd.log"
+    },
+    "DefaultAction": "deny",
+    "DefaultDuration": "once",
+    "InterceptUnknown": false,
+    "ProcMonitorMethod": "ebpf",
+    "LogLevel": 2,
+    "LogUTC": true,
+    "LogMicro": false,
+    "Firewall": "nftables",
+    "Rules": {
+        "Path": "/etc/opensnitchd/rules/"
+    },
+    "Stats": {
+        "MaxEvents": 250,
+        "MaxStats": 25,
+        "Workers": 6
+    },
+    "Internal": {
+        "GCPercent": 100,
+        "FlushConnsOnStart": true
+    }
+}
