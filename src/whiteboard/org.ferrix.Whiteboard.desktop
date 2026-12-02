@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Whiteboard
+GenericName=Whiteboard
+Comment=Sketch, plan and present on an endless board
+Keywords=whiteboard;draw;sketch;diagram;flowchart;mind map;present;slides;
+Exec=ferrix-whiteboard %F
+Icon=applications-graphics
+Terminal=false
+StartupNotify=true
+Categories=Graphics;Office;
+MimeType=application/x-ferrix-board;
+Actions=new-board;
+
+[Desktop Action new-board]
+Name=New Board
+Exec=ferrix-whiteboard --new

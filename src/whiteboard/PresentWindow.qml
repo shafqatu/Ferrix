@@ -1,0 +1,140 @@
+import QtQuick
+import QtQuick.Window
+import Ferrix.Ui
+import Ferrix.App
+import Ferrix.Whiteboard
+import "WbIcons.js" as Icons
+
+// Presenting (board WhiteboardMore › Present): one frame at a time, full
+// screen. Arrow keys or the bar move between frames; the laser pointer leaves
+// a short trail that fades; Pen draws over the slide without changing the
+// board; Esc ends.
+Window {
+    id: win
+    property Board board
+    property int startSlide: 0
+    signal ended()
+    visibility: Window.FullScreen
+    flags: Qt.Window | Qt.FramelessWindowHint
+    color: view.darkPaper ? "#171D29" : "#FFFFFF"
+    title: qsTr("Presenting — %1").arg(board ? board.name : "")
+
+    function end() { win.close() }
+    onClosing: win.ended()
+    Component.onCompleted: { view.slide = startSlide; view.forceActiveFocus() }
+
+    PresentView {
+        id: view
+        anchors.fill: parent
+        focus: true
+        board: win.board
+        darkPaper: Tokens.dark
+        normalFont: Theme.t.font
+        handFont: WhiteboardApp.handFont
+        laserColour: Tokens.mono ? (Tokens.dark ? "#FFFFFF" : "#000000") : "#EF4444"
+        barArea: Qt.rect(bar.x - 20, bar.y - 20, bar.width + 40, bar.height + 40)
+        Keys.onPressed: (e) => {
+            switch (e.key) {
+            case Qt.Key_Escape: win.end(); break
+            case Qt.Key_Right: case Qt.Key_Down: case Qt.Key_PageDown: case Qt.Key_Space: view.next(); break
+            case Qt.Key_Left: case Qt.Key_Up: case Qt.Key_PageUp: case Qt.Key_Backspace: view.previous(); break
+            case Qt.Key_Home: view.slide = 0; break
+            case Qt.Key_End: view.slide = view.slideCount - 1; break
+            case Qt.Key_L: view.mode = "laser"; break
+            case Qt.Key_P: view.mode = "pen"; break
+            case Qt.Key_C: view.clearInk(); break
+            default: return
+            }
+            e.accepted = true
+        }
+    }
+
+    Text {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: bar.top; anchors.bottomMargin: 10
+        text: qsTr("Esc ends · arrow keys move between frames")
+        color: Tokens.mono ? (Tokens.dark ? "#FFFFFF" : "#000000") : "#64748B"
+        font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
+        opacity: hintTimer.running ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.durSlow } }
+        Timer { id: hintTimer; interval: 4000; running: true }
+    }
+
+    // The bar: previous, where we are, next, Laser, Pen, End
+    Rectangle {
+        id: bar
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 40
+        width: barRow.implicitWidth + 16; height: 44
+        radius: Tokens.square ? 0 : 14
+        color: Tokens.mono ? (Tokens.dark ? "#FFFFFF" : "#000000") : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.86)
+        opacity: barMouse.containsMouse || view.mode === "pen" || hintTimer.running ? 1 : 0.35
+        Behavior on opacity { NumberAnimation { duration: Theme.dur } }
+        readonly property color ink: Tokens.mono && Tokens.dark ? "#000000" : "#FFFFFF"
+        MouseArea { id: barMouse; anchors.fill: parent; anchors.margins: -20; hoverEnabled: true; acceptedButtons: Qt.NoButton }
+        Row {
+            id: barRow
+            anchors.centerIn: parent
+            spacing: 4
+            component BarButton: Item {
+                id: bb
+                property string icon: ""
+                property string label: ""
+                property bool checked: false
+                property bool dot: false
+                signal clicked()
+                width: icon ? 34 : content.implicitWidth + 20
+                height: 32
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Tokens.square ? 0 : 8
+                    color: bb.checked ? Qt.rgba(1, 1, 1, 0.2) : (bbMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : "transparent")
+                    border.width: bb.checked && Tokens.mono ? 1 : 0
+                    border.color: bar.ink
+                }
+                Row {
+                    id: content
+                    anchors.centerIn: parent
+                    spacing: 6
+                    Rectangle {
+                        visible: bb.dot
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 8; height: 8; radius: Tokens.square ? 0 : 4
+                        color: Tokens.mono ? bar.ink : "#EF4444"
+                    }
+                    PathIcon {
+                        visible: bb.icon !== ""
+                        anchors.verticalCenter: parent.verticalCenter
+                        size: 16; lineWidth: 2.4
+                        path: bb.icon
+                        color: bar.ink
+                    }
+                    Text {
+                        visible: bb.label !== ""
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: bb.label
+                        color: bar.ink; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5)
+                    }
+                }
+                MouseArea { id: bbMouse; anchors.fill: parent; hoverEnabled: true; onClicked: { bb.clicked(); view.forceActiveFocus() } }
+                Accessible.role: Accessible.Button
+                Accessible.name: label
+            }
+            BarButton { icon: Icons.icons.left; label: ""; onClicked: view.previous(); Accessible.name: qsTr("Previous frame") }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(90, implicitWidth + 16)
+                horizontalAlignment: Text.AlignHCenter
+                text: view.slideName ? qsTr("%1 / %2 · %3").arg(view.slide + 1).arg(view.slideCount).arg(view.slideName)
+                                     : qsTr("%1 / %2").arg(view.slide + 1).arg(view.slideCount)
+                color: bar.ink; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.features: { "tnum": 1 }
+            }
+            BarButton { icon: Icons.icons.right; onClicked: view.next(); Accessible.name: qsTr("Next frame") }
+            Rectangle { width: 1; height: 22; anchors.verticalCenter: parent.verticalCenter; color: bar.ink; opacity: 0.3 }
+            BarButton { label: qsTr("Laser"); dot: true; checked: view.mode === "laser"; onClicked: view.mode = "laser" }
+            BarButton { label: qsTr("Pen"); checked: view.mode === "pen"; onClicked: view.mode = "pen" }
+            Rectangle { width: 1; height: 22; anchors.verticalCenter: parent.verticalCenter; color: bar.ink; opacity: 0.3 }
+            BarButton { label: qsTr("End"); onClicked: win.end() }
+        }
+    }
+}
