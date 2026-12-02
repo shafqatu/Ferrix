@@ -85,7 +85,8 @@ Window {
         }
         Repainter { id: repaint }
         Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
-        Item {
+        // A focus scope, so the panel's own item (focus: true) gets the keys
+        FocusScope {
             id: body
             y: 1; width: win.contentW - 2; height: win.contentH - 2
             anchors.right: all.atRight ? parent.right : undefined

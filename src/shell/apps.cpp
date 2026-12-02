@@ -12,7 +12,8 @@
 QVariantMap AppEntry::toMap() const
 {
     return {{"id", id}, {"name", name}, {"comment", comment}, {"icon", icon},
-            {"categories", categories}, {"terminal", terminal}};
+            {"categories", categories}, {"terminal", terminal}, {"path", path},
+            {"exec", exec.value(0)}, {"wmClass", wmClass}};
 }
 
 Apps::Apps(QObject *parent) : QObject(parent) { reload(); }
@@ -155,8 +156,10 @@ bool Apps::launch(const AppEntry &app, const QStringList &extraArgs) const
 {
     QStringList argv = app.exec + extraArgs;
     if (app.terminal) {
-        const QString term = QStandardPaths::findExecutable("foot");
-        if (!term.isEmpty()) argv = QStringList{term, "--"} + argv;
+        // Terminal apps run in Ferrix Terminal (foot if it's missing)
+        QString term = QStandardPaths::findExecutable("ferrix-terminal");
+        if (term.isEmpty()) term = QStandardPaths::findExecutable("foot");
+        if (!term.isEmpty()) argv = QStringList{term, term.endsWith("foot") ? "--" : "-e"} + argv;
     }
     return launchCommand(argv, app.id);
 }

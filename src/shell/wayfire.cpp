@@ -17,7 +17,10 @@ WayfireIpc::WayfireIpc(QObject *parent) : QObject(parent)
         if (m_socket.state() != QLocalSocket::ConnectedState && ++m_retries < 30)
             QTimer::singleShot(500, this, &WayfireIpc::connectToCompositor);
     });
-    connectToCompositor();
+    // Not from here: a local socket can connect at once, and "connected" would
+    // then be sent before anyone listens (the shell's theme, event watching,
+    // night light, displays and session settings were never applied at login)
+    QTimer::singleShot(0, this, &WayfireIpc::connectToCompositor);
 }
 
 void WayfireIpc::connectToCompositor()

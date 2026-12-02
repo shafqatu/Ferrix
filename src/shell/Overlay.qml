@@ -1,0 +1,712 @@
+import QtQuick
+import QtQuick.Window
+import Ferrix.Ui
+import Ferrix.Shell
+
+// Above everything: the dialogs the desktop itself shows, and menus that
+// don't fit in a small surface (the dock's).
+//   - Uninstall: "Uninstall Tunes?" with the administrator's password in the
+//     same card (Uninstall), then a note when it's done or can't be done.
+//   - Admin: any other program asking polkit for an administrator (pkexec…).
+//   - The right-click menu of an app in the dock or the launcher.
+//
+// Like the panels (see Popup.qml) the surface stays mapped at full size; while
+// nothing shows it is transparent, takes no keyboard and one pixel of input.
+Window {
+    id: win
+    color: "transparent"
+    flags: Qt.FramelessWindowHint
+    visible: false
+    width: Screen.width; height: Screen.height
+    readonly property var t: Theme.t
+
+    readonly property string uState: Uninstall.state
+    readonly property var info: Uninstall.info
+    readonly property bool uninstallOpen: uState === "loading" || uState === "ask" || uState === "busy"
+    readonly property bool adminOpen: !uninstallOpen && Admin.request.message !== undefined
+    readonly property bool noteOpen: uState === "done" || uState === "builtin"
+    // The power menu's question: log out, restart or shut down (with a countdown)
+    // (Only while it asks: once confirmed, apps are asked to close and may ask
+    // about unsaved work, which they must be free to do)
+    readonly property bool powerOpen: !uninstallOpen && !adminOpen && Shell.powerStage === "asking"
+    // A Wi-Fi network's password (the shell is iwd's agent), and Bluetooth
+    // pairing codes (BlueZ's agent), whichever app started the joining
+    readonly property bool wifiOpen: !uninstallOpen && !adminOpen && WifiAgent.request.kind !== undefined
+    readonly property bool btOpen: !uninstallOpen && !adminOpen && !wifiOpen && BtAgent.request.kind !== undefined
+    readonly property bool modal: uninstallOpen || adminOpen || powerOpen || wifiOpen || btOpen
+    readonly property bool menuOpen: menu.visible
+    // A password or a pairing code on screen: this surface is drawn black in
+    // every screenshot, recording and screen share until just after it goes
+    // (the capture plugin; nothing happens without it)
+    readonly property bool secret: uninstallOpen || adminOpen || wifiOpen || btOpen
+    onSecretChanged: Capture.protectOverlay(secret)
+
+    Component.onCompleted: {
+        Layer.setup(win, Layer.Overlay, Layer.AnchorTop | Layer.AnchorBottom | Layer.AnchorLeft | Layer.AnchorRight,
+                    -1, Layer.KeyboardNone, "ferrix-overlay")
+        updateInput()
+        visible = true
+    }
+    function updateInput() {
+        if (modal || menuOpen) Layer.setInputRect(win, 0, 0, width, height)
+        else if (noteOpen) Layer.setInputRect(win, note.x, note.y, note.width, note.height)
+        else Layer.setInputRect(win, 0, 0, 1, 1)
+        Layer.setKeyboard(win, modal ? Layer.KeyboardExclusive : Layer.KeyboardNone)
+    }
+    onModalChanged: {
+        updateInput()
+        if (modal) { password.text = ""; adminPassword.text = ""; repaint.kick() }
+    }
+    onMenuOpenChanged: updateInput()
+    onNoteOpenChanged: { updateInput(); if (noteOpen) { noteTimer.restart(); repaint.kick() } }
+    onUStateChanged: {
+        if (uState === "ask") Qt.callLater(() => password.input.forceActiveFocus())
+        if (uState === "ask" && Uninstall.error !== "") password.text = ""
+    }
+    onAdminOpenChanged: if (adminOpen) Qt.callLater(() => adminPassword.input.forceActiveFocus())
+    onPowerOpenChanged: if (powerOpen) Qt.callLater(() => pCard.forceActiveFocus())
+    onWifiOpenChanged: if (wifiOpen) { wifiPassword.text = ""; wifiUser.text = ""; wifiShow.checked = false; wifiAuto.checked = true
+                                       Qt.callLater(() => (wifiUser.visible ? wifiUser : wifiPassword).input.forceActiveFocus()) }
+    onBtOpenChanged: if (btOpen) { btCode.text = ""; Qt.callLater(() => btCode.visible ? btCode.input.forceActiveFocus() : btCard.forceActiveFocus()) }
+    Connections { target: Admin; function onErrorChanged() { if (Admin.error !== "") adminPassword.text = "" } }
+
+    Repainter { id: repaint }
+    Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
+
+    // ---- the app menu (dock, launcher) ------------------------------------------------
+    property string menuApp: ""
+    property string menuFrom: ""
+    function openAppMenu(appId, x, y, from) {
+        menuApp = appId
+        menuFrom = from
+        const pinned = Shell.pinned.indexOf(appId) >= 0
+        const running = Shell.windows.some(w => w.app === appId)
+        const list = [{ id: "open", label: running ? qsTr("New window") : qsTr("Open") },
+                      { id: "pin", label: pinned ? qsTr("Remove from dock") : qsTr("Keep in dock") }]
+        if (!appId.startsWith("org.ferrix.")) list.push({ separator: true }, { id: "uninstall", label: qsTr("Uninstall…") })
+        menu.openAt(x, y, list)
+    }
+    ContextMenu {
+        id: menu
+        anchors.fill: parent
+        onChosen: (id) => {
+            if (id === "open") Shell.launch(win.menuApp)
+            else if (id === "pin") Shell.togglePinned(win.menuApp)
+            else if (id === "uninstall") Uninstall.ask(win.menuApp, win.menuFrom)
+        }
+    }
+
+    // ---- the modal dialogs ---------------------------------------------------------------
+    Item {
+        anchors.fill: parent
+        opacity: win.modal ? 1 : 0
+        visible: opacity > 0
+        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.3) }
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }   // modal
+
+        // Join a Wi-Fi network: its password (and user name for work networks)
+        Glass {
+            id: wCard
+            kind: "menu"
+            visible: win.wifiOpen
+            anchors.centerIn: parent
+            width: 480
+            height: wCol.implicitHeight + 48
+            Keys.onEscapePressed: WifiAgent.cancel()
+            Accessible.role: Accessible.Dialog
+            Accessible.name: wTitle.text
+            readonly property var q: WifiAgent.request
+            readonly property bool userPass: q.kind === "userpass"
+            readonly property bool ready: wifiPassword.text.length >= (q.type === "psk" && q.kind === "passphrase" ? 8 : 1) && (!userPass || wifiUser.text.length > 0)
+            function join() { if (ready) WifiAgent.answer(wifiPassword.text, wifiUser.text, wifiAuto.checked) }
+            Column {
+                id: wCol
+                x: 24; y: 24
+                width: parent.width - 48
+                spacing: 14
+                Row {
+                    width: parent.width
+                    spacing: 14
+                    Rectangle {
+                        width: 46; height: 46
+                        radius: win.t.popRadius > 0 ? 11 : 0
+                        color: Qt.alpha(win.t.accent, win.t.style === "mono" ? 0 : 0.12)
+                        border.width: win.t.style === "mono" ? 1 : 0; border.color: win.t.text
+                        PathIcon { anchors.centerIn: parent; size: 26; color: win.t.style === "mono" ? win.t.text : win.t.accent
+                                   path: "M2 9a15 15 0 0 1 20 0 M5 12.5a10 10 0 0 1 14 0 M8.5 16a5 5 0 0 1 7 0 M12 19.5h.01" }
+                    }
+                    Column {
+                        width: parent.width - 60
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+                        Text {
+                            id: wTitle
+                            width: parent.width; elide: Text.ElideRight
+                            text: wCard.q.kind === "passphrase" ? qsTr("Join “%1”").arg(wCard.q.name || "")
+                                : wCard.q.kind === "keypass" ? qsTr("The key password for “%1”").arg(wCard.q.name || "")
+                                : qsTr("Sign in to “%1”").arg(wCard.q.name || "")
+                            color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(17); font.weight: Font.DemiBold
+                        }
+                        Text {
+                            text: wCard.q.type === "8021x" ? qsTr("A work network (WPA Enterprise)") : qsTr("A secured network (WPA Personal)")
+                            color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12.5)
+                        }
+                    }
+                }
+                Column {
+                    visible: wCard.userPass
+                    width: parent.width
+                    spacing: 5
+                    Text { text: qsTr("User name"); color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                    Field { id: wifiUser; width: parent.width; name: qsTr("User name"); onAccepted: wifiPassword.input.forceActiveFocus() }
+                }
+                Column {
+                    width: parent.width
+                    spacing: 5
+                    Text { text: wCard.q.kind === "password" ? qsTr("Password for %1").arg(wCard.q.user || "") : qsTr("Password")
+                           color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                    Row {
+                        width: parent.width
+                        spacing: 8
+                        Field {
+                            id: wifiPassword
+                            width: parent.width - showButton.width - 8
+                            name: qsTr("Password")
+                            input.echoMode: wifiShow.checked ? TextInput.Normal : TextInput.Password
+                            onAccepted: wCard.join()
+                        }
+                        PushButton { id: showButton; fontSize: 12; text: wifiShow.checked ? qsTr("Hide") : qsTr("Show"); onClicked: wifiShow.checked = !wifiShow.checked }
+                        QtObject { id: wifiShow; property bool checked: false }
+                    }
+                }
+                Row {
+                    spacing: 8
+                    Rectangle {
+                        id: wifiAuto
+                        property bool checked: true
+                        width: 16; height: 16; y: 1
+                        radius: win.t.popRadius > 0 ? 3 : 0
+                        color: checked ? win.t.accent : "transparent"
+                        border.width: checked ? 0 : 1.5; border.color: win.t.muted
+                        PathIcon { anchors.centerIn: parent; visible: parent.checked; size: 12; color: "#FFFFFF"; path: "M5 12l5 5 9-10" }
+                        Accessible.role: Accessible.CheckBox
+                        Accessible.name: qsTr("Join by itself next time")
+                        Accessible.checked: checked
+                        MouseArea { anchors.fill: parent; anchors.margins: -4; onClicked: wifiAuto.checked = !wifiAuto.checked }
+                    }
+                    Text { text: qsTr("Join by itself next time"); color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12.5)
+                           MouseArea { anchors.fill: parent; onClicked: wifiAuto.checked = !wifiAuto.checked } }
+                }
+                Rectangle {
+                    width: parent.width
+                    height: wInfo.implicitHeight + 18
+                    radius: win.t.popRadius > 0 ? 8 : 0
+                    color: "transparent"
+                    border.width: 1; border.color: Qt.alpha(win.t.text, 0.15)
+                    Text {
+                        id: wInfo
+                        x: 12; y: 9
+                        width: parent.width - 24; wrapMode: Text.Wrap; lineHeight: 1.15
+                        text: qsTr("This computer uses a private hardware address on each network, so networks can’t follow it from place to place. The Wi-Fi service keeps the password, readable only by the system.")
+                        color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                }
+                Row {
+                    anchors.right: parent.right
+                    spacing: 8
+                    PushButton { text: qsTr("Cancel"); onClicked: WifiAgent.cancel() }
+                    PushButton { primary: true; enabled: wCard.ready; text: wCard.userPass ? qsTr("Sign in") : qsTr("Join"); onClicked: wCard.join() }
+                }
+            }
+        }
+
+        // Bluetooth pairing: a code to compare or to type, or a device asking
+        Glass {
+            id: btCard
+            kind: "menu"
+            visible: win.btOpen
+            anchors.centerIn: parent
+            width: 480
+            height: bCol.implicitHeight + 48
+            focus: visible
+            Keys.onEscapePressed: BtAgent.reject()
+            Keys.onReturnPressed: if (q.kind === "confirm" || q.kind === "authorize") BtAgent.accept()
+            Accessible.role: Accessible.Dialog
+            Accessible.name: bTitle.text
+            readonly property var q: BtAgent.request
+            readonly property bool keyboard: q.what === "keyboard"
+            readonly property string spaced: (q.code || "").length === 6 ? q.code.slice(0, 3) + " " + q.code.slice(3) : (q.code || "")
+            Column {
+                id: bCol
+                x: 24; y: 24
+                width: parent.width - 48
+                spacing: 14
+                Row {
+                    width: parent.width
+                    spacing: 14
+                    Rectangle {
+                        width: 46; height: 46
+                        radius: win.t.popRadius > 0 ? 11 : 0
+                        color: Qt.alpha(win.t.accent, win.t.style === "mono" ? 0 : 0.12)
+                        border.width: win.t.style === "mono" ? 1 : 0; border.color: win.t.text
+                        PathIcon {
+                            anchors.centerIn: parent; size: 26; color: win.t.style === "mono" ? win.t.text : win.t.accent
+                            path: btCard.keyboard ? "M3 7h18v10H3z M6.5 10.5h.01 M9.5 10.5h.01 M12.5 10.5h.01 M15.5 10.5h.01 M18 10.5h.01 M7.5 14h9"
+                                : btCard.q.what === "headphones" ? "M8 14a3 3 0 1 1 0-6 M8 8v9a2 2 0 0 0 4 0 M16 14a3 3 0 1 0 0-6 M16 8v9"
+                                : btCard.q.what === "phone" ? "M8 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z M11 19h2"
+                                : "M7 7l10 10-5 4V3l5 4L7 17"
+                        }
+                    }
+                    Column {
+                        width: parent.width - 60
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+                        Text {
+                            id: bTitle
+                            width: parent.width; elide: Text.ElideRight
+                            text: btCard.q.kind === "authorize" ? qsTr("“%1” wants to pair").arg(btCard.q.device || "") : qsTr("Pair “%1”").arg(btCard.q.device || "")
+                            color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(17); font.weight: Font.DemiBold
+                        }
+                        Text {
+                            text: btCard.keyboard ? qsTr("Bluetooth keyboard") : btCard.q.what === "headphones" ? qsTr("Bluetooth headphones")
+                                : btCard.q.what === "phone" ? qsTr("Phone") : qsTr("Bluetooth device")
+                            color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12.5)
+                        }
+                    }
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: btCard.q.kind === "display" ? qsTr("Type this code on the keyboard, then press Enter:")
+                        : btCard.q.kind === "confirm" ? qsTr("Check that it shows this code:")
+                        : btCard.q.kind === "authorize" ? qsTr("Allow it only if you’re pairing it yourself, now.")
+                        : qsTr("Type the code it shows:")
+                    color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13)
+                }
+                Rectangle {
+                    visible: btCard.q.kind === "display" || btCard.q.kind === "confirm"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: codeText.implicitWidth + 44; height: codeText.implicitHeight + 20
+                    radius: win.t.popRadius > 0 ? 8 : 0
+                    color: Qt.alpha(win.t.text, 0.07)
+                    Text { id: codeText; anchors.centerIn: parent; text: btCard.spaced; color: win.t.text; font.family: "JetBrains Mono"; font.pixelSize: 30; font.letterSpacing: 6 }
+                }
+                Text {
+                    visible: btCard.q.kind === "display" && (btCard.q.entered || 0) > 0
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: qsTr("%1 of 6 typed").arg(btCard.q.entered || 0)
+                    color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                }
+                Field {
+                    id: btCode
+                    visible: btCard.q.kind === "pin" || btCard.q.kind === "passkey"
+                    width: parent.width
+                    mono: true
+                    name: qsTr("Code")
+                    onAccepted: BtAgent.accept(btCode.text)
+                }
+                Rectangle {
+                    visible: btCard.keyboard
+                    width: parent.width
+                    height: bWarn.implicitHeight + 18
+                    radius: win.t.popRadius > 0 ? 8 : 0
+                    color: "transparent"
+                    border.width: 1; border.color: Qt.alpha(win.t.text, 0.15)
+                    Text {
+                        id: bWarn
+                        x: 12; y: 9
+                        width: parent.width - 24; wrapMode: Text.Wrap; lineHeight: 1.15
+                        text: qsTr("A keyboard can type commands as if it were you. Pair only a keyboard you’re holding: the code proves it’s that one.")
+                        color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                }
+                Row {
+                    anchors.right: parent.right
+                    spacing: 8
+                    PushButton { text: btCard.q.kind === "authorize" ? qsTr("Don’t allow") : qsTr("Cancel"); onClicked: BtAgent.reject() }
+                    PushButton {
+                        visible: btCard.q.kind !== "display"
+                        primary: true
+                        text: btCard.q.kind === "authorize" ? qsTr("Allow") : qsTr("Pair")
+                        onClicked: BtAgent.accept(btCode.text)
+                    }
+                }
+            }
+        }
+
+        // Log out, restart or shut down: asks once, then goes by itself after a minute
+        Glass {
+            id: pCard
+            kind: "menu"
+            visible: win.powerOpen
+            anchors.centerIn: parent
+            width: 460
+            height: pCol.implicitHeight + 48
+            focus: visible
+            Keys.onEscapePressed: Shell.cancelPower()
+            Keys.onReturnPressed: Shell.confirmPower()
+            Keys.onEnterPressed: Shell.confirmPower()
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: pTitle.text
+            readonly property string what: Shell.powerAsk
+            readonly property var openApps: {
+                const names = []
+                for (const w of Shell.windows) if (w.name && names.indexOf(w.name) < 0) names.push(w.name)
+                return names
+            }
+            Column {
+                id: pCol
+                x: 24; y: 24
+                width: parent.width - 48
+                spacing: 14
+                Row {
+                    width: parent.width
+                    spacing: 14
+                    Rectangle {
+                        width: 48; height: 48
+                        radius: win.t.popRadius > 0 ? 11 : 0
+                        color: Qt.alpha(win.t.danger, win.t.style === "mono" ? 0 : 0.14)
+                        border.width: win.t.style === "mono" ? 1 : 0
+                        border.color: win.t.danger
+                        PathIcon {
+                            anchors.centerIn: parent
+                            size: 26
+                            color: win.t.danger
+                            path: pCard.what === "logout" ? "M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10"
+                                : pCard.what === "restart" ? "M20 11a8 8 0 1 0-2.3 5.7 M20 5v6h-6" : "M12 3v8 M6.4 6.4a8 8 0 1 0 11.2 0"
+                        }
+                    }
+                    Column {
+                        width: parent.width - 62
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 3
+                        Text {
+                            id: pTitle
+                            text: pCard.what === "logout" ? qsTr("Log out now?") : pCard.what === "restart" ? qsTr("Restart now?") : qsTr("Shut down now?")
+                            color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(17); font.weight: Font.DemiBold
+                        }
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap
+                            readonly property string secs: Shell.powerSeconds === 1 ? qsTr("1 second") : qsTr("%1 seconds").arg(Shell.powerSeconds)
+                            text: pCard.what === "logout" ? qsTr("Ferrix logs you out by itself in %1.").arg(secs)
+                                : pCard.what === "restart" ? qsTr("The computer restarts by itself in %1.").arg(secs)
+                                : qsTr("The computer shuts down by itself in %1.").arg(secs)
+                            color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12.5)
+                        }
+                    }
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.15
+                    text: qsTr("Open apps are asked to close first, so they can save your work.")
+                          + (pCard.openApps.length ? " " + qsTr("Open now: %1.").arg(pCard.openApps.join(", ")) : "")
+                    color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13)
+                }
+                Rectangle {
+                    width: parent.width; height: 4; radius: win.t.popRadius > 0 ? 2 : 0
+                    color: Qt.alpha(win.t.text, 0.12)
+                    Rectangle { height: 4; radius: parent.radius; color: win.t.danger; width: parent.width * Shell.powerSeconds / 60 }
+                }
+                Row {
+                    anchors.right: parent.right
+                    spacing: 8
+                    PushButton { text: qsTr("Cancel"); onClicked: Shell.cancelPower() }
+                    PushButton {
+                        danger: true
+                        text: pCard.what === "logout" ? qsTr("Log out now") : pCard.what === "restart" ? qsTr("Restart now") : qsTr("Shut down now")
+                        onClicked: Shell.confirmPower()
+                    }
+                }
+            }
+        }
+
+        // Uninstall
+        Glass {
+            id: uCard
+            kind: "menu"
+            visible: win.uninstallOpen
+            anchors.centerIn: parent
+            width: 460
+            height: uCol.implicitHeight + 44
+            Keys.onEscapePressed: Uninstall.cancel()
+            Accessible.role: Accessible.Dialog
+            Accessible.name: uTitle.text
+            Column {
+                id: uCol
+                x: 22; y: 22
+                width: parent.width - 44
+                spacing: 12
+                Row {
+                    width: parent.width
+                    spacing: 14
+                    AppTile { appId: win.info.appId || ""; icon: win.info.icon || ""; size: 52 }
+                    Column {
+                        width: parent.width - 66
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 3
+                        Text {
+                            id: uTitle
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: win.uState === "loading" ? qsTr("Looking at %1…").arg(win.info.name || "") : qsTr("Uninstall %1?").arg(win.info.name || "")
+                            color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold
+                        }
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap
+                            visible: text !== ""
+                            text: [((win.info.name || "") + (win.info.version ? " " + win.info.version : "")), win.info.kindText || "", win.info.sizeText || ""].filter(s => s !== "").join(" · ")
+                            color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                        }
+                    }
+                }
+                Text {
+                    visible: win.uState !== "loading"
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: {
+                        const name = win.info.name || ""
+                        if (win.info.kind === "local")
+                            return win.info.appFile ? qsTr("%1 goes to the Trash, so you can still put it back.").arg(name)
+                                                    : qsTr("Its entry goes to the Trash, so you can still put it back.")
+                        if (win.info.kind === "flatpak")
+                            return win.info.system ? qsTr("%1 is removed for everyone on this computer. You can install it again from Software.").arg(name)
+                                                   : qsTr("%1 is removed for your account. You can install it again from Software.").arg(name)
+                        const onlyIt = (win.info.onlyIt || []).length
+                        const needsIt = win.info.needsIt || []
+                        let s = onlyIt === 0 ? qsTr("%1 is removed for everyone on this computer.").arg(name)
+                              : onlyIt === 1 ? qsTr("%1 and the 1 package only it uses are removed for everyone on this computer.").arg(name)
+                                             : qsTr("%1 and the %2 packages only it uses are removed for everyone on this computer.").arg(name).arg(onlyIt)
+                        if (needsIt.length) s += " " + qsTr("These need it, so they go too: %1.").arg(needsIt.join(", "))
+                        return s + " " + qsTr("There is no undo; you can install it again from Software.")
+                    }
+                    color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13)
+                }
+                // Settings and data in the home folder
+                Item {
+                    visible: win.uState !== "loading" && (win.info.dataFolders || []).length > 0
+                    width: parent.width
+                    height: dataCol.implicitHeight
+                    Rectangle {
+                        id: box
+                        y: 1
+                        width: 18; height: 18; radius: win.t.popRadius > 0 ? 4 : 0
+                        color: deleteData.checked ? (win.t.style === "mono" ? "#000000" : win.t.accent) : win.t.fieldBg
+                        border.width: 1; border.color: deleteData.checked ? color : win.t.fieldBorder
+                        PathIcon { anchors.centerIn: parent; visible: deleteData.checked; size: 12; lineWidth: 3; path: "M5 12l5 5L20 7"; color: "#FFFFFF" }
+                    }
+                    Column {
+                        id: dataCol
+                        x: 28; width: parent.width - 28
+                        spacing: 2
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Also delete my %1 settings and data").arg(win.info.name || ""); color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: qsTr("%1 in your home folder. They go to the Trash. Leave this off to keep them if you reinstall.").arg(win.info.dataText || "")
+                            color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                        }
+                    }
+                    MouseArea {
+                        id: deleteData
+                        property bool checked: false
+                        anchors.fill: parent
+                        onClicked: checked = !checked
+                        Connections { target: win; function onUninstallOpenChanged() { deleteData.checked = false } }
+                        Accessible.role: Accessible.CheckBox
+                        Accessible.checked: checked
+                        Accessible.name: qsTr("Also delete my settings and data")
+                    }
+                }
+                // The administrator's password
+                Column {
+                    visible: win.uState !== "loading" && win.info.needsAdmin === true
+                    width: parent.width
+                    spacing: 8
+                    Rectangle { width: parent.width; height: 1; color: win.t.divider }
+                    Row {
+                        spacing: 8
+                        PathIcon { y: 1; size: 16; path: "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3"; color: win.t.text }
+                        Text { text: qsTr("An administrator’s password is needed"); color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                    }
+                    Text {
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: win.info.admin ? qsTr("Password for %1 (administrator)").arg(win.info.admin)
+                                             : qsTr("This computer has no administrator yet, so this app can’t be uninstalled here.")
+                        color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                    Field {
+                        id: password
+                        visible: !!win.info.admin
+                        width: parent.width
+                        name: qsTr("Administrator’s password")
+                        warn: Uninstall.error !== ""
+                        input.echoMode: TextInput.Password
+                        input.enabled: win.uState === "ask"
+                        onAccepted: uninstallButton.clicked()
+                        Keys.onEscapePressed: Uninstall.cancel()
+                    }
+                    Text {
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: qsTr("Asked by Ferrix’s Software helper, from %1 · removes the package “%2”")
+                              .arg(({ Trash: qsTr("the Trash"), dock: qsTr("the dock"), launcher: qsTr("the launcher"), Software: qsTr("Control Panel") })[win.info.from] || qsTr("the desktop"))
+                              .arg(win.info.package || "")
+                        color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11)
+                    }
+                }
+                Text {
+                    visible: Uninstall.error !== ""
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: Uninstall.error
+                    color: win.t.danger; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                }
+                Item {
+                    width: parent.width; height: 34
+                    Text {
+                        visible: win.uState === "busy"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Admin.checking ? qsTr("Checking the password…") : qsTr("Uninstalling…")
+                        color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                    Row {
+                        anchors.right: parent.right
+                        spacing: 8
+                        FButton { text: qsTr("Cancel"); enabled: win.uState !== "busy"; onClicked: Uninstall.cancel() }
+                        FButton {
+                            id: uninstallButton
+                            text: qsTr("Uninstall")
+                            danger: true
+                            enabled: win.uState === "ask" && (win.info.needsAdmin !== true || (!!win.info.admin && password.text !== ""))
+                            onClicked: if (enabled) Uninstall.confirm(password.text, deleteData.checked)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Any other program asking for an administrator
+        Glass {
+            kind: "menu"
+            visible: win.adminOpen
+            anchors.centerIn: parent
+            width: 420
+            height: aCol.implicitHeight + 44
+            Accessible.role: Accessible.Dialog
+            Accessible.name: qsTr("An administrator’s password is needed")
+            Column {
+                id: aCol
+                x: 22; y: 22
+                width: parent.width - 44
+                spacing: 10
+                Row {
+                    width: parent.width
+                    spacing: 14
+                    Rectangle {
+                        width: 44; height: 44; radius: win.t.tileRadius
+                        color: win.t.style === "mono" ? "#FFFFFF" : win.t.accent
+                        border.width: win.t.style === "mono" ? 1 : 0; border.color: "#000000"
+                        PathIcon { anchors.centerIn: parent; size: 22; lineWidth: 2; path: "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3"; color: win.t.style === "mono" ? "#000000" : "#FFFFFF" }
+                    }
+                    Column {
+                        width: parent.width - 58
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 3
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("An administrator’s password is needed"); color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold }
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: Admin.request.message || ""; color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12) }
+                    }
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: qsTr("Password for %1 (administrator)").arg(Admin.request.user || "")
+                    color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                }
+                Field {
+                    id: adminPassword
+                    width: parent.width
+                    name: qsTr("Administrator’s password")
+                    warn: Admin.error !== ""
+                    input.echoMode: TextInput.Password
+                    input.enabled: !Admin.checking
+                    onAccepted: allowButton.clicked()
+                    Keys.onEscapePressed: Admin.cancel()
+                }
+                Text {
+                    visible: Admin.error !== ""
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: Admin.error
+                    color: win.t.danger; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: Admin.request.action === "org.ferrix.software.install"
+                          ? qsTr("Asked by the Installer · installs an app for everyone on this computer")
+                          : (Admin.request.program ? qsTr("Asked by %1").arg(Admin.request.program) + " · " : "") + (Admin.request.action || "")
+                    color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11)
+                }
+                Item {
+                    width: parent.width; height: 34
+                    Row {
+                        anchors.right: parent.right
+                        spacing: 8
+                        FButton { text: qsTr("Cancel"); onClicked: Admin.cancel() }
+                        FButton {
+                            id: allowButton
+                            text: Admin.checking ? qsTr("Checking…") : qsTr("Allow")
+                            primary: true
+                            enabled: !Admin.checking && adminPassword.text !== ""
+                            onClicked: if (enabled) Admin.respond(adminPassword.text)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- notes: done, or part of Ferrix ---------------------------------------------------
+    Timer { id: noteTimer; interval: 9000; onTriggered: if (!noteMouse.containsMouse) Uninstall.dismiss(); else restart() }
+    Glass {
+        id: note
+        kind: "menu"
+        opacity: win.noteOpen ? 1 : 0
+        visible: opacity > 0
+        width: 380
+        height: nCol.implicitHeight + 32
+        x: Math.round((win.width - width) / 2)
+        y: win.height - height - (Shell.dockPosition === "bottom" ? 104 : 24)
+        onXChanged: win.updateInput()
+        onYChanged: win.updateInput()
+        onWidthChanged: win.updateInput()
+        onHeightChanged: win.updateInput()
+        MouseArea { id: noteMouse; anchors.fill: parent; hoverEnabled: true }
+        Row {
+            id: nCol
+            x: 16; y: 16
+            width: parent.width - 32
+            spacing: 12
+            AppTile { appId: win.info.appId || ""; icon: win.info.icon || ""; size: 40 }
+            Column {
+                width: parent.width - 52 - 26
+                spacing: 3
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: win.uState === "done" ? qsTr("%1 was uninstalled").arg(win.info.name || "") : qsTr("%1 is part of Ferrix").arg(win.info.name || "")
+                    color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    visible: text !== ""
+                    text: win.uState === "done" ? Uninstall.doneText
+                          : (win.info.reason || (Shell.pinned.indexOf(win.info.appId) >= 0 ? qsTr("It can’t be uninstalled. You can take it off the dock instead.")
+                                                                                           : qsTr("It can’t be uninstalled.")))
+                    color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                }
+                FButton {
+                    visible: win.uState === "builtin" && Shell.pinned.indexOf(win.info.appId) >= 0
+                    text: qsTr("Remove from dock")
+                    onClicked: { Shell.togglePinned(win.info.appId); Uninstall.dismiss() }
+                }
+            }
+            Item {
+                width: 14; height: 14
+                PathIcon { anchors.centerIn: parent; size: 14; lineWidth: 2.2; path: "M6 6l12 12 M18 6L6 18"; color: win.t.muted }
+                MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: Uninstall.dismiss() }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Close")
+            }
+        }
+    }
+}

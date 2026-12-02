@@ -38,7 +38,7 @@ Item {
         width: tipText.implicitWidth + 16; height: 22
         radius: button.t.popRadius > 0 ? 5 : 0
         color: button.t.popSolid; border.width: 1; border.color: button.t.popBorder
-        Text { id: tipText; anchors.centerIn: parent; text: button.tip; color: button.t.text; font.family: button.t.font; font.pixelSize: 11 }
+        Text { id: tipText; anchors.centerIn: parent; text: button.tip; color: button.t.text; font.family: button.t.font; font.pixelSize: Theme.fs(11) }
     }
     Timer { id: tipTimer; property bool done: false; interval: 700; running: mouse.containsMouse; onTriggered: done = true; onRunningChanged: if (!running) done = false }
 }

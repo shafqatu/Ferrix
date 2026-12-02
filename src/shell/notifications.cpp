@@ -1,0 +1,521 @@
+#include "notifications.h"
+#include "capture.h"
+#include "shell.h"
+
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QQmlEngine>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QStandardPaths>
+
+namespace {
+NotificationServer *s_instance = nullptr;
+constexpr int kBannerMs = 5000;
+constexpr int kKeep = 200;   // notifications kept in the list at most
+
+QString settingsPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/ferrix/notifications.json");
+}
+// Kept on this computer only, in the state folder
+QString stateDir()
+{
+    const QString base = qEnvironmentVariable("XDG_STATE_HOME", QDir::homePath() + QStringLiteral("/.local/state"));
+    return base + QStringLiteral("/ferrix");
+}
+QString listPath() { return stateDir() + QStringLiteral("/notifications.json"); }
+QString statsPath() { return stateDir() + QStringLiteral("/notification-apps.json"); }
+
+bool writeJson(const QString &path, const QJsonDocument &doc)
+{
+    QDir().mkpath(QFileInfo(path).path());
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    f.write(doc.toJson(QJsonDocument::Compact));
+    return f.commit();
+}
+QJsonDocument readJson(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.read(4 << 20)) : QJsonDocument();
+}
+
+// Bodies may carry a little markup; Ferrix shows plain text
+QString plain(QString s)
+{
+    static const QRegularExpression tags(QStringLiteral("<[^>]*>"));
+    s.remove(tags);
+    s.replace(QStringLiteral("&lt;"), QStringLiteral("<")).replace(QStringLiteral("&gt;"), QStringLiteral(">"))
+     .replace(QStringLiteral("&quot;"), QStringLiteral("\"")).replace(QStringLiteral("&apos;"), QStringLiteral("'"))
+     .replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+    return s.trimmed();
+}
+
+bool validTime(const QString &t)
+{
+    static const QRegularExpression re(QStringLiteral("^([01][0-9]|2[0-3]):[0-5][0-9]$"));
+    return re.match(t).hasMatch();
+}
+int minutes(const QString &t) { return t.left(2).toInt() * 60 + t.mid(3, 2).toInt(); }
+}   // namespace
+
+NotificationServer::NotificationServer(QObject *parent) : QObject(parent)
+{
+    s_instance = this;
+    loadSettings();
+    loadList();
+    m_quietReason = computeQuiet();
+    // The schedule's edges: look again every half minute
+    m_clock.setInterval(30000);
+    connect(&m_clock, &QTimer::timeout, this, &NotificationServer::reconsider);
+    m_clock.start();
+    // The list is written a moment after it changes, not on every change
+    m_saveList.setSingleShot(true);
+    m_saveList.setInterval(2000);
+    connect(&m_saveList, &QTimer::timeout, this, &NotificationServer::saveList);
+    connect(this, &NotificationServer::changed, &m_saveList, qOverload<>(&QTimer::start));
+}
+
+NotificationServer *NotificationServer::instance() { return s_instance; }
+
+NotificationServer *NotificationServer::create(QQmlEngine *, QJSEngine *)
+{
+    if (!s_instance) new NotificationServer;
+    QQmlEngine::setObjectOwnership(s_instance, QQmlEngine::CppOwnership);
+    return s_instance;
+}
+
+bool NotificationServer::registerOnBus()
+{
+    new NotificationsAdaptor(this);
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.registerObject(QStringLiteral("/org/freedesktop/Notifications"), this)) return false;
+    // Replace another notification server (a leftover one) rather than queue behind it
+    const auto reply = bus.interface()->registerService(QStringLiteral("org.freedesktop.Notifications"),
+                                                       QDBusConnectionInterface::ReplaceExistingService,
+                                                       QDBusConnectionInterface::AllowReplacement);
+    // The screen shared or recorded may make it quiet
+    if (CaptureMonitor *c = CaptureMonitor::instance()) connect(c, &CaptureMonitor::changed, this, &NotificationServer::reconsider);
+    // …and so may a window going full screen
+    if (ShellController *s = ShellController::instance()) connect(s, &ShellController::windowsChanged, this, &NotificationServer::reconsider);
+    return reply.isValid() && reply.value() == QDBusConnectionInterface::ServiceRegistered;
+}
+
+// ---- settings ---------------------------------------------------------------
+
+void NotificationServer::loadSettings()
+{
+    const QJsonObject o = readJson(settingsPath()).object();
+    m_dnd = o.value(QLatin1String("doNotDisturb")).toBool();
+    m_schedule = o.value(QLatin1String("schedule")).toBool(true);
+    const QString from = o.value(QLatin1String("from")).toString(), to = o.value(QLatin1String("to")).toString();
+    if (validTime(from)) m_from = from;
+    if (validTime(to)) m_to = to;
+    m_whileSharing = o.value(QLatin1String("whileSharing")).toBool(true);
+    m_whileFullscreen = o.value(QLatin1String("whileFullscreen")).toBool(false);
+    const int keep = o.value(QLatin1String("keepDays")).toInt(7);
+    m_keepDays = (keep == 1 || keep == 7 || keep == 30) ? keep : 7;
+    const QJsonObject apps = o.value(QLatin1String("apps")).toObject();
+    for (auto it = apps.begin(); it != apps.end(); ++it) {
+        const QString mode = it.value().toString();
+        if (mode == QLatin1String("list") || mode == QLatin1String("off")) m_modes.insert(it.key(), mode);
+    }
+    // How often each app notified (for the page's last 7 days)
+    const QJsonObject stats = readJson(statsPath()).object();
+    for (auto it = stats.begin(); it != stats.end(); ++it) {
+        const QJsonObject s = it.value().toObject();
+        AppStats a;
+        a.name = s.value(QLatin1String("name")).toString();
+        a.appId = s.value(QLatin1String("appId")).toString();
+        a.icon = s.value(QLatin1String("icon")).toString();
+        a.last = QDateTime::fromString(s.value(QLatin1String("last")).toString(), Qt::ISODate);
+        const QJsonObject days = s.value(QLatin1String("days")).toObject();
+        for (auto d = days.begin(); d != days.end(); ++d) a.days.insert(d.key(), d.value().toInt());
+        m_stats.insert(it.key(), a);
+    }
+}
+
+void NotificationServer::saveSettings()
+{
+    QJsonObject apps;
+    for (auto it = m_modes.cbegin(); it != m_modes.cend(); ++it) apps.insert(it.key(), it.value());
+    writeJson(settingsPath(), QJsonDocument(QJsonObject{{"doNotDisturb", m_dnd}, {"schedule", m_schedule}, {"from", m_from}, {"to", m_to},
+                                                        {"whileSharing", m_whileSharing}, {"whileFullscreen", m_whileFullscreen},
+                                                        {"keepDays", m_keepDays}, {"apps", apps}}));
+}
+
+void NotificationServer::saveStats()
+{
+    // Two weeks of days per app is plenty for the page's last 7
+    const QString oldest = QDate::currentDate().addDays(-14).toString(Qt::ISODate);
+    QJsonObject out;
+    for (auto it = m_stats.begin(); it != m_stats.end(); ++it) {
+        QJsonObject days;
+        for (auto d = it->days.begin(); d != it->days.end(); ) {
+            if (d.key() < oldest) { d = it->days.erase(d); continue; }
+            days.insert(d.key(), d.value());
+            ++d;
+        }
+        out.insert(it.key(), QJsonObject{{"name", it->name}, {"appId", it->appId}, {"icon", it->icon},
+                                         {"last", it->last.toString(Qt::ISODate)}, {"days", days}});
+    }
+    writeJson(statsPath(), QJsonDocument(out));
+}
+
+QVariantMap NotificationServer::settings() const
+{
+    return {{"schedule", m_schedule}, {"from", m_from}, {"to", m_to}, {"whileSharing", m_whileSharing},
+            {"whileFullscreen", m_whileFullscreen}, {"keepDays", m_keepDays}};
+}
+
+QString NotificationServer::setSetting(const QString &key, const QString &value)
+{
+    const bool on = value == QLatin1String("true") || value == QLatin1String("on") || value == QLatin1String("1");
+    if (key == QLatin1String("schedule")) m_schedule = on;
+    else if (key == QLatin1String("whileSharing")) m_whileSharing = on;
+    else if (key == QLatin1String("whileFullscreen")) m_whileFullscreen = on;
+    else if (key == QLatin1String("doNotDisturb")) { setDoNotDisturb(on); return {}; }
+    else if (key == QLatin1String("from") || key == QLatin1String("to")) {
+        if (!validTime(value)) return tr("That isn’t a time (like 22:00).");
+        (key == QLatin1String("from") ? m_from : m_to) = value;
+    } else if (key == QLatin1String("keepDays")) {
+        const int n = value.toInt();
+        if (n != 1 && n != 7 && n != 30) return tr("Keep them a day, a week or a month.");
+        m_keepDays = n;
+        prune();
+    } else return tr("That isn’t a setting.");
+    saveSettings();
+    reconsider();
+    emit changed();
+    return {};
+}
+
+QString NotificationServer::setAppMode(const QString &appKey, const QString &mode)
+{
+    if (appKey.isEmpty() || appKey.size() > 200) return tr("That isn’t an app.");
+    if (mode != QLatin1String("banners") && mode != QLatin1String("list") && mode != QLatin1String("off")) return tr("That isn’t a choice.");
+    if (mode == QLatin1String("banners")) m_modes.remove(appKey); else m_modes.insert(appKey, mode);
+    saveSettings();
+    // Off: what it sent goes from the list too
+    if (mode == QLatin1String("off")) {
+        const QList<Note> all = m_notes;
+        for (const Note &n : all) if (keyFor(n.app, n.appId) == appKey) close(n.id, 2);
+    }
+    emit changed();
+    return {};
+}
+
+QVariantList NotificationServer::apps() const
+{
+    QList<QPair<int, QVariantMap>> rows;
+    const QDate today = QDate::currentDate();
+    for (auto it = m_stats.cbegin(); it != m_stats.cend(); ++it) {
+        QVariantList week;
+        int total = 0;
+        for (int i = 6; i >= 0; --i) {
+            const int n = it->days.value(today.addDays(-i).toString(Qt::ISODate));
+            week << n;
+            total += n;
+        }
+        rows << qMakePair(total, QVariantMap{{"key", it.key()}, {"name", it->name}, {"appId", it->appId}, {"icon", it->icon},
+                                              {"mode", m_modes.value(it.key(), QStringLiteral("banners"))}, {"week", week}, {"total", total},
+                                              {"last", it->last.toString(Qt::ISODate)}});
+    }
+    std::sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) {
+        if (a.first != b.first) return a.first > b.first;
+        return a.second.value("last").toString() > b.second.value("last").toString();
+    });
+    QVariantList out;
+    for (const auto &r : rows) out << r.second;
+    return out;
+}
+
+// ---- quiet ------------------------------------------------------------------
+
+QString NotificationServer::computeQuiet() const
+{
+    if (m_dnd) return QStringLiteral("hand");
+    if (m_schedule) {
+        const QTime t = QTime::currentTime();
+        const int now = t.hour() * 60 + t.minute(), from = minutes(m_from), to = minutes(m_to);
+        // "22:00 to 07:00" runs past midnight
+        const bool in = from <= to ? (now >= from && now < to) : (now >= from || now < to);
+        if (in && from != to) return QStringLiteral("schedule");
+    }
+    if (m_whileSharing)
+        if (CaptureMonitor *c = CaptureMonitor::instance(); c && !c->sessions().isEmpty()) return QStringLiteral("sharing");
+    if (m_whileFullscreen)
+        if (ShellController *s = ShellController::instance(); s && s->focused().value(QStringLiteral("fullscreen")).toBool())
+            return QStringLiteral("fullscreen");
+    return {};
+}
+
+void NotificationServer::reconsider()
+{
+    const QString why = computeQuiet();
+    if (why == m_quietReason) return;
+    m_quietReason = why;
+    // Becoming quiet hides what is showing, except urgent ones
+    if (!why.isEmpty())
+        for (Note &n : m_notes) if (n.urgency < 2) n.banner = false;
+    emit changed();
+}
+
+void NotificationServer::setDoNotDisturb(bool on)
+{
+    if (m_dnd == on) return;
+    m_dnd = on;
+    saveSettings();
+    reconsider();
+    emit changed();
+}
+
+// ---- the list ---------------------------------------------------------------
+
+QString NotificationServer::keyFor(const QString &appName, const QString &appId)
+{
+    return !appId.isEmpty() ? appId : appName.trimmed().toLower();
+}
+
+QVariantMap NotificationServer::toMap(const Note &n) const
+{
+    QVariantList actions;
+    for (const auto &[key, label] : n.actions)
+        if (key != QLatin1String("default")) actions << QVariantMap{{"key", key}, {"label", label}};
+    const bool today = n.time.date() == QDate::currentDate();
+    return QVariantMap{{"id", n.id}, {"app", n.app}, {"appId", n.appId}, {"icon", n.icon}, {"summary", n.summary}, {"body", n.body},
+                       {"actions", actions}, {"hasDefault", std::any_of(n.actions.cbegin(), n.actions.cend(), [](const auto &a) { return a.first == QLatin1String("default"); })},
+                       {"urgency", n.urgency}, {"time", n.time.toString(today ? QStringLiteral("HH:mm") : QStringLiteral("d MMM HH:mm"))}, {"read", n.read}};
+}
+
+QVariantList NotificationServer::items() const
+{
+    QVariantList out;
+    for (const Note &n : m_notes) if (!n.transient) out << toMap(n);
+    return out;
+}
+
+QVariantList NotificationServer::banners() const
+{
+    QVariantList out;
+    for (const Note &n : m_notes) if (n.banner) out << toMap(n);
+    return out;
+}
+
+int NotificationServer::unread() const
+{
+    int count = 0;
+    for (const Note &n : m_notes) if (!n.read && !n.transient) ++count;
+    return count;
+}
+
+void NotificationServer::loadList()
+{
+    const QJsonArray list = readJson(listPath()).array();
+    for (const auto &v : list) {
+        const QJsonObject o = v.toObject();
+        Note n;
+        n.id = m_nextId++;
+        n.app = o.value(QLatin1String("app")).toString();
+        n.appId = o.value(QLatin1String("appId")).toString();
+        n.icon = o.value(QLatin1String("icon")).toString();
+        n.summary = o.value(QLatin1String("summary")).toString();
+        n.body = o.value(QLatin1String("body")).toString();
+        n.urgency = qBound(0, o.value(QLatin1String("urgency")).toInt(1), 2);
+        n.read = o.value(QLatin1String("read")).toBool(true);
+        n.time = QDateTime::fromString(o.value(QLatin1String("time")).toString(), Qt::ISODate);
+        if (!n.time.isValid()) continue;
+        // The app that sent it may be gone: its buttons are not kept
+        m_notes << n;
+    }
+    prune();
+}
+
+void NotificationServer::saveList()
+{
+    QJsonArray list;
+    for (const Note &n : std::as_const(m_notes)) {
+        if (n.transient) continue;
+        list.append(QJsonObject{{"app", n.app}, {"appId", n.appId}, {"icon", n.icon}, {"summary", n.summary}, {"body", n.body},
+                                {"urgency", n.urgency}, {"read", n.read}, {"time", n.time.toString(Qt::ISODate)}});
+    }
+    writeJson(listPath(), QJsonDocument(list));
+}
+
+// Older than the time chosen goes
+void NotificationServer::prune()
+{
+    const QDateTime oldest = QDateTime::currentDateTime().addDays(-m_keepDays);
+    bool any = false;
+    for (int i = m_notes.size() - 1; i >= 0; --i) {
+        if (m_notes[i].time >= oldest) continue;
+        if (m_notes[i].timer) m_notes[i].timer->deleteLater();
+        m_notes.removeAt(i);
+        any = true;
+    }
+    if (any) emit changed();
+}
+
+uint NotificationServer::notify(const QString &appName, uint replacesId, const QString &appIcon, const QString &summary, const QString &body,
+                                const QStringList &actions, const QVariantMap &hints, int expireTimeout)
+{
+    Note n;
+    n.id = replacesId;
+    for (int i = 0; i < m_notes.size(); ++i) {
+        if (replacesId != 0 && m_notes[i].id == replacesId) {
+            if (m_notes[i].timer) m_notes[i].timer->deleteLater();
+            m_notes.removeAt(i);
+            break;
+        }
+    }
+    if (n.id == 0) n.id = m_nextId++;
+    n.app = appName;
+    n.appId = hints.value(QStringLiteral("desktop-entry")).toString();
+    n.icon = appIcon.isEmpty() ? hints.value(QStringLiteral("image-path")).toString() : appIcon;
+    if (n.icon.startsWith(QLatin1String("file://"))) n.icon = n.icon.mid(7);
+    n.summary = plain(summary);
+    n.body = plain(body);
+    for (int i = 0; i + 1 < actions.size(); i += 2) n.actions << qMakePair(actions[i], actions[i + 1]);
+    n.urgency = hints.contains(QStringLiteral("urgency")) ? qBound(0, hints.value(QStringLiteral("urgency")).toInt(), 2) : 1;
+    n.resident = hints.value(QStringLiteral("resident")).toBool();
+    n.transient = hints.value(QStringLiteral("transient")).toBool();
+    n.time = QDateTime::currentDateTime();
+    const uint id = n.id;
+
+    // Counted for the page, whatever the app may do
+    const QString key = keyFor(n.app, n.appId);
+    if (!key.isEmpty() && replacesId == 0) {
+        AppStats &a = m_stats[key];
+        if (!n.app.isEmpty()) a.name = n.app;
+        if (!n.appId.isEmpty()) a.appId = n.appId;
+        if (!appIcon.isEmpty() && !appIcon.startsWith(QLatin1String("/")) && !appIcon.startsWith(QLatin1String("file:"))) a.icon = appIcon;
+        a.last = n.time;
+        a.days[n.time.date().toString(Qt::ISODate)] += 1;
+        saveStats();
+    }
+    // This app may not notify: nothing shows, nothing is kept (urgent ones too:
+    // it was turned off)
+    const QString mode = m_modes.value(key, QStringLiteral("banners"));
+    if (mode == QLatin1String("off")) return id;
+
+    // A banner, unless Do Not Disturb holds it back (urgent ones always show)
+    // or the app goes in the list only
+    n.banner = mode == QLatin1String("banners") && (!quiet() || n.urgency == 2);
+    // Urgent banners stay; others go after a few seconds (or the app's own time)
+    if (n.banner && n.urgency < 2 && expireTimeout != 0) {
+        n.timer = new QTimer(this);
+        n.timer->setSingleShot(true);
+        connect(n.timer, &QTimer::timeout, this, [this, id] {
+            for (Note &x : m_notes) {
+                if (x.id != id) continue;
+                x.banner = false;
+                if (x.transient) { close(id, 1); return; }
+                emit changed();
+                return;
+            }
+        });
+        n.timer->start(expireTimeout > 0 ? qMin(expireTimeout, 30000) : kBannerMs);
+    }
+    m_notes.prepend(n);
+    while (m_notes.size() > kKeep) {
+        if (m_notes.last().timer) m_notes.last().timer->deleteLater();
+        m_notes.removeLast();
+    }
+    emit changed();
+    return id;
+}
+
+void NotificationServer::close(uint id, uint reason)
+{
+    for (int i = 0; i < m_notes.size(); ++i) {
+        if (m_notes[i].id != id) continue;
+        if (m_notes[i].timer) m_notes[i].timer->deleteLater();
+        m_notes.removeAt(i);
+        emit closed(id, reason);
+        emit changed();
+        return;
+    }
+}
+
+void NotificationServer::invoke(uint id, const QString &actionKey)
+{
+    for (const Note &n : std::as_const(m_notes)) {
+        if (n.id != id) continue;
+        emit actionInvoked(id, actionKey);
+        if (!n.resident) close(id, 2);
+        return;
+    }
+}
+
+void NotificationServer::activate(uint id)
+{
+    for (const Note &n : std::as_const(m_notes)) {
+        if (n.id != id) continue;
+        for (const auto &a : n.actions)
+            if (a.first == QLatin1String("default")) { invoke(id, a.first); return; }
+        hideBanner(id);
+        return;
+    }
+}
+
+void NotificationServer::dismiss(uint id) { close(id, 2); }
+
+void NotificationServer::hideBanner(uint id)
+{
+    for (Note &n : m_notes) {
+        if (n.id != id || !n.banner) continue;
+        n.banner = false;
+        if (n.transient) { close(id, 2); return; }
+        emit changed();
+        return;
+    }
+}
+
+void NotificationServer::clearAll()
+{
+    const QList<Note> all = m_notes;
+    for (const Note &n : all) close(n.id, 2);
+}
+
+void NotificationServer::markRead()
+{
+    bool any = false;
+    for (Note &n : m_notes) if (!n.read) { n.read = true; any = true; }
+    if (any) emit changed();
+}
+
+// ---- D-Bus ----------------------------------------------------------------
+
+NotificationsAdaptor::NotificationsAdaptor(NotificationServer *server) : QDBusAbstractAdaptor(server), m_server(server)
+{
+    setAutoRelaySignals(false);
+    connect(server, &NotificationServer::closed, this, &NotificationsAdaptor::NotificationClosed);
+    connect(server, &NotificationServer::actionInvoked, this, &NotificationsAdaptor::ActionInvoked);
+}
+
+QStringList NotificationsAdaptor::GetCapabilities()
+{
+    return {QStringLiteral("actions"), QStringLiteral("body"), QStringLiteral("persistence"), QStringLiteral("icon-static")};
+}
+
+uint NotificationsAdaptor::Notify(const QString &app_name, uint replaces_id, const QString &app_icon, const QString &summary, const QString &body,
+                                  const QStringList &actions, const QVariantMap &hints, int expire_timeout)
+{
+    return m_server->notify(app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout);
+}
+
+void NotificationsAdaptor::CloseNotification(uint id) { m_server->close(id, 3); }
+
+QString NotificationsAdaptor::GetServerInformation(QString &vendor, QString &version, QString &spec_version)
+{
+    vendor = QStringLiteral("Ferrix");
+    version = ShellController::instance() ? ShellController::instance()->version() : QString();
+    spec_version = QStringLiteral("1.2");
+    return QStringLiteral("Ferrix");
+}

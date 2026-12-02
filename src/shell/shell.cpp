@@ -1,8 +1,17 @@
+#include "capture.h"
 #include "shell.h"
+#include "sessionsettings.h"
 #include "opener.h"
 #include "apps.h"
 #include "wayfire.h"
+#include "wallpapers.h"
+#include "status.h"
+#include "security.h"
+#include "notifications.h"
+#include "installedpackages.h"
+#include "packagekind.h"
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QColor>
@@ -10,19 +19,24 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QSaveFile>
+#include <QSet>
+#include <QTimer>
 #include <QGuiApplication>
 #include <QWindow>
 #include <QQuickWindow>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
 #include <QRegularExpression>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QDebug>
+#include <grp.h>
 #include <pwd.h>
 #include <unistd.h>
 
@@ -37,6 +51,69 @@ static QString clockFormat(const QLocale &loc)
 
 static ShellController *s_instance = nullptr;
 
+// ---- prefs: Control Panel › Desktop & Dock, Accessibility, Language & Region --
+// Kept in shell.json under "prefs", flat keys, each with its default and, for
+// words, the ones allowed.
+namespace {
+struct PrefSpec {
+    QString key;
+    QVariant def;
+    QStringList choices;
+};
+const QList<PrefSpec> &prefSpecs()
+{
+    static const QStringList corners{"none", "windows", "desktops", "desktop", "apps", "lock"};
+    static const QList<PrefSpec> specs{
+        {"dock.size", 50, {}},                                   // 0..100: tiles from 40 to 72 points
+        {"dock.magnify", true, {}},
+        {"dock.hide", QStringLiteral("big"), {"never", "big", "always"}},
+        {"dock.running", true, {}},                              // apps open but not kept in the dock
+        {"desk.home", true, {}}, {"desk.trash", true, {}}, {"desk.drives", false, {}}, {"desk.files", true, {}},
+        {"corner.tl", QStringLiteral("windows"), corners},
+        {"corner.bl", QStringLiteral("none"), corners},
+        {"corner.br", QStringLiteral("desktop"), corners},
+        {"a11y.zoom", true, {}},
+        {"a11y.contrast", false, {}},                            // the Mono look; a11y.contrastFrom remembers the one before
+        {"a11y.invert", false, {}},
+        {"a11y.solid", false, {}},                               // reduce transparency
+        {"clock.24h", true, {}},
+        {"region.languages", QString(), {}},                     // "en_GB:de_DE", in order; "" is the computer's
+        {"region.formats", QString(), {}},                       // "en_GB.UTF-8"; "" is the computer's
+        {"privacy.recent", true, {}},                            // remember files you open
+        {"privacy.mic", true, {}},                               // off: every microphone is muted, apps hear silence
+    };
+    return specs;
+}
+const PrefSpec *prefSpec(const QString &key)
+{
+    for (const PrefSpec &p : prefSpecs()) if (p.key == key) return &p;
+    return nullptr;
+}
+// The value as the setting's own type, or invalid
+QVariant coercePref(const PrefSpec &p, const QVariant &v)
+{
+    static const QRegularExpression langs("^[a-z]{2,3}(_[A-Z]{2})?(@[a-z]+)?(:[a-z]{2,3}(_[A-Z]{2})?(@[a-z]+)?){0,7}$");
+    static const QRegularExpression formats("^[a-z]{2,3}(_[A-Z]{2})?(@[a-z]+)?\\.UTF-8$");
+    if (p.def.typeId() == QMetaType::Bool) {
+        if (v.typeId() == QMetaType::Bool) return v.toBool();
+        const QString w = v.toString().toLower();
+        if (w == "true" || w == "on" || w == "1") return true;
+        if (w == "false" || w == "off" || w == "0") return false;
+        return {};
+    }
+    if (p.def.typeId() == QMetaType::Int) {
+        bool ok = false;
+        const int n = v.toString().toInt(&ok);
+        return ok ? QVariant(qBound(0, n, 100)) : QVariant();
+    }
+    const QString w = v.toString();
+    if (!p.choices.isEmpty()) return p.choices.contains(w) ? QVariant(w) : QVariant();
+    if (p.key == "region.languages") return w.isEmpty() || langs.match(w).hasMatch() ? QVariant(w) : QVariant();
+    if (p.key == "region.formats") return w.isEmpty() || formats.match(w).hasMatch() ? QVariant(w) : QVariant();
+    return {};
+}
+}   // namespace
+
 static QString readFile(const QString &path)
 {
     QFile f(path);
@@ -45,12 +122,36 @@ static QString readFile(const QString &path)
 }
 
 ShellController::ShellController(QObject *parent)
-    : QObject(parent), m_apps(new Apps(this)), m_ipc(new WayfireIpc(this))
+    : QObject(parent), m_apps(new Apps(this)), m_ipc(new WayfireIpc(this)), m_session(new SessionSettings(m_ipc, this))
 {
     s_instance = this;
     detectGpu();
+    m_activity = new ActivityMonitor(this);
+    m_privacy = new PrivacyMonitor(this);
+    connect(m_activity, &ActivityMonitor::changed, this, &ShellController::activityChanged);
+    connect(m_privacy, &PrivacyMonitor::changed, this, &ShellController::updatePrivacy);
+    // Screen sharing and recording go in Privacy's usage log too
+    QTimer::singleShot(0, this, [this] {
+        if (CaptureMonitor *c = CaptureMonitor::instance()) connect(c, &CaptureMonitor::changed, this, &ShellController::updatePrivacy);
+    });
+    connect(this, &ShellController::appsChanged, this, &ShellController::updatePrivacy);
+    updatePrivacy();
     loadSettings();
     connect(m_apps, &Apps::changed, this, &ShellController::appsChanged);
+    // Apps installed or removed later (Software, apt, Flatpak) show up or go
+    // without logging out: the launcher's folders are watched.
+    m_appsRefresh.setSingleShot(true);
+    m_appsRefresh.setInterval(1500);
+    connect(&m_appsRefresh, &QTimer::timeout, this, [this] {
+        reloadApps();
+        watchAppDirs();
+    });
+    // Apps installed just for this person (single-file apps from the installer)
+    // land here; it has to exist to be watched.
+    QDir().mkpath(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/applications");
+    m_appDirs = new QFileSystemWatcher(this);
+    connect(m_appDirs, &QFileSystemWatcher::directoryChanged, this, [this] { m_appsRefresh.start(); });
+    watchAppDirs();
     connect(m_ipc, &WayfireIpc::connectedChanged, this, [this] {
         emit compositorChanged();
         if (m_ipc->connected()) {
@@ -60,6 +161,13 @@ ShellController::ShellController(QObject *parent)
             refreshViews();
             refreshWorkspace();
             applyThemeToCompositor();
+            m_session->applyAll();
+            applyPrefsToCompositor();
+            applyNightLight();
+            applyDisplays();
+            // Apps that start with the session (XDG autostart), once the
+            // compositor is there to show them.
+            if (!m_autostarted) { m_autostarted = true; QTimer::singleShot(1500, this, &ShellController::runAutostart); }
         }
     });
     connect(m_ipc, &WayfireIpc::event, this, &ShellController::onEvent);
@@ -77,6 +185,17 @@ ShellController::ShellController(QObject *parent)
     m_facts.setInterval(5000);
     connect(&m_facts, &QTimer::timeout, this, [this] { refreshFacts(); refreshViews(); });
     m_facts.start();
+    // A day after you installed a software package, offer to move it to the
+    // Trash (common/installedpackages.h): checked soon after login, then every half hour
+    m_offerTimer.setInterval(30 * 60 * 1000);
+    connect(&m_offerTimer, &QTimer::timeout, this, &ShellController::offerInstalledPackages);
+    m_offerTimer.start();
+    QTimer::singleShot(90 * 1000, this, &ShellController::offerInstalledPackages);
+
+    // The wallpaper slideshow looks once a minute whether its time has come
+    m_slideTimer.setInterval(60 * 1000);
+    connect(&m_slideTimer, &QTimer::timeout, this, [this] { advanceSlideshow(); });
+    m_slideTimer.start();
 }
 
 void ShellController::dump() const
@@ -110,6 +229,15 @@ void ShellController::dump() const
 
 ShellController *ShellController::instance() { return s_instance; }
 
+void ShellController::watchAppDirs()
+{
+    QStringList dirs = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
+    dirs << "/var/lib/flatpak/exports/share/applications"
+         << QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/flatpak/exports/share/applications";
+    for (const QString &d : dirs)
+        if (QFileInfo(d).isDir() && !m_appDirs->directories().contains(d)) m_appDirs->addPath(d);
+}
+
 // ---- settings -------------------------------------------------------------
 
 static QString settingsPath()
@@ -124,21 +252,41 @@ void ShellController::loadSettings()
     m_accent = o.value("accent").toString(m_accent);
     m_effects = o.value("effects").toString(m_effects);
     m_reduceMotion = o.value("reduceMotion").toBool(false);
+    m_dark = o.value("dark").toBool(false);
     const QString dock = o.value("dock").toString("bottom");
     m_dockPosition = QStringList{"bottom", "left", "right"}.contains(dock) ? dock : QStringLiteral("bottom");
+    m_uiFont = o.value("uiFont").toString();
+    m_monoFont = o.value("monoFont").toString();
+    const QString size = o.value("textSize").toString("Default");
+    m_textSize = QStringList{"Small", "Default", "Large", "Larger"}.contains(size) ? size : QStringLiteral("Default");
+    m_nightLight = o.value("nightLight").toBool(false);
+    m_wallpapers = o.value("wallpapers").toObject().toVariantMap();
+    m_topBar = o.value("topBar").toObject().toVariantMap();
+    normalizeTopBar();
+    m_prefs = o.value("prefs").toObject().toVariantMap();
+    normalizePrefs();
+    applyRegion();
+    if (!m_prefs.value("privacy.mic").toBool()) QTimer::singleShot(3000, this, [this] { muteMicrophones(true, true); });
+    const QJsonObject slide = o.value("slideshow").toObject();
+    const QString interval = slide.value("interval").toString();
+    m_slideInterval = QStringList{"hour", "day"}.contains(interval) ? interval : QString();
+    m_slideSource = slide.value("source").toString() == "all" ? QStringLiteral("all") : QStringLiteral("mine");
+    m_slideLast = qint64(slide.value("last").toDouble());
     if (o.contains("pinned")) {
         m_pinned.clear();
         for (const auto &v : o.value("pinned").toArray()) {
             // Stand-ins from before the Ferrix apps: Thunar became Files,
-            // GNOME Text Editor became Notes.
+            // GNOME Text Editor Notes, GNOME Web Firefox, foot Terminal.
             static const QHash<QString, QString> replaced{{"thunar", "org.ferrix.Files"},
-                                                          {"org.gnome.TextEditor", "org.ferrix.Notes"}};
+                                                          {"org.gnome.TextEditor", "org.ferrix.Notes"},
+                                                          {"org.gnome.Epiphany", "firefox-esr"},
+                                                          {"foot", "org.ferrix.Terminal"}};
             const QString id = replaced.value(v.toString(), v.toString());
             if (!m_pinned.contains(id)) m_pinned << id;
         }
     } else {
         // First run: pin the apps that exist, in the order the design shows them.
-        for (const QString &id : {"org.ferrix.Files", "org.gnome.Epiphany", "org.ferrix.Notes", "foot"})
+        for (const QString &id : {"org.ferrix.Files", "firefox-esr", "org.ferrix.Notes", "org.ferrix.Terminal", "org.ferrix.ControlPanel"})
             if (m_apps->byId(id)) m_pinned << id;
     }
     emit settingsChanged();
@@ -147,7 +295,11 @@ void ShellController::loadSettings()
 void ShellController::saveSettings()
 {
     QJsonObject o{{"theme", m_theme}, {"accent", m_accent}, {"effects", m_effects},
-                  {"reduceMotion", m_reduceMotion}, {"dock", m_dockPosition}, {"pinned", QJsonArray::fromStringList(m_pinned)}};
+                  {"reduceMotion", m_reduceMotion}, {"dark", m_dark}, {"dock", m_dockPosition}, {"pinned", QJsonArray::fromStringList(m_pinned)},
+                  {"uiFont", m_uiFont}, {"monoFont", m_monoFont}, {"textSize", m_textSize}, {"nightLight", m_nightLight},
+                  {"wallpapers", QJsonObject::fromVariantMap(m_wallpapers)},
+                  {"slideshow", QJsonObject{{"interval", m_slideInterval}, {"source", m_slideSource}, {"last", double(m_slideLast)}}},
+                  {"topBar", QJsonObject::fromVariantMap(m_topBar)}, {"prefs", QJsonObject::fromVariantMap(m_prefs)}};
     QDir().mkpath(QFileInfo(settingsPath()).path());
     // Saved whole or not at all: the Ferrix apps read this file as it changes.
     QSaveFile f(settingsPath());
@@ -161,16 +313,21 @@ void ShellController::setThemeName(const QString &t)
 {
     static const QStringList known{"Frosted", "Glass", "Gel", "Unix Classic", "Gray Classic", "Mono"};
     if (m_theme == t || !known.contains(t)) return;
-    m_theme = t; saveSettings(); emit settingsChanged(); applyThemeToCompositor();
+    m_theme = t;
+    // Another look chosen by hand ends high contrast (Accessibility)
+    if (t != "Mono" && m_prefs.value("a11y.contrast").toBool()) { m_prefs.insert("a11y.contrast", false); m_prefs.remove("a11y.contrastFrom"); }
+    saveSettings(); emit settingsChanged(); applyThemeToCompositor();
 }
 void ShellController::setAccent(const QString &a)
 {
-    if (m_accent == a) return;
+    // "#RRGGBB", or "" for the theme's own
+    static const QRegularExpression hex("^#[0-9A-Fa-f]{6}$");
+    if (m_accent == a || (!a.isEmpty() && !hex.match(a).hasMatch())) return;
     m_accent = a; saveSettings(); emit settingsChanged();
 }
 void ShellController::setEffects(const QString &e)
 {
-    if (m_effects == e) return;
+    if (m_effects == e || !QStringList{"Auto", "Full", "Balanced", "Basic"}.contains(e)) return;
     m_effects = e; saveSettings(); emit settingsChanged(); applyThemeToCompositor();
 }
 void ShellController::setReduceMotion(bool r)
@@ -178,16 +335,175 @@ void ShellController::setReduceMotion(bool r)
     if (m_reduceMotion == r) return;
     m_reduceMotion = r; saveSettings(); emit settingsChanged();
 }
+void ShellController::setDark(bool on)
+{
+    if (m_dark == on) return;
+    m_dark = on; saveSettings(); emit settingsChanged(); applyThemeToCompositor();
+}
 void ShellController::setDockPosition(const QString &p)
 {
     if (m_dockPosition == p || !QStringList{"bottom", "left", "right"}.contains(p)) return;
     m_dockPosition = p; saveSettings(); emit settingsChanged();
 }
+void ShellController::setFonts(const QString &ui, const QString &mono)
+{
+    // Font family names only: no paths, no control characters
+    auto clean = [](QString f) {
+        f = f.trimmed().left(120);
+        for (const QChar c : f) if (c.category() == QChar::Other_Control) return QString();
+        return f;
+    };
+    const QString u = clean(ui), m = clean(mono);
+    if (u == m_uiFont && m == m_monoFont) return;
+    m_uiFont = u; m_monoFont = m; saveSettings(); emit settingsChanged();
+}
+void ShellController::setTextSize(const QString &size)
+{
+    if (m_textSize == size || !QStringList{"Small", "Default", "Large", "Larger"}.contains(size)) return;
+    m_textSize = size; saveSettings(); emit settingsChanged();
+}
+void ShellController::setNightLight(bool on)
+{
+    if (m_nightLight == on) return;
+    m_nightLight = on; saveSettings(); emit settingsChanged(); applyNightLight();
+}
+
+// Night light: wlsunset warms the screen from sunset to sunrise (fixed times
+// until Language & Region knows where the computer is). It runs as the
+// shell's child, so it stops with the session.
+void ShellController::applyNightLight()
+{
+    const bool running = m_nightProcess && m_nightProcess->state() != QProcess::NotRunning;
+    if (m_nightLight && !running) {
+        const QString exe = QStandardPaths::findExecutable("wlsunset");
+        if (exe.isEmpty()) return;
+        if (!m_nightProcess) {
+            m_nightProcess = new QProcess(this);
+            m_nightProcess->setProcessChannelMode(QProcess::MergedChannels);
+            // wlsunset keeps running when the screen has no gamma control
+            // (virtual GPUs); notice it so Control Panel can say so.
+            connect(m_nightProcess, &QProcess::readyRead, this, [this] {
+                const QString out = QString::fromUtf8(m_nightProcess->readAll());
+                for (const QString &line : out.split('\n', Qt::SkipEmptyParts)) qInfo().noquote() << "wlsunset:" << line;
+                if (out.contains("gamma control") && out.contains("failed")) m_nightUnsupported = true;
+            });
+        }
+        m_nightUnsupported = false;
+        m_nightProcess->start(exe, {"-S", "07:00", "-s", "19:30", "-d", "1800", "-t", "4000", "-T", "6500"});
+    } else if (!m_nightLight && running) {
+        m_nightProcess->terminate();
+        if (!m_nightProcess->waitForFinished(1500)) m_nightProcess->kill();
+    }
+}
+
+// Ferrix's wallpapers for each theme, and what a theme shows until the person
+// chooses: index.json beside the pictures (the same file Ferrix.Ui reads)
+static const QJsonObject &wallpaperIndex()
+{
+    static const QJsonObject index = [] {
+        QFile f("/usr/share/ferrix/wallpapers/index.json");
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.read(256 * 1024)).object() : QJsonObject();
+    }();
+    return index;
+}
+static QString defaultWallpaperFor(const QString &theme)
+{
+    return wallpaperIndex().value("defaults").toObject().value(theme).toString();
+}
+static bool wallpaperInstalled(const QString &id)
+{
+    return QFileInfo::exists("/usr/share/ferrix/wallpapers/" + id + ".webp");
+}
+
+QString ShellController::wallpaper() const
+{
+    const QString v = m_wallpapers.value(m_theme).toString();
+    if (v == "pattern") return {};
+    const QString d = defaultWallpaperFor(m_theme);
+    if (v.startsWith('/')) return QFileInfo(v).isReadable() ? v : (wallpaperInstalled(d) ? d : QString());
+    if (!v.isEmpty() && wallpaperInstalled(v)) return v;
+    return wallpaperInstalled(d) ? d : QString();
+}
+
+void ShellController::setWallpaper(const QString &theme, const QString &value)
+{
+    static const QRegularExpression id("^[a-z][a-z0-9-]{1,40}$");
+    static const QStringList themes{"Frosted", "Glass", "Gel", "Unix Classic", "Gray Classic", "Mono"};
+    if (!themes.contains(theme)) return;
+    // A Ferrix wallpaper id, the theme's pattern, the default (""), or a picture file
+    const bool ok = value.isEmpty() || value == "pattern" || id.match(value).hasMatch()
+                    || (value.startsWith('/') && QFileInfo(value).isFile() && !value.contains("/../"));
+    if (!ok || m_wallpapers.value(theme).toString() == value) return;
+    if (value.isEmpty()) m_wallpapers.remove(theme); else m_wallpapers.insert(theme, value);
+    saveSettings();
+    emit settingsChanged();
+}
+
+QString ShellController::setWallpaperFromFile(const QString &path)
+{
+    QString why;
+    const QString copy = ferrix::wallpapers::add(path, &why);
+    if (copy.isEmpty()) return why;
+    setWallpaper(m_theme, copy);
+    return {};
+}
+
+// Ferrix's own pictures for a theme, in order (the slideshow's "all")
+static QStringList ferrixPictures(const QString &theme)
+{
+    QStringList out;
+    for (const QJsonValue &v : wallpaperIndex().value("themes").toObject().value(theme).toArray()) {
+        const QString id = v.toObject().value("id").toString();
+        if (wallpaperInstalled(id)) out << id;
+    }
+    return out;
+}
+
+void ShellController::setSlideshow(const QString &interval, const QString &source)
+{
+    const QString i = QStringList{"hour", "day"}.contains(interval) ? interval : QString();
+    const QString s = source == "all" ? QStringLiteral("all") : QStringLiteral("mine");
+    if (i == m_slideInterval && s == m_slideSource) return;
+    m_slideInterval = i;
+    m_slideSource = s;
+    // The next change comes one interval from now
+    m_slideLast = QDateTime::currentSecsSinceEpoch();
+    saveSettings();
+    emit settingsChanged();
+}
+
+// The next picture, when an interval has passed (or at once when forced)
+void ShellController::advanceSlideshow(bool force)
+{
+    if (m_slideInterval.isEmpty()) return;
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    const qint64 every = m_slideInterval == "hour" ? 3600 : 86400;
+    if (!force && now - m_slideLast < every) return;
+    QStringList list = ferrix::wallpapers::collection();
+    if (m_slideSource == "all") list = ferrixPictures(m_theme) + list;
+    m_slideLast = now;
+    if (list.size() < 2) { saveSettings(); return; }
+    // Nothing chosen yet means the theme's default is showing: move on from it,
+    // not to it
+    QString current = m_wallpapers.value(m_theme).toString();
+    if (current.isEmpty()) current = defaultWallpaperFor(m_theme);
+    const int at = list.indexOf(current);
+    setWallpaper(m_theme, list.at((at + 1) % list.size()));   // saves
+}
+
+QString ShellController::nightLightStatus() const
+{
+    if (!m_nightLight) return QStringLiteral("off");
+    return m_nightUnsupported ? QStringLiteral("unsupported") : QStringLiteral("on");
+}
+
 void ShellController::setPinned(const QStringList &p)
 {
     if (m_pinned == p) return;
     m_pinned = p; saveSettings(); emit settingsChanged();
 }
+void ShellController::reloadApps() { m_apps->reload(); }
+
 void ShellController::togglePinned(const QString &appId)
 {
     QStringList p = m_pinned;
@@ -197,6 +513,8 @@ void ShellController::togglePinned(const QString &appId)
 
 QString ShellController::level() const
 {
+    // Accessibility › Reduce transparency: solid panels and windows, no blur
+    if (m_prefs.value("a11y.solid").toBool()) return "Basic";
     if (m_effects == "Full" || m_effects == "Balanced" || m_effects == "Basic") return m_effects;
     // Auto: real GPU drivers get the full look; software rendering gets the plain one.
     return m_gpuAccelerated ? "Full" : "Basic";
@@ -235,7 +553,8 @@ void ShellController::applyThemeToCompositor()
         });
     };
     // Window frames follow the theme (src/decoration draws them).
-    set({{"ferrix-decoration/theme", m_theme}});
+    // "Frosted Night" and the like for the dark versions
+    set({{"ferrix-decoration/theme", m_dark ? m_theme + QStringLiteral(" Night") : m_theme}});
     // Layer surfaces show up with their scope as app_id.
     // Ferrix apps get it too: their sidebars are frosted.
     set({{"blur/blur_by_default", blur ? "app_id equals \"ferrix-bar\" | app_id equals \"ferrix-dock\" | app_id equals \"ferrix-launcher\" | app_id equals \"ferrix-panel\" | app_id contains \"org.ferrix.\"" : "none"}});
@@ -338,11 +657,12 @@ void ShellController::refreshViews()
             const QRect geom(g.value("x").toInt(), g.value("y").toInt(), g.value("width").toInt(), g.value("height").toInt());
             const QString wlAppId = o.value("app-id").toString();
             const AppEntry *e = m_apps->forAppId(wlAppId);
-            QVariantMap w{{"id", o.value("id").toInt()}, {"title", o.value("title").toString()},
+            QVariantMap w{{"id", o.value("id").toInt()}, {"pid", o.value("pid").toInt()}, {"title", o.value("title").toString()},
                           {"appId", wlAppId}, {"app", e ? e->id : wlAppId},
-                          {"name", e ? e->name : (o.value("title").toString().isEmpty() ? wlAppId : o.value("title").toString())},
+                          {"name", e ? e->name : (o.value("title").toString().isEmpty() ? wlAppId : o.value("title").toString().section(QStringLiteral(" — "), -1))},
                           {"icon", e ? e->icon : wlAppId},
                           {"minimized", o.value("minimized").toBool()}, {"focused", o.value("activated").toBool()},
+                          {"fullscreen", o.value("fullscreen").toBool()},
                           {"x", geom.x()}, {"y", geom.y()}, {"width", geom.width()}, {"height", geom.height()}};
             if (o.value("activated").toBool()) focused = w;
             if (!o.value("minimized").toBool() && m_dockRect.isValid() && geom.intersects(m_dockRect)) covered = true;
@@ -393,7 +713,150 @@ void ShellController::openTrash()
 
 void ShellController::openSettingsPage(const QString &page)
 {
-    Q_UNUSED(page);   // Settings app arrives with M5; the quick settings panel covers the basics until then.
+    closePanels();
+    if (const AppEntry *cp = m_apps->byId("org.ferrix.ControlPanel"))
+        m_apps->launch(*cp, page.isEmpty() ? QStringList{} : QStringList{"--page", page});
+}
+
+void ShellController::openTaskManager()
+{
+    closePanels();
+    launchOrFocus("org.ferrix.TaskManager");
+}
+
+void ShellController::installPackage(const QString &path)
+{
+    // The installer reads the package and asks; the shell only hands it over
+    const QFileInfo fi(path);
+    if (!fi.isFile() || QStandardPaths::findExecutable("ferrix-installer").isEmpty()) return;
+    // Only software packages; anything else dropped on the launcher button is ignored
+    static const QStringList kinds{"deb", "rpm", "flatpak", "appimage"};
+    if (!kinds.contains(ferrix::packageKind(fi.absoluteFilePath()))) return;
+    closePanels();
+    runDetached({"ferrix-installer", "--install", fi.absoluteFilePath()});
+}
+
+// ---- the top bar's settings ------------------------------------------------------------
+static const QStringList kBarItems{"priv", "sec", "upd", "act", "net", "sound", "bt", "bat", "bell"};
+static const QStringList kAlwaysShown{"priv", "sec", "net", "bat"};
+
+// Fill in what's missing and drop what isn't known, so QML can trust every key.
+void ShellController::normalizeTopBar()
+{
+    QVariantMap b = m_topBar;
+    auto pick = [&](const QString &key, const QStringList &allowed) {
+        if (!allowed.contains(b.value(key).toString())) b[key] = allowed.first();
+    };
+    pick("style", {"island", "symbols", "readings", "custom"});
+    pick("activity", {"graphs", "off", "bars", "numbers"});
+    pick("size", {"standard", "compact", "large"});
+    QVariantMap meters = b.value("meters").toMap(), m;
+    for (const QString &k : {"cpu", "gpu", "mem", "swap", "net"}) m[k] = meters.contains(k) ? meters.value(k).toBool() : true;
+    b["meters"] = m;
+    static const QVariantMap customDefaults{{"priv", "reading"}, {"sec", "reading"}, {"upd", "symbol"}, {"act", "symbol"}, {"net", "reading"},
+                                            {"sound", "symbol"}, {"bt", "symbol"}, {"bat", "reading"}, {"bell", "symbol"}};
+    QVariantMap custom = b.value("custom").toMap(), c;
+    for (const QString &k : kBarItems) {
+        QString v = custom.value(k).toString();
+        if (!QStringList{"symbol", "reading", "hidden"}.contains(v) || (v == "hidden" && kAlwaysShown.contains(k)))
+            v = customDefaults.value(k).toString();
+        c[k] = v;
+    }
+    b["custom"] = c;
+    m_topBar = b;
+    // The meters are only sampled while the bar shows them
+    if (m_activity) m_activity->setRunning(b.value("activity").toString() != "off");
+}
+
+int ShellController::barHeight() const
+{
+    const QString size = m_topBar.value("size").toString();
+    return size == "compact" ? 30 : size == "large" ? 40 : 34;
+}
+
+QVariantMap ShellController::activity() const { return m_activity ? m_activity->values() : QVariantMap(); }
+
+void ShellController::setTopBar(const QString &key, const QString &value)
+{
+    QVariantMap b = m_topBar;
+    if (key == "style" || key == "activity" || key == "size") {
+        b[key] = value;
+    } else if (key.startsWith("meter.")) {
+        QVariantMap m = b.value("meters").toMap();
+        m[key.mid(6)] = (value == "on" || value == "true");
+        b["meters"] = m;
+    } else if (key.startsWith("item.") && kBarItems.contains(key.mid(5))) {
+        QVariantMap c = b.value("custom").toMap();
+        c[key.mid(5)] = value;
+        b["custom"] = c;
+    } else {
+        return;
+    }
+    const QVariantMap before = m_topBar;
+    m_topBar = b;
+    normalizeTopBar();
+    if (m_topBar == before) return;
+    saveSettings();
+    emit settingsChanged();
+}
+
+// Who uses the camera or microphone, by the names people know the apps by
+void ShellController::updatePrivacy()
+{
+    if (!m_privacy) return;
+    const QVariantMap v = m_privacy->values();
+    auto nameFor = [this](const QString &who) -> QString {
+        if (who.isEmpty()) return {};
+        for (const AppEntry &a : m_apps->entries()) {
+            const QString bin = a.exec.isEmpty() ? QString() : QFileInfo(a.exec.first()).fileName();
+            if (a.name.compare(who, Qt::CaseInsensitive) == 0 || bin == who || a.id.compare(who, Qt::CaseInsensitive) == 0
+                || (!a.wmClass.isEmpty() && a.wmClass.compare(who, Qt::CaseInsensitive) == 0))
+                return a.name;
+        }
+        QString n = who;
+        n[0] = n[0].toUpper();
+        return n;
+    };
+    QStringList names;
+    for (const QString &key : {"cameraBy", "micBy"})
+        for (const QString &who : v.value(key).toStringList()) {
+            const QString n = nameFor(who);
+            if (!n.isEmpty() && !names.contains(n)) names << n;
+        }
+    const QVariantMap view{{"camera", v.value("camera")}, {"mic", v.value("mic")}, {"by", names.join(", ")}};
+    if (view != m_privacyView) { m_privacyView = view; emit privacyChanged(); }
+    // Privacy › Microphone off: whatever starts listening hears silence
+    if (v.value("mic").toBool() && !m_prefs.value("privacy.mic", true).toBool()) muteMicrophones(true, false);
+    // The usage log: which app used the camera, the microphone or the screen
+    QSet<QString> now;
+    for (const QString &who : v.value("cameraBy").toStringList()) if (const QString n = nameFor(who); !n.isEmpty()) now << "camera|" + n;
+    for (const QString &who : v.value("micBy").toStringList()) if (const QString n = nameFor(who); !n.isEmpty()) now << "mic|" + n;
+    if (CaptureMonitor *c = CaptureMonitor::instance())
+        for (const QVariant &sv : c->sessions()) {
+            const QVariantMap s = sv.toMap();
+            const QString n = s.value("label").toString().isEmpty() ? nameFor(s.value("exe").toString()) : s.value("label").toString();
+            if (!n.isEmpty()) now << "screen|" + n;
+        }
+    logUse(now);
+}
+
+// Screens as Control Panel › Displays left them (~/.config/ferrix/displays.json)
+void ShellController::applyDisplays()
+{
+    QFile f(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/ferrix/displays.json");
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonObject all = QJsonDocument::fromJson(f.read(64 * 1024)).object();
+    static const QRegularExpression modeRe("^\\d+x\\d+@[0-9.]+$");
+    for (auto it = all.begin(); it != all.end(); ++it) {
+        const QJsonObject o = it.value().toObject();
+        QStringList args{"--output", it.key()};
+        const QString mode = o.value("mode").toString();
+        if (modeRe.match(mode).hasMatch()) args << "--mode" << mode + "Hz";
+        const double scale = o.value("scale").toDouble(0);
+        if (scale >= 0.5 && scale <= 4) args << "--scale" << QString::number(scale, 'f', 2);
+        if (o.contains("x") && o.contains("y")) args << "--pos" << QString("%1,%2").arg(o.value("x").toInt()).arg(o.value("y").toInt());
+        if (args.size() > 2) QProcess::startDetached("wlr-randr", args);
+    }
 }
 
 void ShellController::setOpenPanel(const QString &p)
@@ -410,8 +873,10 @@ void ShellController::toggleLauncher() { togglePanel("launcher"); emit launcherT
 void ShellController::tickClock()
 {
     const QDateTime now = QDateTime::currentDateTime();
-    const QLocale loc = QLocale::system();
-    const QString t = loc.toString(now.time(), clockFormat(loc));
+    const QString formats = m_prefs.value("region.formats").toString();
+    const QLocale loc = formats.isEmpty() ? QLocale::system() : QLocale(formats.section('.', 0, 0));
+    // Control Panel › Language & Region › 24-hour clock
+    const QString t = loc.toString(now.time(), m_prefs.value("clock.24h", true).toBool() ? QStringLiteral("HH:mm") : QStringLiteral("h:mm ap"));
     const QString d = loc.toString(now.date(), "ddd d MMM");
     const QString ld = loc.toString(now.date(), "dddd, d MMMM");
     if (t != m_timeText || d != m_dateText) {
@@ -423,15 +888,36 @@ void ShellController::tickClock()
 void ShellController::refreshFacts()
 {
     // Network: any interface that is up, other than loopback. Wi-Fi if it has a wireless folder.
-    QVariantMap net{{"up", false}, {"type", "none"}, {"name", ""}};
+    // A tunnel that is up (WireGuard, OpenVPN and the like) means a VPN.
+    QVariantMap net{{"up", false}, {"type", "none"}, {"name", ""}, {"vpn", false}, {"signal", 0}, {"ssid", ""}};
     const QDir ifs("/sys/class/net");
+    static const QRegularExpression tunnel("^(wg|tun|tap|ppp|vpn|tailscale|nordlynx|proton)");
     for (const QString &name : ifs.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         if (name == "lo") continue;
-        if (readFile(ifs.filePath(name + "/operstate")) == "up") {
+        const QString state = readFile(ifs.filePath(name + "/operstate"));
+        if (tunnel.match(name).hasMatch()) {
+            if (state == "up" || state == "unknown") net["vpn"] = true;   // tunnels often say "unknown"
+            continue;
+        }
+        if (state == "up" && !net.value("up").toBool()) {
             net["up"] = true; net["name"] = name;
             net["type"] = QFileInfo::exists(ifs.filePath(name + "/wireless")) ? "wifi" : "wired";
-            break;
         }
+    }
+    if (net.value("type") == "wifi") {
+        // Link quality out of 70, as the kernel reports it, in four steps
+        const QString iface = net.value("name").toString();
+        for (const QString &line : readFile("/proc/net/wireless").split('\n')) {
+            const QStringList f = line.simplified().split(' ');
+            if (f.size() > 2 && f[0] == iface + ":") {
+                const double q = QString(f[2]).remove('.').toDouble() / 70.0;
+                net["signal"] = q >= 0.7 ? 3 : q >= 0.45 ? 2 : q > 0.15 ? 1 : 0;
+            }
+        }
+        net["ssid"] = m_wifiName;
+        refreshWifiName(iface);
+    } else if (net.value("up").toBool()) {
+        net["signal"] = 3;
     }
     // Battery, if there is one.
     QVariantMap bat{{"present", false}};
@@ -441,8 +927,23 @@ void ShellController::refreshFacts()
         bat["percent"] = readFile(ps.filePath(name + "/capacity")).toInt();
         const QString st = readFile(ps.filePath(name + "/status"));
         bat["charging"] = (st == "Charging" || st == "Full");
+        bat["full"] = (st == "Full");
+        // Time left: energy (µWh) or charge (µAh) over the present draw
+        qint64 now = readFile(ps.filePath(name + "/energy_now")).toLongLong(), full = readFile(ps.filePath(name + "/energy_full")).toLongLong();
+        qint64 rate = readFile(ps.filePath(name + "/power_now")).toLongLong();
+        if (now <= 0) {
+            now = readFile(ps.filePath(name + "/charge_now")).toLongLong();
+            full = readFile(ps.filePath(name + "/charge_full")).toLongLong();
+            rate = readFile(ps.filePath(name + "/current_now")).toLongLong();
+        }
+        int minutes = -1;
+        if (rate > 0 && now > 0) minutes = int(60.0 * (st == "Charging" ? double(full - now) : double(now)) / double(rate));
+        bat["minutes"] = minutes;
+        bat["left"] = minutes < 0 ? QString() : minutes >= 60 ? tr("%1 h %2 min").arg(minutes / 60).arg(minutes % 60) : tr("%1 min").arg(minutes);
         break;
     }
+    // Screen off and sleep follow whether it runs on battery
+    m_session->setBattery(bat.value("present").toBool(), !bat.value("charging").toBool());
     // Backlight, if there is one (set through logind, which allows the session owner).
     QVariantMap bl{{"present", false}};
     const QDir blDir("/sys/class/backlight");
@@ -458,17 +959,98 @@ void ShellController::refreshFacts()
     QVariantMap sec;
     sec["verifiedBoot"] = false;                                  // dm-verity and signing arrive in M6
     sec["diskEncrypted"] = QFileInfo::exists("/dev/mapper/root") || readFile("/proc/cmdline").contains("rd.luks");
-    sec["firewall"] = !QStandardPaths::findExecutable("nft").isEmpty();   // nftables arrives in M5
-    sec["appFirewall"] = !QStandardPaths::findExecutable("opensnitchd").isEmpty();
-    sec["usbGuard"] = !QStandardPaths::findExecutable("usbguard").isEmpty();
+    // The firewall, the app firewall and USB control, as Ferrix's security service sees them
+    const QVariantMap guard = SecurityAgent::instance() ? SecurityAgent::instance()->status() : QVariantMap();
+    if (SecurityAgent::instance() && !m_securityHooked) {
+        m_securityHooked = true;
+        connect(SecurityAgent::instance(), &SecurityAgent::statusChanged, this, &ShellController::refreshFacts);
+    }
+    sec["firewall"] = guard.value("firewall").toBool();
+    sec["appFirewall"] = guard.value("engine").toMap().value("connected").toBool();
+    sec["usbGuard"] = guard.value("usb").toBool();
+    sec["level"] = guard.value("level").toString();
+    sec["service"] = !guard.isEmpty();
+    net["offline"] = guard.value("offline").toBool();
     sec["x11"] = false;                                           // Xwayland is off in wayfire.ini
     sec["developmentBuild"] = QFileInfo::exists("/home/dev");
+    // How many of the Security panel's rows are not yet in place
+    int checks = sec.value("x11").toBool() ? 1 : 0;
+    for (const char *k : {"verifiedBoot", "diskEncrypted", "firewall", "appFirewall", "usbGuard"}) if (!sec.value(k).toBool()) ++checks;
+    sec["checks"] = checks;
 
     if (net != m_network || bat != m_battery || bl != m_brightness || sec != m_security) {
         m_network = net; m_battery = bat; m_brightness = bl; m_security = sec;
         emit factsChanged();
     }
     refreshSound();
+    refreshBluetooth();
+}
+
+// The Wi-Fi network's name, from iwd (the computer's Wi-Fi service)
+void ShellController::refreshWifiName(const QString &iface)
+{
+    static const QString busctl = QStandardPaths::findExecutable("busctl");
+    QDBusConnection sys = QDBusConnection::systemBus();
+    if (busctl.isEmpty() || !sys.isConnected() || !sys.interface()->isServiceRegistered("net.connman.iwd")) {
+        m_wifiName.clear();
+        return;
+    }
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p, iface](int, QProcess::ExitStatus) {
+        const QJsonArray data = QJsonDocument::fromJson(p->readAllStandardOutput()).object().value("data").toArray();
+        p->deleteLater();
+        const QJsonObject objects = data.isEmpty() ? QJsonObject() : data.first().toObject();
+        QString networkPath;
+        // The station on this interface, and the network it's connected to
+        for (auto it = objects.begin(); it != objects.end(); ++it) {
+            const QJsonObject ifaces = it.value().toObject();
+            if (ifaces.value("net.connman.iwd.Device").toObject().value("Name").toObject().value("data").toString() != iface) continue;
+            const QJsonObject station = ifaces.value("net.connman.iwd.Station").toObject();
+            networkPath = station.value("ConnectedNetwork").toObject().value("data").toString();
+        }
+        const QString name = objects.value(networkPath).toObject().value("net.connman.iwd.Network").toObject().value("Name").toObject().value("data").toString();
+        if (name != m_wifiName) {
+            m_wifiName = name;
+            m_network["ssid"] = name;
+            emit factsChanged();
+        }
+    });
+    p->start(busctl, {"--system", "--json=short", "call", "net.connman.iwd", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"});
+}
+
+// Bluetooth, when the Bluetooth service runs: how many devices are connected
+void ShellController::refreshBluetooth()
+{
+    static const QString busctl = QStandardPaths::findExecutable("busctl");
+    QDBusConnection sys = QDBusConnection::systemBus();
+    if (busctl.isEmpty() || !sys.isConnected() || !sys.interface()->isServiceRegistered("org.bluez")) {
+        if (m_bluetooth.value("present").toBool() || m_bluetooth.isEmpty()) {
+            m_bluetooth = {{"present", false}, {"connected", 0}};
+            emit factsChanged();
+        }
+        return;
+    }
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p](int, QProcess::ExitStatus) {
+        const QJsonArray data = QJsonDocument::fromJson(p->readAllStandardOutput()).object().value("data").toArray();
+        p->deleteLater();
+        const QJsonObject objects = data.isEmpty() ? QJsonObject() : data.first().toObject();
+        bool powered = false;
+        int connected = 0;
+        QStringList names;
+        for (auto it = objects.begin(); it != objects.end(); ++it) {
+            const QJsonObject ifaces = it.value().toObject();
+            if (ifaces.value("org.bluez.Adapter1").toObject().value("Powered").toObject().value("data").toBool()) powered = true;
+            const QJsonObject dev = ifaces.value("org.bluez.Device1").toObject();
+            if (dev.value("Connected").toObject().value("data").toBool()) {
+                ++connected;
+                names << dev.value("Alias").toObject().value("data").toString();
+            }
+        }
+        const QVariantMap bt{{"present", true}, {"powered", powered}, {"connected", connected}, {"names", names}};
+        if (bt != m_bluetooth) { m_bluetooth = bt; emit factsChanged(); }
+    });
+    p->start(busctl, {"--system", "--json=short", "call", "org.bluez", "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"});
 }
 
 void ShellController::refreshSound()
@@ -517,6 +1099,51 @@ void ShellController::runDetached(const QStringList &argv)
     if (!argv.isEmpty()) QProcess::startDetached(argv.first(), argv.mid(1));
 }
 
+// XDG autostart: the .desktop files in ~/.config/autostart, then the
+// system's (/etc/xdg/autostart). A file of the same name in the person's
+// folder replaces the system's, which is how Control Panel › Software turns a
+// system entry off (Hidden=true). Entries for other desktops are skipped.
+void ShellController::runAutostart()
+{
+    QStringList dirs{QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/autostart"};
+    for (const QString &d : QStandardPaths::standardLocations(QStandardPaths::GenericConfigLocation))
+        if (!dirs.contains(d + "/autostart")) dirs << d + "/autostart";
+    // The session itself starts these already (see wayfire.ini).
+    static const QSet<QString> sessionOwn{"xdg-user-dirs.desktop"};
+    QSet<QString> seen;
+    for (const QString &dir : dirs) {
+        for (const QFileInfo &fi : QDir(dir).entryInfoList({"*.desktop"}, QDir::Files, QDir::Name)) {
+            if (seen.contains(fi.fileName())) continue;
+            seen.insert(fi.fileName());
+            if (sessionOwn.contains(fi.fileName())) continue;
+            QFile f(fi.filePath());
+            if (!f.open(QIODevice::ReadOnly | QIODevice::Text) || f.size() > 64 * 1024) continue;
+            QHash<QString, QString> kv;
+            bool inEntry = false;
+            for (const QString &raw : QString::fromUtf8(f.readAll()).split('\n')) {
+                const QString line = raw.trimmed();
+                if (line.startsWith('[')) { inEntry = (line == "[Desktop Entry]"); continue; }
+                const int eq = line.indexOf('=');
+                if (inEntry && eq > 0 && !line.startsWith('#')) kv.insert(line.left(eq).trimmed(), line.mid(eq + 1).trimmed());
+            }
+            if (kv.value("Type", "Application") != "Application") continue;
+            if (kv.value("Hidden") == "true" || kv.value("X-GNOME-Autostart-enabled") == "false") continue;
+            if (kv.contains("OnlyShowIn") && !kv.value("OnlyShowIn").split(';', Qt::SkipEmptyParts).contains("Ferrix")) continue;
+            if (kv.value("NotShowIn").split(';', Qt::SkipEmptyParts).contains("Ferrix")) continue;
+            if (kv.contains("TryExec")) {
+                const QString t = kv.value("TryExec");
+                if (QStandardPaths::findExecutable(t).isEmpty() && !QFileInfo(t).isExecutable()) continue;
+            }
+            QString exec = kv.value("Exec");
+            exec.replace(QRegularExpression("%[fFuUdDnNickvm]"), "");
+            const QStringList argv = QProcess::splitCommand(exec.simplified());
+            if (argv.isEmpty()) continue;
+            qInfo().noquote() << "ferrix-shell: starting" << fi.fileName();
+            m_apps->launchCommand(argv, "autostart-" + fi.completeBaseName());
+        }
+    }
+}
+
 // Power actions go through logind, which checks with polkit that this is the
 // active local session. Nothing here runs as root.
 void ShellController::lock() { closePanels(); runDetached({"loginctl", "lock-session"}); }
@@ -529,6 +1156,133 @@ void ShellController::logOut()
 void ShellController::restart() { closePanels(); runDetached({"systemctl", "reboot"}); }
 void ShellController::shutDown() { closePanels(); runDetached({"systemctl", "poweroff"}); }
 void ShellController::suspend() { closePanels(); runDetached({"systemctl", "suspend"}); }
+
+// The power menu: Log out, Restart and Shut down ask once, then happen by
+// themselves after a minute unless cancelled (the canvas board "Power menu").
+// Before they happen every open app is asked to close, as its close button
+// would, so apps with unsaved work can ask about it; Ferrix waits for them.
+void ShellController::askPower(const QString &what)
+{
+    if (what != QLatin1String("logout") && what != QLatin1String("restart") && what != QLatin1String("shutdown")) return;
+    if (m_powerStage == QLatin1String("closing") || m_powerStage == QLatin1String("waiting")) cancelPower();
+    closePanels();
+    m_powerAsk = what;
+    m_powerStage = QStringLiteral("asking");
+    m_powerSeconds = 60;
+    if (!m_powerTimer.isActive()) {
+        m_powerTimer.setInterval(1000);
+        disconnect(&m_powerTimer, nullptr, this, nullptr);
+        connect(&m_powerTimer, &QTimer::timeout, this, [this] {
+            if (--m_powerSeconds <= 0) { confirmPower(); return; }
+            emit powerChanged();
+        });
+    }
+    m_powerTimer.start();
+    emit powerChanged();
+}
+
+void ShellController::confirmPower()
+{
+    if (m_powerAsk.isEmpty() || m_powerStage != QLatin1String("asking")) return;
+    m_powerTimer.stop();
+    m_powerStage = QStringLiteral("closing");
+    m_closeTicks = 0;
+    emit powerChanged();
+    for (const QVariant &v : std::as_const(m_windows)) closeWindow(v.toMap().value(QStringLiteral("id")).toInt());
+    if (!m_closeTimer.isActive()) {
+        m_closeTimer.setInterval(500);
+        disconnect(&m_closeTimer, nullptr, this, nullptr);
+        connect(&m_closeTimer, &QTimer::timeout, this, &ShellController::checkAppsClosed);
+    }
+    m_closeTimer.start();
+    refreshViews();
+}
+
+// Every half second while apps close: when none is left, go ahead. After ten
+// seconds with some still open (an app asking whether to save, say), tell the
+// person which, and keep waiting: answering the app is enough to carry on.
+void ShellController::checkAppsClosed()
+{
+    if (m_windows.isEmpty()) { powerNow(m_powerAsk); return; }
+    refreshViews();
+    if (++m_closeTicks != 20 || m_powerStage != QLatin1String("closing")) return;
+    m_powerStage = QStringLiteral("waiting");
+    emit powerChanged();
+    QStringList names;
+    for (const QVariant &v : std::as_const(m_windows)) {
+        const QString n = v.toMap().value(QStringLiteral("name")).toString();
+        if (!n.isEmpty() && !names.contains(n)) names << n;
+    }
+    NotificationServer *notes = NotificationServer::instance();
+    if (!notes) return;
+    if (!m_powerHooked) {
+        m_powerHooked = true;
+        connect(notes, &NotificationServer::actionInvoked, this, [this](uint id, const QString &key) {
+            if (!m_powerNote || id != m_powerNote) return;
+            m_powerNote = 0;
+            if (key == QLatin1String("anyway")) powerNow(m_powerAsk);
+            else cancelPower();
+        });
+        connect(notes, &NotificationServer::closed, this, [this](uint id, uint reason) {
+            // Dismissed: the person changed their mind
+            if (m_powerNote && id == m_powerNote && reason == 2) { m_powerNote = 0; cancelPower(); }
+        });
+    }
+    const QString who = QLocale().createSeparatedList(names);
+    const QString summary = m_powerAsk == QLatin1String("logout") ? tr("Logging out is waiting for %1").arg(who)
+                          : m_powerAsk == QLatin1String("restart") ? tr("Restarting is waiting for %1").arg(who)
+                          : tr("Shutting down is waiting for %1").arg(who);
+    const QString anyway = m_powerAsk == QLatin1String("logout") ? tr("Log out anyway")
+                         : m_powerAsk == QLatin1String("restart") ? tr("Restart anyway") : tr("Shut down anyway");
+    m_powerNote = notes->notify(tr("Ferrix"), 0, QString(), summary,
+                                names.size() == 1 ? tr("It didn’t close, and may be asking whether to save your work. Answer it and Ferrix carries on by itself.")
+                                                  : tr("They didn’t close, and may be asking whether to save your work. Answer them and Ferrix carries on by itself."),
+                                {QStringLiteral("anyway"), anyway, QStringLiteral("cancel"), tr("Cancel")},
+                                {{QStringLiteral("urgency"), 2}}, 0);
+}
+
+void ShellController::powerNow(const QString &whatRef)
+{
+    const QString what = whatRef;   // a copy: it is often m_powerAsk, which cancelPower() clears
+    const uint note = m_powerNote;
+    m_powerNote = 0;
+    cancelPower();
+    if (note) if (NotificationServer *notes = NotificationServer::instance()) notes->close(note, 3);
+    if (what == QLatin1String("logout")) logOut();
+    else if (what == QLatin1String("restart")) restart();
+    else if (what == QLatin1String("shutdown")) shutDown();
+}
+
+void ShellController::cancelPower()
+{
+    m_powerTimer.stop();
+    m_closeTimer.stop();
+    if (m_powerNote) {
+        const uint note = m_powerNote;
+        m_powerNote = 0;
+        if (NotificationServer *notes = NotificationServer::instance()) notes->close(note, 3);
+    }
+    if (m_powerAsk.isEmpty() && m_powerStage.isEmpty()) return;
+    m_powerAsk.clear();
+    m_powerStage.clear();
+    m_powerSeconds = 0;
+    emit powerChanged();
+}
+
+bool ShellController::isAdmin() const
+{
+    const passwd *pw = getpwuid(getuid());
+    if (!pw) return false;
+    int count = 64;
+    QList<gid_t> groups(count);
+    if (getgrouplist(pw->pw_name, pw->pw_gid, groups.data(), &count) < 0) {
+        groups.resize(count);
+        if (getgrouplist(pw->pw_name, pw->pw_gid, groups.data(), &count) < 0) return false;
+    }
+    for (int i = 0; i < count; ++i)
+        if (const group *g = getgrgid(groups[i]); g && qstrcmp(g->gr_name, "sudo") == 0) return true;
+    return false;
+}
 
 QString ShellController::userName() const { return qEnvironmentVariable("USER", QString::fromLocal8Bit(getlogin() ? getlogin() : "")); }
 QString ShellController::fullName() const
@@ -572,4 +1326,226 @@ QVariantList ShellController::calendarDays(int year, int month) const
     for (int i = 0; i < 42; ++i, d = d.addDays(1))
         days << QVariantMap{{"day", d.day()}, {"inMonth", d.month() == month}, {"today", d == today}};
     return days;
+}
+
+// "Tunes is installed. Its software package in Downloads isn't needed any
+// more": a notification with Move to Trash and Keep, once per package
+void ShellController::offerInstalledPackages()
+{
+    NotificationServer *notes = NotificationServer::instance();
+    if (!notes) return;
+    if (!m_offersHooked) {
+        m_offersHooked = true;
+        connect(notes, &NotificationServer::actionInvoked, this, [this](uint id, const QString &key) {
+            const QString path = m_offers.take(id);
+            if (path.isEmpty()) return;
+            if (key == QLatin1String("trash")) {
+                QFile::moveToTrash(path);
+                ferrix::forgetInstalled(path);
+            } else {
+                ferrix::markKept(path);
+            }
+        });
+    }
+    for (const ferrix::InstalledPackage &p : ferrix::packagesToOffer(QDateTime::currentSecsSinceEpoch())) {
+        const QString name = p.name.isEmpty() ? QFileInfo(p.path).completeBaseName() : p.name;
+        const uint id = notes->notify(tr("Installer"), 0, QString(), tr("%1 is installed").arg(name),
+                                      tr("Its software package in %1 isn’t needed any more. Move it to the Trash?").arg(QFileInfo(p.path).dir().dirName()),
+                                      {QStringLiteral("trash"), tr("Move to Trash"), QStringLiteral("keep"), tr("Keep")},
+                                      {{QStringLiteral("desktop-entry"), QStringLiteral("org.ferrix.Installer")}}, -1);   // a banner for a moment, then it waits in the list
+        m_offers.insert(id, p.path);
+        ferrix::markOffered(p.path);
+    }
+}
+
+
+// ---- prefs ------------------------------------------------------------------
+
+void ShellController::normalizePrefs()
+{
+    QVariantMap out;
+    for (const PrefSpec &p : prefSpecs()) {
+        const QVariant v = m_prefs.contains(p.key) ? coercePref(p, m_prefs.value(p.key)) : QVariant();
+        out.insert(p.key, v.isValid() ? v : p.def);
+    }
+    // The look to go back to when high contrast goes off
+    const QString from = m_prefs.value("a11y.contrastFrom").toString();
+    if (!from.isEmpty()) out.insert("a11y.contrastFrom", from);
+    m_prefs = out;
+}
+
+QString ShellController::setPref(const QString &key, const QVariant &value)
+{
+    const PrefSpec *p = prefSpec(key);
+    if (!p) return tr("That isn’t a setting.");
+    const QVariant v = coercePref(*p, value);
+    if (!v.isValid()) return tr("That isn’t a choice for this setting.");
+    if (m_prefs.value(key) == v) return {};
+    if (key == "a11y.contrast") {
+        // High contrast is the Mono look; off brings back the one before
+        if (v.toBool()) {
+            if (m_theme != "Mono") m_prefs.insert("a11y.contrastFrom", m_theme);
+            m_prefs.insert(key, true);
+            if (m_theme != "Mono") { m_theme = "Mono"; applyThemeToCompositor(); }
+        } else {
+            m_prefs.insert(key, false);
+            const QString back = m_prefs.value("a11y.contrastFrom").toString();
+            m_prefs.remove("a11y.contrastFrom");
+            if (m_theme == "Mono" && !back.isEmpty() && back != "Mono") { m_theme = back; applyThemeToCompositor(); }
+        }
+        saveSettings();
+        emit settingsChanged();
+        return {};
+    }
+    m_prefs.insert(key, v);
+    saveSettings();
+    emit settingsChanged();
+    applyPrefs({key});
+    return {};
+}
+
+void ShellController::applyPrefs(const QStringList &keys)
+{
+    for (const QString &key : keys) {
+        if (key.startsWith("corner.") || key == "a11y.zoom" || key == "a11y.invert") applyPrefsToCompositor();
+        if (key.startsWith("region.")) {
+            writeSessionEnv();
+            applyRegion();
+        }
+        if (key == "clock.24h" || key == "region.formats") tickClock();
+        if (key == "a11y.solid") applyThemeToCompositor();
+        if (key == "privacy.mic") muteMicrophones(!m_prefs.value("privacy.mic").toBool(), true);
+    }
+}
+
+void ShellController::applyPrefsToCompositor()
+{
+    if (!m_ipc->connected()) return;
+    // Zoom, inverted colours and the hot corners that do something
+    // (src/desktop-plugin runs "ferrix-shell --corner" for those), at once
+    auto cornerOn = [this](const char *which) { const QString w = m_prefs.value(QString("corner.") + which).toString(); return !w.isEmpty() && w != "none"; };
+    m_ipc->call("wayfire/set-config-options",
+                {{"ferrix-desktop/zoom", m_prefs.value("a11y.zoom").toBool()},
+                 {"ferrix-desktop/invert", m_prefs.value("a11y.invert").toBool()},
+                 {"ferrix-desktop/corner_tl", cornerOn("tl")}, {"ferrix-desktop/corner_bl", cornerOn("bl")},
+                 {"ferrix-desktop/corner_br", cornerOn("br")}});
+}
+
+void ShellController::corner(const QString &which)
+{
+    const QString what = m_prefs.value("corner." + which).toString();
+    if (what == "windows") toggleWindowsOverview();
+    else if (what == "desktops") toggleOverview();
+    else if (what == "desktop") showDesktop();
+    else if (what == "apps") toggleLauncher();
+    else if (what == "lock") lock();
+}
+
+void ShellController::toggleInvert() { setPref("a11y.invert", !m_prefs.value("a11y.invert").toBool()); }
+
+// Apps started from here on: the chosen languages, formats and pointer size
+void ShellController::applyRegion()
+{
+    const QString langs = m_prefs.value("region.languages").toString();
+    const QString formats = m_prefs.value("region.formats").toString();
+    if (!langs.isEmpty()) {
+        qputenv("LANG", (langs.section(':', 0, 0) + ".UTF-8").toUtf8());
+        qputenv("LANGUAGE", langs.toUtf8());
+    }
+    if (!formats.isEmpty())
+        for (const char *lc : {"LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_PAPER", "LC_MEASUREMENT", "LC_ADDRESS", "LC_TELEPHONE", "LC_NAME"})
+            qputenv(lc, formats.toUtf8());
+    // The pointer's size (Keyboard & Mouse, Accessibility: Wayfire's input/cursor_size)
+    qputenv("XCURSOR_SIZE", QByteArray::number(pointerSize()));
+}
+
+// The same for the next login: ferrix-session reads this file
+void ShellController::writeSessionEnv()
+{
+    QString text = QStringLiteral("# Written by the Ferrix shell (Control Panel › Language & Region, › Accessibility).\n"
+                                  "# ferrix-session reads it at login.\n");
+    text += QStringLiteral("XCURSOR_SIZE=%1\n").arg(pointerSize());
+    const QString langs = m_prefs.value("region.languages").toString();
+    const QString formats = m_prefs.value("region.formats").toString();
+    if (!langs.isEmpty()) text += "LANG=" + langs.section(':', 0, 0) + ".UTF-8\nLANGUAGE=" + langs + "\n";
+    if (!formats.isEmpty())
+        for (const char *lc : {"LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_PAPER", "LC_MEASUREMENT", "LC_ADDRESS", "LC_TELEPHONE", "LC_NAME"})
+            text += QString::fromLatin1(lc) + "=" + formats + "\n";
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/ferrix/session.env";
+    QDir().mkpath(QFileInfo(path).path());
+    QSaveFile f(path);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Text)) { f.write(text.toUtf8()); f.commit(); }
+}
+
+
+// ---- Control Panel › Privacy › Used today ----------------------------------
+// ~/.local/state/ferrix/privacy-log.json: [{what: camera|mic|screen, app, from, to}],
+// the last 8 days, kept on this computer only
+static QString privacyLogPath()
+{
+    return qEnvironmentVariable("XDG_STATE_HOME", QDir::homePath() + "/.local/state") + "/ferrix/privacy-log.json";
+}
+
+void ShellController::logUse(const QSet<QString> &now)
+{
+    const QDateTime t = QDateTime::currentDateTime();
+    QJsonArray ended;
+    for (auto it = m_inUse.begin(); it != m_inUse.end();) {
+        if (now.contains(it.key())) { ++it; continue; }
+        ended.append(QJsonObject{{"what", it.key().section('|', 0, 0)}, {"app", it.key().section('|', 1)},
+                                 {"from", it.value().toString(Qt::ISODate)}, {"to", t.toString(Qt::ISODate)}});
+        it = m_inUse.erase(it);
+    }
+    for (const QString &k : now) if (!m_inUse.contains(k)) m_inUse.insert(k, t);
+    // What's in use right now is in the log too (until: still going), so the
+    // page shows it as it happens
+    QFile f(privacyLogPath());
+    QJsonArray log;
+    if (f.open(QIODevice::ReadOnly)) { log = QJsonDocument::fromJson(f.read(4 << 20)).array(); f.close(); }
+    QJsonArray kept;
+    const QString oldest = t.addDays(-8).toString(Qt::ISODate);
+    for (const auto &v : std::as_const(log)) {
+        const QJsonObject o = v.toObject();
+        if (o.value("to").toString().isEmpty()) continue;            // last time's "still going": replaced below
+        if (o.value("to").toString() >= oldest) kept.append(o);
+    }
+    for (const auto &e : std::as_const(ended)) kept.append(e);
+    for (auto it = m_inUse.cbegin(); it != m_inUse.cend(); ++it)
+        kept.append(QJsonObject{{"what", it.key().section('|', 0, 0)}, {"app", it.key().section('|', 1)}, {"from", it.value().toString(Qt::ISODate)}, {"to", ""}});
+    if (ended.isEmpty() && kept.size() == log.size() && m_inUse.isEmpty()) return;
+    QDir().mkpath(QFileInfo(privacyLogPath()).path());
+    QSaveFile out(privacyLogPath());
+    if (out.open(QIODevice::WriteOnly)) { out.write(QJsonDocument(kept).toJson(QJsonDocument::Compact)); out.commit(); }
+}
+
+void ShellController::muteMicrophones(bool mute, bool all)
+{
+    // wpctl lists the sources ("Sources:" under Audio, "47. Built-in Audio…")
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [p, mute, all] {
+        const QStringList lines = QString::fromUtf8(p->readAllStandardOutput()).split('\n');
+        bool inSources = false;
+        static const QRegularExpression idRe("^[\\s│├└─*]*\\s(\\d+)\\.\\s");
+        for (const QString &line : lines) {
+            if (line.contains("Sources:")) { inSources = true; continue; }
+            if (inSources && (line.contains("Filters:") || line.contains("Streams:") || line.contains("Sinks:") || line.trimmed() == "Video" || line.contains("Devices:"))) inSources = false;
+            if (!inSources) continue;
+            const auto m = idRe.match(line);
+            if (m.hasMatch() && (all || mute)) QProcess::startDetached("wpctl", {"set-mute", m.captured(1), mute ? "1" : "0"});
+        }
+        p->deleteLater();
+    });
+    p->start("wpctl", {"status"});
+}
+
+int ShellController::pointerSize() const
+{
+    const int n = m_session ? m_session->option("input/cursor_size").toInt() : 0;
+    return n >= 16 && n <= 96 ? n : 24;
+}
+
+void ShellController::pointerChanged()
+{
+    writeSessionEnv();
+    applyRegion();
 }

@@ -2,13 +2,19 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QQmlEngine>
+#include <QHash>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QRect>
 
 class Apps;
+class ActivityMonitor;
+class PrivacyMonitor;
 class WayfireIpc;
+class QProcess;
+class SessionSettings;
+class QFileSystemWatcher;
 
 // Everything the shell's QML needs from the system, in one place.
 // Exposed to QML as the singleton "Shell".
@@ -24,7 +30,14 @@ class ShellController : public QObject
     Q_PROPERTY(QString effects READ effects WRITE setEffects NOTIFY settingsChanged)
     Q_PROPERTY(QString level READ level NOTIFY settingsChanged)      // Full, Balanced or Basic
     Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY settingsChanged)
+    // The theme's dark version (Frosted Night, Glass Midnight…)
+    Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY settingsChanged)
     Q_PROPERTY(QString dockPosition READ dockPosition WRITE setDockPosition NOTIFY settingsChanged)   // bottom, left, right
+    Q_PROPERTY(QString uiFont READ uiFont NOTIFY settingsChanged)        // "" = the theme's own
+    Q_PROPERTY(QString monoFont READ monoFont NOTIFY settingsChanged)
+    Q_PROPERTY(QString textSize READ textSize WRITE setTextSize NOTIFY settingsChanged)   // Small, Default, Large, Larger
+    Q_PROPERTY(bool nightLight READ nightLight WRITE setNightLight NOTIFY settingsChanged)
+    Q_PROPERTY(QString wallpaper READ wallpaper NOTIFY settingsChanged)   // the current theme's picture: id, path or ""
     Q_PROPERTY(QString gpuName READ gpuName CONSTANT)
     Q_PROPERTY(bool gpuAccelerated READ gpuAccelerated CONSTANT)
     // Apps and windows
@@ -48,8 +61,26 @@ class ShellController : public QObject
     Q_PROPERTY(QVariantMap sound READ sound NOTIFY factsChanged)
     Q_PROPERTY(QVariantMap brightness READ brightness NOTIFY factsChanged)
     Q_PROPERTY(QVariantMap security READ security NOTIFY factsChanged)
+    Q_PROPERTY(QVariantMap bluetooth READ bluetooth NOTIFY factsChanged)
+    // The top bar: {style: symbols|readings|island|custom, activity: off|bars|graphs|numbers,
+    //  size: compact|standard|large, meters: {cpu, gpu, mem, swap: bool}, custom: {item: symbol|reading|hidden}}
+    Q_PROPERTY(QVariantMap topBar READ topBar NOTIFY settingsChanged)
+    // Control Panel › Desktop & Dock, Accessibility, Language & Region: flat keys
+    // ("dock.size", "corner.tl", "a11y.invert"…), see prefSpecs() in shell.cpp
+    Q_PROPERTY(QVariantMap prefs READ prefs NOTIFY settingsChanged)
+    Q_PROPERTY(int barHeight READ barHeight NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantMap activity READ activity NOTIFY activityChanged)
+    Q_PROPERTY(QVariantMap privacy READ privacy NOTIFY privacyChanged)
     Q_PROPERTY(QString userName READ userName CONSTANT)
     Q_PROPERTY(QString fullName READ fullName CONSTANT)
+    Q_PROPERTY(bool isAdmin READ isAdmin CONSTANT)        // in the administrators' group (sudo)
+    // The power menu's question: "" | "logout" | "restart" | "shutdown", and
+    // the seconds until it happens by itself
+    Q_PROPERTY(QString powerAsk READ powerAsk NOTIFY powerChanged)
+    Q_PROPERTY(int powerSeconds READ powerSeconds NOTIFY powerChanged)
+    // "asking" (the question), "closing" (apps were asked to close) or
+    // "waiting" (an app is still open, maybe asking about unsaved work)
+    Q_PROPERTY(QString powerStage READ powerStage NOTIFY powerChanged)
     Q_PROPERTY(QString hostName READ hostName CONSTANT)
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QString keyboardLayout READ keyboardLayout CONSTANT)
@@ -67,8 +98,26 @@ public:
     QString level() const;
     bool reduceMotion() const { return m_reduceMotion; }
     void setReduceMotion(bool r);
+    bool dark() const { return m_dark; }
+    void setDark(bool on);
     QString dockPosition() const { return m_dockPosition; }
     void setDockPosition(const QString &p);
+    QString uiFont() const { return m_uiFont; }
+    QString monoFont() const { return m_monoFont; }
+    void setFonts(const QString &ui, const QString &mono);
+    QString textSize() const { return m_textSize; }
+    void setTextSize(const QString &s);
+    bool nightLight() const { return m_nightLight; }
+    void setNightLight(bool on);
+    QString wallpaper() const;
+    /** A theme's wallpaper: a Ferrix wallpaper id, a picture's path, "pattern" for the theme's own, or "" for the default. */
+    Q_INVOKABLE void setWallpaper(const QString &theme, const QString &value);
+    /** Copy a picture into your wallpapers and show it on the current theme; "" or why not. */
+    Q_INVOKABLE QString setWallpaperFromFile(const QString &path);
+    /** Change the wallpaper by itself: interval "", "hour" or "day"; source "mine" or "all". */
+    Q_INVOKABLE void setSlideshow(const QString &interval, const QString &source);
+    /** "off", "on", or "unsupported" when the screen refuses colour changes (many VMs). */
+    QString nightLightStatus() const;
     QString gpuName() const { return m_gpuName; }
     bool gpuAccelerated() const { return m_gpuAccelerated; }
 
@@ -93,6 +142,21 @@ public:
     QVariantMap sound() const { return m_sound; }
     QVariantMap brightness() const { return m_brightness; }
     QVariantMap security() const { return m_security; }
+    QVariantMap bluetooth() const { return m_bluetooth; }
+    QVariantMap topBar() const { return m_topBar; }
+    QVariantMap prefs() const { return m_prefs; }
+    // "" or why not
+    Q_INVOKABLE QString setPref(const QString &key, const QVariant &value);
+    // A hot corner was reached (tl, bl, br): do what it was set to
+    Q_INVOKABLE void corner(const QString &which);
+    Q_INVOKABLE void toggleInvert();
+    // The pointer's size changed (Keyboard & Mouse, Accessibility): apps opened from now on, and the next login
+    void pointerChanged();
+    int barHeight() const;
+    QVariantMap activity() const;
+    QVariantMap privacy() const { return m_privacyView; }
+    /** Change one top-bar setting: style, activity, size, meter.NAME (on/off) or item.NAME (symbol/reading/hidden). */
+    Q_INVOKABLE void setTopBar(const QString &key, const QString &value);
     QString userName() const;
     QString fullName() const;
     QString hostName() const;
@@ -114,13 +178,19 @@ public:
     Q_INVOKABLE void showDesktop();
     Q_INVOKABLE void setWorkspace(int index);
     Q_INVOKABLE void togglePinned(const QString &appId);
+    /** Read the installed apps again (after an install or uninstall). */
+    Q_INVOKABLE void reloadApps();
     Q_INVOKABLE void openTrash();
     Q_INVOKABLE void openFolder(const QString &path);
     /** Open a file in its app; refuses programs. Returns why not, or "". */
     Q_INVOKABLE QString openFile(const QString &path);
     Q_INVOKABLE void openSettingsPage(const QString &page);
+    Q_INVOKABLE void openTaskManager();
+    /** A software package dropped on the launcher button: the installer asks the rest. */
+    Q_INVOKABLE void installPackage(const QString &path);
     Q_INVOKABLE void setDockRect(int x, int y, int w, int h);
     Q_INVOKABLE void togglePanel(const QString &name);
+    SessionSettings *session() const { return m_session; }
     Q_INVOKABLE void closePanels();
     // System
     Q_INVOKABLE void setVolume(int percent);
@@ -131,6 +201,14 @@ public:
     Q_INVOKABLE void restart();
     Q_INVOKABLE void shutDown();
     Q_INVOKABLE void suspend();
+    // Log out, restart or shut down after one question (with a minute's countdown)
+    Q_INVOKABLE void askPower(const QString &what);
+    Q_INVOKABLE void confirmPower();
+    Q_INVOKABLE void cancelPower();
+    bool isAdmin() const;
+    QString powerAsk() const { return m_powerAsk; }
+    int powerSeconds() const { return m_powerSeconds; }
+    QString powerStage() const { return m_powerStage; }
     Q_INVOKABLE QString initials(const QString &name) const;
     Q_INVOKABLE QVariantList calendarDays(int year, int month) const;
     void dump() const;
@@ -142,6 +220,7 @@ public slots:
 
 signals:
     void settingsChanged();
+    void powerChanged();
     void appsChanged();
     void windowsChanged();
     void launchingChanged();
@@ -150,10 +229,13 @@ signals:
     void openPanelChanged();
     void clockChanged();
     void factsChanged();
+    void activityChanged();
+    void privacyChanged();
     void launcherToggled();
     void repaintRequested();
 
 private:
+    void watchAppDirs();
     void loadSettings();
     void saveSettings();
     void applyThemeToCompositor();
@@ -163,16 +245,42 @@ private:
     void onEvent(const QString &name, const QJsonObject &data);
     void tickClock();
     void refreshFacts();
+    void offerInstalledPackages();
     void refreshSound();
+    void refreshWifiName(const QString &iface);
+    void refreshBluetooth();
+    void updatePrivacy();
+    void normalizeTopBar();
+    void normalizePrefs();
+    void applyPrefs(const QStringList &keys);
+    void applyPrefsToCompositor();
+    void applyRegion();
+    void writeSessionEnv();
+    int pointerSize() const;
     void runDetached(const QStringList &argv);
+    void applyNightLight();
+    void applyDisplays();
+    void runAutostart();
 
     Apps *m_apps;
     WayfireIpc *m_ipc;
-    QTimer m_clock, m_facts, m_viewRefresh;
+    SessionSettings *m_session;          // keyboard, mouse, shortcuts, idle (session.json)
+    QTimer m_clock, m_facts, m_viewRefresh, m_appsRefresh, m_slideTimer;
+    QString m_slideInterval, m_slideSource = QStringLiteral("mine");
+    qint64 m_slideLast = 0;   // when the slideshow last changed the picture (seconds since 1970)
+    void advanceSlideshow(bool force = false);
+    QFileSystemWatcher *m_appDirs = nullptr;
 
     QString m_theme = "Frosted", m_accent = "#2563EB", m_effects = "Auto";
     bool m_reduceMotion = false;
+    bool m_dark = false;
     QString m_dockPosition = "bottom";
+    QString m_uiFont, m_monoFont, m_textSize = "Default";
+    QVariantMap m_wallpapers;   // theme → choice
+    bool m_nightLight = false;
+    QProcess *m_nightProcess = nullptr;
+    bool m_nightUnsupported = false;
+    bool m_autostarted = false;
     QStringList m_pinned;
     QString m_gpuName; bool m_gpuAccelerated = false;
 
@@ -182,5 +290,30 @@ private:
     QString m_openPanel;
 
     QString m_timeText, m_dateText, m_longDateText;
-    QVariantMap m_network, m_battery, m_sound, m_brightness, m_security;
+    QVariantMap m_network, m_battery, m_sound, m_brightness, m_security, m_bluetooth;
+    bool m_securityHooked = false;   // following the security service's status (security.h)
+    QTimer m_offerTimer;               // offering to Trash installed packages
+    QTimer m_powerTimer;               // the power question's countdown
+    QString m_powerAsk, m_powerStage;
+    int m_powerSeconds = 0;
+    QTimer m_closeTimer;               // waiting for apps to close first
+    int m_closeTicks = 0;
+    uint m_powerNote = 0;              // the "waiting for an app" notification
+    bool m_powerHooked = false;
+    void powerNow(const QString &what);
+    void checkAppsClosed();
+    QHash<uint, QString> m_offers;     // notification id → package
+    bool m_offersHooked = false;
+    QString m_wifiName;
+    QVariantMap m_topBar;
+    QVariantMap m_prefs;
+    ActivityMonitor *m_activity = nullptr;
+    PrivacyMonitor *m_privacy = nullptr;
+    QVariantMap m_privacyView;
+    // Control Panel › Privacy › Used today: who is using what now, since when
+    // ("camera|Firefox" → start); written to the usage log when it ends
+    QHash<QString, QDateTime> m_inUse;
+    void logUse(const QSet<QString> &now);
+    // Privacy › Microphone: mute (or unmute, `all`) every microphone (PipeWire sources)
+    void muteMicrophones(bool mute, bool all);
 };

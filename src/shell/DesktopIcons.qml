@@ -12,16 +12,24 @@ Item {
     readonly property var t: Theme.t
     readonly property int cellW: 100
     readonly property int cellH: 106
-    readonly property int topGap: t.barHeight + 12
-    readonly property int rightGap: Shell.dockPosition === "right" ? 8 + 64 + 16 : 12
-    readonly property int bottomGap: Shell.dockPosition === "bottom" ? 8 + 64 + 16 : 12
+    readonly property int topGap: Shell.barHeight + 12
+    // Clear of the dock, whatever its size (Control Panel › Desktop & Dock)
+    readonly property int dockPlate: Math.round((34 + Math.round((Shell.prefs["dock.size"] ?? 50) * 0.24)) * 64 / 46)
+    readonly property int rightGap: Shell.dockPosition === "right" ? 8 + dockPlate + 16 : 12
+    readonly property int bottomGap: Shell.dockPosition === "bottom" ? 8 + dockPlate + 16 : 12
     readonly property int perColumn: Math.max(1, Math.floor((height - topGap - bottomGap) / cellH))
     readonly property bool classic: t.appRadius === 0
     property var selection: []
     property string renamingPath: ""
     property string message: ""
 
-    DesktopModel { id: icons }
+    DesktopModel {
+        id: icons
+        showHome: Shell.prefs["desk.home"] !== false
+        showTrash: Shell.prefs["desk.trash"] !== false
+        showDrives: Shell.prefs["desk.drives"] === true
+        showFiles: Shell.prefs["desk.files"] !== false
+    }
 
     function cellX(i) { return width - rightGap - (Math.floor(i / perColumn) + 1) * cellW }
     function cellY(i) { return topGap + (i % perColumn) * cellH }
@@ -36,8 +44,8 @@ Item {
         if (msg) toast(msg)
     }
     function trashSelection() {
-        // Home and the Trash (the first two icons) stay put
-        const list = selection.filter(p => icons.indexOfPath(p) >= 2)
+        // Home, the Trash and drives stay put
+        const list = selection.filter(p => icons.indexOfPath(p) >= 0 && !icons.isSpecial(p))
         if (!list.length) return
         const msg = icons.moveToTrash(list)
         selection = []
@@ -61,17 +69,24 @@ Item {
     Timer { id: toastTimer; interval: 6000; onTriggered: desk.message = "" }
 
     function iconMenu(x, y, special) {
+        if (special === "drive") {
+            menu.openAt(x, y, [{ id: "open", label: qsTr("Open") }, { separator: true }, { id: "eject", label: qsTr("Eject") }])
+            return
+        }
         if (special) {
             menu.openAt(x, y, [{ id: "open", label: qsTr("Open") }])
             return
         }
         const one = selection.length === 1
-        menu.openAt(x, y, [
+        const picture = one && /\.(jpe?g|png|webp)$/i.test(selection[0])
+        const list = [
             { id: "open", label: qsTr("Open"), enabled: one },
-            { id: "showInFiles", label: qsTr("Show in Files") },
-            { separator: true },
-            { id: "rename", label: qsTr("Rename…"), enabled: one },
-            { id: "trash", label: qsTr("Move to Trash") } ])
+            { id: "showInFiles", label: qsTr("Show in Files") } ]
+        if (picture) list.push({ id: "wallpaper", label: qsTr("Set as Wallpaper") })
+        list.push({ separator: true },
+                  { id: "rename", label: qsTr("Rename…"), enabled: one },
+                  { id: "trash", label: qsTr("Move to Trash") })
+        menu.openAt(x, y, list)
     }
     function desktopMenu(x, y) {
         clear()
@@ -85,10 +100,21 @@ Item {
         switch (id) {
         case "open": if (selection.length) openPath(selection[0]); break
         case "showInFiles": Shell.openFolder(icons.folder); break
+        case "wallpaper": {
+            const why = Shell.setWallpaperFromFile(selection[0])
+            toast(why || qsTr("It’s your wallpaper now, and it’s in your pictures in Control Panel › Wallpaper."))
+            break
+        }
         case "rename": renamingPath = selection[0] || ""; break
         case "trash": trashSelection(); break
+        case "eject": {
+            const why = icons.eject(selection[0] || "")
+            toast(why || qsTr("You can pull the drive out now."))
+            selection = []
+            break
+        }
         case "newfolder": newFolder(); break
-        case "appearance": Shell.togglePanel("quick"); break
+        case "appearance": Shell.togglePanel("look"); break
         case "overview": Shell.toggleOverview(); break
         }
     }
@@ -153,7 +179,7 @@ Item {
                     text: cell.name
                     color: cell.selected ? (desk.classic ? desk.t.cSelText : desk.t.onAccent)
                                          : (desk.classic ? desk.t.text : "#FFFFFF")
-                    font.family: desk.t.font; font.pixelSize: 12; font.weight: Font.Medium
+                    font.family: desk.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium
                 }
                 TextMetrics { id: metrics; text: cell.name; font: label.font }
             }
@@ -171,7 +197,7 @@ Item {
                     horizontalAlignment: TextInput.AlignHCenter
                     clip: true
                     color: desk.t.fieldText; selectionColor: desk.t.accent; selectedTextColor: desk.t.onAccent
-                    font.family: desk.t.font; font.pixelSize: 12
+                    font.family: desk.t.font; font.pixelSize: Theme.fs(12)
                     Keys.onReturnPressed: desk.finishRename(cell.path, text)
                     Keys.onEnterPressed: desk.finishRename(cell.path, text)
                     Keys.onEscapePressed: { desk.renamingPath = ""; desk.forceActiveFocus() }
@@ -196,7 +222,7 @@ Item {
                     if (e.button === Qt.RightButton) {
                         if (!cell.selected) desk.select(cell.path, 0)
                         const p = mapToItem(desk, e.x, e.y)
-                        desk.iconMenu(p.x, p.y, cell.special !== "")
+                        desk.iconMenu(p.x, p.y, cell.special)
                     } else {
                         desk.select(cell.path, e.modifiers)
                     }
@@ -220,7 +246,7 @@ Item {
             width: Math.min(implicitWidth, desk.width - 112)
             wrapMode: Text.Wrap
             text: desk.message
-            color: desk.t.text; font.family: desk.t.font; font.pixelSize: 13
+            color: desk.t.text; font.family: desk.t.font; font.pixelSize: Theme.fs(13)
         }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: desk.message

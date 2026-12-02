@@ -12,22 +12,26 @@ Item {
     property string edge: "bottom"  // bottom, left, right
     property real pointerPos: -1    // pointer along the dock, or -1
     property bool magnify: true
+    property int base: 46           // the tile at rest (Control Panel › Desktop & Dock › Size)
+    property int across: 64         // the plate's thickness
+    property int grow: 14           // how much the tile grows as the pointer nears
+    signal menuRequested(real x, real y)    // in the dock window's coordinates
     readonly property var t: Theme.t
     readonly property bool vertical: edge !== "bottom"
-    readonly property int base: 46
     readonly property real bump: {
         if (pointerPos < 0 || !magnify) return 0
         const d = Math.abs(pointerPos - (vertical ? y + height / 2 : x + width / 2))
         return Math.max(0, 1 - d / 110)
     }
-    readonly property int tileSize: Math.round(base + 14 * bump)
+    readonly property int tileSize: Math.round(base + grow * bump)
+    readonly property int inset: Math.round(across * 7 / 64)
     readonly property bool running: (app.windows || []).length > 0
     readonly property bool starting: Shell.launching.indexOf(app.id) >= 0
     readonly property bool hovered: mouse.containsMouse
     property real hop               // the start-up bounce, away from the edge (0 at rest)
 
-    width: vertical ? 64 : tileSize + 10
-    height: vertical ? tileSize + 10 : 64
+    width: vertical ? across : tileSize + 10
+    height: vertical ? tileSize + 10 : across
     Behavior on width { enabled: !item.vertical; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
     Behavior on height { enabled: item.vertical; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
 
@@ -37,10 +41,48 @@ Item {
         icon: item.app.icon || ""
         size: item.tileSize
         Behavior on size { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
-        x: item.edge === "left" ? 7 + item.hop
-         : item.edge === "right" ? item.width - 7 - size - item.hop
+        x: item.edge === "left" ? item.inset + item.hop
+         : item.edge === "right" ? item.width - item.inset - size - item.hop
          : (item.width - size) / 2
-        y: item.vertical ? (item.height - size) / 2 : item.height - 7 - size - item.hop
+        y: item.vertical ? (item.height - size) / 2 : item.height - item.inset - size - item.hop
+    }
+    // Progress and a count the app sends (com.canonical.Unity.LauncherEntry), over the tile
+    readonly property var progress: AppProgress.entries[app.id || ""] || ({})
+    Rectangle {
+        visible: item.progress.progressVisible === true
+        x: tile.x + Math.round(tile.size * 0.14)
+        y: tile.y + tile.size - height - Math.round(tile.size * 0.06)
+        width: tile.size - 2 * Math.round(tile.size * 0.14)
+        height: Math.max(5, Math.round(tile.size * 0.11))
+        radius: item.t.style === "mono" || item.t.tileRadius === 0 ? 0 : height / 2
+        color: item.t.style === "mono" ? "#FFFFFF" : Qt.rgba(0.06, 0.09, 0.16, 0.62)
+        border.width: item.t.style === "mono" ? 1 : 0
+        border.color: "#000000"
+        Rectangle {
+            x: 1; y: 1
+            height: parent.height - 2
+            width: Math.max(0, (parent.width - 2) * (item.progress.progress || 0))
+            radius: parent.radius
+            color: item.t.style === "mono" ? "#000000" : "#FFFFFF"
+        }
+    }
+    Rectangle {
+        readonly property int n: item.progress.count || 0
+        visible: item.progress.countVisible === true && n > 0
+        width: Math.max(19, countLabel.implicitWidth + 10); height: 19
+        x: tile.x + tile.size - width + 5
+        y: tile.y - 5
+        radius: item.t.style === "mono" || item.t.tileRadius === 0 ? 0 : height / 2
+        color: item.t.style === "mono" ? "#000000" : item.t.accent
+        border.width: item.t.style === "mono" ? 1 : 0
+        border.color: "#FFFFFF"
+        Text {
+            id: countLabel
+            anchors.centerIn: parent
+            text: parent.n > 99 ? "99+" : parent.n
+            color: item.t.style === "mono" ? "#FFFFFF" : (item.t.onAccent || "#FFFFFF")
+            font.family: item.t.font; font.pixelSize: 11; font.weight: Font.Bold
+        }
     }
     SequentialAnimation on hop {
         running: item.starting && !Theme.reduceMotion
@@ -66,17 +108,28 @@ Item {
         y: item.vertical ? (item.height - height) / 2 : -height - 4
         radius: item.t.popRadius > 0 ? 6 : 0
         color: item.t.popSolid; border.width: 1; border.color: item.t.popBorder
-        Text { id: nameText; anchors.centerIn: parent; text: item.app.name || ""; color: item.t.text; font.family: item.t.font; font.pixelSize: 12; font.weight: Font.Medium }
+        Text { id: nameText; anchors.centerIn: parent; text: item.app.name || ""; color: item.t.text; font.family: item.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium }
     }
+
+    // Dragging the app out: onto the Trash uninstalls it (a real drag, so it
+    // also works between the launcher's and the dock's surfaces).
+    AppDrag { id: appDrag; appId: item.app.id || ""; source: tile; active: mouse.drag.active }
 
     MouseArea {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        drag.target: item.app.id ? appDrag : null
+        drag.threshold: 14
+        onPressed: (ev) => { if (ev.button === Qt.LeftButton) appDrag.prepare() }
         onClicked: (ev) => {
             if (ev.button === Qt.MiddleButton) { Shell.launch(item.app.id); return }
-            if (ev.button === Qt.RightButton) { Shell.togglePinned(item.app.id); return }
+            if (ev.button === Qt.RightButton) {
+                const p = mouse.mapToItem(null, ev.x, ev.y)
+                item.menuRequested(p.x, p.y)
+                return
+            }
             const wins = item.app.windows || []
             if (wins.length === 0) { Shell.launch(item.app.id); return }
             const focused = wins.find(w => w.focused)

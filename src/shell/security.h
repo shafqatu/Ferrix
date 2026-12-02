@@ -1,0 +1,81 @@
+#pragma once
+// The desktop's side of Ferrix's security (src/securityd, USBGuard):
+//
+//   - questions from the security service meant for this person: an app going
+//     online ("out"), an app that changed since it was allowed ("changed"), an
+//     app that wants to accept connections ("in"); the shell draws them
+//     (SecurityPrompts.qml) and sends the answer back;
+//   - USB devices plugged in: at the Standard level, harmless kinds (mice,
+//     storage, printers, sound, hubs…) are let in by themselves while this
+//     session is in front and unlocked. Anything that can type (keyboards and
+//     most other input devices), carry network traffic, or doesn't say what it
+//     is asks first; at Strict every device asks. A device plugged in while
+//     the screen is locked asks once it's unlocked;
+//   - the service's switches for the top bar and Quick settings (Block all
+//     network, the level, Quiet mode).
+//
+// Questions never take the keyboard, so typing can't answer one.
+#include <QMap>
+#include <QObject>
+#include <QTimer>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
+
+class SecurityAgent : public QObject
+{
+    Q_OBJECT
+    QML_NAMED_ELEMENT(Security)
+    QML_SINGLETON
+    // [{id, source: "net"|"usb", kind, …the service's fields…}]
+    Q_PROPERTY(QVariantList questions READ questions NOTIFY questionsChanged)
+    // {level, offline, quiet{on,until}, engine{connected}, …}; empty when the service isn't there
+    Q_PROPERTY(QVariantMap status READ status NOTIFY statusChanged)
+    Q_PROPERTY(bool offline READ offline NOTIFY statusChanged)
+
+public:
+    explicit SecurityAgent(QObject *parent = nullptr);
+    static SecurityAgent *instance();
+
+    QVariantList questions() const { return m_questions; }
+    QVariantMap status() const { return m_status; }
+    bool offline() const { return m_status.value(QStringLiteral("offline")).toBool(); }
+
+    // answer: {verdict: allow|deny, scope: site|any, duration: once|quit|always, network: this|any, remember: bool}
+    Q_INVOKABLE void answer(const QString &id, const QVariantMap &answer);
+    // Questions from the desktop's own parts (remote desktop's door)
+    void ask(const QVariantMap &question) { addQuestion(question); }
+    void forget(const QString &id) { removeQuestion(id); }
+    Q_INVOKABLE void setOffline(bool on);
+    Q_INVOKABLE void openNetworkMonitor();
+
+signals:
+    void questionsChanged();
+    void statusChanged();
+
+private slots:
+    void onAsk(const QString &id, const QString &json);
+    void onAskDone(const QString &id);
+    void onChanged();
+    void onUsbPresence(uint id, uint event, uint target, const QString &rule, const QMap<QString, QString> &attributes);
+
+private:
+    struct Usb {
+        uint id = 0;
+        QString name, kind;   // keyboard | network | unknown | other
+        bool whileLocked = false;
+    };
+    void refreshStatus();
+    void addQuestion(const QVariantMap &q);
+    void removeQuestion(const QString &id);
+    void askUsb(const Usb &d);
+    bool locked() const;
+    bool sessionActive() const;
+    void restartIdle();
+
+    QVariantList m_questions;
+    QVariantMap m_status;
+    QList<Usb> m_waitingUnlock;
+    QTimer m_unlockPoll;
+    QString m_level;
+};

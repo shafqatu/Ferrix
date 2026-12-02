@@ -1,0 +1,155 @@
+#include "capture.h"
+#include "wayfire.h"
+
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDateTime>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QQmlEngine>
+
+namespace {
+CaptureMonitor *s_instance = nullptr;
+// What the plugin lets capture, by program (its allowlist is compiled in)
+const QString kScreenshot = QStringLiteral("ferrix-screenshot");
+const QString kPortal = QStringLiteral("xdg-desktop-portal-ferrix");
+
+// A Stop with no answer wanted, and never starting the program just to stop nothing
+void send(QDBusMessage m)
+{
+    m.setAutoStartService(false);
+    QDBusConnection::sessionBus().send(m);
+}
+}   // namespace
+
+CaptureMonitor::CaptureMonitor(QObject *parent) : QObject(parent), m_ipc(new WayfireIpc(this))
+{
+    s_instance = this;
+    m_poll.setInterval(1000);
+    connect(&m_poll, &QTimer::timeout, this, &CaptureMonitor::poll);
+    m_poll.start();
+    m_unprotect.setSingleShot(true);
+    // Long enough for the frame without the card to reach the screen first
+    m_unprotect.setInterval(300);
+    connect(&m_unprotect, &QTimer::timeout, this, &CaptureMonitor::sendProtect);
+    connect(m_ipc, &WayfireIpc::connectedChanged, this, [this] {
+        if (!m_ipc->connected()) return;
+        // A new connection (the shell or the compositor started again): say
+        // where the overlay stands, so a shell that crashed during a password
+        // card doesn't leave the whole screen black in captures.
+        m_pluginMissing = false;
+        m_poll.setInterval(1000);
+        sendProtect();
+        poll();
+    });
+}
+
+CaptureMonitor *CaptureMonitor::instance() { return s_instance; }
+
+CaptureMonitor *CaptureMonitor::create(QQmlEngine *, QJSEngine *)
+{
+    if (!s_instance) new CaptureMonitor;
+    QQmlEngine::setObjectOwnership(s_instance, QQmlEngine::CppOwnership);
+    return s_instance;
+}
+
+QString CaptureMonitor::duration(qint64 s)
+{
+    if (s < 0) s = 0;
+    const qint64 h = s / 3600, m = (s / 60) % 60, sec = s % 60;
+    if (h > 0) return QStringLiteral("%1:%2:%3").arg(h).arg(m, 2, 10, QLatin1Char('0')).arg(sec, 2, 10, QLatin1Char('0'));
+    return QStringLiteral("%1:%2").arg(m, 2, 10, QLatin1Char('0')).arg(sec, 2, 10, QLatin1Char('0'));
+}
+
+QString CaptureMonitor::recordingTime() const { return recording() ? duration(m_recordingSeconds) : QString(); }
+
+void CaptureMonitor::poll()
+{
+    if (m_asking || !m_ipc->connected()) return;
+    m_asking = true;
+    m_ipc->call(QStringLiteral("ferrix-capture/sessions"), {}, [this](const QJsonObject &r) { m_asking = false; read(r); });
+}
+
+void CaptureMonitor::read(const QJsonObject &reply)
+{
+    if (reply.contains(QLatin1String("error"))) {
+        // No capture plugin: stay dark and ask less often (it may be loaded
+        // later, when wayfire.ini changes)
+        if (!m_pluginMissing) { m_pluginMissing = true; m_poll.setInterval(10000); }
+        if (m_sessions.isEmpty()) return;
+        m_sessions.clear(); m_sharingWith.clear(); m_recordingSeconds = -1;
+        emit changed();
+        return;
+    }
+    if (m_pluginMissing) { m_pluginMissing = false; m_poll.setInterval(1000); }
+
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    QVariantList sessions;
+    QStringList sharing;
+    int recording = -1;
+    const QJsonArray list = reply.value(QLatin1String("result")).toObject().value(QLatin1String("sessions")).toArray();
+    for (const QJsonValue &v : list) {
+        const QJsonObject s = v.toObject();
+        const QString exe = s.value(QLatin1String("exe")).toString();
+        const QString program = QFileInfo(exe).fileName();
+        const QString kind = program == kScreenshot ? QStringLiteral("recording")
+                           : program == kPortal ? QStringLiteral("sharing") : QStringLiteral("other");
+        QString label = s.value(QLatin1String("label")).toString().trimmed();
+        if (label.isEmpty()) label = kind == QLatin1String("sharing") ? tr("an app") : program;
+        const qint64 since = qint64(s.value(QLatin1String("since")).toDouble());
+        const qint64 secs = since > 0 ? qMax<qint64>(0, now - since) : 0;
+        if (kind == QLatin1String("recording")) recording = qMax(recording, int(secs));
+        if (kind == QLatin1String("sharing") && !sharing.contains(label)) sharing << label;
+        sessions.append(QVariantMap{{QStringLiteral("kind"), kind}, {QStringLiteral("label"), label},
+                                    {QStringLiteral("exe"), exe}, {QStringLiteral("pid"), s.value(QLatin1String("pid")).toInt()},
+                                    {QStringLiteral("since"), since}, {QStringLiteral("time"), duration(secs)}});
+    }
+    if (sessions == m_sessions) return;
+    m_sessions = sessions;
+    m_sharingWith = sharing;
+    m_recordingSeconds = recording;
+    emit changed();
+}
+
+// ---- stop ------------------------------------------------------------------
+
+void CaptureMonitor::stopRecording()
+{
+    // ferrix-screenshot (src/screenshot): it saves what it has and opens the trim window
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.Screenshot"), QStringLiteral("/org/ferrix/Screenshot"),
+                                                          QStringLiteral("org.ferrix.Screenshot"), QStringLiteral("StopRecording"));
+    send(m);
+    QTimer::singleShot(300, this, &CaptureMonitor::poll);
+}
+
+void CaptureMonitor::stopSharing()
+{
+    // The portal's backend (src/portal) answers on its own bus name
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.impl.portal.desktop.ferrix"),
+                                                          QStringLiteral("/org/freedesktop/portal/desktop"),
+                                                          QStringLiteral("org.ferrix.ScreenShare"), QStringLiteral("Stop"));
+    send(m);
+    QTimer::singleShot(300, this, &CaptureMonitor::poll);
+}
+
+// ---- the overlay's secrets ---------------------------------------------------
+
+void CaptureMonitor::protectOverlay(bool on)
+{
+    if (on == m_protect) return;
+    m_protect = on;
+    if (on) {
+        // At once: the card's first frame must already be black in captures
+        m_unprotect.stop();
+        sendProtect();
+    } else {
+        m_unprotect.start();
+    }
+}
+
+void CaptureMonitor::sendProtect()
+{
+    if (!m_ipc->connected()) return;   // (sent again on connecting)
+    m_ipc->call(QStringLiteral("ferrix-capture/protect"),
+                QJsonObject{{QStringLiteral("app-id"), QStringLiteral("ferrix-overlay")}, {QStringLiteral("on"), m_protect}});
+}

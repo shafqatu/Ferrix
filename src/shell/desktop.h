@@ -1,6 +1,8 @@
 #pragma once
-// The icons on the desktop: Home and the Trash, then what's in ~/Desktop.
-// Lists and watches the folder; opening goes through ShellController.
+// The icons on the desktop: Home and the Trash, the drives that are plugged in
+// (mounted), then what's in ~/Desktop, each shown or not as Control Panel ›
+// Desktop & Dock says. Lists and watches the folder; opening goes through
+// ShellController.
 #include <QAbstractListModel>
 #include <QFileSystemWatcher>
 #include <QQmlEngine>
@@ -12,13 +14,18 @@ class DesktopModel : public QAbstractListModel
     QML_ELEMENT
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(QString folder READ folder CONSTANT)
+    Q_PROPERTY(bool showHome MEMBER m_showHome WRITE setShowHome NOTIFY shownChanged)
+    Q_PROPERTY(bool showTrash MEMBER m_showTrash WRITE setShowTrash NOTIFY shownChanged)
+    Q_PROPERTY(bool showDrives MEMBER m_showDrives WRITE setShowDrives NOTIFY shownChanged)
+    Q_PROPERTY(bool showFiles MEMBER m_showFiles WRITE setShowFiles NOTIFY shownChanged)
 
   public:
     enum Roles { NameRole = Qt::UserRole + 1, PathRole, KindRole, SpecialRole };
     struct Entry
     {
-        QString name, path, kind, special;   // special: "home", "trash" or ""
-        bool operator==(const Entry &o) const { return name == o.name && path == o.path && kind == o.kind && special == o.special; }
+        QString name, path, kind, special;   // special: "home", "trash", "drive" or ""
+        QString device;                       // a drive's block device (/dev/sdb1)
+        bool operator==(const Entry &o) const { return name == o.name && path == o.path && kind == o.kind && special == o.special && device == o.device; }
     };
 
     explicit DesktopModel(QObject *parent = nullptr);
@@ -30,6 +37,14 @@ class DesktopModel : public QAbstractListModel
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE int indexOfPath(const QString &path) const;
+    /** Home, the Trash or a drive: not a file that can be renamed or thrown away */
+    Q_INVOKABLE bool isSpecial(const QString &path) const;
+    /** Unmount a drive and power it off, so it can be pulled out. Returns why not, or "". */
+    Q_INVOKABLE QString eject(const QString &path);
+    void setShowHome(bool on) { if (m_showHome != on) { m_showHome = on; emit shownChanged(); refresh(); } }
+    void setShowTrash(bool on) { if (m_showTrash != on) { m_showTrash = on; emit shownChanged(); refresh(); } }
+    void setShowDrives(bool on) { if (m_showDrives != on) { m_showDrives = on; emit shownChanged(); refresh(); } }
+    void setShowFiles(bool on) { if (m_showFiles != on) { m_showFiles = on; emit shownChanged(); refresh(); } }
     /** Open an icon: a folder in Files, a file in its app. Returns why not, or "". */
     Q_INVOKABLE QString open(const QString &path) const;
     Q_INVOKABLE QString moveToTrash(const QStringList &paths);
@@ -39,10 +54,13 @@ class DesktopModel : public QAbstractListModel
 
   signals:
     void countChanged();
+    void shownChanged();
 
   private:
     void watch();
     QList<Entry> m_entries;
     QFileSystemWatcher m_watcher;
     QTimer m_refresh;
+    QTimer m_drivePoll;
+    bool m_showHome = true, m_showTrash = true, m_showDrives = false, m_showFiles = true;
 };

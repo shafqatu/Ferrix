@@ -1,0 +1,248 @@
+#include "security.h"
+#include "remotedesktop.h"
+#include "shell.h"
+
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusMetaType>
+#include <QDBusPendingCallWatcher>
+#include <QDBusVariant>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QRegularExpression>
+
+#include <unistd.h>
+
+namespace {
+const QString kService = QStringLiteral("org.ferrix.Security");
+const QString kPath = QStringLiteral("/org/ferrix/Security");
+const QString kInterface = QStringLiteral("org.ferrix.Security1");
+SecurityAgent *s_instance = nullptr;
+
+QDBusMessage method(const QString &name) { return QDBusMessage::createMethodCall(kService, kPath, kInterface, name); }
+
+// What a USB device can do, from its interfaces (class:subclass:protocol)
+QString usbKind(const QString &rule, const QMap<QString, QString> &attributes)
+{
+    QString ifaces = attributes.value(QStringLiteral("with-interface"));
+    if (ifaces.isEmpty()) ifaces = rule.section(QStringLiteral("with-interface"), 1);
+    static const QRegularExpression triple(QStringLiteral("\\b([0-9a-f]{2}):([0-9a-f]{2}):([0-9a-f]{2})\\b"));
+    bool types = false, network = false, unknown = false, any = false;
+    for (auto m = triple.globalMatch(ifaces.toLower()); m.hasNext();) {
+        const auto x = m.next();
+        const QString cls = x.captured(1), sub = x.captured(2), proto = x.captured(3);
+        any = true;
+        if (cls == QLatin1String("03")) types |= !(sub == QLatin1String("01") && proto == QLatin1String("02"));   // only a plain mouse can't type
+        else if (cls == QLatin1String("02") || cls == QLatin1String("0a")) network = true;                       // modems, network adapters
+        else if (cls == QLatin1String("e0")) network |= !(sub == QLatin1String("01") && proto == QLatin1String("01"));   // RNDIS; Bluetooth adapters are fine
+        else if (cls == QLatin1String("ef") && sub == QLatin1String("04")) network = true;                       // RNDIS
+        else if (cls == QLatin1String("ff")) unknown = true;                                                    // vendor's own: can't tell
+    }
+    if (types) return QStringLiteral("keyboard");
+    if (network) return QStringLiteral("network");
+    if (unknown || !any) return QStringLiteral("unknown");
+    return QStringLiteral("other");
+}
+
+QString usbName(const QString &rule, const QMap<QString, QString> &attributes)
+{
+    QString name = attributes.value(QStringLiteral("name")).trimmed();
+    if (name.isEmpty()) {
+        const int at = rule.indexOf(QLatin1String("name \""));
+        if (at >= 0) name = rule.mid(at + 6).section(u'"', 0, 0).trimmed();
+    }
+    return name;
+}
+}   // namespace
+
+SecurityAgent::SecurityAgent(QObject *parent) : QObject(parent)
+{
+    s_instance = this;
+    qDBusRegisterMetaType<QMap<QString, QString>>();
+    QDBusConnection bus = QDBusConnection::systemBus();
+    bus.connect(kService, kPath, kInterface, QStringLiteral("Ask"), this, SLOT(onAsk(QString,QString)));
+    bus.connect(kService, kPath, kInterface, QStringLiteral("AskDone"), this, SLOT(onAskDone(QString)));
+    bus.connect(kService, kPath, kInterface, QStringLiteral("Changed"), this, SLOT(onChanged()));
+    bus.connect(QStringLiteral("org.usbguard1"), QStringLiteral("/org/usbguard1/Devices"), QStringLiteral("org.usbguard.Devices1"),
+                QStringLiteral("DevicePresenceChanged"), this, SLOT(onUsbPresence(uint,uint,uint,QString,QMap<QString,QString>)));
+
+    // Questions asked before the shell started
+    auto *w = new QDBusPendingCallWatcher(bus.asyncCall(method(QStringLiteral("Questions"))), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        const QDBusMessage r = w->reply();
+        if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) return;
+        for (const QVariant &v : QJsonDocument::fromJson(r.arguments().first().toString().toUtf8()).toVariant().toList()) {
+            QVariantMap q = v.toMap();
+            q.insert(QStringLiteral("source"), QStringLiteral("net"));
+            addQuestion(q);
+        }
+    });
+    refreshStatus();
+
+    // Devices plugged in while locked ask once the screen is unlocked
+    m_unlockPoll.setInterval(2000);
+    connect(&m_unlockPoll, &QTimer::timeout, this, [this] {
+        if (locked() || !sessionActive()) return;
+        m_unlockPoll.stop();
+        const QList<Usb> waiting = m_waitingUnlock;
+        m_waitingUnlock.clear();
+        for (const Usb &d : waiting) askUsb(d);
+    });
+}
+
+SecurityAgent *SecurityAgent::instance() { return s_instance; }
+
+void SecurityAgent::refreshStatus()
+{
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(method(QStringLiteral("Status"))), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        const QDBusMessage r = w->reply();
+        QVariantMap status;
+        if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty())
+            status = QJsonDocument::fromJson(r.arguments().first().toString().toUtf8()).toVariant().toMap();
+        const QString level = status.value(QStringLiteral("level")).toString();
+        // The screen locks sooner at Strict (the service rewrote swayidle's settings)
+        if (!m_level.isEmpty() && !level.isEmpty() && level != m_level) restartIdle();
+        if (!level.isEmpty()) m_level = level;
+        // Remote desktop's door opens and closes with the service's switch
+        if (RemoteDesktop *rd = RemoteDesktop::instance()) rd->apply(status.value(QStringLiteral("remote")).toMap());
+        if (status != m_status) {
+            m_status = status;
+            emit statusChanged();
+        }
+    });
+}
+
+void SecurityAgent::addQuestion(const QVariantMap &q)
+{
+    const QString id = q.value(QStringLiteral("id")).toString();
+    if (id.isEmpty()) return;
+    for (const QVariant &v : std::as_const(m_questions))
+        if (v.toMap().value(QStringLiteral("id")).toString() == id) return;
+    m_questions.append(q);
+    emit questionsChanged();
+    if (ShellController *s = ShellController::instance()) s->requestRepaint();
+}
+
+void SecurityAgent::removeQuestion(const QString &id)
+{
+    for (int i = 0; i < m_questions.size(); ++i) {
+        if (m_questions.at(i).toMap().value(QStringLiteral("id")).toString() == id) {
+            m_questions.removeAt(i);
+            emit questionsChanged();
+            if (ShellController *s = ShellController::instance()) s->requestRepaint();
+            return;
+        }
+    }
+}
+
+void SecurityAgent::onAsk(const QString &id, const QString &json)
+{
+    QVariantMap q = QJsonDocument::fromJson(json.toUtf8()).toVariant().toMap();
+    if (q.value(QStringLiteral("uid")).toUInt() != getuid()) return;   // someone else's question
+    q.insert(QStringLiteral("id"), id);
+    q.insert(QStringLiteral("source"), QStringLiteral("net"));
+    addQuestion(q);
+}
+
+void SecurityAgent::onAskDone(const QString &id) { removeQuestion(id); }
+
+void SecurityAgent::onChanged() { refreshStatus(); }
+
+void SecurityAgent::onUsbPresence(uint id, uint event, uint target, const QString &rule, const QMap<QString, QString> &attributes)
+{
+    if (event != 1 || target != 1) return;   // only devices just plugged in and blocked
+    if (!sessionActive()) return;            // the session in front answers
+    Usb d{id, usbName(rule, attributes), usbKind(rule, attributes), false};
+    if (locked()) {
+        d.whileLocked = true;
+        m_waitingUnlock.append(d);
+        m_unlockPoll.start();
+        return;
+    }
+    // Standard: harmless kinds just work while you're here
+    if (m_status.value(QStringLiteral("level")).toString() != QLatin1String("strict") && d.kind == QLatin1String("other")) {
+        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.usbguard1"), QStringLiteral("/org/usbguard1/Devices"),
+                                                        QStringLiteral("org.usbguard.Devices1"), QStringLiteral("applyDevicePolicy"));
+        m << id << uint(0) << false;
+        QDBusConnection::systemBus().asyncCall(m);
+        return;
+    }
+    askUsb(d);
+}
+
+void SecurityAgent::askUsb(const Usb &d)
+{
+    addQuestion(QVariantMap{{QStringLiteral("id"), QStringLiteral("usb-%1").arg(d.id)}, {QStringLiteral("source"), QStringLiteral("usb")},
+                            {QStringLiteral("kind"), d.kind}, {QStringLiteral("usbId"), d.id}, {QStringLiteral("name"), d.name},
+                            {QStringLiteral("whileLocked"), d.whileLocked}});
+}
+
+void SecurityAgent::answer(const QString &id, const QVariantMap &a)
+{
+    const bool allow = a.value(QStringLiteral("verdict")).toString() == QLatin1String("allow");
+    QDBusConnection bus = QDBusConnection::systemBus();
+    if (id.startsWith(QLatin1String("screen-"))) {
+        if (RemoteDesktop *rd = RemoteDesktop::instance()) rd->answer(id, allow, a.value(QStringLiteral("can")).toString());
+        return;   // the door removes the question
+    }
+    if (id.startsWith(QLatin1String("usb-"))) {
+        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.usbguard1"), QStringLiteral("/org/usbguard1/Devices"),
+                                                        QStringLiteral("org.usbguard.Devices1"), QStringLiteral("applyDevicePolicy"));
+        m << id.mid(4).toUInt() << uint(allow ? 0 : 1) << a.value(QStringLiteral("remember")).toBool();
+        bus.asyncCall(m);
+    } else {
+        QDBusMessage m = method(QStringLiteral("Answer"));
+        m << id << QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(a)).toJson(QJsonDocument::Compact));
+        bus.asyncCall(m);
+    }
+    removeQuestion(id);
+}
+
+void SecurityAgent::setOffline(bool on)
+{
+    QDBusMessage m = method(QStringLiteral("SetOffline"));
+    m << on;
+    QDBusConnection::systemBus().asyncCall(m);
+}
+
+void SecurityAgent::openNetworkMonitor()
+{
+    if (ShellController *s = ShellController::instance()) s->launchOrFocus(QStringLiteral("org.ferrix.NetworkMonitor"));
+}
+
+// The lock screen is up when swaylock runs in this account
+bool SecurityAgent::locked() const
+{
+    const QDir proc(QStringLiteral("/proc"));
+    const uint me = getuid();
+    for (const QString &pid : proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        if (!pid.front().isDigit() || QFileInfo(proc.filePath(pid)).ownerId() != me) continue;
+        QFile comm(proc.filePath(pid) + QStringLiteral("/comm"));
+        if (comm.open(QIODevice::ReadOnly) && comm.readAll().trimmed() == "swaylock") return true;
+    }
+    return false;
+}
+
+bool SecurityAgent::sessionActive() const
+{
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1/session/auto"),
+                                                    QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+    m << QStringLiteral("org.freedesktop.login1.Session") << QStringLiteral("Active");
+    const QDBusMessage r = QDBusConnection::systemBus().call(m, QDBus::Block, 1000);
+    if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) return true;   // can't tell: assume it's us
+    return r.arguments().first().value<QDBusVariant>().variant().toBool();
+}
+
+void SecurityAgent::restartIdle()
+{
+    QProcess::execute(QStringLiteral("pkill"), {QStringLiteral("-x"), QStringLiteral("-u"), QString::number(getuid()), QStringLiteral("swayidle")});
+    QProcess::startDetached(QStringLiteral("systemd-cat"), {QStringLiteral("-t"), QStringLiteral("swayidle"), QStringLiteral("swayidle"), QStringLiteral("-w"),
+                                                           QStringLiteral("-C"), QStringLiteral("/etc/xdg/swayidle/config")});
+}

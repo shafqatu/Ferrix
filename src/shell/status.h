@@ -1,0 +1,68 @@
+#pragma once
+// What the top bar's activity meters and privacy capsule show.
+//
+// ActivityMonitor: processor, graphics, memory and swap use, sampled every two
+// seconds while some meter is on screen, with a short history for the graphs.
+// Graphics is read where the driver reports it (amdgpu's busy percent, the
+// idle residency of i915 and xe); elsewhere it is -1 and the meter stays hidden.
+//
+// PrivacyMonitor: whether a camera or a microphone is in use, and by which
+// programs. Cameras: open /dev/video* handles of this user's processes, and
+// PipeWire video capture streams. Microphones: PipeWire audio capture streams
+// that are running. A screen share (the red sharing light says that) and a
+// recording of the sound apps play are neither. Polled every three seconds;
+// nothing leaves the computer.
+#include <QElapsedTimer>
+#include <QObject>
+#include <QStringList>
+#include <QTimer>
+#include <QVariantMap>
+
+class QProcess;
+
+class ActivityMonitor : public QObject
+{
+    Q_OBJECT
+public:
+    explicit ActivityMonitor(QObject *parent = nullptr);
+    void setRunning(bool on);
+    bool running() const { return m_timer.isActive(); }
+    /** {cpu, gpu, mem, swap: percent or -1 when there is none; memText, swapText;
+     *  cpuHist, gpuHist, memHist, swapHist: the last 16 samples, oldest first;
+     *  net: percent of the recent peak, netDown, netUp: bytes a second, netText, netShort, netHist} */
+    QVariantMap values() const { return m_values; }
+signals:
+    void changed();
+private:
+    void sample();
+    void findGpu();
+    QTimer m_timer;
+    quint64 m_prevTotal = 0, m_prevIdle = 0;
+    QString m_gpuBusyPath, m_gpuIdlePath;
+    qint64 m_prevGpuIdleMs = -1;
+    QElapsedTimer m_gpuClock;
+    QList<int> m_hist[5];
+    // Network: bytes in and out over every interface but loopback, and the
+    // recent rates (the meter's scale is the busiest of the last 16 samples)
+    quint64 m_prevRx = 0, m_prevTx = 0;
+    QElapsedTimer m_netClock;
+    QList<double> m_netRates;
+    QVariantMap m_values;
+};
+
+class PrivacyMonitor : public QObject
+{
+    Q_OBJECT
+public:
+    explicit PrivacyMonitor(QObject *parent = nullptr);
+    /** {camera, mic: bool; cameraBy, micBy: program names (process or PipeWire application names)} */
+    QVariantMap values() const { return m_values; }
+signals:
+    void changed();
+private:
+    void sample();
+    void finish(const QStringList &cameraProcs, const QByteArray &pwDump);
+    QTimer m_timer;
+    QProcess *m_dump = nullptr;
+    QVariantMap m_values;
+};

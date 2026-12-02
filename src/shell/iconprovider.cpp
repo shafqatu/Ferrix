@@ -1,4 +1,5 @@
 #include "iconprovider.h"
+#include <QDir>
 #include <QFileInfo>
 #include <QIcon>
 
@@ -14,6 +15,24 @@ QPixmap IconProvider::requestPixmap(const QString &id, QSize *size, const QSize 
         icon = QIcon::fromTheme(id);
         if (icon.isNull() && id.contains(QLatin1Char('.')))   // org.gnome.Foo -> try the last part too
             icon = QIcon::fromTheme(id.section(QLatin1Char('.'), -1).toLower());
+    }
+    // An app installed after the shell started: Qt's icon theme index is from
+    // start-up, so look for the file itself in the usual places
+    if (icon.isNull() && !id.isEmpty() && !id.contains(QLatin1Char('/'))) {
+        static const QStringList bases{QDir::homePath() + "/.local/share/icons/hicolor", "/usr/local/share/icons/hicolor", "/usr/share/icons/hicolor"};
+        static const QStringList sizes{"scalable", "512x512", "256x256", "128x128", "96x96", "64x64", "48x48"};
+        for (const QString &base : bases) {
+            for (const QString &sz : sizes) {
+                for (const char *ext : {".svg", ".png"}) {
+                    const QString f = base + "/" + sz + "/apps/" + id + ext;
+                    if (QFileInfo::exists(f)) { icon = QIcon(f); break; }
+                }
+                if (!icon.isNull()) break;
+            }
+            if (!icon.isNull()) break;
+        }
+        for (const char *ext : {".svg", ".png"})
+            if (icon.isNull() && QFileInfo::exists("/usr/share/pixmaps/" + id + ext)) icon = QIcon("/usr/share/pixmaps/" + id + ext);
     }
     if (icon.isNull()) icon = QIcon::fromTheme(QStringLiteral("application-x-executable"));
     QPixmap pm = icon.pixmap(QSize(px, px));

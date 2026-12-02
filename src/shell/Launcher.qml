@@ -19,6 +19,7 @@ Window {
     readonly property var t: Theme.t
     property string query: ""
     property int selected: 0
+    property var overlay: null          // Overlay.qml (kept for symmetry with the dock)
 
     // Always mapped; opening only changes opacity, focus and input. See Popup.qml.
     visible: false
@@ -31,7 +32,9 @@ Window {
         visible = true
     }
     function updateInput() {
-        if (open) Layer.setInputRect(win, 0, 0, width, Math.min(height, contentH))
+        // While the app menu is open it may hang below the card: take the whole surface
+        if (open && appMenu.visible) Layer.setInputRect(win, 0, 0, width, height)
+        else if (open) Layer.setInputRect(win, 0, 0, width, Math.min(height, contentH))
         else Layer.setInputRect(win, 0, 0, 1, 1)
         Layer.setKeyboard(win, open ? Layer.KeyboardOnDemand : Layer.KeyboardNone)
     }
@@ -57,6 +60,17 @@ Window {
         return starts.concat(contains)
     }
     onResultsChanged: selected = 0
+
+    property string menuApp: ""
+    function openAppMenu(appId, x, y) {
+        menuApp = appId
+        const pinned = Shell.pinned.indexOf(appId) >= 0
+        const running = Shell.windows.some(w => w.app === appId)
+        const list = [{ id: "open", label: running ? qsTr("New window") : qsTr("Open") },
+                      { id: "pin", label: pinned ? qsTr("Remove from dock") : qsTr("Keep in dock") }]
+        if (!appId.startsWith("org.ferrix.")) list.push({ separator: true }, { id: "uninstall", label: qsTr("Uninstall…") })
+        appMenu.openAt(x, y, list)
+    }
 
     function start(index) {
         if (index < 0 || index >= results.length) return
@@ -97,7 +111,7 @@ Window {
                     width: parent.width - 28; height: parent.height
                     verticalAlignment: TextInput.AlignVCenter
                     color: win.t.fieldText
-                    font.family: win.t.font; font.pixelSize: 16
+                    font.family: win.t.font; font.pixelSize: Theme.fs(16)
                     clip: true
                     onTextChanged: win.query = text
                     Keys.onEscapePressed: Shell.closePanels()
@@ -111,7 +125,7 @@ Window {
                         visible: search.text === ""
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Search apps and settings"
-                        color: win.t.muted; font.family: win.t.font; font.pixelSize: 16
+                        color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(16)
                     }
                 }
             }
@@ -121,7 +135,7 @@ Window {
         Text {
             x: 4
             text: win.query.trim() === "" ? "All apps" : (win.results.length === 0 ? "" : "Results")
-            color: win.t.muted; font.family: win.t.font; font.pixelSize: 12; font.weight: Font.Medium
+            color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium
         }
         Item { width: 1; height: 6 }
 
@@ -147,20 +161,32 @@ Window {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 12
                         spacing: 8
-                        AppTile { appId: cell.modelData.id; icon: cell.modelData.icon; size: 56; anchors.horizontalCenter: parent.horizontalCenter }
+                        AppTile { id: cellTile; appId: cell.modelData.id; icon: cell.modelData.icon; size: 56; anchors.horizontalCenter: parent.horizontalCenter }
                         Text {
                             width: cell.width - 8
                             horizontalAlignment: Text.AlignHCenter
                             text: cell.modelData.name
-                            color: win.t.text; font.family: win.t.font; font.pixelSize: 12
+                            color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12)
                             elide: Text.ElideRight
                         }
                     }
+                    // Drag it onto the dock's Trash to uninstall it
+                    AppDrag { id: cellDrag; appId: cell.modelData.id; source: cellTile; active: cellMouse.drag.active }
                     MouseArea {
                         id: cellMouse
                         anchors.fill: parent; hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        drag.target: cellDrag
+                        drag.threshold: 14
+                        onPressed: (ev) => { if (ev.button === Qt.LeftButton) cellDrag.prepare() }
                         onEntered: win.selected = cell.index
-                        onClicked: win.start(cell.index)
+                        onClicked: (ev) => {
+                            if (ev.button !== Qt.RightButton) { win.start(cell.index); return }
+                            // The menu opens inside the launcher's own surface: another
+                            // surface on the same layer could end up underneath it
+                            const p = cellMouse.mapToItem(null, ev.x, ev.y)
+                            win.openAppMenu(cell.modelData.id, p.x, p.y)
+                        }
                     }
                 }
             }
@@ -170,7 +196,18 @@ Window {
             width: parent.width; height: 70
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
             text: "No apps match “" + win.query + "”"
-            color: win.t.muted; font.family: win.t.font; font.pixelSize: 13
+            color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(13)
+        }
+    }
+    ContextMenu {
+        id: appMenu
+        anchors.fill: parent
+        onVisibleChanged: win.updateInput()
+        onClosed: if (win.open) search.forceActiveFocus()
+        onChosen: (id) => {
+            if (id === "open") { Shell.launch(win.menuApp); Shell.closePanels() }
+            else if (id === "pin") Shell.togglePinned(win.menuApp)
+            else if (id === "uninstall") Uninstall.ask(win.menuApp, "launcher")
         }
     }
     }

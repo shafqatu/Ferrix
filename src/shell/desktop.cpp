@@ -1,11 +1,15 @@
 #include "desktop.h"
+#include "packagekind.h"
 #include "shell.h"
 
 #include <QCollator>
 #include <QDir>
 #include <QFileInfo>
 #include <QMimeDatabase>
+#include <QProcess>
 #include <QStandardPaths>
+#include <QRegularExpression>
+#include <QStorageInfo>
 
 namespace
 {
@@ -33,6 +37,10 @@ DesktopModel::DesktopModel(QObject *parent) : QAbstractListModel(parent)
     m_refresh.setInterval(250);
     connect(&m_refresh, &QTimer::timeout, this, &DesktopModel::refresh);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_refresh, qOverload<>(&QTimer::start));
+    // Drives come and go under /media/NAME (udisks2): look again every few
+    // seconds while they're shown
+    m_drivePoll.setInterval(3000);
+    connect(&m_drivePoll, &QTimer::timeout, this, &DesktopModel::refresh);
     refresh();
 }
 
@@ -74,13 +82,31 @@ void DesktopModel::watch()
 void DesktopModel::refresh()
 {
     QList<Entry> list;
-    list << Entry{tr("Home"), QDir::homePath(), "home", "home"};
-    list << Entry{tr("Trash"), trashFiles(), "trash", "trash"};
+    if (m_showHome) list << Entry{tr("Home"), QDir::homePath(), "home", "home", {}};
+    if (m_showTrash) list << Entry{tr("Trash"), trashFiles(), "trash", "trash", {}};
+    // Drives that are plugged in: what udisks2 mounted for this person
+    if (m_showDrives) {
+        const QString user = qEnvironmentVariable("USER");
+        QList<Entry> drives;
+        for (const QStorageInfo &v : QStorageInfo::mountedVolumes()) {
+            const QString root = v.rootPath();
+            if (!v.isValid() || !v.isReady() || user.isEmpty()) continue;
+            if (!root.startsWith("/media/" + user + "/") && !root.startsWith("/run/media/" + user + "/")) continue;
+            const QString name = v.displayName().isEmpty() ? QFileInfo(root).fileName() : v.displayName();
+            drives << Entry{name, root, "drive", "drive", QString::fromUtf8(v.device())};
+        }
+        std::sort(drives.begin(), drives.end(), [](const Entry &a, const Entry &b) { return a.name < b.name; });
+        list += drives;
+    }
+    if (m_showDrives != m_drivePoll.isActive()) { if (m_showDrives) m_drivePoll.start(); else m_drivePoll.stop(); }
 
     QList<Entry> items;
-    const QFileInfoList infos = QDir(folder()).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot, QDir::NoSort);
-    for (const QFileInfo &info : infos)
-        items << Entry{info.fileName(), info.absoluteFilePath(), kindFor(info), QString()};
+    const QFileInfoList infos = m_showFiles ? QDir(folder()).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot, QDir::NoSort) : QFileInfoList();
+    for (const QFileInfo &info : infos) {
+        const QString kind = kindFor(info);
+        // A software package shows the app's name, never its file name
+        items << Entry{kind == "pkg" ? ferrix::guessAppName(info.fileName()) : info.fileName(), info.absoluteFilePath(), kind, QString(), {}};
+    }
     QCollator collator;
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
@@ -146,6 +172,32 @@ QString DesktopModel::rename(const QString &path, const QString &newName)
     QDir dir(folder());
     if (dir.exists(name)) return tr("There's already something called “%1” on the desktop.").arg(name);
     if (!dir.rename(info.fileName(), name)) return tr("Couldn't rename “%1”.").arg(info.fileName());
+    refresh();
+    return {};
+}
+
+bool DesktopModel::isSpecial(const QString &path) const
+{
+    const int i = indexOfPath(path);
+    return i >= 0 && !m_entries.at(i).special.isEmpty();
+}
+
+QString DesktopModel::eject(const QString &path)
+{
+    const int i = indexOfPath(path);
+    if (i < 0 || m_entries.at(i).special != "drive") return tr("That isn’t a drive.");
+    const QString device = m_entries.at(i).device;
+    QProcess un;
+    un.start("udisksctl", {"unmount", "--block-device", device, "--no-user-interaction"});
+    if (!un.waitForFinished(20000) || un.exitCode() != 0) {
+        const QString why = QString::fromUtf8(un.readAllStandardError());
+        return why.contains("busy", Qt::CaseInsensitive) ? tr("An app is still using the drive. Close it, then try again.")
+                                                          : tr("The drive couldn’t be ejected.");
+    }
+    // The whole disk (sdb for sdb1): powered off, so it can be pulled out
+    QString disk = device;
+    disk.remove(QRegularExpression("(?<=[a-z])[0-9]+$|(?<=[0-9])p[0-9]+$"));
+    QProcess::execute("udisksctl", {"power-off", "--block-device", disk, "--no-user-interaction"});
     refresh();
     return {};
 }

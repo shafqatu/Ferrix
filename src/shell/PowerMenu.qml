@@ -1,0 +1,108 @@
+import QtQuick
+import Ferrix.Ui
+import Ferrix.Shell
+
+// The power button's menu, the last thing on the top bar (the canvas board
+// "Power menu"): who is signed in, then Lock and Sleep, which happen at once,
+// and Log out, Restart and Shut down, which ask once (Overlay.qml) and then
+// happen by themselves after a minute. Arrow keys move, Enter picks.
+Item {
+    id: menu
+    readonly property var t: Theme.t
+    readonly property bool square: t.popRadius === 0
+    width: 300
+    height: col.implicitHeight + 16
+    focus: true
+    property int current: -1
+
+    readonly property var rows: [
+        { label: qsTr("Lock"), hint: "Super+L", d: "M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3", act: () => Shell.lock() },
+        { label: qsTr("Sleep"), hint: "", d: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z", act: () => Shell.suspend() },
+        { label: qsTr("Log out…"), hint: "", d: "M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10", act: () => Shell.askPower("logout"), gap: true },
+        { label: qsTr("Restart…"), hint: "", d: "M20 11a8 8 0 1 0-2.3 5.7 M20 5v6h-6", act: () => Shell.askPower("restart") },
+        { label: qsTr("Shut down…"), hint: "", d: "M12 3v8 M6.4 6.4a8 8 0 1 0 11.2 0", act: () => Shell.askPower("shutdown") }
+    ]
+    Keys.onDownPressed: current = (current + 1) % rows.length
+    Keys.onUpPressed: current = (current + rows.length - 1) % rows.length
+    Keys.onReturnPressed: if (current >= 0) rows[current].act()
+    Keys.onEnterPressed: if (current >= 0) rows[current].act()
+    Connections { target: Shell; function onOpenPanelChanged() { if (Shell.openPanel === "power") menu.current = -1 } }
+
+    Column {
+        id: col
+        x: 8; y: 8
+        width: parent.width - 16
+        spacing: 2
+        // Who is signed in
+        Row {
+            width: parent.width
+            spacing: 12
+            leftPadding: 8; topPadding: 6; bottomPadding: 10
+            Avatar {
+                anchors.verticalCenter: parent.verticalCenter
+                size: 40
+                name: Shell.fullName || Shell.userName
+                radius: menu.square ? 0 : 20
+            }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                Text { text: Shell.fullName || Shell.userName; color: menu.t.text; font.family: menu.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                Text { text: Shell.userName + " · " + (Shell.isAdmin ? qsTr("administrator") : qsTr("standard account"))
+                       color: menu.t.muted; font.family: menu.t.font; font.pixelSize: Theme.fs(12) }
+            }
+        }
+        Rectangle { width: parent.width - 8; x: 4; height: 1; color: menu.t.divider }
+        Repeater {
+            model: menu.rows
+            delegate: Column {
+                id: row
+                required property var modelData
+                required property int index
+                width: col.width
+                Rectangle { visible: row.modelData.gap === true; width: parent.width - 8; x: 4; height: 1; color: menu.t.divider }
+                Item { visible: row.modelData.gap === true; width: 1; height: 4 }
+                Rectangle {
+                    id: rowBg
+                    width: parent.width; height: 34
+                    radius: menu.square ? 0 : 6
+                    readonly property bool lit: mouse.containsMouse || menu.current === row.index
+                    color: lit ? (menu.t.style === "mono" ? menu.t.text : menu.t.hover) : "transparent"
+                    Accessible.role: Accessible.MenuItem
+                    Accessible.name: row.modelData.label
+                    Row {
+                        x: 10; anchors.verticalCenter: parent.verticalCenter
+                        spacing: 12
+                        PathIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: 17
+                            color: rowBg.lit && menu.t.style === "mono" ? menu.t.popSolid : menu.t.text
+                            path: row.modelData.d
+                        }
+                        Text {
+                            width: col.width - 120
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: row.modelData.label
+                            color: rowBg.lit && menu.t.style === "mono" ? menu.t.popSolid : menu.t.text
+                            font.family: menu.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: row.modelData.hint
+                            color: menu.t.muted; opacity: 0.8
+                            font.family: menu.t.font; font.pixelSize: Theme.fs(12)
+                        }
+                    }
+                    MouseArea {
+                        id: mouse
+                        // Over the gaps between rows too, so no click falls between
+                        anchors.fill: parent
+                        anchors.topMargin: -1; anchors.bottomMargin: -1
+                        hoverEnabled: true
+                        onClicked: row.modelData.act()
+                    }
+                }
+            }
+        }
+    }
+}

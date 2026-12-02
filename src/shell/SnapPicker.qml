@@ -18,7 +18,7 @@ Item {
         MouseArea { id: zm; anchors.fill: parent; hoverEnabled: true; onClicked: { Shell.snapWindow(picker.viewId, slot); Shell.closePanels() } }
     }
 
-    Text { x: 10; y: 4; text: "Snap layouts"; color: picker.t.muted; font.family: picker.t.font; font.pixelSize: 11; font.weight: Font.Medium }
+    Text { x: 10; y: 4; text: "Snap layouts"; color: picker.t.muted; font.family: picker.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Medium }
     Row {
         x: 10; y: 24
         spacing: 8
@@ -38,5 +38,5 @@ Item {
             Zone { slot: "c"; anchors.fill: parent; anchors.margins: 3 }
         }
     }
-    Text { x: 10; y: 70; text: "Or drag a window to an edge"; color: picker.t.muted; font.family: picker.t.font; font.pixelSize: 10 }
+    Text { x: 10; y: 70; text: "Or drag a window to an edge"; color: picker.t.muted; font.family: picker.t.font; font.pixelSize: Theme.fs(10) }
 }
