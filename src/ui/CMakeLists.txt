@@ -18,8 +18,28 @@ qt_add_qml_module(ferrixui
         Stripes.qml
         WindowButtons.qml
         TitleBar.qml
+        WindowBackdrop.qml
+        Panel.qml
         ContextMenu.qml
         ConfirmDialog.qml
         FileIcon.qml
         ScrollBar.qml
+        Card.qml
+        SettingRow.qml
+        Segmented.qml
+        Toggle.qml
+        ValueSlider.qml
+        PushButton.qml
+        Field.qml
+        Chip.qml
+        Dropdown.qml
+        IconTile.qml
+        FxIcon.qml
+        AppIcon.qml
+        BarIcon.qml
+        StatusRow.qml
+        barmodel.js
+    SOURCES
+        wallpaperindex.cpp wallpaperindex.h
 )
+target_link_libraries(ferrixui PRIVATE Qt6::Core Qt6::Qml)

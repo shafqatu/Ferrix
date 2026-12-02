@@ -1,3 +1,6 @@
+#include <QImage>
+#include <QQuickWindow>
+#include <QTimer>
 // ferrix-greeter: the Ferrix login screen. Started by greetd inside cage.
 #include "fullframes.h"
 #include "greeter.h"
@@ -40,5 +43,12 @@ int main(int argc, char *argv[])
     engine.loadFromModule("Ferrix.Greeter", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     ferrix::paintWholeFramesForAllWindows();
+    // For tests: FERRIX_SNAPSHOT=/path.png saves the screen after a moment and quits
+    if (const QString shot = qEnvironmentVariable("FERRIX_SNAPSHOT"); !shot.isEmpty())
+        QTimer::singleShot(3000, [shot] {
+            for (QWindow *w : QGuiApplication::topLevelWindows())
+                if (auto *qw = qobject_cast<QQuickWindow *>(w)) { qw->grabWindow().save(shot); break; }
+            QCoreApplication::quit();
+        });
     return app.exec();
 }

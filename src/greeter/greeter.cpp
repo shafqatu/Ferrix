@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QLocale>
 #include <QRegularExpression>
+#include <QUrl>
 #include <QProcess>
 #include <QDebug>
 #include <pwd.h>
@@ -62,7 +63,10 @@ void Greeter::loadUsers()
         const QString name = QString::fromLocal8Bit(pw->pw_name);
         QString full = QString::fromLocal8Bit(pw->pw_gecos).section(',', 0, 0).trimmed();
         if (full.isEmpty()) full = name;
-        m_users << QVariantMap{{"name", name}, {"fullName", full}};
+        // Their picture (Control Panel › Users), round already
+        const QString picture = QStringLiteral("/var/lib/ferrix/users/%1.png").arg(name);
+        m_users << QVariantMap{{"name", name}, {"fullName", full},
+                               {"picture", QFileInfo::exists(picture) ? QUrl::fromLocalFile(picture).toString() : QString()}};
     }
     endpwent();
 }

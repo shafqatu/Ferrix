@@ -7,6 +7,10 @@
 #include <QQmlApplicationEngine>
 #include <QStandardPaths>
 #include <QWindow>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QQuickWindow>
+#include <QImage>
 #include <QtQml>
 
 namespace ferrix
@@ -64,17 +68,46 @@ void Appearance::load()
     static const QStringList themes{"Frosted", "Glass", "Gel", "Unix Classic", "Gray Classic", "Mono"};
     const QString theme = o.value("theme").toString("Frosted");
     const QString effects = o.value("effects").toString("Auto");
-    const QString level = effects == "Auto" ? (m_gpu ? "Full" : "Basic")
+    // Accessibility › Reduce transparency makes everything solid (the Basic look)
+    const bool solid = o.value("prefs").toObject().value("a11y.solid").toBool(false);
+    const QString level = solid ? QStringLiteral("Basic")
+                        : effects == "Auto" ? (m_gpu ? "Full" : "Basic")
                         : (QStringList{"Full", "Balanced", "Basic"}.contains(effects) ? effects : "Basic");
     const QString accent = o.value("accent").toString();
     const bool reduce = o.value("reduceMotion").toBool(false);
+    const bool dark = o.value("dark").toBool(false);
 
     const QString t = themes.contains(theme) ? theme : "Frosted";
-    if (t == m_theme && accent == m_accent && level == m_level && reduce == m_reduceMotion) return;
+    const QString dock = o.value("dock").toString("bottom");
+    const QString uiFont = o.value("uiFont").toString();
+    const QString monoFont = o.value("monoFont").toString();
+    const QString size = o.value("textSize").toString("Default");
+    const bool night = o.value("nightLight").toBool(false);
+    const QVariantMap walls = o.value("wallpapers").toObject().toVariantMap();
+    const QJsonObject slideObject = o.value("slideshow").toObject();
+    const QVariantMap slide{{"interval", slideObject.value("interval").toString()},
+                            {"source", slideObject.value("source").toString("mine")}};
+    const QVariantMap topBar = o.value("topBar").toObject().toVariantMap();
+    const QVariantMap prefs = o.value("prefs").toObject().toVariantMap();
+    if (prefs == m_prefs && t == m_theme && accent == m_accent && level == m_level && reduce == m_reduceMotion && dark == m_dark && effects == m_effects
+        && dock == m_dock && uiFont == m_uiFont && monoFont == m_monoFont && size == m_textSize && night == m_nightLight
+        && walls == m_wallpapers && slide == m_slideshow && topBar == m_topBar)
+        return;
+    m_wallpapers = walls;
+    m_slideshow = slide;
+    m_topBar = topBar;
+    m_prefs = prefs;
     m_theme = t;
     m_accent = accent;
     m_level = level;
     m_reduceMotion = reduce;
+    m_dark = dark;
+    m_effects = effects;
+    m_dock = dock;
+    m_uiFont = uiFont;
+    m_monoFont = monoFont;
+    m_textSize = size;
+    m_nightLight = night;
     emit changed();
 }
 
@@ -95,11 +128,29 @@ void WindowControl::minimize(QWindow *window)
     if (window) window->showMinimized();
 }
 
+void Clipboard::copy(const QString &text)
+{
+    QGuiApplication::clipboard()->setText(text);
+}
+
+void snapshotIfAsked()
+{
+    const QString path = qEnvironmentVariable("FERRIX_SNAPSHOT");
+    if (path.isEmpty()) return;
+    const int delay = qEnvironmentVariableIntValue("FERRIX_SNAPSHOT_DELAY");
+    QTimer::singleShot(delay > 0 ? delay : 2500, [path] {
+        for (QWindow *w : QGuiApplication::topLevelWindows())
+            if (auto *qw = qobject_cast<QQuickWindow *>(w); qw && qw->isVisible()) { qw->grabWindow().save(path); break; }
+        QCoreApplication::exit(0);   // not quit(): a window that refuses to close would keep it running
+    });
+}
+
 void registerAppTypes(QQmlApplicationEngine &engine)
 {
     auto *appearance = new Appearance(&engine);
     auto *control = new WindowControl(&engine);
     qmlRegisterSingletonInstance("Ferrix.App", 1, 0, "Appearance", appearance);
     qmlRegisterSingletonInstance("Ferrix.App", 1, 0, "WindowControl", control);
+    qmlRegisterSingletonInstance("Ferrix.App", 1, 0, "Clipboard", new Clipboard(&engine));
 }
 }

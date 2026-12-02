@@ -10,11 +10,34 @@
 
 namespace ferrix
 {
-/** Why this file must not be opened by a double-click (programs, packages), or "". */
+/** Why this file must not be opened by a double-click (programs), or "". Software packages
+ *  open in the installer (ferrix-installer), which never runs them. */
 QString refusalFor(const QString &path);
 
 /** The desktop file id (e.g. "org.ferrix.Notes") that opens this file by default, or "". */
 QString defaultAppFor(const QString &path);
+
+/** The default app for a MIME type, or for the first of several that has one. */
+QString defaultAppForType(const QString &mime);
+QString defaultAppForTypes(const QStringList &types);
+
+/** Installed apps that say they open this MIME type, by name. */
+QStringList appsForType(const QString &mime);
+
+/** An installed app's name ("Firefox ESR"), or the id when unknown. */
+QString appName(const QString &id);
+
+/** An installed app's icon name (its desktop file's Icon=), or "". */
+QString appIcon(const QString &id);
+
+/** Make an app the default for a MIME type (~/.config/mimeapps.list). */
+bool setDefaultApp(const QString &mime, const QString &id);
+
+/** The installed app whose command is this program (a path or a name), or "". */
+QString appForProgram(const QString &program);
+
+/** Start an installed app by its desktop id, with extra arguments. */
+bool launchApp(const QString &id, const QStringList &args = {});
 
 /** Start argv as a transient user service (systemd-run --user, app.slice), or directly. */
 bool launchDetached(const QStringList &argv, const QString &unitHint);

@@ -1,0 +1,320 @@
+#include "netcontrol.h"
+
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusVariant>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkInterface>
+#include <QProcess>
+#include <QStandardPaths>
+
+namespace {
+const QString kIwd = QStringLiteral("net.connman.iwd");
+
+QJsonValue prop(const QJsonObject &iface, const char *name) { return iface.value(QLatin1String(name)).toObject().value(QLatin1String("data")); }
+
+int barsFor(int dbm)   // iwd gives 100 × dBm
+{
+    const int d = dbm / 100;
+    if (d >= -60) return 4;
+    if (d >= -67) return 3;
+    if (d >= -75) return 2;
+    return 1;
+}
+
+QString securityWords(const QString &type, bool known)
+{
+    if (type == QLatin1String("open")) return QObject::tr("Open: others nearby can see what you send");
+    if (type == QLatin1String("wep")) return QObject::tr("Old and unsafe security (WEP)");
+    if (type == QLatin1String("8021x")) return known ? QObject::tr("Enterprise (WPA Enterprise)") : QObject::tr("Enterprise: needs settings from your IT team");
+    return QObject::tr("Secured (WPA Personal)");
+}
+
+void busctl(QObject *ctx, const QStringList &args, std::function<void(const QByteArray &)> done)
+{
+    auto *p = new QProcess(ctx);
+    QObject::connect(p, &QProcess::finished, ctx, [p, done] {
+        p->deleteLater();
+        if (p->exitStatus() == QProcess::NormalExit && p->exitCode() == 0) done(p->readAllStandardOutput());
+        else done({});
+    });
+    p->start(QStringLiteral("busctl"), QStringList{QStringLiteral("--system"), QStringLiteral("--json=short")} + args);
+}
+
+QString defaultRouter(const QString &iface)
+{
+    QFile route(QStringLiteral("/proc/net/route"));
+    if (!route.open(QIODevice::ReadOnly)) return {};
+    route.readLine();
+    while (!route.atEnd()) {
+        const QList<QByteArray> w = route.readLine().simplified().split(' ');
+        if (w.size() > 2 && QString::fromLatin1(w[0]) == iface && w[1] == "00000000") {
+            const quint32 g = w[2].toUInt(nullptr, 16);
+            return QStringLiteral("%1.%2.%3.%4").arg(g & 0xff).arg((g >> 8) & 0xff).arg((g >> 16) & 0xff).arg((g >> 24) & 0xff);
+        }
+    }
+    return {};
+}
+}   // namespace
+
+NetControl::NetControl(QObject *parent) : QObject(parent)
+{
+    m_debounce.setSingleShot(true);
+    m_debounce.setInterval(250);
+    connect(&m_debounce, &QTimer::timeout, this, &NetControl::refresh);
+    // iwd tells what changes; wired links are read every few seconds
+    QDBusConnection bus = QDBusConnection::systemBus();
+    bus.connect(kIwd, QString(), QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"), this, SLOT(propertiesChanged()));
+    bus.connect(kIwd, QStringLiteral("/"), QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("InterfacesAdded"), this, SLOT(propertiesChanged()));
+    bus.connect(kIwd, QStringLiteral("/"), QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("InterfacesRemoved"), this, SLOT(propertiesChanged()));
+    m_poll.setInterval(5000);
+    connect(&m_poll, &QTimer::timeout, this, [this] { readWired(); });
+    m_poll.start();
+    refresh();
+}
+
+void NetControl::propertiesChanged() { m_debounce.start(); }
+
+void NetControl::refresh()
+{
+    readWired();
+    busctl(this, {QStringLiteral("call"), kIwd, QStringLiteral("/"), QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("GetManagedObjects")},
+           [this](const QByteArray &out) { readObjects(out); });
+}
+
+void NetControl::readObjects(const QByteArray &json)
+{
+    const QJsonObject objects = QJsonDocument::fromJson(json).object().value(QLatin1String("data")).toArray().first().toObject();
+    m_device.clear(); m_station.clear(); m_iface.clear(); m_connectedPath.clear();
+    m_networkInfo.clear(); m_known.clear();
+    m_powered = false; m_scanning = false; m_state = QStringLiteral("off");
+    for (auto it = objects.begin(); it != objects.end(); ++it) {
+        const QJsonObject ifaces = it.value().toObject();
+        const QJsonObject dev = ifaces.value(QLatin1String("net.connman.iwd.Device")).toObject();
+        if (!dev.isEmpty() && m_device.isEmpty() && prop(dev, "Mode").toString() == QLatin1String("station")) {
+            m_device = it.key();
+            m_iface = prop(dev, "Name").toString();
+            m_powered = prop(dev, "Powered").toBool();
+        }
+        const QJsonObject st = ifaces.value(QLatin1String("net.connman.iwd.Station")).toObject();
+        if (!st.isEmpty() && (m_station.isEmpty() || it.key() == m_device)) {
+            m_station = it.key();
+            m_state = prop(st, "State").toString();
+            m_scanning = prop(st, "Scanning").toBool();
+            m_connectedPath = prop(st, "ConnectedNetwork").toString();
+        }
+        const QJsonObject net = ifaces.value(QLatin1String("net.connman.iwd.Network")).toObject();
+        if (!net.isEmpty())
+            m_networkInfo.insert(it.key(), QVariantMap{{"name", prop(net, "Name").toString()}, {"type", prop(net, "Type").toString()},
+                                                       {"known", !prop(net, "KnownNetwork").toString().isEmpty()}, {"connected", prop(net, "Connected").toBool()}});
+        const QJsonObject kn = ifaces.value(QLatin1String("net.connman.iwd.KnownNetwork")).toObject();
+        if (!kn.isEmpty())
+            m_known.insert(prop(kn, "Name").toString(), QVariantMap{{"path", it.key()}, {"autoConnect", prop(kn, "AutoConnect").toBool()}, {"type", prop(kn, "Type").toString()}});
+    }
+    if (m_device.isEmpty()) m_station.clear();
+    if (!m_powered) m_state = QStringLiteral("off");
+    if (m_station.isEmpty() || !m_powered) {
+        m_networks.clear();
+        emit changed();
+        return;
+    }
+    busctl(this, {QStringLiteral("call"), kIwd, m_station, QStringLiteral("net.connman.iwd.Station"), QStringLiteral("GetOrderedNetworks")},
+           [this](const QByteArray &out) { readOrder(out); });
+}
+
+void NetControl::readOrder(const QByteArray &json)
+{
+    QVariantList list;
+    const QJsonArray order = QJsonDocument::fromJson(json).object().value(QLatin1String("data")).toArray().first().toArray();
+    for (const QJsonValue &v : order) {
+        const QJsonArray pair = v.toArray();
+        const QString path = pair.at(0).toString();
+        const int dbm = pair.at(1).toInt();
+        const QVariantMap info = m_networkInfo.value(path).toMap();
+        if (info.isEmpty()) continue;
+        const QString name = info.value(QStringLiteral("name")).toString();
+        const QString type = info.value(QStringLiteral("type")).toString();
+        const bool known = info.value(QStringLiteral("known")).toBool();
+        const bool connected = path == m_connectedPath;
+        list << QVariantMap{{"path", path}, {"name", name}, {"type", type}, {"security", securityWords(type, known)}, {"bars", barsFor(dbm)},
+                            {"dbm", dbm / 100}, {"known", known}, {"connected", connected},
+                            {"autoConnect", m_known.value(name).toMap().value(QStringLiteral("autoConnect"), true)},
+                            {"canJoin", type != QLatin1String("8021x") || known}};
+    }
+    // The connected network first
+    std::stable_sort(list.begin(), list.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value(QStringLiteral("connected")).toBool() && !b.toMap().value(QStringLiteral("connected")).toBool();
+    });
+    m_networks = list;
+    emit changed();
+}
+
+void NetControl::readWired()
+{
+    QVariantMap w{{"present", false}, {"connected", false}};
+    for (const QNetworkInterface &nif : QNetworkInterface::allInterfaces()) {
+        if (nif.type() != QNetworkInterface::Ethernet || nif.name().startsWith(QLatin1String("wl"))) continue;
+        if (!QFile::exists(QStringLiteral("/sys/class/net/%1/device").arg(nif.name()))) continue;   // real hardware (or the VM's), not bridges
+        QFile carrier(QStringLiteral("/sys/class/net/%1/carrier").arg(nif.name()));
+        const bool up = carrier.open(QIODevice::ReadOnly) && carrier.readAll().trimmed() == "1";
+        QFile speedF(QStringLiteral("/sys/class/net/%1/speed").arg(nif.name()));
+        const int speed = speedF.open(QIODevice::ReadOnly) ? speedF.readAll().trimmed().toInt() : 0;
+        QString address;
+        for (const QNetworkAddressEntry &e : nif.addressEntries())
+            if (e.ip().protocol() == QAbstractSocket::IPv4Protocol) { address = e.ip().toString(); break; }
+        w = {{"present", true}, {"connected", up}, {"iface", nif.name()}, {"speed", speed > 0 ? speed : 0}, {"address", address}};
+        if (up) break;
+    }
+    if (w != m_wired) {
+        m_wired = w;
+        emit changed();
+    }
+}
+
+QVariantMap NetControl::current() const
+{
+    for (const QVariant &v : m_networks)
+        if (v.toMap().value(QStringLiteral("connected")).toBool()) return v.toMap();
+    return {};
+}
+
+void NetControl::setError(const QString &e)
+{
+    m_error = e;
+    emit changed();
+}
+
+void NetControl::clearError() { setError({}); }
+
+void NetControl::setPowered(bool on)
+{
+    if (m_device.isEmpty()) return;
+    QDBusMessage m = QDBusMessage::createMethodCall(kIwd, m_device, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Set"));
+    m << QStringLiteral("net.connman.iwd.Device") << QStringLiteral("Powered") << QVariant::fromValue(QDBusVariant(on));
+    QDBusConnection::systemBus().asyncCall(m);
+}
+
+void NetControl::scan()
+{
+    if (m_station.isEmpty()) return;
+    QDBusConnection::systemBus().asyncCall(QDBusMessage::createMethodCall(kIwd, m_station, QStringLiteral("net.connman.iwd.Station"), QStringLiteral("Scan")));
+}
+
+void NetControl::join(const QString &path)
+{
+    if (path.isEmpty()) return;
+    m_joining = path;
+    m_error.clear();
+    emit changed();
+    QDBusMessage m = QDBusMessage::createMethodCall(kIwd, path, QStringLiteral("net.connman.iwd.Network"), QStringLiteral("Connect"));
+    // iwd asks the agent (the shell) for the password and waits for it
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 3 * 60 * 1000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, path](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        const QDBusMessage r = w->reply();
+        if (m_joining == path) m_joining.clear();
+        if (r.type() == QDBusMessage::ErrorMessage) {
+            const QString n = r.errorName();
+            const QString name = m_networkInfo.value(path).toMap().value(QStringLiteral("name")).toString();
+            if (n.endsWith(QLatin1String("Aborted")) || n.endsWith(QLatin1String("Canceled"))) setError({});
+            else if (n.endsWith(QLatin1String("NotConfigured"))) setError(tr("%1 needs settings from your IT team (an enterprise network).").arg(name));
+            else if (n.endsWith(QLatin1String("Failed")) || n.endsWith(QLatin1String("InvalidFormat")))
+                setError(tr("Couldn’t join %1. If it asked for a password, check it and try again.").arg(name));
+            else if (n.endsWith(QLatin1String("Busy")) || n.endsWith(QLatin1String("InProgress"))) setError({});
+            else setError(tr("Couldn’t join %1: %2").arg(name, r.errorMessage()));
+        }
+        refresh();
+    });
+}
+
+void NetControl::joinHidden(const QString &name)
+{
+    if (m_station.isEmpty() || name.trimmed().isEmpty()) return;
+    m_joining = QStringLiteral("hidden:") + name;
+    m_error.clear();
+    emit changed();
+    QDBusMessage m = QDBusMessage::createMethodCall(kIwd, m_station, QStringLiteral("net.connman.iwd.Station"), QStringLiteral("ConnectHiddenNetwork"));
+    m << name.trimmed();
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 3 * 60 * 1000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, name](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        const QDBusMessage r = w->reply();
+        m_joining.clear();
+        if (r.type() == QDBusMessage::ErrorMessage) {
+            if (r.errorName().endsWith(QLatin1String("NotFound"))) setError(tr("No network called %1 answered. Check the name; capitals count.").arg(name));
+            else if (!r.errorName().endsWith(QLatin1String("Aborted")) && !r.errorName().endsWith(QLatin1String("Canceled")))
+                setError(tr("Couldn’t join %1: %2").arg(name, r.errorMessage()));
+        }
+        refresh();
+    });
+}
+
+void NetControl::disconnectWifi()
+{
+    if (m_station.isEmpty()) return;
+    QDBusConnection::systemBus().asyncCall(QDBusMessage::createMethodCall(kIwd, m_station, QStringLiteral("net.connman.iwd.Station"), QStringLiteral("Disconnect")));
+}
+
+QString NetControl::knownPath(const QString &name) const { return m_known.value(name).toMap().value(QStringLiteral("path")).toString(); }
+
+void NetControl::forget(const QString &name)
+{
+    const QString path = knownPath(name);
+    if (path.isEmpty()) return;
+    QDBusConnection::systemBus().asyncCall(QDBusMessage::createMethodCall(kIwd, path, QStringLiteral("net.connman.iwd.KnownNetwork"), QStringLiteral("Forget")));
+}
+
+void NetControl::setAutoConnect(const QString &name, bool on)
+{
+    const QString path = knownPath(name);
+    if (path.isEmpty()) return;
+    QDBusMessage m = QDBusMessage::createMethodCall(kIwd, path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Set"));
+    m << QStringLiteral("net.connman.iwd.KnownNetwork") << QStringLiteral("AutoConnect") << QVariant::fromValue(QDBusVariant(on));
+    QDBusConnection::systemBus().asyncCall(m);
+}
+
+QVariantMap NetControl::details()
+{
+    QVariantMap d = current();
+    if (d.isEmpty() || m_station.isEmpty()) return d;
+    // Mode, frequency and speed, from iwd's diagnostics
+    QProcess p;
+    p.start(QStringLiteral("busctl"), {QStringLiteral("--system"), QStringLiteral("--json=short"), QStringLiteral("call"), kIwd, m_station,
+                                       QStringLiteral("net.connman.iwd.StationDiagnostic"), QStringLiteral("GetDiagnostics")});
+    if (p.waitForFinished(2000)) {
+        const QJsonObject diag = QJsonDocument::fromJson(p.readAllStandardOutput()).object().value(QLatin1String("data")).toArray().first().toObject();
+        const int freq = diag.value(QLatin1String("Frequency")).toObject().value(QLatin1String("data")).toInt();
+        auto field = [&diag](const char *k) { return diag.value(QLatin1String(k)).toObject().value(QLatin1String("data")); };
+        QString mode = field("RxMode").toString();
+        if (mode.isEmpty()) mode = field("TxMode").toString();
+        // The faster way (sending or receiving), in 100 kbit/s
+        const int rate = qMax(field("RxBitrate").toInt(), field("TxBitrate").toInt());
+        const QString sec = diag.value(QLatin1String("Security")).toObject().value(QLatin1String("data")).toString();
+        QStringList signal;
+        if (!mode.isEmpty()) signal << (mode.contains(QLatin1String("ax")) ? tr("Wi-Fi 6") : mode.contains(QLatin1String("ac")) ? tr("Wi-Fi 5") : mode.contains(QLatin1String("n")) ? tr("Wi-Fi 4") : mode);
+        if (freq > 0) signal << (freq >= 5900 ? tr("6 GHz") : freq >= 4900 ? tr("5 GHz") : tr("2.4 GHz"));
+        if (rate > 0) signal << (rate >= 10000 ? tr("%1 Gb/s").arg(rate / 10000.0, 0, 'f', 1) : tr("%1 Mb/s").arg(rate / 10));
+        d.insert(QStringLiteral("signalWords"), signal.join(QStringLiteral(", ")));
+        if (!sec.isEmpty()) d.insert(QStringLiteral("securityName"), QString(sec).replace(u'-', u' '));
+    }
+    // Addresses (systemd-networkd), the router, the names (systemd-resolved)
+    const QNetworkInterface nif = QNetworkInterface::interfaceFromName(m_iface);
+    QString v4, v6;
+    for (const QNetworkAddressEntry &e : nif.addressEntries()) {
+        if (e.ip().protocol() == QAbstractSocket::IPv4Protocol && v4.isEmpty()) v4 = e.ip().toString();
+        else if (e.ip().protocol() == QAbstractSocket::IPv6Protocol && !e.ip().isLinkLocal() && v6.isEmpty()) v6 = e.ip().toString();
+    }
+    d.insert(QStringLiteral("address"), v4);
+    d.insert(QStringLiteral("address6"), v6);
+    d.insert(QStringLiteral("router"), defaultRouter(m_iface));
+    d.insert(QStringLiteral("mac"), nif.hardwareAddress().toLower());
+    QProcess r;
+    r.start(QStringLiteral("resolvectl"), {QStringLiteral("dns"), m_iface});
+    if (r.waitForFinished(2000)) d.insert(QStringLiteral("dns"), QString::fromUtf8(r.readAllStandardOutput()).section(u':', 1).trimmed());
+    d.insert(QStringLiteral("iface"), m_iface);
+    return d;
+}

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import Ferrix.Ui
 
 // The desktop background for the current theme, drawn to any size. Positions
@@ -7,6 +8,8 @@ Item {
     id: wall
     readonly property var t: Theme.t
     property real blurAmount: 0   // the greeter asks for a blurred copy
+    // A picture (Theme.wallpaperSource) covers the drawn pattern once it has loaded
+    readonly property bool showsPicture: picture.status === Image.Ready
 
     Rectangle { anchors.fill: parent; color: wall.t.wall; visible: wall.t.wallKind === "blobs" }
 
@@ -55,5 +58,20 @@ Item {
         Rectangle { x: 1020 * parent.sx; y: -180 * parent.sy; width: 580 * parent.sx; height: width; radius: width / 2; color: wall.t.blobs[1] || "transparent"; opacity: wall.t.blobOp }
         Rectangle { x: 1100 * parent.sx; y: 560 * parent.sy; width: 480 * parent.sx; height: width; radius: width / 2; color: "transparent"; border.width: 60 * parent.sx; border.color: wall.t.blobs[2] || "transparent"; opacity: wall.t.blobOp }
         Rectangle { x: 620 * parent.sx; y: 720 * parent.sy; width: 320 * parent.sx; height: width; radius: width / 2; color: wall.t.blobs[3] || "transparent"; opacity: wall.t.blobOp }
+    }
+
+    Image {
+        id: picture
+        anchors.fill: parent
+        source: Theme.wallpaperSource
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        cache: false
+        smooth: true
+        // Decode at the screen's size, not the picture's 3840×2400
+        sourceSize.width: Math.max(1, Math.round(width * Screen.devicePixelRatio))
+        sourceSize.height: Math.max(1, Math.round(height * Screen.devicePixelRatio))
+        opacity: status === Image.Ready ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.durSlow } }
     }
 }

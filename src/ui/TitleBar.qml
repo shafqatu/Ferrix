@@ -19,10 +19,13 @@ Item {
     readonly property var t: Theme.t
     height: 40
 
-    // Background, rounded at the top only
+    // Background, rounded at the top only. Over a WindowBackdrop in the glassy
+    // themes the bar is the backdrop itself (titleClear), as in USB Maker.
+    property bool clear: false
     Item {
         anchors.fill: parent
         clip: true
+        visible: !(bar.clear && bar.t.titleClear)
         Rectangle {
             width: parent.width; height: parent.height + bar.radius
             radius: bar.radius
@@ -32,7 +35,7 @@ Item {
             }
         }
     }
-    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: bar.t.toolBorder }
+    Rectangle { visible: !(bar.clear && bar.t.titleClear); anchors.bottom: parent.bottom; width: parent.width; height: 1; color: bar.t.toolBorder }
 
     // Empty space moves the window; a double click maximizes it.
     MouseArea {
@@ -61,16 +64,20 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         height: 11
     }
+    // The title's full width, measured apart: an elided Text's own implicitWidth
+    // can follow its width, which loops in narrow windows.
+    TextMetrics { id: titleMetrics; text: bar.title; font: titleText.font }
     Text {
         id: titleText
         anchors.centerIn: parent
-        width: Math.min(implicitWidth, bar.width - 2 * (12 + bar.sideWidth + 40))
+        width: Math.max(0, Math.min(Math.ceil(titleMetrics.advanceWidth) + leftPadding + rightPadding + 1,
+                                    bar.width - 2 * (12 + bar.sideWidth + 40)))
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideMiddle
         text: bar.title
-        color: bar.t.toolText
+        color: bar.clear && bar.t.titleClear ? bar.t.winText : bar.t.toolText
         opacity: bar.active ? 1 : 0.6
-        font.family: bar.t.font; font.pixelSize: 13; font.weight: Font.DemiBold
+        font.family: bar.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
         // In the striped themes the title sits on a plain band
         leftPadding: bar.t.stripeA !== "" ? 8 : 0
         rightPadding: leftPadding

@@ -1,5 +1,8 @@
 #include "opener.h"
 
+#include <unistd.h>
+#include "packagekind.h"
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -23,7 +26,7 @@ QString tr(const char *s) { return QCoreApplication::translate("ferrix::Opener",
 
 struct DesktopApp
 {
-    QString id, path, name, exec;
+    QString id, path, name, exec, icon;
     QStringList mimeTypes;
     bool terminal = false;
 };
@@ -70,6 +73,7 @@ const QHash<QString, DesktopApp> &installedApps()
             a.path = fi.filePath();
             a.name = kv.value("Name");
             a.exec = kv.value("Exec");
+            a.icon = kv.value("Icon");
             a.terminal = kv.value("Terminal") == "true";
             a.mimeTypes = kv.value("MimeType").split(';', Qt::SkipEmptyParts);
             // Hidden entries are deleted ones; keep them so they shadow system copies.
@@ -116,8 +120,10 @@ QStringList commandFor(const DesktopApp &app, const QString &path)
     }
     if (!placed) argv << path;
     if (app.terminal) {
-        const QString term = QStandardPaths::findExecutable("foot");
-        if (!term.isEmpty()) argv = QStringList{term, "--"} + argv;
+        // Terminal apps run in Ferrix Terminal (foot if it's missing)
+        QString term = QStandardPaths::findExecutable("ferrix-terminal");
+        if (term.isEmpty()) term = QStandardPaths::findExecutable("foot");
+        if (!term.isEmpty()) argv = QStringList{term, term.endsWith("foot") ? "--" : "-e"} + argv;
     }
     return argv;
 }
@@ -125,6 +131,15 @@ QStringList commandFor(const DesktopApp &app, const QString &path)
 
 QString refusalFor(const QString &path)
 {
+    // Locked (no permissions at all): Downloads does this to a file whose
+    // checksum didn't match what its site published
+    const QFileInfo info(path);
+    if (info.isFile() && info.permissions() == QFileDevice::Permissions() && info.ownerId() == ::getuid())
+        return tr("“%1” is locked, so it isn't opened. Downloads locks a file that isn't what its site described "
+                  "(its checksum didn't match): open Downloads to keep it or delete it.").arg(info.fileName());
+    // Software packages (single-file apps too) open in the installer, which
+    // only shows what's inside; they are never run from here
+    if (!packageKind(path).isEmpty()) return {};
     static QMimeDatabase mimes;
     const QString mime = mimes.mimeTypeForFile(path).name();
     static const QStringList programs{
@@ -134,10 +149,6 @@ QString refusalFor(const QString &path)
     if (programs.contains(mime))
         return tr("“%1” is a program, so it isn't started from here. If you trust it, start it from Terminal.")
             .arg(QFileInfo(path).fileName());
-    static const QStringList packages{"application/vnd.debian.binary-package", "application/x-deb",
-                                      "application/x-rpm", "application/x-redhat-package-manager"};
-    if (packages.contains(mime))
-        return tr("Installing apps from package files arrives with the Software app. Nothing was installed.");
     return {};
 }
 
@@ -148,7 +159,13 @@ QString defaultAppFor(const QString &path)
     QStringList types{type.name()};
     types += type.aliases();
     types += type.allAncestors();   // text/x-python → text/plain → application/octet-stream
+    return defaultAppForTypes(types);
+}
 
+QString defaultAppForType(const QString &mime) { return defaultAppForTypes({mime}); }
+
+QString defaultAppForTypes(const QStringList &types)
+{
     // Read each list once
     struct Lists { QHash<QString, QString> defaults, added, removed; };
     QList<Lists> lists;
@@ -205,11 +222,109 @@ bool launchDetached(const QStringList &argv, const QString &unitHint)
     return QProcess::startDetached(argv.first(), argv.mid(1));
 }
 
+QStringList appsForType(const QString &mime)
+{
+    QStringList ids;
+    for (const DesktopApp &a : installedApps())
+        if (a.mimeTypes.contains(mime) && usable(a.id)) ids << a.id;
+    std::sort(ids.begin(), ids.end(), [](const QString &a, const QString &b) {
+        return appName(a).localeAwareCompare(appName(b)) < 0;
+    });
+    return ids;
+}
+
+QString appName(const QString &id)
+{
+    const DesktopApp a = installedApps().value(id);
+    return a.name.isEmpty() ? id : a.name;
+}
+
+QString appIcon(const QString &id)
+{
+    return installedApps().value(id).icon;
+}
+
+bool setDefaultApp(const QString &mime, const QString &id)
+{
+    // ~/.config/mimeapps.list, [Default Applications] mime=id.desktop; the
+    // other lines are kept as they are
+    const QString file = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/mimeapps.list";
+    QStringList lines;
+    {
+        QFile f(file);
+        if (f.open(QIODevice::ReadOnly | QIODevice::Text))
+            lines = QString::fromUtf8(f.readAll()).split('\n');
+    }
+    while (!lines.isEmpty() && lines.last().trimmed().isEmpty()) lines.removeLast();
+    const QString entry = mime + "=" + id + ".desktop;";
+    int section = -1, end = int(lines.size());
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString t = lines.at(i).trimmed();
+        if (t.startsWith('[')) {
+            if (section >= 0) { end = i; break; }
+            if (t == QLatin1String("[Default Applications]")) section = i;
+        }
+    }
+    if (section < 0) {
+        if (!lines.isEmpty()) lines << QString();
+        lines << "[Default Applications]" << entry;
+    } else {
+        bool replaced = false;
+        for (int i = section + 1; i < end; ++i)
+            if (lines.at(i).trimmed().startsWith(mime + "=")) { lines[i] = entry; replaced = true; break; }
+        if (!replaced) lines.insert(end, entry);
+    }
+    QDir().mkpath(QFileInfo(file).path());
+    QFile f(file);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) return false;
+    f.write((lines.join('\n') + '\n').toUtf8());
+    return true;
+}
+
+QString appForProgram(const QString &program)
+{
+    const QString name = QFileInfo(program).fileName();
+    if (name.isEmpty()) return {};
+    for (const DesktopApp &a : installedApps()) {
+        const QString exe = QProcess::splitCommand(a.exec).value(0);
+        if (exe.isEmpty()) continue;
+        if (exe == program || QFileInfo(exe).fileName() == name) return a.id;
+    }
+    return {};
+}
+
+bool launchApp(const QString &id, const QStringList &args)
+{
+    if (!usable(id)) return false;
+    const DesktopApp app = installedApps().value(id);
+    QStringList argv;
+    for (QString arg : QProcess::splitCommand(app.exec)) {
+        if (arg.startsWith('%') && arg.size() == 2) continue;   // no files to pass
+        arg.replace("%%", "%");
+        argv << arg;
+    }
+    argv += args;
+    if (app.terminal) {
+        QString term = QStandardPaths::findExecutable("ferrix-terminal");
+        if (term.isEmpty()) term = QStandardPaths::findExecutable("foot");
+        if (!term.isEmpty()) argv = QStringList{term, term.endsWith("foot") ? "--" : "-e"} + argv;
+    }
+    return launchDetached(argv, id);
+}
+
 QString openDocument(const QString &path)
 {
     const QFileInfo info(path);
     if (!info.exists()) return tr("“%1” isn't there any more.").arg(info.fileName());
     if (const QString why = refusalFor(path); !why.isEmpty()) return why;
+    if (!packageKind(path).isEmpty()) {
+        // The package's window: the app inside beside Applications. Nothing
+        // is installed until the person drags it there and says yes.
+        if (launchApp(QStringLiteral("org.ferrix.Installer"), {info.absoluteFilePath()})) return {};
+        const QString installer = QStandardPaths::findExecutable(QStringLiteral("ferrix-installer"));
+        if (!installer.isEmpty() && launchDetached({installer, info.absoluteFilePath()}, QStringLiteral("org.ferrix.Installer"))) return {};
+        return tr("Ferrix's installer is missing, so software packages can't be opened.");
+    }
     const QString id = defaultAppFor(info.absoluteFilePath());
     if (id.isEmpty()) return tr("No app on this computer can open “%1”.").arg(info.fileName());
     if (!launchDetached(commandFor(installedApps().value(id), info.absoluteFilePath()), id))

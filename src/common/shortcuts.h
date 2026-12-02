@@ -1,0 +1,76 @@
+#pragma once
+// The desktop's shortcuts, by what they do (Control Panel › Keyboard & Mouse ›
+// Shortcuts). Two kinds:
+//   - Wayfire options ("section/option"): the window shortcuts. The shell sets
+//     a person's own keys over Wayfire's IPC, which takes them at once.
+//   - App shortcuts ("app"): the shell registers them itself over IPC
+//     (command/register-binding), because Wayfire's command plugin reads its
+//     own bindings only when it starts.
+// A shortcut with several keys at once ("Left or right half") is shown but
+// not changed here.
+#include <QList>
+#include <QString>
+
+namespace Shortcuts {
+
+struct Entry {
+    const char *id;       // stable name, saved in shell.json
+    const char *group;    // apps | switching | windows | mouse
+    const char *what;     // what it does, in words
+    const char *option;   // "section/option", or "" for an app shortcut
+    const char *keys;     // Ferrix's own keys (for app shortcuts; options read theirs from wayfire.ini)
+    const char *command;  // what an app shortcut runs
+    bool editable;
+};
+
+inline const QList<Entry> &all()
+{
+    static const QList<Entry> list{
+        {"launcher", "apps", "Open Apps", "", "<super>", "ferrix-shell --toggle-launcher", true},
+        {"terminal", "apps", "Terminal", "", "<super> KEY_T", "ferrix-terminal", true},
+        {"files", "apps", "Files", "", "<super> KEY_F", "ferrix-files", true},
+        {"lock", "apps", "Lock the screen", "", "<super> KEY_L", "loginctl lock-session", true},
+        // Screenshot (ferrix-screenshot). Print Screen is KEY_SYSRQ; Super+Shift+S
+        // is there for keyboards without it. Ctrl as well copies the picture
+        // without saving it. The shell answers these keys itself and calls
+        // Screenshot over D-Bus (sessionsettings.cpp): a picture taken at once
+        // goes straight through only for the shell. The command says which call.
+        {"screenshot", "apps", "Screenshot", "", "KEY_SYSRQ | <super> <shift> KEY_S", "systemd-cat -t ferrix-screenshot ferrix-screenshot --bar", true},
+        {"screenshot-area", "apps", "Screenshot of an area", "", "<shift> KEY_SYSRQ", "systemd-cat -t ferrix-screenshot ferrix-screenshot --area", true},
+        {"screenshot-window", "apps", "Screenshot of the window", "", "<alt> KEY_SYSRQ", "systemd-cat -t ferrix-screenshot ferrix-screenshot --window", true},
+        {"screenshot-copy", "apps", "Screenshot, copied without saving", "", "<ctrl> KEY_SYSRQ | <super> <ctrl> <shift> KEY_S", "systemd-cat -t ferrix-screenshot ferrix-screenshot --bar --copy", true},
+        {"screenshot-area-copy", "apps", "Area, copied without saving", "", "<ctrl> <shift> KEY_SYSRQ", "systemd-cat -t ferrix-screenshot ferrix-screenshot --area --copy", true},
+        {"screenshot-window-copy", "apps", "Window, copied without saving", "", "<ctrl> <alt> KEY_SYSRQ", "systemd-cat -t ferrix-screenshot ferrix-screenshot --window --copy", true},
+        {"record", "apps", "Record the screen", "", "<super> <shift> KEY_R", "systemd-cat -t ferrix-screenshot ferrix-screenshot --record", true},
+        {"colour", "apps", "Pick a colour from the screen", "", "<super> <shift> KEY_C", "systemd-cat -t ferrix-screenshot ferrix-screenshot --colour", true},
+        // Accessibility › Invert colours, at any time
+        {"invert", "apps", "Invert colours", "", "<super> <ctrl> KEY_I", "ferrix-shell --invert", true},
+        {"close", "apps", "Close the window", "core/close_top_view", "", "", true},
+        {"switcher", "switching", "Next window", "switcher/next_view", "", "", true},
+        {"scale", "switching", "All windows side by side", "scale/toggle", "", "", true},
+        {"expo", "switching", "All desktops", "expo/toggle", "", "", true},
+        {"desktop-right", "switching", "Next desktop", "vswitch/binding_right", "", "", true},
+        {"desktop-left", "switching", "Previous desktop", "vswitch/binding_left", "", "", true},
+        {"take-right", "switching", "Take the window to the next desktop", "vswitch/with_win_right", "", "", true},
+        {"maximize", "windows", "Maximize", "wm-actions/toggle_maximize", "", "", true},
+        {"minimize", "windows", "Minimize", "wm-actions/minimize", "", "", true},
+        {"showdesktop", "windows", "Show the desktop", "wm-actions/toggle_showdesktop", "", "", true},
+        {"fullscreen", "windows", "Full screen", "wm-actions/toggle_fullscreen", "", "", true},
+        {"half-left", "windows", "Left half", "grid/slot_l", "", "", true},
+        {"half-right", "windows", "Right half", "grid/slot_r", "", "", true},
+        {"fill", "windows", "Fill the screen", "grid/slot_c", "", "", true},
+        {"restore", "windows", "Back to its size", "grid/restore", "", "", true},
+        {"move", "mouse", "Move a window from anywhere in it", "move/activate", "", "", false},
+        {"resize", "mouse", "Resize it", "resize/activate", "", "", false},
+    };
+    return list;
+}
+
+inline const Entry *byId(const QString &id)
+{
+    for (const Entry &e : all())
+        if (id == QLatin1String(e.id)) return &e;
+    return nullptr;
+}
+
+}   // namespace Shortcuts

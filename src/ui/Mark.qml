@@ -1,26 +1,30 @@
 import QtQuick
 
-// The Ferrix mark. metal: the blue-steel rendering (large sizes).
-// Otherwise the flat solid vault door in ink/accent, drawn to the size given.
+// The Ferrix mark. finish "blueSteel" (or metal: true) and "steelGold" are the
+// metal renderings for large sizes; otherwise the flat solid vault door in
+// ink/accent, drawn to the size given.
 Item {
     id: mark
     property int size: 24
     property bool metal: false
+    property string finish: metal ? "blueSteel" : "flat"
+    readonly property bool metallic: finish !== "flat"
     property color ink: "#0F172A"
     property color accent: "#2563EB"
     width: size; height: size
 
     Image {
-        visible: mark.metal
+        visible: mark.metallic
         anchors.fill: parent
-        source: mark.metal ? "file:///usr/share/ferrix/ferrix-mark-metal.svg" : ""
+        source: !mark.metallic ? "" : (mark.finish === "steelGold" ? "file:///usr/share/ferrix/ferrix-mark-steelgold.svg"
+                                                                   : "file:///usr/share/ferrix/ferrix-mark-metal.svg")
         sourceSize: Qt.size(mark.size * 2, mark.size * 2)
         smooth: true
     }
 
     Canvas {
         id: flat
-        visible: !mark.metal
+        visible: !mark.metallic
         anchors.fill: parent
         onPaint: {
             const ctx = getContext("2d")

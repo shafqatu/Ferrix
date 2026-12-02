@@ -1,0 +1,54 @@
+import QtQuick
+import Ferrix.Ui
+
+// A button on an app's page: primary (the theme's main action), secondary,
+// or danger. Sized like the design's page buttons.
+Item {
+    id: button
+    property string text: ""
+    property bool primary: false
+    property bool danger: false
+    property bool enabled: true
+    property real fontSize: 13           // real: pages ask for 12.5 (an int refused it, and the page failed to load)
+    property int padding: 14
+    signal clicked()
+    readonly property var t: Theme.t
+    readonly property var c: Theme.c
+    implicitWidth: label.implicitWidth + 2 * padding
+    implicitHeight: 30
+    opacity: enabled ? 1 : 0.45
+    Accessible.role: Accessible.Button
+    Accessible.name: text
+    activeFocusOnTab: enabled
+    Keys.onSpacePressed: clicked()
+    Keys.onReturnPressed: clicked()
+
+    Rectangle {
+        anchors.fill: parent
+        radius: button.primary ? button.t.pRadius : Math.min(button.t.pRadius, 7)
+        border.width: button.primary ? (button.t.pBorder === "transparent" ? 0 : 1) : 1
+        border.color: button.danger ? button.c.bad : (button.primary ? button.t.pBorder : button.c.sBorder)
+        gradient: Gradient {
+            GradientStop { position: 0; color: button.danger ? button.c.bad : (button.primary ? button.t.pBg : button.c.sBg) }
+            GradientStop { position: 1; color: button.danger ? button.c.bad : (button.primary ? button.t.pBg2 : button.c.sBg2) }
+        }
+        Rectangle {
+            anchors.fill: parent; radius: parent.radius
+            color: mouse.pressed ? Qt.rgba(0, 0, 0, 0.12) : (mouse.containsMouse ? (button.primary || button.danger ? Qt.rgba(1, 1, 1, 0.14) : button.c.hover) : "transparent")
+        }
+        Rectangle {   // keyboard focus
+            visible: button.activeFocus
+            anchors.fill: parent; anchors.margins: -3; radius: parent.radius + 3
+            color: "transparent"; border.width: 2; border.color: button.c.accent
+        }
+    }
+    Text {
+        id: label
+        anchors.centerIn: parent
+        text: button.text
+        color: button.danger ? "#FFFFFF" : (button.primary ? button.t.pText : button.c.sText)
+        font.family: button.t.font; font.pixelSize: Theme.fs(button.fontSize)
+        font.weight: button.primary ? Font.DemiBold : Font.Normal
+    }
+    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; enabled: button.enabled; onClicked: button.clicked() }
+}

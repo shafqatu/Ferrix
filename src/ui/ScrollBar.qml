@@ -21,7 +21,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         visible: bar.square
-        color: bar.t.style === "mono" ? "#FFFFFF" : Qt.rgba(0, 0, 0, 0.06)
+        color: bar.t.style === "mono" ? bar.t.cBg : Qt.rgba(0, 0, 0, 0.06)      // the page's colour (white, or black in Mono Inverted)
         border.width: bar.t.style === "mono" ? 1 : 0
         border.color: bar.t.cText
     }
@@ -36,7 +36,7 @@ Item {
         width: bar.horizontal ? length : bar.width - x - (bar.square ? 1 : 2)
         height: bar.horizontal ? bar.height - y - (bar.square ? 1 : 2) : length
         radius: bar.square ? 0 : Math.min(width, height) / 2
-        color: bar.square ? (bar.t.style === "mono" ? "#000000" : bar.t.sideSolid)
+        color: bar.square ? (bar.t.style === "mono" ? bar.t.cText : bar.t.sideSolid)
                           : Qt.rgba(Qt.color(bar.t.cText).r, Qt.color(bar.t.cText).g, Qt.color(bar.t.cText).b, bar.hot ? 0.45 : 0.28)
         border.width: bar.square && bar.t.style !== "mono" ? 1 : 0
         border.color: bar.t.cMuted

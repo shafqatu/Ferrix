@@ -3,8 +3,8 @@ import QtQuick.Shapes
 import Ferrix.Ui
 
 // The design's file icons (68 x 56): folder, document, image and app package,
-// coloured by the theme; plus home (a folder with a house) and the Trash for
-// the desktop.
+// coloured by the theme; plus home (a folder with a house), the Trash and a
+// drive (a USB stick or disk, while plugged in) for the desktop.
 Item {
     id: icon
     property string kind: "doc"
@@ -55,6 +55,14 @@ Item {
             fillColor: "transparent"; strokeWidth: 2.4
             strokeColor: icon.t.iconMono ? "#000000" : "#FFFFFF"
         }
+    }
+    Shape {
+        anchors.fill: parent
+        visible: icon.kind === "drive"
+        Part { d: "M8 20a4 4 0 0 1 4-4h44a4 4 0 0 1 4 4v22a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4z"; fillColor: icon.t.iconMono ? "#FFFFFF" : "#CBD5E1"; strokeColor: icon.t.docStroke }
+        Part { d: "M8.8 31h50.4"; fillColor: "transparent"; strokeColor: icon.t.docStroke }
+        Part { d: "M16 38.5h14"; fillColor: "transparent"; strokeColor: icon.t.docStroke; strokeWidth: 2.4 }
+        Part { d: "M48 36.5a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0-4.4z"; fillColor: icon.t.iconMono ? "#000000" : "#22C55E"; strokeColor: "transparent" }
     }
     Shape {
         anchors.fill: parent

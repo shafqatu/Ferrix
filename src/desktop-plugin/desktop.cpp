@@ -1,0 +1,282 @@
+// Ferrix's desktop plugin for Wayfire: zoom and inverted colours (Control
+// Panel › Accessibility) and hot corners (› Desktop & Dock), each switched on
+// and off by the shell over IPC (wayfire/set-config-options, ferrix-desktop/…).
+//
+// Zoom: hold the modifier (Super) and turn the mouse wheel, anywhere; the
+// screen magnifies around the pointer. Inverted colours: the whole screen,
+// light becomes dark. Both are Wayfire's own zoom and invert plugins (MIT, see
+// LICENSE.wayfire) with an on/off switch, since Wayfire's own invert can only
+// be toggled by a key and its zoom can't be turned off at all.
+//
+// Hot corners: Wayfire's own hotspots follow only relative pointer motion, so
+// a pointer that reports where it is instead (a virtual machine's, a tablet, a
+// touchpad in absolute mode) never reaches them. These follow both, and run
+// "ferrix-shell --corner tl|bl|br" once each time the pointer rests in a
+// corner; the shell does what that corner was set to.
+#include <wayfire/per-output-plugin.hpp>
+#include <wayfire/output.hpp>
+#include <wayfire/opengl.hpp>
+#include <wayfire/render-manager.hpp>
+#include <wayfire/option-wrapper.hpp>
+#include <wayfire/util/duration.hpp>
+#include <wayfire/core.hpp>
+#include <wayfire/output-layout.hpp>
+#include <wayfire/signal-definitions.hpp>
+#include <wayfire/util.hpp>
+#include <wayfire/nonstd/wlroots-full.hpp>
+#include <algorithm>
+#include <string>
+
+static const char *vertex_shader = R"(
+#version 100
+attribute mediump vec2 position;
+attribute highp vec2 uvPosition;
+varying highp vec2 uvpos;
+void main() {
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+    uvpos = uvPosition;
+}
+)";
+
+static const char *fragment_shader = R"(
+#version 100
+varying highp vec2 uvpos;
+uniform sampler2D smp;
+void main()
+{
+    mediump vec4 tex = texture2D(smp, uvpos);
+    gl_FragColor = vec4(1.0 - tex.r, 1.0 - tex.g, 1.0 - tex.b, 1.0);
+}
+)";
+
+class ferrix_desktop_screen : public wf::per_output_plugin_instance_t
+{
+    wf::option_wrapper_t<bool> zoom_on{"ferrix-desktop/zoom"};
+    wf::option_wrapper_t<wf::keybinding_t> modifier{"ferrix-desktop/zoom_modifier"};
+    wf::option_wrapper_t<double> speed{"ferrix-desktop/zoom_speed"};
+    wf::option_wrapper_t<wf::animation_description_t> smoothing_duration{"ferrix-desktop/zoom_smoothing"};
+    wf::option_wrapper_t<bool> invert_on{"ferrix-desktop/invert"};
+    wf::animation::simple_animation_t progression{smoothing_duration};
+    bool zoom_hook_set = false;
+    bool invert_hook_set = false;
+    OpenGL::program_t program;
+
+    wf::plugin_activation_data_t grab_interface = {
+        .name = "ferrix-desktop",
+        .capabilities = 0,
+    };
+
+  public:
+    void init() override
+    {
+        progression.set(1, 1);
+        output->add_axis(modifier, &axis);
+
+        OpenGL::render_begin();
+        program.set_simple(OpenGL::compile_program(vertex_shader, fragment_shader));
+        OpenGL::render_end();
+
+        zoom_on.set_callback([this] { if (!zoom_on) reset_zoom(); });
+        invert_on.set_callback([this] { update_invert(); });
+        update_invert();
+    }
+
+    // ---- zoom -------------------------------------------------------------
+
+    void update_zoom_target(float delta)
+    {
+        float target = progression.end;
+        target -= target * delta * speed;
+        target  = wf::clamp(target, 1.0f, 50.0f);
+        if (target == progression.end) return;
+        progression.animate(target);
+        if (!zoom_hook_set)
+        {
+            zoom_hook_set = true;
+            output->render->add_post(&zoom_hook);
+            output->render->set_redraw_always();
+        }
+    }
+
+    void reset_zoom()
+    {
+        progression.set(1, 1);
+        if (zoom_hook_set) unset_zoom_hook();
+        output->render->damage_whole();
+    }
+
+    wf::axis_callback axis = [=] (wlr_pointer_axis_event *ev)
+    {
+        // Off: the wheel scrolls as usual, even with Super held
+        if (!zoom_on) return false;
+        if (!output->can_activate_plugin(&grab_interface)) return false;
+        if (ev->orientation != WL_POINTER_AXIS_VERTICAL_SCROLL) return false;
+        update_zoom_target(ev->delta);
+        return true;
+    };
+
+    wf::post_hook_t zoom_hook = [=] (const wf::framebuffer_t& source, const wf::framebuffer_t& destination)
+    {
+        auto w = destination.viewport_width;
+        auto h = destination.viewport_height;
+        auto oc = output->get_cursor_position();
+        double x, y;
+        wlr_box b = output->get_relative_geometry();
+        wlr_box_closest_point(&b, oc.x, oc.y, &x, &y);
+
+        wlr_box box = {int(x), int(y), 1, 1};
+        box = output->render->get_target_framebuffer().framebuffer_box_from_geometry_box(box);
+        x = box.x;
+        y = h - box.y;
+
+        const float scale = (progression - 1) / progression;
+        const GLint tw = w / progression, th = h / progression;
+        const float x1 = x * scale;
+        const float y1 = y * scale;
+
+        OpenGL::render_begin(source);
+        GL_CALL(glBindFramebuffer(GL_READ_FRAMEBUFFER, source.fb));
+        GL_CALL(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, destination.fb));
+        GL_CALL(glBlitFramebuffer(x1, y1, x1 + tw, y1 + th, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_LINEAR));
+        OpenGL::render_end();
+
+        if (!progression.running() && (progression - 1 <= 0.01)) unset_zoom_hook();
+    };
+
+    void unset_zoom_hook()
+    {
+        output->render->set_redraw_always(false);
+        output->render->rem_post(&zoom_hook);
+        zoom_hook_set = false;
+    }
+
+    // ---- inverted colours -------------------------------------------------
+
+    void update_invert()
+    {
+        const bool want = invert_on;
+        if (want == invert_hook_set) return;
+        if (want) output->render->add_post(&invert_hook);
+        else output->render->rem_post(&invert_hook);
+        invert_hook_set = want;
+        output->render->damage_whole();
+    }
+
+    wf::post_hook_t invert_hook = [=] (const wf::framebuffer_t& source, const wf::framebuffer_t& destination)
+    {
+        static const float vertexData[] = {-1.0f, -1.0f, 1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f};
+        static const float coordData[] = {0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f};
+
+        OpenGL::render_begin(destination);
+        program.use(wf::TEXTURE_TYPE_RGBA);
+        GL_CALL(glBindTexture(GL_TEXTURE_2D, source.tex));
+        GL_CALL(glActiveTexture(GL_TEXTURE0));
+        program.attrib_pointer("position", 2, 0, vertexData);
+        program.attrib_pointer("uvPosition", 2, 0, coordData);
+        GL_CALL(glDisable(GL_BLEND));
+        GL_CALL(glDrawArrays(GL_TRIANGLE_FAN, 0, 4));
+        GL_CALL(glEnable(GL_BLEND));
+        GL_CALL(glBindTexture(GL_TEXTURE_2D, 0));
+        program.deactivate();
+        OpenGL::render_end();
+    };
+
+    void fini() override
+    {
+        if (zoom_hook_set) unset_zoom_hook();
+        if (invert_hook_set) output->render->rem_post(&invert_hook);
+        output->rem_binding(&axis);
+        OpenGL::render_begin();
+        program.free_resources();
+        OpenGL::render_end();
+    }
+};
+
+// ---- hot corners --------------------------------------------------------------
+
+class ferrix_corners
+{
+    wf::option_wrapper_t<bool> tl{"ferrix-desktop/corner_tl"};
+    wf::option_wrapper_t<bool> bl{"ferrix-desktop/corner_bl"};
+    wf::option_wrapper_t<bool> br{"ferrix-desktop/corner_br"};
+    wf::option_wrapper_t<int> delay{"ferrix-desktop/corner_delay"};
+    wf::option_wrapper_t<int> size{"ferrix-desktop/corner_size"};
+    wf::wl_timer<false> timer;
+    std::string current;     // the corner the pointer is in now: tl, bl, br or ""
+    bool armed = true;       // fires once per visit: again only after leaving
+
+    void check()
+    {
+        const wf::pointf_t p = wf::get_core().get_cursor_position();
+        wf::output_t *out = wf::get_core().output_layout->get_output_at(p.x, p.y);
+        std::string corner;
+        if (out)
+        {
+            const wf::geometry_t g = out->get_layout_geometry();
+            const double s = std::max(1, (int)size);
+            const bool left = p.x < g.x + s, right = p.x >= g.x + g.width - s;
+            const bool top = p.y < g.y + s, bottom = p.y >= g.y + g.height - s;
+            if (top && left && tl) corner = "tl";
+            else if (bottom && left && bl) corner = "bl";
+            else if (bottom && right && br) corner = "br";
+        }
+
+        if (corner == current) return;
+        current = corner;
+        timer.disconnect();
+        if (corner.empty())
+        {
+            armed = true;
+            return;
+        }
+
+        if (!armed) return;
+        // A short rest in the corner, so passing through doesn't set it off
+        timer.set_timeout(std::max(0, (int)delay), [this, corner] ()
+        {
+            if (current != corner) return;
+            armed = false;
+            wf::get_core().run("ferrix-shell --corner " + corner);
+        });
+    }
+
+    wf::signal::connection_t<wf::post_input_event_signal<wlr_pointer_motion_event>> on_motion =
+        [=] (wf::post_input_event_signal<wlr_pointer_motion_event>*) { check(); };
+    wf::signal::connection_t<wf::post_input_event_signal<wlr_pointer_motion_absolute_event>> on_motion_absolute =
+        [=] (wf::post_input_event_signal<wlr_pointer_motion_absolute_event>*) { check(); };
+
+  public:
+    void init()
+    {
+        wf::get_core().connect(&on_motion);
+        wf::get_core().connect(&on_motion_absolute);
+    }
+
+    void fini()
+    {
+        on_motion.disconnect();
+        on_motion_absolute.disconnect();
+        timer.disconnect();
+    }
+};
+
+// Zoom and inverted colours on each screen; one set of hot corners for them all
+class ferrix_desktop_plugin : public wf::per_output_plugin_t<ferrix_desktop_screen>
+{
+    ferrix_corners corners;
+
+  public:
+    void init() override
+    {
+        wf::per_output_plugin_t<ferrix_desktop_screen>::init();
+        corners.init();
+    }
+
+    void fini() override
+    {
+        corners.fini();
+        wf::per_output_plugin_t<ferrix_desktop_screen>::fini();
+    }
+};
+
+DECLARE_WAYFIRE_PLUGIN(ferrix_desktop_plugin);

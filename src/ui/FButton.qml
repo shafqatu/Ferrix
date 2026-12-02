@@ -38,9 +38,15 @@ Item {
         id: label
         anchors.centerIn: parent
         text: button.text
-        color: button.danger || button.primary ? button.t.pText : button.t.sText
+        // On the danger colour: white, unless it's very light (Mono's danger
+        // is black, and its pText is black too)
+        readonly property color dangerInk: {
+            const d = Qt.color(button.t.danger)
+            return 0.299 * d.r + 0.587 * d.g + 0.114 * d.b > 0.72 ? "#111111" : "#FFFFFF"
+        }
+        color: button.danger ? dangerInk : button.primary ? button.t.pText : button.t.sText
         font.family: button.t.font
-        font.pixelSize: 13
+        font.pixelSize: Theme.fs(13)
         font.weight: Font.DemiBold
     }
     MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; enabled: button.enabled; onClicked: button.clicked() }

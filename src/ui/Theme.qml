@@ -11,17 +11,39 @@ QtObject {
     property string level: "Full"          // Full, Balanced, Basic
     property string accentOverride: ""     // only Frosted takes a custom accent
     property bool reduceMotion: false
+    property string uiFont: ""             // the person's own fonts (Control Panel › Fonts), "" = the theme's
+    property string monoFont: ""
+    property real textScale: 1.0           // Control Panel › Fonts › Text size
+    // The theme's dark version (Frosted Night, Glass Midnight, Gel Slate, Unix
+    // Classic Night, Gray Classic Charcoal, Mono Inverted: the canvas board
+    // "Fuller themes: light and dark"). shell.json "night".
+    property bool night: false
+    // The picture behind the desktop: a Ferrix wallpaper's id ("silk"), a
+    // path to the person's own picture, or "" for the theme's drawn pattern.
+    property string wallpaper: ""
+    readonly property string wallpaperSource: wallpaper === "" ? ""
+        : (wallpaper.startsWith("/") ? "file://" + wallpaper : "file:///usr/share/ferrix/wallpapers/" + wallpaper + ".webp")
 
     readonly property int dur: reduceMotion ? 0 : 180          // standard motion
     readonly property int durFast: reduceMotion ? 0 : 110
     readonly property int durSlow: reduceMotion ? 0 : 300
-    readonly property var t: build(name, level, accentOverride)
+    readonly property var t: build(name, level, accentOverride, uiFont, monoFont, night)
+    // A font size in pixels at the person's text size
+    function fs(px) { return Math.round(px * textScale) }
+    // Text size names (shell.json "textSize") and their scale
+    function scaleFor(size) { return ({ "Small": 0.9, "Large": 1.15, "Larger": 1.3 })[size] || 1.0 }
+    // Ferrix's own wallpapers, by theme, and what each theme shows until the
+    // person chooses (index.json in /usr/share/ferrix/wallpapers, see
+    // wallpaperindex.h): [{ id, name }] per theme name.
+    readonly property var wallpapers: WallpaperIndex.themes
+    function defaultWallpaper(themeName) { return WallpaperIndex.defaults[themeName] || "" }
+    readonly property var c: contentTokens(t)
     readonly property bool dark: t.dark
     readonly property bool glassy: t.style === "frosted" || t.style === "glass" || t.style === "gel"
 
     function rgba(r, g, b, a) { return Qt.rgba(r / 255, g / 255, b / 255, a) }
 
-    function build(name, level, accentOverride) {
+    function build(name, level, accentOverride, uiFont, monoFont, night) {
         const frosted = {
             style: "frosted", dark: false, font: "Inter", brandFont: "Sora",
             text: "#0F172A", muted: "#475569", accent: "#2563EB", onAccent: "#FFFFFF",
@@ -44,21 +66,22 @@ QtObject {
         }
         const glass = Object.assign({}, frosted, {
             style: "glass", dark: true,
-            text: "#FFFFFF", muted: rgba(255, 255, 255, 0.8), accent: "#60A5FA", onAccent: "#0B1220",
-            wall: "#0B3B66", wall2: "#0B3B66", blobs: ["#0EA5E9", "#6366F1", "#22D3EE", "#2563EB"], blobOp: 0.75,
-            barBg: rgba(15, 30, 55, 0.38), barSolid: "#1E3A5F", barBorder: rgba(255, 255, 255, 0.3), barText: "#FFFFFF",
-            popBg: rgba(15, 30, 55, 0.5), popSolid: "#1E3A5F", popBorder: rgba(255, 255, 255, 0.4),
-            cardBg: rgba(255, 255, 255, 0.10), cardBorder: rgba(255, 255, 255, 0.18), divider: rgba(255, 255, 255, 0.2),
-            fieldBg: rgba(255, 255, 255, 0.14), fieldBorder: rgba(255, 255, 255, 0.35), fieldText: "#FFFFFF",
-            dockBg: rgba(15, 30, 55, 0.35), dockSolid: "#1E3A5F", dockBorder: rgba(255, 255, 255, 0.45),
-            tileBorder: rgba(255, 255, 255, 0.25),
-            hover: rgba(255, 255, 255, 0.12), press: rgba(255, 255, 255, 0.2),
+            // Charcoal: smoked graphite glass (it was a navy blue until 2 December 2026)
+            text: "#FFFFFF", muted: rgba(255, 255, 255, 0.78), accent: "#60A5FA", onAccent: "#0B1220",
+            wall: "#151619", wall2: "#151619", blobs: ["#52525B", "#3F3F46", "#71717A", "#27272A"], blobOp: 0.6,
+            barBg: rgba(24, 24, 27, 0.42), barSolid: "#26262A", barBorder: rgba(255, 255, 255, 0.22), barText: "#FFFFFF",
+            popBg: rgba(24, 24, 27, 0.58), popSolid: "#26262A", popBorder: rgba(255, 255, 255, 0.28),
+            cardBg: rgba(255, 255, 255, 0.07), cardBorder: rgba(255, 255, 255, 0.13), divider: rgba(255, 255, 255, 0.13),
+            fieldBg: rgba(255, 255, 255, 0.08), fieldBorder: rgba(255, 255, 255, 0.22), fieldText: "#FFFFFF",
+            dockBg: rgba(24, 24, 27, 0.38), dockSolid: "#26262A", dockBorder: rgba(255, 255, 255, 0.3),
+            tileBorder: rgba(255, 255, 255, 0.2),
+            hover: rgba(255, 255, 255, 0.10), press: rgba(255, 255, 255, 0.18),
             pBg: "#3B82F6", pBg2: "#1E3A8A", pText: "#FFFFFF", pBorder: rgba(255, 255, 255, 0.35),
-            sBg: rgba(255, 255, 255, 0.14), sBg2: rgba(255, 255, 255, 0.14), sText: "#FFFFFF", sBorder: rgba(255, 255, 255, 0.35),
-            tOff: rgba(255, 255, 255, 0.12), danger: "#EF4444",
-            segBg: rgba(255, 255, 255, 0.12), segSelBg: rgba(255, 255, 255, 0.92), segSelText: "#0B1220", segText: rgba(255, 255, 255, 0.88),
+            sBg: rgba(255, 255, 255, 0.10), sBg2: rgba(255, 255, 255, 0.06), sText: "#FFFFFF", sBorder: rgba(255, 255, 255, 0.24),
+            tOff: rgba(255, 255, 255, 0.14), danger: "#F87171",
+            segBg: rgba(255, 255, 255, 0.08), segSelBg: rgba(255, 255, 255, 0.9), segSelText: "#18181B", segText: rgba(255, 255, 255, 0.85),
             okDot: "#4ADE80", warnDot: "#FBBF24", pillBg: rgba(239, 68, 68, 0.25), pillText: "#FFFFFF",
-            ovBg: rgba(2, 10, 25, 0.45), shadow: rgba(0, 0, 0, 0.45), gloss: true, winRadius: 8
+            ovBg: rgba(0, 0, 0, 0.5), shadow: rgba(0, 0, 0, 0.5), gloss: true, winRadius: 8
         })
         const gel = Object.assign({}, frosted, {
             style: "gel",
@@ -134,15 +157,30 @@ QtObject {
         })
         const all = { "Frosted": frosted, "Glass": glass, "Gel": gel, "Unix Classic": unix, "Gray Classic": gray, "Mono": mono }
         const t = Object.assign({}, all[name] || frosted, appTokens(name))
+        t.night = night === true
+        if (t.night) Object.assign(t, nightTokens(name))
         if (name === "Frosted" && accentOverride !== "") t.accent = accentOverride
+        // Each theme's monospaced type (Terminal, Notes' monospaced mode, code)
+        t.monoFont = ({ "Gel": "DejaVu Sans Mono", "Unix Classic": "IBM 3270", "Gray Classic": "DejaVu Sans Mono",
+                        "Mono": "Terminus (TTF)" })[name] || "JetBrains Mono"
+        t.themeFont = t.font
+        t.themeMonoFont = t.monoFont
+        if (uiFont) t.font = uiFont
+        if (monoFont) t.monoFont = monoFont
         if (t.pBg === "") { t.pBg = t.accent; t.pBg2 = t.accent }
         // Selection colours that follow the accent (the design's accent + 1F).
         if (t.selBg === "") t.selBg = Qt.rgba(Qt.color(t.accent).r, Qt.color(t.accent).g, Qt.color(t.accent).b, 0.12)
         if (t.selIcon === "") t.selIcon = t.accent
         if (t.cSelBg === "") t.cSelBg = Qt.rgba(Qt.color(t.accent).r, Qt.color(t.accent).g, Qt.color(t.accent).b, 0.14)
+        // The see-through colours as designed, before Basic makes them solid:
+        // the floating panels keep them, as they sit on the window's own,
+        // opaque backdrop (WindowBackdrop), not on the desktop
+        t.winTint = t.winBg; t.sideTint = t.sideBg; t.cTint = t.cBg
         if (level === "Basic") {
             // No translucency without a GPU: the compositor would have to blur.
             t.barBg = t.barSolid; t.popBg = t.popSolid; t.dockBg = t.dockSolid
+            t.winBg = t.winSolid; t.sideBg = t.sideSolid
+            if (Qt.color(t.cBg).a < 1) t.cBg = t.cSolid
         }
         return t
     }
@@ -153,30 +191,45 @@ QtObject {
     function appTokens(name) {
         const base = {
             appRadius: 6, winOutline: rgba(15, 23, 42, 0.16), appDrawsOutline: true,
-            sideBg: rgba(241, 245, 249, 0.68), sideSolid: "#F1F5F9", sideGrad: [], sideGloss: false,
+            sideBg: rgba(255, 255, 255, 0.55), sideSolid: "#F1F5F9", sideGrad: [], sideGloss: false,
             sideText: "#0F172A", sideMuted: "#475569", sideBorder: rgba(15, 23, 42, 0.08), sideBorderWidth: 1, sideHover: rgba(15, 23, 42, 0.08),
             toolBg: "#FFFFFF", toolGrad: [], toolText: "#0F172A", toolMuted: "#94A3B8", toolBorder: rgba(15, 23, 42, 0.08),
             toolInputBg: rgba(15, 23, 42, 0.05), toolInputBorder: "transparent", toolInputInset: false, toolInputText: "#0F172A",
             stripeA: "", stripeB: "",
-            cBg: "#FFFFFF", cText: "#0F172A", cMuted: "#475569", cHover: rgba(15, 23, 42, 0.06),
+            cBg: rgba(255, 255, 255, 0.86), cText: "#0F172A", cMuted: "#475569", cHover: rgba(15, 23, 42, 0.06),
             selBg: "", selGrad: [], selText: "#0F172A", selIcon: "", cSelBg: "", cSelText: "#0F172A",
             folderC1: "#60A5FA", folderC2: "#93C5FD", folderStroke: "transparent", docStroke: "#94A3B8",
             imageC1: "#BAE6FD", imageC2: "#0284C7", imageStroke: "transparent", sunFill: "#FDE68A", pkgC1: "#FDE68A", pkgC2: "#B45309",
             wbSize: 13, wbShape: "circle", wbRadius: 0, wbKind: "solid", wbFill: ["#CBD5E1"], wbFillOff: ["#E2E8F0"],
-            wbBorder: "", wbBorderOff: "", wbBevel: false, wbGloss: false, wbGlyph: "#334155", wbGlyphOff: "#94A3B8", wbGap: 8
+            wbBorder: "", wbBorderOff: "", wbBevel: false, wbGloss: false, wbGlyph: "#334155", wbGlyphOff: "#94A3B8", wbGap: 8,
+            // The window as USB Maker draws it: the theme's backdrop (frosted
+            // glass the compositor blurs, a gradient or the theme's pattern),
+            // with the sidebar and the content floating on it as panels.
+            // winKind: glass (translucent), gradient, stripes, checker.
+            winKind: "glass", winBg: rgba(236, 241, 248, 0.4), winSolid: "#E6ECF5", winGrad: [], winText: "#0F172A", winMuted: "#475569",
+            titleClear: true,                       // the title bar is the backdrop, not a bar
+            panelGap: 10, panelRadius: 14, panelBorder: rgba(255, 255, 255, 0.85), panelShadow: rgba(15, 23, 42, 0.10), panelBevel: false,
+            cSolid: "#FFFFFF"
         }
         const over = {
             "Glass": {
-                appRadius: 8, winOutline: rgba(255, 255, 255, 0.35),
-                sideBg: rgba(15, 30, 55, 0.42), sideSolid: "#1E3A5F", sideGloss: true,
-                sideText: "#FFFFFF", sideMuted: rgba(255, 255, 255, 0.8), sideBorder: rgba(255, 255, 255, 0.2), sideHover: rgba(255, 255, 255, 0.18),
-                toolBg: "#F8FAFC",
-                selBg: rgba(255, 255, 255, 0.22), selText: "#FFFFFF", selIcon: "#FFFFFF",
-                wbSize: 14, wbShape: "rounded", wbRadius: 4, wbKind: "vertical", wbFill: [rgba(255, 255, 255, 0.95), rgba(203, 213, 225, 0.9)],
-                wbBorder: rgba(15, 23, 42, 0.25), wbBorderOff: rgba(15, 23, 42, 0.2), wbGlyph: "#0F172A"
+                appRadius: 8, winOutline: rgba(255, 255, 255, 0.28),
+                sideBg: rgba(38, 38, 42, 0.55), sideSolid: "#232326", sideGloss: true,
+                sideText: "#FFFFFF", sideMuted: rgba(255, 255, 255, 0.72), sideBorder: rgba(255, 255, 255, 0.12), sideHover: rgba(255, 255, 255, 0.1),
+                toolBg: rgba(255, 255, 255, 0.04), toolText: "#F4F4F5", toolMuted: rgba(244, 244, 245, 0.55), toolBorder: rgba(255, 255, 255, 0.1),
+                toolInputBg: rgba(255, 255, 255, 0.08), toolInputBorder: rgba(255, 255, 255, 0.14), toolInputText: "#F4F4F5",
+                cBg: rgba(30, 30, 33, 0.82), cSolid: "#1E1E21", cText: "#F4F4F5", cMuted: rgba(244, 244, 245, 0.68), cHover: rgba(255, 255, 255, 0.07),
+                selBg: rgba(255, 255, 255, 0.16), selText: "#FFFFFF", selIcon: "#FFFFFF", cSelBg: rgba(96, 165, 250, 0.24), cSelText: "#FFFFFF",
+                docStroke: "#A1A1AA", imageC1: "#3F3F46",
+                winBg: rgba(18, 18, 21, 0.46), winSolid: "#18181B", winText: "#F4F4F5", winMuted: rgba(244, 244, 245, 0.6),
+                panelRadius: 12, panelBorder: rgba(255, 255, 255, 0.12), panelShadow: rgba(0, 0, 0, 0.4),
+                wbSize: 14, wbShape: "rounded", wbRadius: 4, wbKind: "vertical", wbFill: [rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.12)],
+                wbBorder: rgba(255, 255, 255, 0.28), wbBorderOff: rgba(255, 255, 255, 0.18), wbGlyph: "#FFFFFF", wbFillOff: [rgba(255, 255, 255, 0.12)], wbGlyphOff: rgba(255, 255, 255, 0.5)
             },
             "Gel": {
                 appRadius: 8, winOutline: rgba(0, 0, 0, 0.25),
+                winKind: "gradient", winGrad: ["#4A86E4", "#2357BD"], winSolid: "#3D7BE0", winText: "#FFFFFF", winMuted: rgba(255, 255, 255, 0.8),
+                panelRadius: 10, panelBorder: "#8FA6CC", panelShadow: rgba(0, 0, 0, 0.28), cBg: "#FFFFFF",
                 sideGrad: ["#E9EEF5", "#DCE3EC"], sideBg: "#E3E9F1", sideSolid: "#E3E9F1",
                 sideText: "#111827", sideMuted: "#4B5563", sideBorder: "#B9C0CB",
                 toolGrad: ["#F7F8FA", "#E3E7ED"], toolText: "#111827", toolMuted: "#9CA3AF", toolBorder: "#B9C0CB",
@@ -190,6 +243,8 @@ QtObject {
             },
             "Unix Classic": {
                 appRadius: 0, winOutline: "#2A2D38", appDrawsOutline: false,
+                winKind: "stripes", winGrad: ["#4E7480", "#4A6F7B"], winSolid: "#4E7480", titleClear: false,
+                panelGap: 8, panelRadius: 0, panelBorder: "#2A2D38", panelShadow: "transparent", panelBevel: true, cSolid: "#D3D6DE",
                 sideBg: "#B4B8C5", sideSolid: "#B4B8C5", sideText: "#111111", sideMuted: "#2F3440", sideBorder: "#5E6373", sideBorderWidth: 2, sideHover: rgba(0, 0, 0, 0.08),
                 toolBg: "#5D6F99", toolText: "#FFFFFF", toolMuted: rgba(255, 255, 255, 0.6), toolBorder: "#2A2D38",
                 toolInputBg: "#D3D6DE", toolInputBorder: "#9EA3B2", toolInputInset: true, toolInputText: "#111111",
@@ -201,6 +256,8 @@ QtObject {
             },
             "Gray Classic": {
                 appRadius: 0, winOutline: "#000000", appDrawsOutline: false,
+                winKind: "stripes", winGrad: ["#7B80C9", "#7277C0"], winSolid: "#7B80C9", titleClear: false,
+                panelGap: 8, panelRadius: 0, panelBorder: "#000000", panelShadow: rgba(0, 0, 0, 0.3), panelBevel: true,
                 sideBg: "#DDDDDD", sideSolid: "#DDDDDD", sideText: "#000000", sideMuted: "#3A3A3A", sideBorder: "#888888", sideHover: rgba(0, 0, 0, 0.08),
                 toolBg: "#E4E4E4", toolText: "#000000", toolMuted: "#8A8A8A", toolBorder: "#000000",
                 toolInputBg: "#FFFFFF", toolInputBorder: "#000000", toolInputText: "#000000",
@@ -213,6 +270,8 @@ QtObject {
             },
             "Mono": {
                 appRadius: 0, winOutline: "#000000", appDrawsOutline: false,
+                winKind: "checker", winGrad: ["#FFFFFF", "#000000"], winSolid: "#FFFFFF", titleClear: false,
+                panelGap: 8, panelRadius: 0, panelBorder: "#000000", panelShadow: "#000000",
                 sideBg: "#FFFFFF", sideSolid: "#FFFFFF", sideText: "#000000", sideMuted: "#000000", sideBorder: "#000000", sideHover: "#D4D4D4",
                 toolBg: "#FFFFFF", toolText: "#000000", toolMuted: "#000000", toolBorder: "#000000",
                 toolInputBg: "#FFFFFF", toolInputBorder: "#000000", toolInputText: "#000000",
@@ -226,6 +285,169 @@ QtObject {
             }
         }
         return Object.assign(base, over[name] || {})
+    }
+
+    // Tokens for the page inside an app window (Control Panel, Task Manager,
+    // Console, Disk Usage): cards, rows, fields, switches and segments on the
+    // window's content colour. Glass's content is white, so its cards and
+    // controls use light-page colours instead of the shell's dark glass.
+    function contentTokens(t) {
+        // (Glass's content was white until it turned charcoal; it follows its own tokens now)
+        const glass = false
+        const sq = t.appRadius === 0
+        return {
+            bg: t.cBg, text: t.cText, muted: t.cMuted, hover: glass ? rgba(15, 23, 42, 0.06) : t.cHover,
+            selBg: t.cSelBg, selText: t.cSelText,
+            card: glass ? "#F8FAFC" : t.cardBg, cardBorder: glass ? rgba(15, 23, 42, 0.1) : t.cardBorder,
+            divider: glass ? rgba(15, 23, 42, 0.1) : t.divider,
+            segBg: glass ? rgba(15, 23, 42, 0.07) : t.segBg, segBorder: glass ? "transparent" : t.segBorder,
+            segSelBg: glass ? "#FFFFFF" : t.segSelBg, segSelText: glass ? "#0F172A" : t.segSelText,
+            segText: glass ? "#475569" : t.segText,
+            tOff: glass ? rgba(15, 23, 42, 0.12) : t.tOff, tOffBorder: glass ? "transparent" : t.tOffBorder,
+            sBg: glass ? "#FFFFFF" : t.sBg, sBg2: glass ? "#F1F5F9" : t.sBg2, sText: glass ? "#0F172A" : t.sText,
+            sBorder: glass ? rgba(15, 23, 42, 0.2) : t.sBorder,
+            fieldBg: glass ? "#FFFFFF" : t.fieldBg, fieldBorder: glass ? rgba(15, 23, 42, 0.18) : t.fieldBorder,
+            fieldText: glass ? "#0F172A" : t.fieldText,
+            ok: glass ? "#16A34A" : t.okDot, warn: glass ? "#D97706" : t.warnDot, bad: t.danger,
+            accent: glass ? "#2563EB" : t.accent,
+            radius: sq ? 0 : 10, itemRadius: sq ? 0 : 7, fieldRadius: sq ? 0 : 6, segRadius: sq ? 0 : 7,
+            chipRadius: sq ? 0 : 10, square: sq,
+            mono: t.style === "mono"
+        }
+    }
+
+    // Each theme's dark version: the canvas board's night colours, laid over
+    // the light theme's tokens (shapes, bevels and fonts stay)
+    function nightTokens(name) {
+        const w = (a) => rgba(255, 255, 255, a)
+        const k = (a) => rgba(0, 0, 0, a)
+        // The floating frame at night: a dark backdrop, faint panel edges
+        const shared = { dark: true, hover: w(0.08), press: w(0.16), ovBg: k(0.5), shadow: k(0.5),
+                         winBg: rgba(10, 12, 16, 0.5), winSolid: "#0E1116", winText: "#E2E8F0", winMuted: "#94A3B8",
+                         panelBorder: w(0.1), panelShadow: k(0.4) }
+        const n = {
+            "Frosted": {
+                text: "#E2E8F0", muted: "#94A3B8", accent: "#60A5FA", onAccent: "#0B1220",
+                wall: "#0B1220", wall2: "#0B1220", blobs: ["#1D4ED8", "#4338CA", "#0E7490", "#1E3A8A"], blobOp: 0.55,
+                barBg: rgba(17, 24, 39, 0.62), barSolid: "#111827", barBorder: w(0.08), barText: "#E2E8F0",
+                popBg: rgba(17, 24, 39, 0.8), popSolid: "#111827", popBorder: w(0.12),
+                cardBg: w(0.05), cardBorder: w(0.08), divider: w(0.12),
+                fieldBg: "#0B1220", fieldBorder: w(0.16), fieldText: "#E2E8F0",
+                dockBg: rgba(17, 24, 39, 0.55), dockSolid: "#111827", dockBorder: w(0.12), tileBorder: w(0.1),
+                sBg: "#1E293B", sBg2: "#1E293B", sText: "#E2E8F0", sBorder: w(0.16), tOff: w(0.14), danger: "#EF4444",
+                segBg: w(0.08), segSelBg: "#334155", segSelText: "#FFFFFF", segText: "#CBD5E1",
+                okDot: "#4ADE80", warnDot: "#FBBF24", pillBg: rgba(239, 68, 68, 0.25), pillText: "#FECACA",
+                winOutline: w(0.12), sideBg: rgba(15, 23, 42, 0.78), sideSolid: "#0F172A", sideText: "#E2E8F0", sideMuted: "#94A3B8",
+                sideBorder: w(0.08), sideHover: w(0.08), toolBg: "#111827", toolText: "#E2E8F0", toolMuted: "#64748B", toolBorder: w(0.08),
+                toolInputBg: w(0.06), toolInputText: "#E2E8F0", cBg: "#0B1220", cText: "#E2E8F0", cMuted: "#94A3B8", cHover: w(0.06),
+                selText: "#E2E8F0", cSelText: "#E2E8F0", docStroke: "#64748B", imageC1: "#1E3A5F",
+                wbFill: ["#475569"], wbFillOff: ["#334155"], wbGlyph: "#E2E8F0", wbGlyphOff: "#64748B"
+            },
+            // Glass Midnight: the charcoal glass, nearly black
+            "Glass": {
+                wall: "#09090B", wall2: "#09090B", blobs: ["#3F3F46", "#27272A", "#52525B", "#18181B"], blobOp: 0.7,
+                barBg: rgba(14, 14, 16, 0.6), barSolid: "#141416", popBg: rgba(14, 14, 16, 0.78), popSolid: "#141416",
+                dockBg: rgba(14, 14, 16, 0.55), dockSolid: "#141416",
+                sideBg: rgba(20, 20, 23, 0.62), sideSolid: "#141416",
+                toolBg: w(0.03), toolText: "#F4F4F5", toolMuted: rgba(244, 244, 245, 0.5), toolBorder: w(0.1),
+                toolInputBg: w(0.07), toolInputBorder: w(0.14), toolInputText: "#F4F4F5",
+                cBg: rgba(16, 16, 18, 0.86), cSolid: "#101012", cText: "#F4F4F5", cMuted: rgba(244, 244, 245, 0.66), cHover: w(0.06), cSelText: "#FFFFFF",
+                cardBg: w(0.05), fieldBg: w(0.07), sBg: w(0.08), sBg2: w(0.06), segSelBg: rgba(255, 255, 255, 0.85),
+                docStroke: "#71717A", imageC1: "#27272A",
+                winBg: rgba(8, 8, 10, 0.55), winSolid: "#0B0B0D",
+                wbFill: [w(0.35), w(0.08)], wbFillOff: [w(0.18), w(0.05)], wbBorder: w(0.3), wbBorderOff: w(0.2), wbGlyph: "#FFFFFF", wbGlyphOff: w(0.5)
+            },
+            "Gel": {
+                text: "#E5E7EB", muted: "#9CA3AF", accent: "#4C8DF0",
+                wall: "#1F2937", wall2: "#0B1020", blobs: ["#1E3A8A", "#1F2937", "#111827", "#312E81"], blobOp: 0.3,
+                barBg: "#2B313B", barSolid: "#2B313B", barBorder: "#0B0F16", barText: "#E5E7EB", barGrad: ["#3A414C", "#2B313B", "#262C35"],
+                popBg: rgba(38, 44, 53, 0.97), popSolid: "#262C35", popBorder: "#0B0F16",
+                cardBg: "#20262E", cardBorder: "#3A414C", divider: "#3A414C",
+                fieldBg: "#1A1F27", fieldBorder: "#4B5563", fieldText: "#E5E7EB",
+                dockBg: rgba(38, 44, 53, 0.6), dockSolid: "#262C35", dockBorder: w(0.12), tileBorder: w(0.12),
+                sBg: "#374151", sBg2: "#2B313B", sText: "#F3F4F6", sBorder: "#0B0F16",
+                tOff: "#2B313B", tOffBorder: "#4B5563", segBg: "#20262E", segBorder: "#0B0F16", segText: "#D1D5DB",
+                okDot: "#4ADE80", warnDot: "#FBBF24",
+                winOutline: k(0.6), sideGrad: ["#262C35", "#20262E"], sideBg: "#20262E", sideSolid: "#20262E",
+                sideText: "#E5E7EB", sideMuted: "#9CA3AF", sideBorder: "#0B0F16", sideHover: w(0.08),
+                toolGrad: ["#3A414C", "#262C35"], toolText: "#E5E7EB", toolMuted: "#6B7280", toolBorder: "#0B0F16",
+                toolInputBg: "#1A1F27", toolInputBorder: "#4B5563", toolInputText: "#E5E7EB",
+                cBg: "#1A1F27", cText: "#E5E7EB", cMuted: "#9CA3AF", cHover: w(0.06), docStroke: "#6B7280", imageC1: "#1E3A5F",
+                wbFillOff: ["#4B5563", "#374151", "#1F2937"], wbBorderOff: "#0B0F16", wbGlyphOff: "#9CA3AF"
+            },
+            "Unix Classic": {
+                text: "#E6E8EE", muted: "#AEB4C2", accent: "#8FA3D6",
+                wall: "#1E3036", wall2: "#1B2C32",
+                barBg: "#3A3F4B", barSolid: "#3A3F4B", barBorder: "#0E1014", barText: "#E6E8EE",
+                popBg: "#3A3F4B", popSolid: "#3A3F4B", popBorder: "#0E1014",
+                cardBg: "#343946", cardBorder: "#15171C", divider: "#15171C",
+                fieldBg: "#2A2F3A", fieldBorder: "#5A6070", fieldText: "#E6E8EE",
+                dockBg: "#3A3F4B", dockSolid: "#3A3F4B", dockBorder: "#0E1014", tileBorder: "#15171C",
+                pBg: "#3A3F4B", pBg2: "#3A3F4B", pText: "#E6E8EE", pBorder: "#E6E8EE",
+                sBg: "#3A3F4B", sBg2: "#3A3F4B", sText: "#E6E8EE", sBorder: "#0E1014",
+                tOff: "#3A3F4B", tOffBorder: "#0E1014", danger: "#E05D6F",
+                segBg: "#2A2F3A", segBorder: "#0E1014", segSelBg: "#3A3F4B", segSelText: "#E6E8EE", segText: "#AEB4C2",
+                okDot: "#6FBF73", warnDot: "#E0A84A", pillBg: "#9B2335", pillText: "#FFFFFF",
+                bevelLight: "#5A6070", bevelDark: "#15171C",
+                winOutline: "#0E1014", sideBg: "#3A3F4B", sideSolid: "#3A3F4B", sideText: "#E6E8EE", sideMuted: "#AEB4C2", sideBorder: "#15171C",
+                toolBg: "#2F4A6B", toolText: "#FFFFFF", toolBorder: "#0E1014",
+                toolInputBg: "#2A2F3A", toolInputBorder: "#5A6070", toolInputText: "#E6E8EE",
+                cBg: "#2A2F3A", cText: "#E6E8EE", cMuted: "#AEB4C2",
+                folderC1: "#5D6F99", folderC2: "#7F8CB0", folderStroke: "#0E1014", docStroke: "#AEB4C2", imageStroke: "#0E1014",
+                wbFill: ["#3A3F4B"], wbFillOff: ["#3A3F4B"], wbBorder: "#0E1014", wbBorderOff: "#0E1014", wbGlyph: "#E6E8EE", wbGlyphOff: "#AEB4C2"
+            },
+            "Gray Classic": {
+                text: "#F2F2F2", muted: "#BDBDBD", accent: "#7C7CF0",
+                wall: "#2E2F4A", wall2: "#2A2B45",
+                barBg: "#3A3A3A", barSolid: "#3A3A3A", barBorder: "#000000", barText: "#F2F2F2",
+                popBg: "#3A3A3A", popSolid: "#3A3A3A", popBorder: "#000000",
+                cardBg: "#2A2A2A", cardBorder: "#5A5A5A", divider: "#5A5A5A",
+                fieldBg: "#1E1E1E", fieldBorder: "#000000", fieldText: "#F2F2F2",
+                dockBg: "#333333", dockSolid: "#333333", dockBorder: "#000000", tileBorder: "#5A5A5A",
+                pBg: "#5A5A5A", pBg2: "#3A3A3A", pText: "#FFFFFF", pBorder: "#000000",
+                sBg: "#555555", sBg2: "#3A3A3A", sText: "#F2F2F2", sBorder: "#000000",
+                tOff: "#2A2A2A", tOffBorder: "#5A5A5A", danger: "#FF5A5A",
+                segBg: "#2A2A2A", segBorder: "#5A5A5A", segSelBg: "#7C7CF0", segSelText: "#FFFFFF", segText: "#F2F2F2",
+                okDot: "#4CAF50", warnDot: "#E0A84A", bevelLight: "#5A5A5A", bevelDark: "#1A1A1A",
+                winOutline: "#000000", sideBg: "#333333", sideSolid: "#333333", sideText: "#F2F2F2", sideMuted: "#BDBDBD", sideBorder: "#000000",
+                toolBg: "#444444", toolText: "#F2F2F2", toolMuted: "#8A8A8A", toolBorder: "#000000",
+                toolInputBg: "#1E1E1E", toolInputBorder: "#000000", toolInputText: "#F2F2F2",
+                stripeA: "#444444", stripeB: "#2A2A2A",
+                cBg: "#1E1E1E", cText: "#F2F2F2", cMuted: "#BDBDBD",
+                selBg: "#7C7CF0", cSelBg: "#7C7CF0", folderStroke: "#000000", docStroke: "#BDBDBD", imageStroke: "#000000",
+                wbFill: ["#6A6A6A", "#3A3A3A"], wbFillOff: ["#3A3A3A"], wbBorder: "#000000", wbBorderOff: "#5A5A5A", wbGlyph: "#F2F2F2", wbGlyphOff: "#8A8A8A"
+            },
+            "Mono": {
+                text: "#FFFFFF", muted: "#FFFFFF", accent: "#FFFFFF", onAccent: "#000000",
+                wall: "#FFFFFF", wall2: "#000000",
+                barBg: "#000000", barSolid: "#000000", barBorder: "#FFFFFF", barText: "#FFFFFF",
+                popBg: "#000000", popSolid: "#000000", popBorder: "#FFFFFF",
+                cardBg: "#000000", cardBorder: "#FFFFFF", divider: "#FFFFFF",
+                fieldBg: "#000000", fieldBorder: "#FFFFFF", fieldText: "#FFFFFF",
+                dockBg: "#000000", dockSolid: "#000000", dockBorder: "#FFFFFF", tileBorder: "#FFFFFF",
+                hover: w(0.2), press: w(0.32),
+                pBg: "#000000", pBg2: "#000000", pText: "#FFFFFF", pBorder: "#FFFFFF",
+                sBg: "#000000", sBg2: "#000000", sText: "#FFFFFF", sBorder: "#FFFFFF",
+                tOff: "#000000", tOffBorder: "#FFFFFF", danger: "#FFFFFF",
+                segBg: "#000000", segBorder: "#FFFFFF", segSelBg: "#FFFFFF", segSelText: "#000000", segText: "#FFFFFF",
+                okDot: "#FFFFFF", warnDot: "#FFFFFF", pillBg: "#FFFFFF", pillText: "#000000", shadow: "#FFFFFF",
+                winOutline: "#FFFFFF", sideBg: "#000000", sideSolid: "#000000", sideText: "#FFFFFF", sideMuted: "#FFFFFF", sideBorder: "#FFFFFF", sideHover: "#333333",
+                toolBg: "#000000", toolText: "#FFFFFF", toolMuted: "#FFFFFF", toolBorder: "#FFFFFF",
+                toolInputBg: "#000000", toolInputBorder: "#FFFFFF", toolInputText: "#FFFFFF", stripeA: "#000000", stripeB: "#FFFFFF",
+                cBg: "#000000", cText: "#FFFFFF", cMuted: "#FFFFFF", cHover: "#333333",
+                selBg: "#FFFFFF", selText: "#000000", selIcon: "#000000", cSelBg: "#FFFFFF", cSelText: "#000000",
+                folderC1: "#000000", folderC2: "#000000", folderStroke: "#FFFFFF", docStroke: "#FFFFFF",
+                imageC1: "#000000", imageC2: "#FFFFFF", imageStroke: "#FFFFFF", sunFill: "#000000", pkgC1: "#000000", pkgC2: "#FFFFFF",
+                wbFill: ["#000000"], wbFillOff: ["#000000"], wbBorder: "#FFFFFF", wbBorderOff: "#FFFFFF", wbGlyph: "#FFFFFF", wbGlyphOff: "#FFFFFF"
+            }
+        }
+        return Object.assign({}, shared, n[name] || n["Frosted"])
+    }
+    // The name people see: "Frosted", or its dark version's "Frosted Night"
+    function displayName(themeName, isNight) {
+        if (!isNight) return themeName
+        return ({ "Frosted": "Frosted Night", "Glass": "Glass Midnight", "Gel": "Gel Slate", "Unix Classic": "Unix Classic Night",
+                  "Gray Classic": "Gray Classic Charcoal", "Mono": "Mono Inverted" })[themeName] || themeName
     }
 
     readonly property var themeList: [

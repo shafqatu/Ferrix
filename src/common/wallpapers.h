@@ -1,0 +1,21 @@
+#pragma once
+// The person's own wallpapers: pictures copied into
+// ~/.local/share/ferrix/wallpapers, so a wallpaper keeps working when the
+// original is moved or deleted. Shared by the shell (slideshow, "Set as
+// wallpaper" from Files and the desktop) and Control Panel › Wallpaper.
+#include <QString>
+#include <QStringList>
+
+namespace ferrix::wallpapers
+{
+QString collectionDir();
+/** The pictures in the collection, oldest first. */
+QStringList collection();
+/** Is this path one of the collection's pictures? */
+bool inCollection(const QString &path);
+/** Copy a picture into the collection (or find it there already);
+ *  returns its path there, or "" and why not. */
+QString add(const QString &path, QString *error = nullptr);
+/** Move one of the collection's pictures to the Trash. */
+bool remove(const QString &path);
+}

@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QVariantMap>
 
 class QWindow;
 class QQmlApplicationEngine;
@@ -19,7 +20,7 @@ void prepareRendering();
 
 /**
  * The desktop's look as the shell saved it (~/.config/ferrix/shell.json):
- * theme, accent, effects level and motion. Follows changes live.
+ * theme, accent, effects level, motion, fonts and text size. Follows changes live.
  */
 class Appearance : public QObject
 {
@@ -28,6 +29,17 @@ class Appearance : public QObject
     Q_PROPERTY(QString accent READ accent NOTIFY changed)
     Q_PROPERTY(QString level READ level NOTIFY changed)
     Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY changed)
+    Q_PROPERTY(bool dark READ dark NOTIFY changed)            // the theme's dark version
+    Q_PROPERTY(QString effects READ effects NOTIFY changed)          // as chosen: Auto, Full, Balanced, Basic
+    Q_PROPERTY(QString dockPosition READ dockPosition NOTIFY changed)
+    Q_PROPERTY(QString uiFont READ uiFont NOTIFY changed)            // "" = the theme's
+    Q_PROPERTY(QString monoFont READ monoFont NOTIFY changed)
+    Q_PROPERTY(QString textSize READ textSize NOTIFY changed)        // Small, Default, Large, Larger
+    Q_PROPERTY(bool nightLight READ nightLight NOTIFY changed)
+    Q_PROPERTY(QVariantMap wallpapers READ wallpapers NOTIFY changed)   // theme → chosen wallpaper (see the shell)
+    Q_PROPERTY(QVariantMap slideshow READ slideshow NOTIFY changed)     // {interval: "", "hour" or "day"; source: "mine" or "all"}
+    Q_PROPERTY(QVariantMap topBar READ topBar NOTIFY changed)          // the top bar's settings as the shell keeps them (see the shell)
+    Q_PROPERTY(QVariantMap prefs READ prefs NOTIFY changed)            // Desktop & Dock, Accessibility, Language & Region (see the shell)
 
   public:
     explicit Appearance(QObject *parent = nullptr);
@@ -35,6 +47,17 @@ class Appearance : public QObject
     QString accent() const { return m_accent; }
     QString level() const { return m_level; }
     bool reduceMotion() const { return m_reduceMotion; }
+    bool dark() const { return m_dark; }
+    QString effects() const { return m_effects; }
+    QString dockPosition() const { return m_dock; }
+    QString uiFont() const { return m_uiFont; }
+    QString monoFont() const { return m_monoFont; }
+    QString textSize() const { return m_textSize; }
+    bool nightLight() const { return m_nightLight; }
+    QVariantMap wallpapers() const { return m_wallpapers; }
+    QVariantMap slideshow() const { return m_slideshow; }
+    QVariantMap topBar() const { return m_topBar; }
+    QVariantMap prefs() const { return m_prefs; }
 
   signals:
     void changed();
@@ -47,6 +70,13 @@ class Appearance : public QObject
     QString m_accent;
     QString m_level = "Basic";
     bool m_reduceMotion = false;
+    bool m_dark = false;
+    QString m_effects = "Auto", m_dock = "bottom", m_uiFont, m_monoFont, m_textSize = "Default";
+    bool m_nightLight = false;
+    QVariantMap m_wallpapers;
+    QVariantMap m_slideshow;
+    QVariantMap m_topBar;
+    QVariantMap m_prefs;
     bool m_gpu = false;
     QFileSystemWatcher m_watcher;
     QTimer m_reload;
@@ -64,6 +94,22 @@ class WindowControl : public QObject
     Q_INVOKABLE void minimize(QWindow *window);
 };
 
-/** Make Appearance and WindowControl available to QML as module Ferrix.App. */
+/** The clipboard, for QML: Clipboard.copy(text). */
+class Clipboard : public QObject
+{
+    Q_OBJECT
+
+  public:
+    using QObject::QObject;
+    Q_INVOKABLE void copy(const QString &text);
+};
+
+/**
+ * For tests: with FERRIX_SNAPSHOT=/path/shot.png set, save the first window
+ * as a picture after FERRIX_SNAPSHOT_DELAY ms (2500) and quit.
+ */
+void snapshotIfAsked();
+
+/** Make Appearance, WindowControl and Clipboard available to QML as module Ferrix.App. */
 void registerAppTypes(QQmlApplicationEngine &engine);
 }

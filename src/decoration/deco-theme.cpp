@@ -94,28 +94,29 @@ wf::color_t premultiplied(wf::color_t c)
 }
 } // namespace
 
-style_t style_for_theme(const std::string& name)
+static style_t light_style(const std::string& name)
 {
     style_t s;
     if (name == "Glass")
     {
         s.name = name;
         s.title_height  = 36;
-        s.outline_color = hex(0xFFFFFF, 0.35);
-        s.bar = vertical({{0.0, hex(0xFFFFFF)}, {1.0, hex(0xF1F5F9)}});
-        s.bar_inactive = solid(hex(0xF1F5F9));
-        s.bar_line = hex(0x0F172A, 0.10);
-        s.title    = hex(0x0F172A);
-        s.title_inactive = hex(0x64748B);
+        // Charcoal glass (since 2 December 2026; it was white over navy)
+        s.outline_color = hex(0xFFFFFF, 0.22);
+        s.bar = vertical({{0.0, hex(0x323236)}, {1.0, hex(0x242427)}});
+        s.bar_inactive = solid(hex(0x26262A));
+        s.bar_line = hex(0xFFFFFF, 0.10);
+        s.title    = hex(0xF4F4F5);
+        s.title_inactive = hex(0xF4F4F5, 0.5);
         s.button_shape   = style_t::ROUNDED;
         s.button_radius  = 4;
         s.button_size    = 14;
-        s.button_fill    = vertical({{0.0, hex(0xFFFFFF, 0.95)}, {1.0, hex(0xCBD5E1, 0.9)}});
-        s.button_fill_inactive = solid(hex(0xE2E8F0));
+        s.button_fill    = vertical({{0.0, hex(0xFFFFFF, 0.42)}, {1.0, hex(0xFFFFFF, 0.12)}});
+        s.button_fill_inactive = solid(hex(0xFFFFFF, 0.12));
         s.button_border = true;
-        s.button_border_color = hex(0x0F172A, 0.25);
-        s.glyph = hex(0x0F172A);
-        s.glyph_inactive = hex(0x94A3B8);
+        s.button_border_color = hex(0xFFFFFF, 0.28);
+        s.glyph = hex(0xFFFFFF);
+        s.glyph_inactive = hex(0xFFFFFF, 0.5);
     } else if (name == "Gel")
     {
         s.name = name;
@@ -236,6 +237,104 @@ style_t style_for_theme(const std::string& name)
     }
 
     return s;
+}
+
+// The dark versions ("Frosted Night" and so on): the canvas board's night
+// colours for the title bar and buttons, the shapes and fonts unchanged.
+static void apply_night(style_t& s)
+{
+    if (s.name == "Glass")
+    {
+        s.outline_color = hex(0xFFFFFF, 0.16);
+        s.bar = vertical({{0.0, hex(0x1C1C1F)}, {1.0, hex(0x131315)}});
+        s.bar_inactive = solid(hex(0x141416));
+        s.bar_line = hex(0xFFFFFF, 0.10);
+        s.title    = hex(0xF4F4F5);
+        s.title_inactive = hex(0xF4F4F5, 0.5);
+        s.button_fill = vertical({{0.0, hex(0xFFFFFF, 0.35)}, {1.0, hex(0xFFFFFF, 0.08)}});
+        s.button_fill_inactive = solid(hex(0xFFFFFF, 0.12));
+        s.button_border_color = hex(0xFFFFFF, 0.3);
+        s.glyph = hex(0xFFFFFF);
+        s.glyph_inactive = hex(0xFFFFFF, 0.5);
+    } else if (s.name == "Gel")
+    {
+        s.outline_color = hex(0x000000, 0.6);
+        s.bar = vertical({{0.0, hex(0x3A414C)}, {1.0, hex(0x262C35)}});
+        s.bar_inactive = vertical({{0.0, hex(0x2F353F)}, {1.0, hex(0x262C35)}});
+        s.bar_line = hex(0x0B0F16);
+        s.title    = hex(0xE5E7EB);
+        s.title_inactive = hex(0x9CA3AF);
+        s.button_fill_inactive = {paint_t::RADIAL, {{0.0, hex(0x4B5563)}, {0.6, hex(0x374151)}, {1.0, hex(0x1F2937)}}};
+        s.glyph_inactive = hex(0x9CA3AF);
+    } else if (s.name == "Unix Classic")
+    {
+        s.outline_color = hex(0x0E1014);
+        s.bar = solid(hex(0x2F4A6B));
+        s.bar_inactive = solid(hex(0x3A3F4B));
+        s.bar_line = hex(0x0E1014);
+        s.title    = hex(0xFFFFFF);
+        s.title_inactive = hex(0xAEB4C2);
+        s.button_fill = solid(hex(0x3A3F4B));
+        s.button_fill_inactive = solid(hex(0x3A3F4B));
+        s.button_border_color = hex(0x0E1014);
+        s.bevel_light = hex(0x5A6070);
+        s.bevel_dark  = hex(0x15171C);
+        s.glyph = hex(0xE6E8EE);
+        s.glyph_inactive = hex(0xAEB4C2);
+    } else if (s.name == "Gray Classic")
+    {
+        s.bar = solid(hex(0x444444));
+        s.bar_inactive = solid(hex(0x3A3A3A));
+        s.stripe_bg = hex(0x444444);
+        s.stripe_line = hex(0x2A2A2A);
+        s.title    = hex(0xF2F2F2);
+        s.title_inactive = hex(0x8A8A8A);
+        s.button_fill = {paint_t::DIAGONAL, {{0.0, hex(0x6A6A6A)}, {1.0, hex(0x3A3A3A)}}};
+        s.button_fill_inactive = solid(hex(0x3A3A3A));
+        s.glyph = hex(0xF2F2F2);
+        s.glyph_inactive = hex(0x8A8A8A);
+    } else if (s.name == "Mono")
+    {
+        s.outline_color = hex(0xFFFFFF);
+        s.shadow_color = hex(0xFFFFFF);
+        s.bar = solid(hex(0x000000));
+        s.bar_inactive = solid(hex(0x000000));
+        s.bar_line  = hex(0xFFFFFF);
+        s.stripe_bg = hex(0x000000);
+        s.stripe_line = hex(0xFFFFFF);
+        s.title = hex(0xFFFFFF);
+        s.title_inactive = hex(0xFFFFFF);
+        s.button_fill = solid(hex(0x000000));
+        s.button_fill_inactive = solid(hex(0x000000));
+        s.button_border_color = hex(0xFFFFFF);
+        s.glyph = hex(0xFFFFFF);
+        s.glyph_inactive = hex(0xFFFFFF);
+    } else // Frosted
+    {
+        s.outline_color = hex(0xFFFFFF, 0.12);
+        s.bar = solid(hex(0x111827));
+        s.bar_inactive = solid(hex(0x0F172A));
+        s.bar_line = hex(0xFFFFFF, 0.08);
+        s.title    = hex(0xE2E8F0);
+        s.title_inactive = hex(0x64748B);
+        s.button_fill = solid(hex(0x475569));
+        s.button_fill_inactive = solid(hex(0x334155));
+        s.glyph = hex(0xE2E8F0);
+        s.glyph_inactive = hex(0x64748B);
+    }
+}
+
+style_t style_for_theme(const std::string& name)
+{
+    static const std::string night = " Night";
+    if ((name.size() > night.size()) && (name.compare(name.size() - night.size(), night.size(), night) == 0))
+    {
+        style_t s = light_style(name.substr(0, name.size() - night.size()));
+        apply_night(s);
+        return s;
+    }
+
+    return light_style(name);
 }
 
 decoration_theme_t::decoration_theme_t(bool frame_only) : frame_only(frame_only)
