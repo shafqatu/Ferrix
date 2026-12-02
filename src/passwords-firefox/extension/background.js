@@ -1,0 +1,450 @@
+// The add-on's background page: it owns the one connection to the bridge
+// (org.ferrix.passwords, started by Firefox) and decides what each page may
+// ask for. Content scripts run inside web pages' processes, so everything
+// they say is checked here, and where a request comes from is always taken
+// from the browser (the sender's tab and frame URL), never from the message.
+//
+//   content script ──runtime.sendMessage──▶ background ──native port──▶ bridge ──D-Bus──▶ keyring
+//
+// Kept here and nowhere in the page: which logins were offered to which
+// frame (only those can be filled), a password typed at sign-in until the
+// person answers "Save?" (the panel never gets it back), and strong
+// passwords made for a tab (to keep the one used at sign-up).
+"use strict";
+
+const HOST = "org.ferrix.passwords";
+const PROTOCOL = 1;
+const QUICK_MS = 30 * 1000;          // most answers
+const PROMPT_MS = 200 * 1000;        // the keyring's prompt waits up to 3 minutes
+const RETRY_MS = 10 * 1000;          // after the bridge couldn't start
+const OFFERED_MS = 10 * 60 * 1000;   // a listed login can be picked for this long
+const CANDIDATE_MS = 5 * 60 * 1000;  // a typed password waits this long for the sign-in
+const SAVE_MS = 3 * 60 * 1000;       // "Save this password?" is offered this long
+const GENERATED_MS = 30 * 60 * 1000;
+const KEY_PATH = "M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7z M16 9h.01";
+
+let look = FerrixLook.clean(null);
+
+// ---- the bridge -------------------------------------------------------------------------------------------
+class BridgeError extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code;
+  }
+}
+
+let port = null;
+let nextId = 1;
+let failedAt = 0;
+const waiting = new Map();   // id → {resolve, reject, timer}
+
+function connect() {
+  if (port) return true;
+  if (Date.now() - failedAt < RETRY_MS) return false;
+  let p;
+  try {
+    p = browser.runtime.connectNative(HOST);
+  } catch (e) {
+    failedAt = Date.now();
+    return false;
+  }
+  port = p;
+  p.onMessage.addListener(fromBridge);
+  p.onDisconnect.addListener(() => {
+    if (port === p) port = null;
+    if (p.error) failedAt = Date.now();
+    for (const [id, w] of waiting) {
+      clearTimeout(w.timer);
+      w.reject(new BridgeError("unavailable"));
+      waiting.delete(id);
+    }
+  });
+  return true;
+}
+
+function bridge(type, params = {}, mayPrompt = false) {
+  return new Promise((resolve, reject) => {
+    if (!connect()) {
+      reject(new BridgeError("unavailable"));
+      return;
+    }
+    const id = nextId++;
+    const timer = setTimeout(() => {
+      waiting.delete(id);
+      reject(new BridgeError("timeout"));
+    }, mayPrompt ? PROMPT_MS : QUICK_MS);
+    waiting.set(id, { resolve, reject, timer });
+    try {
+      port.postMessage({ ...params, v: PROTOCOL, id, type });
+    } catch (e) {
+      clearTimeout(timer);
+      waiting.delete(id);
+      reject(new BridgeError("unavailable"));
+    }
+  });
+}
+
+function fromBridge(m) {
+  if (!m || typeof m !== "object") return;
+  if (m.event === "theme") {
+    setLook(m.look);
+    return;
+  }
+  const w = waiting.get(m.id);
+  if (!w) return;
+  waiting.delete(m.id);
+  clearTimeout(w.timer);
+  if (m.ok === true) w.resolve(m);
+  else w.reject(new BridgeError(typeof m.error === "string" ? m.error : "failed"));
+}
+
+// ---- where a message came from ----------------------------------------------------------------------------
+function parseUrl(s) {
+  try { return typeof s === "string" ? new URL(s) : null; } catch (e) { return null; }
+}
+function bare(host) { return host.replace(/^www\./, ""); }
+/** One host inside the other (accounts.example.com and example.com). Only decides whether to ask first. */
+function sameSite(a, b) {
+  a = bare(a);
+  b = bare(b);
+  return a === b || a.endsWith("." + b) || b.endsWith("." + a);
+}
+function isLocal(host) {
+  return host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]";
+}
+function isWeb(url) { return !!url && (url.protocol === "https:" || url.protocol === "http:") && !!url.hostname; }
+
+/** The frame a message came from, as the browser knows it. */
+function frameOf(sender) {
+  if (!sender || sender.id !== browser.runtime.id || !sender.tab || typeof sender.tab.id !== "number" || sender.tab.id < 0) return null;
+  if (typeof sender.frameId !== "number") return null;
+  const url = parseUrl(sender.url);
+  if (!isWeb(url) || url.origin === "null") return null;
+  const top = sender.frameId === 0 ? url : parseUrl(sender.tab.url);
+  const host = url.hostname.toLowerCase();
+  const topHost = isWeb(top) ? top.hostname.toLowerCase() : "";
+  return {
+    tabId: sender.tab.id,
+    frameId: sender.frameId,
+    origin: url.origin,
+    host,
+    topHost,
+    secure: url.protocol === "https:" || isLocal(host),
+    // A sign-in form shown by another site's page (an unknown top counts as other).
+    crossSite: sender.frameId !== 0 && !(topHost && sameSite(host, topHost))
+  };
+}
+
+// ---- per tab ----------------------------------------------------------------------------------------------
+const tabs = new Map();
+function tabState(id) {
+  let t = tabs.get(id);
+  if (!t) {
+    t = {
+      offered: new Map(),      // frameId → {origin, logins: Map(id → username), at}
+      candidates: new Map(),   // frameId → a typed sign-in, waiting for submit or navigation
+      generated: [],           // [{origin, host, password, at}], newest first
+      picked: null,            // {host, login, at}: put first in the next step's list
+      seen: null,              // {host, username, at}: the user name from a first step
+      pending: null,           // the "Save?" waiting for an answer
+      answered: null           // {origin, username, at}: don't ask twice about one sign-in
+    };
+    tabs.set(id, t);
+  }
+  return t;
+}
+
+function common(f) {
+  return { site: bare(f.host), insecure: !f.secure, crossSite: f.crossSite ? (bare(f.topHost) || "another site") : null, look };
+}
+
+function str(v, max) { return typeof v === "string" && v.length <= max ? v : null; }
+
+/** A login this frame was shown for its own site, recently. */
+function offeredLogin(f, login) {
+  const o = tabState(f.tabId).offered.get(f.frameId);
+  if (typeof login !== "string" || !o || o.origin !== f.origin || Date.now() - o.at > OFFERED_MS || !o.logins.has(login))
+    throw new BridgeError("notForSite");
+  return { id: login, username: o.logins.get(login) };
+}
+
+function needsConfirm(f, m) {
+  // http pages, and forms from another site's page, only when the person said so.
+  if ((!f.secure || f.crossSite) && m.confirmed !== true) throw new BridgeError("needsConfirm");
+}
+
+function candidateOf(m, f) {
+  const username = str(m.username, 512), password = str(m.password, 1024);
+  if (username === null || !password || !["login", "signup", "change"].includes(m.kind)) return null;
+  return { tabId: f.tabId, frameId: f.frameId, origin: f.origin, host: f.host, username: username.trim(), password, kind: m.kind, at: Date.now() };
+}
+
+// ---- "Save this password?" --------------------------------------------------------------------------------
+function token() {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+function panelData(p) {
+  return { token: p.token, site: bare(p.host), username: p.username, update: p.update, look };
+}
+
+function showSave(tabId, p) {
+  p.shows++;
+  browser.tabs.sendMessage(tabId, { type: "showSave", save: panelData(p) }, { frameId: 0 }).catch(() => {});
+}
+
+function clearPending(tabId, only) {
+  const t = tabs.get(tabId);
+  if (!t || !t.pending || (only && t.pending !== only)) return;
+  clearTimeout(t.pending.timer);
+  t.pending.password = "";
+  t.pending = null;
+  setIcon(tabId, false);
+}
+
+async function promote(c) {
+  if (Date.now() - c.at > CANDIDATE_MS) return;
+  const t = tabState(c.tabId);
+  // A two-step sign-in: the user name came with the first step.
+  if (!c.username && t.seen && Date.now() - t.seen.at < OFFERED_MS && sameSite(t.seen.host, c.host)) c.username = t.seen.username;
+  const p = t.pending;
+  if (p && p.origin === c.origin && p.username === c.username && p.password === c.password) return;
+  const a = t.answered;
+  if (a && a.origin === c.origin && a.username === c.username && Date.now() - a.at < 60 * 1000) return;
+
+  let check;
+  try {
+    check = await bridge("checkSave", { origin: c.origin, username: c.username, password: c.password });
+  } catch (e) {
+    return;
+  }
+  if (check.state === "same") {
+    if (typeof check.login === "string") bridge("markUsed", { origin: c.origin, login: check.login }).catch(() => {});
+    return;
+  }
+  if (check.state !== "new" && check.state !== "update") return;   // "never" for this site
+  const made = t.generated.find((g) => g.origin === c.origin && g.password === c.password && Date.now() - g.at < GENERATED_MS);
+  if (made && check.state === "new") {
+    // "Kept in Passwords when you sign up": the person chose our strong password.
+    t.generated = t.generated.filter((g) => g !== made);
+    t.answered = { origin: c.origin, username: c.username, at: Date.now() };
+    bridge("save", { origin: c.origin, username: c.username, password: c.password }).catch(() => {});
+    return;
+  }
+  clearPending(c.tabId);
+  const pending = {
+    token: token(), origin: c.origin, host: c.host, username: c.username, password: c.password,
+    update: check.state === "update", at: Date.now(), shows: 0
+  };
+  pending.timer = setTimeout(() => clearPending(c.tabId, pending), SAVE_MS);
+  t.pending = pending;
+  setIcon(c.tabId, true);
+  // Now, in this page; after a navigation, the next page asks for it (pendingSave).
+  showSave(c.tabId, pending);
+}
+
+// ---- what content scripts may ask -------------------------------------------------------------------------
+const handlers = {
+  async logins(m, f) {
+    let r;
+    try {
+      r = await bridge("logins", { origin: f.origin });
+    } catch (e) {
+      if (e.code === "locked") return { ok: true, locked: true, logins: [], ...common(f) };
+      throw e;
+    }
+    const list = (Array.isArray(r.logins) ? r.logins : []).filter((l) => l && typeof l.id === "string").slice(0, 50).map((l) => ({
+      id: l.id, username: str(l.username, 512) || "", title: str(l.title, 256) || "", site: str(l.site, 256) || "",
+      lastUsed: Number.isFinite(l.lastUsed) ? l.lastUsed : 0
+    }));
+    const t = tabState(f.tabId);
+    t.offered.set(f.frameId, { origin: f.origin, logins: new Map(list.map((l) => [l.id, l.username])), at: Date.now() });
+    const p = t.picked;
+    const preferred = p && Date.now() - p.at < OFFERED_MS && sameSite(p.host, f.host) && list.some((l) => l.id === p.login) ? p.login : null;
+    return { ok: true, logins: list, preferred, ...common(f) };
+  },
+
+  async fill(m, f) {
+    const login = offeredLogin(f, m.login);
+    needsConfirm(f, m);
+    const r = await bridge("fill", { origin: f.origin, login: login.id }, true);
+    tabState(f.tabId).picked = { host: f.host, login: login.id, at: Date.now() };
+    return { ok: true, username: str(r.username, 512) || "", password: str(r.password, 4096) || "" };
+  },
+
+  // The first step of a two-step sign-in: the user name only, no secret.
+  async picked(m, f) {
+    const login = offeredLogin(f, m.login);
+    needsConfirm(f, m);
+    const t = tabState(f.tabId);
+    t.picked = { host: f.host, login: login.id, at: Date.now() };
+    t.seen = { host: f.host, username: login.username, at: Date.now() };
+    return { ok: true, username: login.username };
+  },
+
+  async generate(m, f) {
+    const params = {};
+    if (Number.isInteger(m.maxLength) && m.maxLength >= 4 && m.maxLength <= 128) params.maxLength = m.maxLength;
+    const r = await bridge("generate", params);
+    if (typeof r.password !== "string" || !r.password) throw new BridgeError("failed");
+    const t = tabState(f.tabId);
+    t.generated.unshift({ origin: f.origin, host: f.host, password: r.password, at: Date.now() });
+    t.generated.length = Math.min(t.generated.length, 5);
+    return { ok: true, password: r.password, look };
+  },
+
+  async candidate(m, f) {
+    const c = candidateOf(m, f);
+    if (c) tabState(f.tabId).candidates.set(f.frameId, c);
+    return { ok: true };
+  },
+
+  async submitted(m, f) {
+    const c = candidateOf(m, f);
+    if (c) {
+      tabState(f.tabId).candidates.delete(f.frameId);
+      promote(c);
+    }
+    return { ok: true };
+  },
+
+  async seen(m, f) {
+    const username = str(m.username, 512);
+    if (username) tabState(f.tabId).seen = { host: f.host, username: username.trim(), at: Date.now() };
+    return { ok: true };
+  },
+
+  async pendingSave(m, f) {
+    const p = tabs.has(f.tabId) ? tabs.get(f.tabId).pending : null;
+    // Shown where the sign-in happened and on the page it led to; after that
+    // only from the toolbar button.
+    if (f.frameId !== 0 || !p || p.shows >= 2) return { ok: true };
+    p.shows++;
+    return { ok: true, save: panelData(p) };
+  },
+
+  async saveAnswer(m, f) {
+    const t = tabs.get(f.tabId);
+    const p = t && t.pending;
+    if (f.frameId !== 0 || !p || m.token !== p.token || !["save", "never", "notNow"].includes(m.answer)) throw new BridgeError("stale");
+    const { origin, username, password, update } = p;
+    t.answered = { origin, username, at: Date.now() };
+    clearPending(f.tabId, p);
+    if (m.answer === "save") await bridge(update ? "update" : "save", { origin, username, password }, true);
+    else if (m.answer === "never") await bridge("neverSave", { origin });
+    return { ok: true };
+  },
+
+  async unlock() {
+    const r = await bridge("unlock", {}, true);
+    return { ok: true, allowed: r.allowed === true };
+  },
+
+  async openPasswords() {
+    await bridge("openPasswords");
+    return { ok: true };
+  },
+
+  async theme() {
+    return { ok: true, look };
+  }
+};
+
+browser.runtime.onMessage.addListener((m, sender) => {
+  if (!m || typeof m !== "object" || typeof m.type !== "string" || !Object.prototype.hasOwnProperty.call(handlers, m.type)) return undefined;
+  const f = frameOf(sender);
+  if (!f) return Promise.resolve({ ok: false, error: "notHere" });
+  return handlers[m.type](m, f).catch((e) => ({ ok: false, error: e && e.code ? e.code : "failed" }));
+});
+
+// ---- navigation: a typed password followed by leaving the page is a sign-in ------------------------------
+function navigated(d, newDocument) {
+  const t = tabs.get(d.tabId);
+  if (!t) return;
+  if (d.frameId === 0) {
+    for (const c of t.candidates.values()) promote(c);
+    t.candidates.clear();
+    if (newDocument) t.offered.clear();
+  } else {
+    const c = t.candidates.get(d.frameId);
+    if (c) promote(c);
+    t.candidates.delete(d.frameId);
+    if (newDocument) t.offered.delete(d.frameId);
+  }
+}
+browser.webNavigation.onCommitted.addListener((d) => {
+  if (d.transitionType === "reload") {
+    const t = tabs.get(d.tabId);
+    if (t) t.candidates.delete(d.frameId);
+    return;
+  }
+  navigated(d, true);
+});
+browser.webNavigation.onHistoryStateUpdated.addListener((d) => navigated(d, false));
+browser.tabs.onRemoved.addListener((id) => {
+  clearPending(id);
+  tabs.delete(id);
+});
+
+// ---- the toolbar button -----------------------------------------------------------------------------------
+function drawIcon(size, pending) {
+  const tk = FerrixLook.tokens(look);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext("2d");
+  if (pending) {
+    // The key on the accent, as when the board's add-on button has a password to save.
+    g.fillStyle = tk.mono ? "#000000" : tk.accent;
+    const r = tk.ir ? size * 0.22 : 0;
+    g.beginPath();
+    g.roundRect ? g.roundRect(0, 0, size, size, r) : g.rect(0, 0, size, size);
+    g.fill();
+  }
+  g.save();
+  const inset = pending ? size * 0.1 : 0;
+  const s = (size - 2 * inset) / 24;
+  g.translate(inset, inset);
+  g.scale(s, s);
+  g.lineWidth = 2;
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  g.strokeStyle = pending ? "#FFFFFF" : tk.chromeText;
+  g.stroke(new Path2D(KEY_PATH));
+  g.restore();
+  return g.getImageData(0, 0, size, size);
+}
+
+function setIcon(tabId, pending) {
+  try {
+    if (tabId === undefined) {
+      browser.browserAction.setIcon({ imageData: { 16: drawIcon(16, false), 32: drawIcon(32, false) } }).catch(() => {});
+    } else if (pending) {
+      browser.browserAction.setIcon({ tabId, imageData: { 16: drawIcon(16, true), 32: drawIcon(32, true) } }).catch(() => {});
+      browser.browserAction.setTitle({ tabId, title: "Ferrix Passwords: save this password?" }).catch(() => {});
+    } else {
+      // Back to the window's icon (which follows the theme); if this Firefox
+      // won't clear a tab's icon, draw the plain one for the tab instead.
+      browser.browserAction.setIcon({ tabId, imageData: null }).catch(() =>
+        browser.browserAction.setIcon({ tabId, imageData: { 16: drawIcon(16, false), 32: drawIcon(32, false) } }).catch(() => {}));
+      browser.browserAction.setTitle({ tabId, title: null }).catch(() => {});
+    }
+  } catch (e) { /* the tab is gone */ }
+}
+
+function setLook(l) {
+  look = FerrixLook.clean(l);
+  setIcon(undefined, false);
+  for (const [id, t] of tabs) if (t.pending) setIcon(id, true);
+}
+
+browser.browserAction.onClicked.addListener((tab) => {
+  const t = tabs.get(tab.id);
+  if (t && t.pending) showSave(tab.id, t.pending);
+  else bridge("openPasswords").catch(() => {});
+});
+
+// ---- start: the theme for the toolbar icon (this also starts the bridge) -------------------------------------
+setIcon(undefined, false);
+bridge("hello").then((r) => setLook(r.look)).catch(() => {});

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- What may be changed through Ferrix's security service (ferrix-securityd). -->
+<policyconfig>
+  <vendor>Ferrix</vendor>
+  <action id="org.ferrix.security.answer">
+    <description>Answer the app firewall's questions</description>
+    <message>Only the person at this computer can answer.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="org.ferrix.security.offline">
+    <description>Block all network</description>
+    <message>Only the person at this computer can block or unblock the network.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="org.ferrix.security.level">
+    <description>Change the security level or turn a blocklist off</description>
+    <message>An administrator’s password is needed to change how strictly this computer is protected.</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+  <action id="org.ferrix.security.remote">
+    <description>Turn on remote login or remote desktop</description>
+    <message>An administrator’s password is needed to let other computers reach this one.</message>
+    <icon_name>preferences-system-sharing</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+  <action id="org.ferrix.security.remote-off">
+    <description>Turn off remote access, or disconnect someone</description>
+    <message>Turning remote access off needs someone at the computer.</message>
+    <icon_name>preferences-system-sharing</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

@@ -1,0 +1,149 @@
+#pragma once
+// The keyring as a whole: its collections, their locked and unlocked
+// states, the items, password changes, and the encrypted export file.
+// No policy here (who may read what, prompts, the five-minute grace): that
+// is the Broker's job. Everything is on the main thread.
+//
+// Collections:
+//   login      app secrets (Mail's passwords and tokens). Open from login to
+//              logout. Alias "default".
+//   passwords  what the Passwords app shows: website logins, verification
+//              codes, secure notes. Its list opens with the login keyring;
+//              its secrets only with the password typed again.
+//   others     made by apps through the Secret Service; open with login.
+#include "collection.h"
+#include "csvimport.h"
+#include "secure.h"
+
+#include <QHash>
+#include <QJsonObject>
+#include <QObject>
+#include <QStringList>
+
+#include <functional>
+#include <memory>
+#include <optional>
+
+namespace keyring
+{
+/** Changes to a Passwords entry; nullopt leaves a field as it is, "" clears it. */
+struct EntryChanges
+{
+    std::optional<QString> kind, title, username;
+    std::optional<QStringList> sites;
+    std::optional<QString> password, notes, otp;   // secrets
+    void wipe();
+};
+
+class Keyring : public QObject
+{
+    Q_OBJECT
+
+  public:
+    static inline const QString kLogin = QStringLiteral("login");
+    static inline const QString kPasswords = QStringLiteral("passwords");
+    static constexpr int kDeletedDays = 30;
+    // Secret fields of an item; login and other collections use only "value".
+    static inline const QString kValue = QStringLiteral("value");
+    static inline const QString kNotes = QStringLiteral("notes");
+    static inline const QString kOtp = QStringLiteral("otp");
+
+    explicit Keyring(const QString &dir, QObject *parent = nullptr);
+    ~Keyring() override;
+    /** $HOME/.local/share/ferrix/keyring (the PAM helper knows only HOME). */
+    static QString defaultDir(const QString &home = QString());
+    QString dir() const { return m_dir; }
+    QString lastError() const { return m_error; }
+
+    /** Read the files again; everything is locked afterwards. */
+    bool load();
+    bool exists() const { return m_cols.contains(kLogin); }
+    bool isOpen() const;
+    bool isPasswordsOpen() const;
+
+    enum class Result { Ok, Created, WrongPassword, Damaged, Failed };
+    /** A new keyring (login and passwords) locked with this password. */
+    Result create(const SecureBytes &password);
+    /** Open the login keyring (and the passwords list, not its secrets). */
+    Result unlock(const SecureBytes &password);
+    /** Unwrap the passwords secret key: the re-ask. */
+    Result openPasswords(const SecureBytes &password);
+    /** Wipe the passwords secret key (the grace ended). */
+    void closePasswords();
+    void lock();
+    /** Wrap the keys with a new password (works locked or open). */
+    Result changePassword(const SecureBytes &oldPassword, const SecureBytes &newPassword);
+    /** Set the old files aside (in a dated folder, still encrypted) and start a new keyring. */
+    bool reset(const SecureBytes &password, QString *keptIn = nullptr);
+
+    // ---- collections
+    QStringList collectionIds() const;
+    Collection *collection(const QString &id) const;
+    /** An app's own collection, opened with login. Returns its id. */
+    QString createCollection(const QString &label);
+    bool deleteCollection(const QString &id);
+    QString aliasTarget(const QString &alias) const;
+    bool setAlias(const QString &alias, const QString &id);
+    QStringList aliasesOf(const QString &id) const;
+    bool setCollectionLabel(const QString &id, const QString &label);
+
+    // ---- items of any collection (the Secret Service view)
+    QString addItem(const QString &cid, QJsonObject meta, const QByteArray &secret);
+    bool setItemMeta(const QString &cid, const QString &iid, const QJsonObject &meta);
+    bool setItemSecret(const QString &cid, const QString &iid, const QByteArray &secret);
+    bool readSecret(const QString &cid, const QString &iid, const QString &field, SecureBytes *out) const;
+    bool removeItem(const QString &cid, const QString &iid);
+
+    // ---- Passwords entries
+    QString addEntry(EntryChanges changes, const QJsonObject &extraMeta = {});
+    bool updateEntry(const QString &iid, EntryChanges changes);
+    bool markUsed(const QString &iid);
+    /** Into or out of Recently deleted. */
+    bool setDeleted(const QString &iid, bool deleted);
+    /** Delete for good (only from Recently deleted). */
+    bool purge(const QString &iid);
+    /** Delete what has been in Recently deleted for 30 days. */
+    int purgeExpired();
+    /** A keyed fingerprint of a password, to tell same from changed without decrypting. */
+    QString passwordCheck(const QString &password) const;
+    /** The settings kept in the passwords index (e.g. "neverSave": [hosts]). */
+    QJsonObject passwordsSettings() const;
+    bool setPasswordsSettings(const QJsonObject &settings);
+    /** Secret Service attributes shown for an entry. */
+    static QJsonObject entryAttributes(const QJsonObject &meta);
+
+    // ---- moving to a new computer (needs the passwords secrets open)
+    QByteArray exportFile(const SecureBytes &passphrase, int *count);
+    Result importFile(const QByteArray &file, const SecureBytes &passphrase, int *added, int *skipped);
+    /** A CSV from another manager, already read (rows are wiped). */
+    bool importRows(QList<csv::Row> &rows, int *added, int *skipped);
+
+    qint64 now() const;
+    void setClock(std::function<qint64()> clock) { m_clock = std::move(clock); }
+
+  signals:
+    void itemCreated(const QString &cid, const QString &iid);
+    void itemChanged(const QString &cid, const QString &iid);
+    void itemDeleted(const QString &cid, const QString &iid);
+    void collectionCreated(const QString &cid);
+    void collectionDeleted(const QString &cid);
+    void collectionChanged(const QString &cid);
+    void stateChanged();
+
+  private:
+    bool save(Collection *c);
+    bool saveAliases();
+    QString insertItem(Collection *c, QJsonObject meta, const QMap<QString, QByteArray> &secrets);
+    bool applyEntry(Collection *c, Item &item, EntryChanges &changes, bool creating);
+    QByteArray fingerprint(const Collection *c, const Item &item) const;
+    bool openOthers(const SecureBytes &loginMeta);
+    bool upgradeKdf(const SecureBytes &password);
+    Result fail(Result r, const QString &why);
+
+    QString m_dir;
+    QHash<QString, Collection *> m_cols;
+    QHash<QString, QString> m_aliases;
+    QString m_error;
+    std::function<qint64()> m_clock;
+};
+}

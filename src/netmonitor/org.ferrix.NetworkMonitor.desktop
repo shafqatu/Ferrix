@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Network Monitor
+GenericName=Network Activity
+Comment=See which apps go online, how much they use, and where they connect
+Keywords=network;traffic;bandwidth;connections;firewall;sites;internet;data;usage;block;quiet;
+Exec=ferrix-network-monitor
+Icon=preferences-system-network
+Terminal=false
+StartupNotify=true
+Categories=System;Network;Monitor;

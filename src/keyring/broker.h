@@ -1,0 +1,123 @@
+#pragma once
+// The keyring's rules, and the prompts that enforce them:
+//
+//   login (and apps' collections)
+//     Opened at login with the password PAM hands over; stays open for the
+//     session. A program may read an item it created; reading another
+//     program's item asks "Allow once / Always allow / Don't allow"
+//     ("Always" is remembered in the item, by executable path).
+//   passwords
+//     The list is readable while login is open; the secrets only after the
+//     person types the login password again (the re-ask). That unwraps the
+//     collection's secret key and gives the program that asked five minutes
+//     ("grace") without asking again. When no program has grace left, the
+//     key is wiped from memory, not just marked locked. The grace is kept
+//     per program: Passwords being unlocked doesn't let another program read
+//     quietly in the same five minutes. Locking the screen or suspending
+//     ends every grace.
+//   login password changed elsewhere
+//     The keyring stays locked with the password PAM handed over kept in
+//     secure memory; when something needs the keyring, the person types the
+//     old password once and the keys are wrapped with the new one.
+#include "callers.h"
+#include "keyring.h"
+#include "prompter.h"
+#include "secure.h"
+
+#include <QElapsedTimer>
+#include <QHash>
+#include <QObject>
+#include <QTimer>
+
+#include <functional>
+
+namespace keyring
+{
+class Broker : public QObject
+{
+    Q_OBJECT
+
+  public:
+    using Done = std::function<void(bool ok)>;
+
+    Broker(Keyring &keyring, Prompter &prompter, CallerResolver &callers, QObject *parent = nullptr);
+    ~Broker() override;
+    Keyring &keyring() { return m_keyring; }
+    CallerResolver &callers() { return m_callers; }
+
+    /** Make sure the login keyring is open: unlock, set up, or the old password. */
+    void ensureOpen(const Caller &caller, Done done);
+
+    // ---- the re-ask for the passwords collection
+    bool hasGrace(const Caller &caller) const;
+    int graceLeft(const Caller &caller) const;
+    int graceSeconds() const { return m_graceSeconds; }
+    /**
+     * Ask for the login password again, unless this program has grace.
+     * purpose: open, show, copy, fill, edit, update, code, export, import,
+     * audit, delete, use. `what` is the site or title the prompt names.
+     */
+    void reask(const Caller &caller, const QString &purpose, const QString &what, Done done);
+
+    // ---- programs reading each other's secrets (login and app collections)
+    bool mayRead(const Caller &caller, const QString &cid, const QString &iid) const;
+    void askAccess(const Caller &caller, const QString &cid, const QString &iid, Done done);
+    /** "Allow once" covers one read. */
+    void consumeOnce(const Caller &caller, const QString &cid, const QString &iid);
+
+    // ---- export and import passphrases (asked in our own prompt, never on the bus)
+    void askExportPassphrase(const Caller &caller, const QString &fileName, std::function<void(SecureBytes)> done);
+    /** `attempt` tries a passphrase and returns "" or the error to show. */
+    void askImportPassphrase(const Caller &caller, const QString &fileName, std::function<QString(const SecureBytes &)> attempt,
+                             Done done);
+
+    // ---- from PAM (control socket)
+    enum HandoffResult { Opened = 0, Created = 1, Mismatch = 2, Failed = 3 };
+    HandoffResult handoffUnlock(SecureBytes password);
+    HandoffResult handoffChange(SecureBytes oldPassword, SecureBytes newPassword);
+    bool needsOldPassword() const { return !m_pendingLogin.isEmpty(); }
+    /** A desktop is there to show prompts on. */
+    bool canPrompt() { return m_prompter.available(); }
+
+    void cancelFor(const QString &busName);
+
+  public slots:
+    /** End every program's grace and wipe the passwords key (screen locked, suspend, "Lock"). */
+    void endGrace();
+    void lockAll();
+
+  public:
+
+  signals:
+    void graceChanged();
+
+  private:
+    struct Waiting
+    {
+        Caller caller;
+        Done done;
+        bool passwords = false;     // came for the passwords: the same typing opens them
+        QString purpose, what;
+    };
+    void showUnlock();
+    void finishWaiting(bool ok);
+    void grant(const Caller &caller);
+    void checkGrace();
+    QString reaskTitle(const Caller &caller, const QString &purpose, const QString &what) const;
+    QJsonObject passwordCheckResult(Keyring::Result r) const;
+
+    Keyring &m_keyring;
+    Prompter &m_prompter;
+    CallerResolver &m_callers;
+    SecureBytes m_pendingLogin;            // the new login password, while the keyring has the old one
+    QHash<QString, qint64> m_grace;        // program → end of grace (ms since epoch)
+    QHash<QString, qint64> m_once;         // "bus|cid/iid" → until (ms)
+    QTimer m_graceTimer;
+    int m_graceSeconds = 300;
+    QList<Waiting> m_waiting;              // asked while the keyring was locked
+    bool m_unlockShowing = false;
+    QElapsedTimer m_uptime;
+    bool m_handoffSeen = false;
+    QTimer m_handoffWait;
+};
+}

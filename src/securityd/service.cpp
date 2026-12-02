@@ -1,0 +1,1242 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "service.h"
+#include "netfilter.h"
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMetaType>
+#include <QDBusPendingCallWatcher>
+#include <QDBusVariant>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHostAddress>
+#include <QJsonDocument>
+#include <QProcess>
+#include <QSaveFile>
+#include <QUuid>
+
+#include <climits>
+
+namespace {
+
+const QString kRules = QStringLiteral("/etc/opensnitchd/rules");
+const QString kState = QStringLiteral("/var/lib/ferrix-security");
+const QString kSocket = QStringLiteral("/run/ferrix-security/opensnitch.sock");
+const QString kResolved = QStringLiteral("/etc/systemd/resolved.conf.d/60-ferrix-security.conf");
+const QString kBlocklists = QStringLiteral("/usr/share/ferrix/blocklists");
+const QString kIdle = QStringLiteral("/etc/xdg/swayidle/config");
+constexpr int kAskSeconds = 24;
+
+qint64 now() { return QDateTime::currentSecsSinceEpoch(); }
+
+QString compact(const QJsonObject &o) { return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)); }
+QString compact(const QJsonArray &a) { return QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact)); }
+
+QJsonObject readJson(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+}
+
+// The engine (opensnitchd) reloads a rule only when its .json file is written
+// to (fsnotify Write); a file renamed into place goes unnoticed until it
+// restarts. So rule files are written in place, in one write.
+void writeRuleFile(const QString &path, const QJsonDocument &doc)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return;
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    f.write(doc.toJson(QJsonDocument::Compact));
+    f.close();
+}
+
+void writeJson(const QString &path, const QJsonDocument &doc)
+{
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(doc.toJson(QJsonDocument::Compact));
+    f.commit();
+    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
+QString shortHash(const QString &s)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(s.toUtf8(), QCryptographicHash::Sha256).toHex().left(12));
+}
+
+QString fileHash(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    h.addData(&f);
+    return QString::fromLatin1(h.result().toHex());
+}
+
+QJsonObject simple(const QString &operand, const QString &data)
+{
+    return QJsonObject{{"type", "simple"}, {"operand", operand}, {"sensitive", false}, {"data", data}, {"list", QJsonValue::Null}};
+}
+
+// A port in plain words
+QString portWords(quint16 port, const QString &proto)
+{
+    switch (port) {
+    case 443: case 8443: return proto == QLatin1String("udp") ? QStringLiteral("secure web (fast)") : QStringLiteral("secure web");
+    case 80: case 8080: return QStringLiteral("web");
+    case 53: return QStringLiteral("names (DNS)");
+    case 853: return QStringLiteral("secure names");
+    case 123: return QStringLiteral("time");
+    case 993: case 995: case 465: case 587: return QStringLiteral("secure mail");
+    case 143: case 110: case 25: return QStringLiteral("mail");
+    case 22: return QStringLiteral("remote login");
+    case 3478: case 19302: return QStringLiteral("calls");
+    default: return QStringLiteral("port %1").arg(port);
+    }
+}
+
+// The engine's rule name says why a connection was let through or not
+QString whyOf(const QString &rule, const QString &action)
+{
+    if (rule == QLatin1String("ferrix-answer") || rule.startsWith(QLatin1String("500-ferrix-")) || rule.startsWith(QLatin1String("400-ferrix-"))
+        || rule.startsWith(QLatin1String("050-ferrix-")))
+        return QStringLiteral("you");
+    if (rule.startsWith(QLatin1String("100-ferrix-builtin"))) return QStringLiteral("builtin");
+    if (rule.startsWith(QLatin1String("010-ferrix-system"))) return QStringLiteral("system");
+    if (rule.startsWith(QLatin1String("000-ferrix-list-"))) return QStringLiteral("list:") + rule.mid(16);
+    if (rule.isEmpty()) return action == QLatin1String("allow") ? QStringLiteral("you") : QStringLiteral("noanswer");
+    return QStringLiteral("you");
+}
+
+Traffic::Connection toTraffic(const snitch::Connection &c)
+{
+    return Traffic::Connection{c.proto, c.srcIp, c.dstIp, c.host, c.srcPort, c.dstPort};
+}
+
+QJsonObject appJson(const Identity &who)
+{
+    return QJsonObject{{"key", who.key}, {"name", who.name}, {"icon", who.icon}, {"kind", who.kind},
+                       {"from", who.from}, {"origin", who.origin}, {"file", who.kind == QLatin1String("appimage") ? who.file : who.exe}};
+}
+
+struct BlocklistInfo { const char *id; const char *name; };
+const BlocklistInfo kLists[] = {{"malware", "Malware and phishing sites"}, {"trackers", "Trackers and ads"}};
+
+}   // namespace
+
+Service::Service(QObject *parent) : QObject(parent)
+{
+    qDBusRegisterMetaType<QMap<QString, QString>>();
+}
+
+Service::~Service() { stop(); }
+
+bool Service::start()
+{
+    QDir().mkpath(kState);
+    loadState();
+    m_traffic.load();
+    netfilter::enableAccounting();
+    netfilter::setOffline(m_offline);
+    netfilter::setOpenPorts({}, {});
+    applyBlocklists();
+    applyLevel();
+    dropEndedRules();
+    connect(&m_remote, &RemoteAccess::logged, this, [this](const QString &kind, const QString &text) { log(kind, text); });
+    connect(&m_remote, &RemoteAccess::changed, this, [this] {
+        saveState();
+        scanListeners();   // its ports open or close at once
+        emit Changed();
+    });
+    m_remote.applyAtStart(m_level == QLatin1String("strict"));
+
+    QDBusConnection bus = QDBusConnection::systemBus();
+    if (!bus.registerObject(QStringLiteral("/org/ferrix/Security"), this, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals)
+        || !bus.registerService(QStringLiteral("org.ferrix.Security"))) {
+        qCritical("ferrix-securityd: can't take org.ferrix.Security on the system bus: %s", qPrintable(bus.lastError().message()));
+        return false;
+    }
+    // USB control's own service tells what it blocked and allowed (the shell asks)
+    bus.connect(QStringLiteral("org.usbguard1"), QStringLiteral("/org/usbguard1/Devices"), QStringLiteral("org.usbguard.Devices1"),
+                QStringLiteral("DevicePresenceChanged"), this, SLOT(usbPresence(uint,uint,uint,QString,QMap<QString,QString>)));
+    bus.connect(QStringLiteral("org.usbguard1"), QStringLiteral("/org/usbguard1/Devices"), QStringLiteral("org.usbguard.Devices1"),
+                QStringLiteral("DevicePolicyChanged"), this, SLOT(usbPolicy(uint,uint,uint,QString,uint,QMap<QString,QString>)));
+
+    QDir().mkpath(QFileInfo(kSocket).path());
+    if (!m_server.start(kSocket.toStdString())) {
+        qCritical("ferrix-securityd: can't listen on %s", qPrintable(kSocket));
+        return false;
+    }
+    m_blockedIn = netfilter::blockedIn();
+    m_firewallOn = m_blockedIn >= 0;   // the firewall's table is there
+    connect(&m_tick, &QTimer::timeout, this, [this] {
+        ++m_ticks;
+        m_traffic.poll();
+        m_remote.tick();
+        scanListeners();
+        if (m_ticks % 5 == 0) dropEndedRules();
+        if (m_quietUntil > 0 && now() >= m_quietUntil) {
+            m_quietUntil = 0;
+            saveState();
+            log(QStringLiteral("quiet"), QStringLiteral("Quiet mode ended"));
+            emit Changed();
+        }
+        if (m_ticks % 30 == 0) {   // every minute
+            checkChangedApps();
+            const qint64 blocked = netfilter::blockedIn();
+            if (m_blockedIn >= 0 && blocked > m_blockedIn)
+                log(QStringLiteral("blocked"), blocked - m_blockedIn == 1 ? QStringLiteral("A connection from outside")
+                                                                          : QStringLiteral("%1 connections from outside").arg(blocked - m_blockedIn));
+            if (blocked >= 0) m_blockedIn = blocked;
+            if (m_firewallOn != (blocked >= 0)) { m_firewallOn = blocked >= 0; emit Changed(); }
+        }
+        if (m_ticks % 150 == 0) m_traffic.save();   // every 5 minutes
+    });
+    m_tick.start(2000);
+    return true;
+}
+
+void Service::stop()
+{
+    m_server.stop();
+    for (const QString &id : m_questions.keys()) finish(id, QStringLiteral("deny"));
+    m_traffic.save();
+    saveState();
+}
+
+// ---- Asking -------------------------------------------------------------
+
+std::future<snitch::Verdict> Service::ask(const snitch::Connection &c)
+{
+    auto p = std::make_shared<std::promise<snitch::Verdict>>();
+    std::future<snitch::Verdict> f = p->get_future();
+    QMetaObject::invokeMethod(this, [this, c, p] { handleAsk(c, p); }, Qt::QueuedConnection);
+    return f;
+}
+
+void Service::handleAsk(const snitch::Connection &c, const Promise &p)
+{
+    const QHostAddress dst(c.dstIp);
+    if (dst.isLoopback()) { p->set_value({QStringLiteral("allow")}); return; }
+    const Identity who = m_ids.identify(c.pid, c.uid, c.path, c.env);
+    if (who.kind == QLatin1String("system")) { p->set_value({QStringLiteral("allow")}); return; }   // 010-ferrix-system covers these
+
+    // Programs that came with Ferrix go online without a question at the
+    // Standard level, and are remembered so the engine doesn't ask again
+    if (who.builtin && m_level == QLatin1String("standard")) {
+        const QJsonObject meta{{"ferrix", 1}, {"key", who.key}, {"uid", qint64(who.uid)}, {"name", who.name}, {"icon", who.icon},
+                               {"kind", who.kind}, {"exe", who.exe}, {"scope", "any"}, {"verdict", "allow"}, {"why", "builtin"}, {"since", now()}};
+        writeRule(QStringLiteral("100-ferrix-builtin-%1-%2").arg(who.uid).arg(shortHash(who.exe)), QStringLiteral("allow"), true, matcher(who), meta);
+        p->set_value({QStringLiteral("allow")});
+        return;
+    }
+
+    Question q;
+    q.who = who;
+    q.c = c;
+    q.kind = QStringLiteral("out");
+    // An app whose file changed since it was allowed asks again
+    QJsonObject changed;
+    for (const QJsonObject &r : ferrixRules()) {
+        const QJsonObject m = r.value(QLatin1String("meta")).toObject();
+        if (m.value(QLatin1String("key")).toString() == who.key && uint(m.value(QLatin1String("uid")).toInteger()) == who.uid
+            && m.value(QLatin1String("changed")).toBool()) { changed = m; break; }
+    }
+    if (!changed.isEmpty()) {
+        q.kind = QStringLiteral("changed");
+    } else if (quietOn()) {
+        // Quiet mode: blocked without a question, waiting in Decide later
+        const QString site = c.host.isEmpty() ? c.dstIp : c.host;
+        bool merged = false;
+        for (LaterItem &l : m_later)
+            if (l.who.key == who.key && l.who.uid == who.uid && (l.c.host.isEmpty() ? l.c.dstIp : l.c.host) == site) { ++l.tries; merged = true; break; }
+        if (!merged) {
+            LaterItem l{QUuid::createUuid().toString(QUuid::WithoutBraces), QString(), who, c, 1, now()};
+            for (const QJsonObject &r : ferrixRules()) {   // allowed elsewhere already: say so
+                const QJsonObject m = r.value(QLatin1String("meta")).toObject();
+                if (m.value(QLatin1String("key")).toString() == who.key && m.value(QLatin1String("scope")).toString() == QLatin1String("site")
+                    && m.value(QLatin1String("verdict")).toString() == QLatin1String("allow")) {
+                    l.note = QStringLiteral("A new site for %1, which you allowed only for %2").arg(who.name, m.value(QLatin1String("host")).toString());
+                    break;
+                }
+            }
+            m_later.append(l);
+        }
+        m_traffic.tried(who, toTraffic(c), QStringLiteral("quiet"), now());
+        p->set_value({QStringLiteral("deny")});
+        emit Changed();
+        return;
+    }
+
+    const QString site = c.host.isEmpty() ? c.dstIp : c.host;
+    q.json = QJsonObject{{"uid", qint64(who.uid)}, {"kind", q.kind}, {"app", appJson(who)}, {"host", c.host}, {"ip", c.dstIp},
+                         {"port", c.dstPort}, {"proto", c.proto}, {"what", portWords(c.dstPort, c.proto)}, {"site", site}};
+    if (!changed.isEmpty()) {
+        q.json.insert(QStringLiteral("changed"), QJsonObject{
+            {"when", changed.value(QLatin1String("changedAt"))}, {"oldSize", changed.value(QLatin1String("size"))},
+            {"newSize", changed.value(QLatin1String("newSize"))}, {"since", changed.value(QLatin1String("since"))},
+            {"scope", changed.value(QLatin1String("scope"))}, {"host", changed.value(QLatin1String("host"))}});
+    }
+    openQuestion(q, p);
+}
+
+void Service::openQuestion(Question q, const Promise &p)
+{
+    const QString key = q.who.key + u'|' + (q.port ? q.proto + QString::number(q.port) : (q.c.host.isEmpty() ? q.c.dstIp : q.c.host))
+                        + u'|' + QString::number(q.who.uid) + u'|' + q.kind;
+    if (auto it = m_openFor.constFind(key); it != m_openFor.constEnd() && m_questions.contains(*it)) {
+        if (p) m_questions[*it].waiters.push_back(p);
+        return;
+    }
+    q.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    q.json.insert(QStringLiteral("id"), q.id);
+    q.json.insert(QStringLiteral("deadline"), now() + kAskSeconds);
+    if (p) q.waiters.push_back(p);
+    q.timer = new QTimer(this);
+    q.timer->setSingleShot(true);
+    const QString id = q.id;
+    connect(q.timer, &QTimer::timeout, this, [this, id] {
+        auto it = m_questions.find(id);
+        if (it == m_questions.end()) return;
+        if (it->kind != QLatin1String("in")) m_traffic.tried(it->who, toTraffic(it->c), QStringLiteral("noanswer"), now());
+        finish(id, QStringLiteral("deny"));
+    });
+    // Incoming questions wait longer: nothing is held up meanwhile
+    q.timer->start((q.kind == QLatin1String("in") ? 120 : kAskSeconds) * 1000);
+    qInfo("asking uid %u about %s (%s): %s %s", q.who.uid, qPrintable(q.who.key), qPrintable(q.kind),
+          qPrintable(q.port ? q.proto + QString::number(q.port) : (q.c.host.isEmpty() ? q.c.dstIp : q.c.host)), q.port ? "" : qPrintable(QString::number(q.c.dstPort)));
+    m_openFor.insert(key, q.id);
+    const QJsonObject json = q.json;
+    m_questions.insert(q.id, std::move(q));
+    emit Ask(id, compact(json));
+}
+
+void Service::finish(const QString &id, const QString &action)
+{
+    auto it = m_questions.find(id);
+    if (it == m_questions.end()) return;
+    qInfo("question %s: %s", qPrintable(id), qPrintable(action));
+    for (const Promise &p : it->waiters) p->set_value({action});
+    if (it->timer) it->timer->deleteLater();
+    for (auto o = m_openFor.begin(); o != m_openFor.end();) o = (*o == id) ? m_openFor.erase(o) : std::next(o);
+    m_questions.erase(it);
+    emit AskDone(id);
+}
+
+void Service::Answer(const QString &id, const QString &json)
+{
+    const uint caller = callerUid();
+    auto it = m_questions.constFind(id);
+    if (it == m_questions.constEnd()) return;   // already answered or timed out
+    if (caller != 0 && caller != it->who.uid) {
+        sendErrorReply(QDBusError::AccessDenied, QStringLiteral("This question is for someone else."));
+        return;
+    }
+    authorize(QStringLiteral("org.ferrix.security.answer"), [this, id, json] {
+        auto it = m_questions.find(id);
+        if (it == m_questions.end()) return;
+        const QJsonObject a = QJsonDocument::fromJson(json.toUtf8()).object();
+        const QString verdict = a.value(QLatin1String("verdict")).toString() == QLatin1String("allow") ? QStringLiteral("allow") : QStringLiteral("deny");
+        const Question q = *it;
+        const QString site = q.c.host.isEmpty() ? q.c.dstIp : q.c.host;
+        if (q.kind == QLatin1String("in")) {
+            const bool anywhere = a.value(QLatin1String("network")).toString() == QLatin1String("any");
+            const auto net = currentNetwork();
+            m_incoming.append(QJsonObject{{"key", q.who.key}, {"uid", qint64(q.who.uid)}, {"name", q.who.name}, {"proto", q.proto},
+                                          {"port", q.port}, {"verdict", verdict},
+                                          {"networks", anywhere ? QJsonArray{"*"} : QJsonArray{net.first}},
+                                          {"networkNames", anywhere ? QJsonArray{} : QJsonArray{net.second}}, {"since", now()}});
+            saveState();
+            log(QStringLiteral("asked"), verdict == QLatin1String("allow")
+                    ? QStringLiteral("%1 may accept connections %2").arg(q.who.name, anywhere ? QStringLiteral("on any network") : QStringLiteral("on ") + net.second)
+                    : QStringLiteral("%1 may not accept connections").arg(q.who.name));
+            finish(id, verdict);
+            scanListeners();
+            emit Changed();
+            return;
+        }
+        if (q.kind == QLatin1String("changed")) {
+            // Allow the new version, or keep it offline (its answers become blocks)
+            for (QJsonObject r : ferrixRules()) {
+                QJsonObject m = r.value(QLatin1String("meta")).toObject();
+                if (m.value(QLatin1String("key")).toString() != q.who.key || uint(m.value(QLatin1String("uid")).toInteger()) != q.who.uid) continue;
+                const QString file = m.value(QLatin1String("file")).toString();
+                m.remove(QStringLiteral("changed"));
+                m.remove(QStringLiteral("newSize"));
+                m.remove(QStringLiteral("changedAt"));
+                if (verdict == QLatin1String("allow")) {
+                    m.insert(QStringLiteral("sha256"), fileHash(file));
+                    m.insert(QStringLiteral("size"), QFileInfo(file).size());
+                    m.insert(QStringLiteral("mtime"), QFileInfo(file).lastModified().toSecsSinceEpoch());
+                } else {
+                    m.insert(QStringLiteral("verdict"), QStringLiteral("deny"));
+                }
+                writeRule(r.value(QLatin1String("name")).toString(), verdict == QLatin1String("allow") ? r.value(QLatin1String("action")).toString() : QStringLiteral("deny"),
+                          true, r.value(QLatin1String("ops")).toArray(), m);
+            }
+            log(QStringLiteral("asked"), verdict == QLatin1String("allow") ? QStringLiteral("%1 changed: you allowed the new version").arg(q.who.name)
+                                                                           : QStringLiteral("%1 changed: you kept it offline").arg(q.who.name));
+            finish(id, verdict);
+            emit Changed();
+            return;
+        }
+        const QString scope = a.value(QLatin1String("scope")).toString() == QLatin1String("any") ? QStringLiteral("any") : QStringLiteral("site");
+        QString duration = a.value(QLatin1String("duration")).toString();
+        if (duration != QLatin1String("once") && duration != QLatin1String("quit")) duration = QStringLiteral("always");
+        if (duration != QLatin1String("once")) decide(q.who, q.c, verdict, scope, duration);
+        const QString when = duration == QLatin1String("once") ? QStringLiteral("this time")
+                           : duration == QLatin1String("quit") ? QStringLiteral("until it quits") : QStringLiteral("always");
+        log(QStringLiteral("asked"), QStringLiteral("%1, to %2: you %3 it %4").arg(q.who.name, scope == QLatin1String("any") ? QStringLiteral("any site") : site,
+                                                                                    verdict == QLatin1String("allow") ? QStringLiteral("allowed") : QStringLiteral("blocked"), when));
+        finish(id, verdict);
+        emit Changed();
+    });
+}
+
+QString Service::Questions()
+{
+    const uint caller = callerUid();
+    QJsonArray out;
+    for (const Question &q : std::as_const(m_questions))
+        if (caller == 0 || q.who.uid == caller) out.append(q.json);
+    return compact(out);
+}
+
+// ---- Rules --------------------------------------------------------------
+
+QJsonArray Service::matcher(const Identity &who) const
+{
+    QJsonArray ops{simple(QStringLiteral("user.id"), QString::number(who.uid))};
+    if (who.kind == QLatin1String("appimage")) ops.append(simple(QStringLiteral("process.env.APPIMAGE"), who.file));
+    else ops.append(simple(QStringLiteral("process.path"), who.exe));
+    return ops;
+}
+
+void Service::writeRule(const QString &name, const QString &action, bool enabled, const QJsonArray &ops, const QJsonObject &meta)
+{
+    QJsonObject op;
+    if (ops.size() == 1) {
+        op = ops.first().toObject();
+    } else {
+        op = QJsonObject{{"type", "list"}, {"operand", "list"}, {"sensitive", false},
+                         {"data", QString::fromUtf8(QJsonDocument(ops).toJson(QJsonDocument::Compact))}, {"list", ops}};
+    }
+    const QString stamp = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+    // A block refuses the connection at once (reject), so the app doesn't wait for a timeout
+    const QString engineAction = action == QLatin1String("allow") ? action : QStringLiteral("reject");
+    QJsonObject rule{{"created", stamp}, {"updated", stamp}, {"name", name}, {"description", compact(meta)}, {"enabled", enabled},
+                     {"precedence", false}, {"nolog", false}, {"action", engineAction}, {"duration", "always"}, {"operator", op}};
+    QDir().mkpath(kRules);
+    writeRuleFile(kRules + u'/' + name + QStringLiteral(".json"), QJsonDocument(rule));
+}
+
+// Ferrix's answers in the rules folder, each with its meta (the rule's description)
+QList<QJsonObject> Service::ferrixRules() const
+{
+    QList<QJsonObject> out;
+    const QDir dir(kRules);
+    for (const QString &file : dir.entryList({QStringLiteral("*-ferrix-*.json")}, QDir::Files, QDir::Name)) {
+        const QJsonObject r = readJson(dir.filePath(file));
+        const QJsonObject meta = QJsonDocument::fromJson(r.value(QLatin1String("description")).toString().toUtf8()).object();
+        if (meta.value(QLatin1String("ferrix")).toInt() != 1) continue;
+        const QJsonObject op = r.value(QLatin1String("operator")).toObject();
+        out.append(QJsonObject{{"name", r.value(QLatin1String("name"))}, {"file", dir.filePath(file)}, {"action", r.value(QLatin1String("action"))},
+                               {"enabled", r.value(QLatin1String("enabled"))}, {"meta", meta},
+                               {"ops", op.value(QLatin1String("type")).toString() == QLatin1String("list") ? op.value(QLatin1String("list")).toArray() : QJsonArray{op}}});
+    }
+    return out;
+}
+
+void Service::decide(const Identity &who, const snitch::Connection &c, const QString &verdict, const QString &scope, const QString &duration)
+{
+    const QString site = c.host.isEmpty() ? c.dstIp : c.host;
+    QJsonArray ops = matcher(who);
+    if (scope == QLatin1String("site")) ops.append(simple(c.host.isEmpty() ? QStringLiteral("dest.ip") : QStringLiteral("dest.host"), site));
+    QJsonObject meta{{"ferrix", 1}, {"key", who.key}, {"uid", qint64(who.uid)}, {"name", who.name}, {"icon", who.icon}, {"kind", who.kind},
+                     {"exe", who.exe}, {"scope", scope}, {"host", scope == QLatin1String("site") ? site : QString()}, {"verdict", verdict},
+                     {"why", "you"}, {"since", now()}};
+    if (who.kind == QLatin1String("appimage")) meta.insert(QStringLiteral("appimage"), who.file);
+    // Remember the file, to notice when it's replaced
+    if (!who.builtin && QFileInfo(who.file).isFile()) {
+        const QFileInfo fi(who.file);
+        meta.insert(QStringLiteral("file"), who.file);
+        meta.insert(QStringLiteral("size"), fi.size());
+        meta.insert(QStringLiteral("mtime"), fi.lastModified().toSecsSinceEpoch());
+        meta.insert(QStringLiteral("sha256"), fileHash(who.file));
+    }
+    QString prefix = QStringLiteral("500");
+    if (duration == QLatin1String("quit")) {
+        ops.append(simple(QStringLiteral("process.id"), QString::number(c.pid)));
+        meta.insert(QStringLiteral("pid"), qint64(c.pid));
+        prefix = QStringLiteral("400");
+    }
+    // "Any site" replaces this app's answers for single sites
+    if (scope == QLatin1String("any") && duration == QLatin1String("always")) {
+        for (const QJsonObject &r : ferrixRules()) {
+            const QJsonObject m = r.value(QLatin1String("meta")).toObject();
+            if (m.value(QLatin1String("key")).toString() == who.key && uint(m.value(QLatin1String("uid")).toInteger()) == who.uid
+                && r.value(QLatin1String("name")).toString().startsWith(QLatin1String("500-")))
+                QFile::remove(r.value(QLatin1String("file")).toString());
+        }
+    }
+    writeRule(QStringLiteral("%1-ferrix-%2-%3").arg(prefix).arg(who.uid).arg(shortHash(who.key + u'|' + scope + u'|' + site)), verdict, true, ops, meta);
+}
+
+void Service::checkChangedApps()
+{
+    QSet<QString> told;
+    for (const QJsonObject &r : ferrixRules()) {
+        QJsonObject m = r.value(QLatin1String("meta")).toObject();
+        const QString file = m.value(QLatin1String("file")).toString();
+        if (file.isEmpty() || m.value(QLatin1String("changed")).toBool() || !r.value(QLatin1String("enabled")).toBool()) continue;
+        if (m.value(QLatin1String("verdict")).toString() != QLatin1String("allow")) continue;
+        const QFileInfo fi(file);
+        if (!fi.isFile()) continue;   // uninstalled: nothing can run it
+        if (fi.size() == m.value(QLatin1String("size")).toInteger() && fi.lastModified().toSecsSinceEpoch() == m.value(QLatin1String("mtime")).toInteger())
+            continue;
+        if (fileHash(file) == m.value(QLatin1String("sha256")).toString()) {   // touched, not changed
+            m.insert(QStringLiteral("mtime"), fi.lastModified().toSecsSinceEpoch());
+            writeRule(r.value(QLatin1String("name")).toString(), r.value(QLatin1String("action")).toString(), true, r.value(QLatin1String("ops")).toArray(), m);
+            continue;
+        }
+        // Until someone answers, the old answer doesn't count
+        m.insert(QStringLiteral("changed"), true);
+        m.insert(QStringLiteral("changedAt"), fi.lastModified().toSecsSinceEpoch());
+        m.insert(QStringLiteral("newSize"), fi.size());
+        writeRule(r.value(QLatin1String("name")).toString(), r.value(QLatin1String("action")).toString(), false, r.value(QLatin1String("ops")).toArray(), m);
+        const QString key = m.value(QLatin1String("key")).toString() + u'#' + QString::number(m.value(QLatin1String("uid")).toInteger());
+        if (!told.contains(key)) {
+            told.insert(key);
+            log(QStringLiteral("changed"), QStringLiteral("%1 changed since you allowed it. It stays offline until you answer.").arg(m.value(QLatin1String("name")).toString()));
+        }
+    }
+    if (!told.isEmpty()) emit Changed();
+}
+
+// "Until it quits" answers end with the app
+void Service::dropEndedRules()
+{
+    for (const QJsonObject &r : ferrixRules()) {
+        const qint64 pid = r.value(QLatin1String("meta")).toObject().value(QLatin1String("pid")).toInteger();
+        if (pid > 0 && !QFileInfo::exists(QStringLiteral("/proc/%1").arg(pid))) QFile::remove(r.value(QLatin1String("file")).toString());
+    }
+}
+
+void Service::applyLevel()
+{
+    const bool strict = m_level == QLatin1String("strict");
+    // Strict: Ferrix's own apps ask too, so their standing permissions go
+    if (strict) {
+        for (const QJsonObject &r : ferrixRules())
+            if (r.value(QLatin1String("name")).toString().startsWith(QLatin1String("100-ferrix-builtin"))) QFile::remove(r.value(QLatin1String("file")).toString());
+    }
+    // The screen locks after 5 minutes idle (Standard) or 2 (Strict); the
+    // shell restarts swayidle when the level changes
+    const QByteArray idle = QByteArrayLiteral("# Written by Ferrix's security service: the screen locks after 5 minutes\n"
+                                              "# idle at the Standard level, 2 at Strict (Control Panel > Security Center).\n"
+                                              "# \"loginctl lock-session\" (Super+L, the shell's Lock button) locks it at once;\n"
+                                              "# ferrix-shell --repaint makes Wayfire show the lock screen straight away.\n"
+                                              "timeout ") + (strict ? "120" : "300")
+                            + " 'swaylock -f && ferrix-shell --repaint'\n"
+                              "before-sleep 'swaylock -f && ferrix-shell --repaint'\n"
+                              "lock 'swaylock -f && ferrix-shell --repaint'\n";
+    QFile oldIdle(kIdle);
+    if (!oldIdle.open(QIODevice::ReadOnly) || oldIdle.readAll() != idle) {
+        oldIdle.close();
+        QSaveFile f(kIdle);
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write(idle);
+            f.commit();
+            QFile::setPermissions(kIdle, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
+        }
+    }
+    // Names looked up encrypted: when the network allows (Standard), or always (Strict)
+    const QByteArray conf = QByteArrayLiteral("# Written by Ferrix's security service (Security Center's level)\n[Resolve]\nDNSOverTLS=")
+                            + (strict ? "yes" : "opportunistic") + "\n";
+    QFile old(kResolved);
+    const QByteArray before = old.open(QIODevice::ReadOnly) ? old.readAll() : QByteArray();
+    if (before != conf) {
+        QDir().mkpath(QFileInfo(kResolved).path());
+        QSaveFile f(kResolved);
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write(conf);
+            if (f.commit()) QProcess::startDetached(QStringLiteral("systemctl"), {QStringLiteral("try-reload-or-restart"), QStringLiteral("systemd-resolved.service")});
+        }
+    }
+}
+
+void Service::applyBlocklists()
+{
+    for (const BlocklistInfo &l : kLists) {
+        const QString id = QString::fromLatin1(l.id);
+        const QString dir = kBlocklists + u'/' + id;
+        const QString file = kRules + QStringLiteral("/000-ferrix-list-") + id + QStringLiteral(".json");
+        const bool installed = !QDir(dir).entryList(QDir::Files).isEmpty();
+        if (!installed) { QFile::remove(file); continue; }
+        const QJsonObject op{{"type", "lists"}, {"operand", "lists.domains"}, {"sensitive", false}, {"data", dir}, {"list", QJsonValue::Null}};
+        const QString stamp = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+        const QJsonObject rule{{"created", stamp}, {"updated", stamp}, {"name", QStringLiteral("000-ferrix-list-") + id},
+                               {"description", QStringLiteral("Ferrix blocklist: %1").arg(QString::fromLatin1(l.name))},
+                               {"enabled", m_blocklists.value(id).toBool()}, {"precedence", true}, {"nolog", false},
+                               {"action", "reject"}, {"duration", "always"}, {"operator", op}};
+        writeRuleFile(file, QJsonDocument(rule));
+    }
+}
+
+// ---- Accepting connections ---------------------------------------------
+
+namespace {
+struct Socket { QString proto; quint16 port; uint uid; quint64 inode; };
+
+QList<Socket> listening()
+{
+    QList<Socket> out;
+    quint16 ephemeral = 32768;
+    {
+        QFile f(QStringLiteral("/proc/sys/net/ipv4/ip_local_port_range"));
+        if (f.open(QIODevice::ReadOnly)) ephemeral = quint16(QString::fromLatin1(f.readAll()).simplified().section(u' ', 0, 0).toUInt());
+    }
+    for (const char *name : {"tcp", "tcp6", "udp", "udp6"}) {
+        QFile f(QStringLiteral("/proc/net/") + QString::fromLatin1(name));
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const bool tcp = name[0] == 't';
+        f.readLine();
+        while (!f.atEnd()) {
+            const QList<QByteArray> w = f.readLine().simplified().split(' ');
+            if (w.size() < 10) continue;
+            const QByteArray state = w[3];
+            if (tcp ? state != "0A" : state != "07") continue;   // listening; UDP: bound, not connected
+            const QByteArray local = w[1].split(':').value(0), rem = w[2];
+            const quint16 port = quint16(w[1].split(':').value(1).toUInt(nullptr, 16));
+            // Loopback-only listeners can't be reached from outside
+            if (local == "0100007F" || local == "00000000000000000000000001000000") continue;
+            if (local.size() == 8 && local.endsWith("7F")) continue;   // 127.x.x.x
+            if (!tcp && (!rem.startsWith("00000000") || port >= ephemeral || port == 0)) continue;
+            const uint uid = w[7].toUInt();
+            if (uid < 1000 || uid >= 60000) continue;   // the system's own services stay closed
+            out.append({QString::fromLatin1(tcp ? "tcp" : "udp"), port, uid, w[9].toULongLong()});
+        }
+    }
+    return out;
+}
+
+uint pidOfSocket(quint64 inode, uint uid)
+{
+    const QByteArray want = "socket:[" + QByteArray::number(inode) + ']';
+    const QDir proc(QStringLiteral("/proc"));
+    for (const QString &pid : proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        bool ok = false;
+        const uint p = pid.toUInt(&ok);
+        if (!ok || QFileInfo(proc.filePath(pid)).ownerId() != uid) continue;
+        const QDir fd(proc.filePath(pid) + QStringLiteral("/fd"));
+        for (const QString &n : fd.entryList(QDir::System | QDir::NoDotAndDotDot))
+            if (QFile::symLinkTarget(fd.filePath(n)).endsWith(QString::fromLatin1(want))) return p;
+    }
+    return 0;
+}
+}   // namespace
+
+QPair<QString, QString> Service::currentNetwork() const
+{
+    QString iface, gw;
+    QFile route(QStringLiteral("/proc/net/route"));
+    if (route.open(QIODevice::ReadOnly)) {
+        route.readLine();
+        while (!route.atEnd()) {
+            const QList<QByteArray> w = route.readLine().simplified().split(' ');
+            if (w.size() > 2 && w[1] == "00000000") {
+                iface = QString::fromLatin1(w[0]);
+                const quint32 g = w[2].toUInt(nullptr, 16);
+                gw = QStringLiteral("%1.%2.%3.%4").arg(g & 0xff).arg((g >> 8) & 0xff).arg((g >> 16) & 0xff).arg((g >> 24) & 0xff);
+                break;
+            }
+        }
+    }
+    if (iface.isEmpty()) return {QStringLiteral("none"), QStringLiteral("no network")};
+    QString mac;
+    QFile arp(QStringLiteral("/proc/net/arp"));
+    if (arp.open(QIODevice::ReadOnly)) {
+        arp.readLine();
+        while (!arp.atEnd()) {
+            const QList<QByteArray> w = arp.readLine().simplified().split(' ');
+            if (w.size() > 3 && QString::fromLatin1(w[0]) == gw) { mac = QString::fromLatin1(w[3]); break; }
+        }
+    }
+    const QString id = iface + u'/' + (mac.isEmpty() ? gw : mac);
+    // Wi-Fi networks by name (iwd), wired ones as "this wired network"
+    QString name;
+    if (QFileInfo::exists(QStringLiteral("/sys/class/net/%1/wireless").arg(iface))) {
+        QProcess p;
+        p.start(QStringLiteral("busctl"), {QStringLiteral("--json=short"), QStringLiteral("call"), QStringLiteral("net.connman.iwd"), QStringLiteral("/"),
+                                           QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("GetManagedObjects")});
+        if (p.waitForFinished(2000)) {
+            const QJsonObject objects = QJsonDocument::fromJson(p.readAllStandardOutput()).object().value(QLatin1String("data")).toArray().first().toObject();
+            for (const QJsonValue &obj : objects) {
+                const QJsonObject net = obj.toObject().value(QLatin1String("net.connman.iwd.Network")).toObject();
+                if (net.value(QLatin1String("Connected")).toObject().value(QLatin1String("data")).toBool())
+                    name = net.value(QLatin1String("Name")).toObject().value(QLatin1String("data")).toString();
+            }
+        }
+        if (name.isEmpty()) name = QStringLiteral("this Wi-Fi network");
+    } else {
+        name = QStringLiteral("this wired network");
+    }
+    return {id, name};
+}
+
+void Service::scanListeners()
+{
+    const QList<Socket> sockets = listening();
+    QSet<QString> present;
+    for (const Socket &s : sockets) {
+        const QString k = s.proto + u'|' + QString::number(s.port);
+        present.insert(k);
+        if (m_listeners.contains(k)) continue;
+        const uint pid = pidOfSocket(s.inode, s.uid);
+        if (!pid) continue;
+        m_listeners.insert(k, Listener{s.proto, s.port, pid, m_ids.identifyPid(pid)});
+    }
+    for (auto it = m_listeners.begin(); it != m_listeners.end();) it = present.contains(it.key()) ? std::next(it) : m_listeners.erase(it);
+
+    const auto net = currentNetwork();
+    QList<quint16> tcp, udp;
+    for (const Listener &l : std::as_const(m_listeners)) {
+        if (m_remote.ownsListener(l.proto, l.port, l.who.uid)) continue;   // remote desktop's door: its own rules below
+        QJsonObject decision;
+        for (const QJsonValue &v : std::as_const(m_incoming)) {
+            const QJsonObject d = v.toObject();
+            if (d.value(QLatin1String("key")).toString() == l.who.key && uint(d.value(QLatin1String("uid")).toInteger()) == l.who.uid
+                && d.value(QLatin1String("proto")).toString() == l.proto && d.value(QLatin1String("port")).toInt() == l.port)
+                decision = d;
+        }
+        if (decision.isEmpty()) {
+            const QString asked = l.who.key + u'|' + l.proto + QString::number(l.port) + u'|' + QString::number(l.pid);
+            if (m_askedListeners.contains(asked) || !l.who.valid()) continue;
+            m_askedListeners.insert(asked);
+            Question q;
+            q.kind = QStringLiteral("in");
+            q.who = l.who;
+            q.proto = l.proto;
+            q.port = l.port;
+            q.json = QJsonObject{{"uid", qint64(l.who.uid)}, {"kind", "in"}, {"app", appJson(l.who)}, {"port", l.port}, {"proto", l.proto},
+                                 {"network", QJsonObject{{"id", net.first}, {"name", net.second}}}};
+            openQuestion(q, nullptr);
+            continue;
+        }
+        if (decision.value(QLatin1String("verdict")).toString() != QLatin1String("allow")) continue;
+        const QJsonArray nets = decision.value(QLatin1String("networks")).toArray();
+        if (!nets.contains(QStringLiteral("*")) && !nets.contains(net.first)) continue;
+        (l.proto == QLatin1String("tcp") ? tcp : udp).append(l.port);
+    }
+    for (quint16 port : m_remote.ports(net.first)) if (!tcp.contains(port)) tcp.append(port);
+    std::sort(tcp.begin(), tcp.end());
+    std::sort(udp.begin(), udp.end());
+    if (tcp != m_openTcp || udp != m_openUdp) {
+        m_openTcp = tcp;
+        m_openUdp = udp;
+        netfilter::setOpenPorts(tcp, udp);
+    }
+}
+
+// ---- The engine's reports ------------------------------------------------
+
+void Service::events(std::vector<snitch::Event> evs)
+{
+    QMetaObject::invokeMethod(this, [this, evs = std::move(evs)] {
+        for (const snitch::Event &e : evs) {
+            if (QHostAddress(e.c.dstIp).isLoopback()) continue;
+            const Identity who = m_ids.identify(e.c.pid, e.c.uid, e.c.path, e.c.env);
+            const QString action = e.action == QLatin1String("allow") ? QStringLiteral("allow") : QStringLiteral("deny");
+            m_traffic.seen(who, toTraffic(e.c), action, whyOf(e.rule, action), e.nano / 1000000000);
+        }
+    }, Qt::QueuedConnection);
+}
+
+void Service::engineSeen(const QString &version)
+{
+    QMetaObject::invokeMethod(this, [this, version] {
+        if (!version.isEmpty()) m_engineVersion = version;
+        m_engineSeen = now();
+    }, Qt::QueuedConnection);
+}
+
+// ---- D-Bus: what the desktop reads and changes ---------------------------
+
+QString Service::Status()
+{
+    QJsonArray lists;
+    for (const BlocklistInfo &l : kLists) {
+        const QString id = QString::fromLatin1(l.id);
+        lists.append(QJsonObject{{"id", id}, {"on", m_blocklists.value(id).toBool()}});
+    }
+    int asking = 0;
+    const uint caller = callerUid();
+    for (const Question &q : std::as_const(m_questions)) if (caller == 0 || q.who.uid == caller) ++asking;
+    const auto net = currentNetwork();
+    return compact(QJsonObject{
+        {"level", m_level}, {"offline", m_offline},
+        {"quiet", QJsonObject{{"on", quietOn()}, {"until", m_quietUntil < 0 ? qint64(0) : m_quietUntil}, {"forever", m_quietUntil < 0}}},
+        {"engine", QJsonObject{{"connected", now() - m_engineSeen < 10}, {"version", m_engineVersion}}},
+        {"blockedIn", m_blockedIn}, {"blocklists", lists}, {"asking", asking}, {"later", m_later.size()},
+        {"network", net.second}, {"firewall", m_firewallOn}, {"remote", m_remote.status(net.first, net.second)},
+        {"usb", QDBusConnection::systemBus().interface()->isServiceRegistered(QStringLiteral("org.usbguard1")).value()}});
+}
+
+void Service::SetLevel(const QString &level)
+{
+    if (level != QLatin1String("standard") && level != QLatin1String("strict")) {
+        sendErrorReply(QDBusError::InvalidArgs, QStringLiteral("The level is standard or strict."));
+        return;
+    }
+    authorize(QStringLiteral("org.ferrix.security.level"), [this, level] {
+        if (level == m_level) return;
+        m_level = level;
+        applyLevel();
+        // Strict keeps remote access off: whatever is on goes off now
+        if (level == QLatin1String("strict")) {
+            m_remote.allOff(QStringLiteral("by choosing Strict"));
+            // and nobody logs in by itself (Control Panel › Users)
+            QProcess::execute(QStringLiteral("/usr/libexec/ferrix/ferrix-users-helper"), {QStringLiteral("autologin-clear")});
+        }
+        saveState();
+        log(QStringLiteral("level"), level == QLatin1String("strict") ? QStringLiteral("Security level set to Strict") : QStringLiteral("Security level set to Standard"));
+        emit Changed();
+    }, true);
+}
+
+void Service::SetOffline(bool on)
+{
+    authorize(QStringLiteral("org.ferrix.security.offline"), [this, on] {
+        if (!netfilter::setOffline(on)) return;
+        m_offline = on;
+        saveState();
+        log(QStringLiteral("offline"), on ? QStringLiteral("All network blocked") : QStringLiteral("Network on again"));
+        emit Changed();
+    });
+}
+
+void Service::SetQuiet(uint minutes)
+{
+    authorize(QStringLiteral("org.ferrix.security.answer"), [this, minutes] {
+        m_quietUntil = minutes == 0 ? 0 : minutes == UINT_MAX ? -1 : now() + qint64(minutes) * 60;
+        saveState();
+        log(QStringLiteral("quiet"), minutes ? QStringLiteral("Quiet mode on") : QStringLiteral("Quiet mode off"));
+        emit Changed();
+    });
+}
+
+QString Service::Monitor(const QString &range)
+{
+    const uint caller = callerUid();
+    QSet<QString> waiting;
+    for (const LaterItem &l : std::as_const(m_later)) if (caller == 0 || l.who.uid == caller) waiting.insert(l.who.key);
+    QJsonObject v = m_traffic.view(range.isEmpty() ? QStringLiteral("now") : range, caller, waiting);
+    v.insert(QStringLiteral("quiet"), QJsonObject{{"on", quietOn()}, {"until", m_quietUntil < 0 ? qint64(0) : m_quietUntil}});
+    return compact(v);
+}
+
+QString Service::Later()
+{
+    const uint caller = callerUid();
+    QJsonArray out;
+    for (const LaterItem &l : std::as_const(m_later)) {
+        if (caller != 0 && l.who.uid != caller) continue;
+        out.append(QJsonObject{{"id", l.id}, {"key", l.who.key}, {"name", l.who.name}, {"icon", l.who.icon}, {"host", l.c.host}, {"ip", l.c.dstIp},
+                               {"port", l.c.dstPort}, {"proto", l.c.proto}, {"tries", l.tries}, {"first", l.first}, {"note", l.note}});
+    }
+    return compact(out);
+}
+
+void Service::DecideLater(const QString &id, const QString &verdict)
+{
+    const uint caller = callerUid();
+    authorize(QStringLiteral("org.ferrix.security.answer"), [this, id, verdict, caller] {
+        for (int i = 0; i < m_later.size(); ++i) {
+            const LaterItem l = m_later.at(i);
+            if (l.id != id || (caller != 0 && l.who.uid != caller)) continue;
+            const QString v = verdict == QLatin1String("allow") ? QStringLiteral("allow") : QStringLiteral("deny");
+            decide(l.who, l.c, v, QStringLiteral("site"), QStringLiteral("always"));
+            m_later.removeAt(i);
+            log(QStringLiteral("asked"), QStringLiteral("%1, to %2: you %3 it").arg(l.who.name, l.c.host.isEmpty() ? l.c.dstIp : l.c.host,
+                                                                                   v == QLatin1String("allow") ? QStringLiteral("allowed") : QStringLiteral("blocked")));
+            emit Changed();
+            return;
+        }
+    });
+}
+
+QString Service::Apps()
+{
+    const uint caller = callerUid();
+    QMap<QString, QJsonObject> apps;   // key → app
+    for (const QJsonObject &r : ferrixRules()) {
+        const QJsonObject m = r.value(QLatin1String("meta")).toObject();
+        const uint uid = uint(m.value(QLatin1String("uid")).toInteger());
+        if (caller != 0 && uid != caller) continue;
+        if (m.value(QLatin1String("pid")).toInteger() > 0) continue;   // until-it-quits answers aren't settings
+        const QString key = m.value(QLatin1String("key")).toString();
+        QJsonObject a = apps.value(key);
+        if (a.isEmpty())
+            a = QJsonObject{{"key", key}, {"name", m.value(QLatin1String("name"))}, {"icon", m.value(QLatin1String("icon"))}, {"kind", m.value(QLatin1String("kind"))},
+                            {"why", m.value(QLatin1String("why"))}, {"since", m.value(QLatin1String("since"))}, {"answer", ""}, {"sites", QJsonArray{}}};
+        if (m.value(QLatin1String("changed")).toBool()) a.insert(QStringLiteral("changed"), true);
+        const QString verdict = m.value(QLatin1String("verdict")).toString();
+        if (m.value(QLatin1String("scope")).toString() == QLatin1String("any")) {
+            a.insert(QStringLiteral("answer"), verdict);
+            if (m.value(QLatin1String("why")).toString() == QLatin1String("you")) a.insert(QStringLiteral("why"), QStringLiteral("you"));
+        } else {
+            QJsonArray sites = a.value(QLatin1String("sites")).toArray();
+            sites.append(QJsonObject{{"host", m.value(QLatin1String("host"))}, {"answer", verdict}});
+            a.insert(QStringLiteral("sites"), sites);
+            a.insert(QStringLiteral("why"), QStringLiteral("you"));
+        }
+        a.insert(QStringLiteral("since"), qMax(a.value(QLatin1String("since")).toInteger(), m.value(QLatin1String("since")).toInteger()));
+        apps.insert(key, a);
+    }
+    for (const QJsonValue &v : std::as_const(m_incoming)) {
+        const QJsonObject d = v.toObject();
+        if (caller != 0 && uint(d.value(QLatin1String("uid")).toInteger()) != caller) continue;
+        const QString key = d.value(QLatin1String("key")).toString();
+        QJsonObject a = apps.value(key);
+        if (a.isEmpty()) a = QJsonObject{{"key", key}, {"name", d.value(QLatin1String("name"))}, {"answer", ""}, {"sites", QJsonArray{}}, {"why", "you"}};
+        QJsonArray accepts = a.value(QLatin1String("accepts")).toArray();
+        accepts.append(QJsonObject{{"proto", d.value(QLatin1String("proto"))}, {"port", d.value(QLatin1String("port"))}, {"answer", d.value(QLatin1String("verdict"))},
+                                   {"networks", d.value(QLatin1String("networkNames"))}, {"anywhere", d.value(QLatin1String("networks")).toArray().contains(QStringLiteral("*"))}});
+        a.insert(QStringLiteral("accepts"), accepts);
+        apps.insert(key, a);
+    }
+    QJsonArray out;
+    for (const QJsonObject &a : std::as_const(apps)) {
+        QJsonObject x = a;
+        if (x.value(QLatin1String("answer")).toString().isEmpty()) {
+            // Only some sites: "allow" if none is blocked
+            bool anyDeny = false;
+            for (const QJsonValue &s : x.value(QLatin1String("sites")).toArray()) anyDeny |= s.toObject().value(QLatin1String("answer")).toString() == QLatin1String("deny");
+            x.insert(QStringLiteral("answer"), x.value(QLatin1String("sites")).toArray().isEmpty() ? QStringLiteral("ask") : anyDeny ? QStringLiteral("some") : QStringLiteral("sites"));
+        }
+        out.append(x);
+    }
+    return compact(out);
+}
+
+void Service::SetAppRule(const QString &key, const QString &verdict)
+{
+    const uint caller = callerUid();
+    authorize(QStringLiteral("org.ferrix.security.answer"), [this, key, verdict, caller] {
+        QJsonObject meta;
+        for (const QJsonObject &r : ferrixRules()) {
+            const QJsonObject m = r.value(QLatin1String("meta")).toObject();
+            if (m.value(QLatin1String("key")).toString() != key) continue;
+            if (caller != 0 && uint(m.value(QLatin1String("uid")).toInteger()) != caller) continue;
+            if (meta.isEmpty()) meta = m;
+            QFile::remove(r.value(QLatin1String("file")).toString());
+        }
+        if (meta.isEmpty()) return;
+        if (verdict == QLatin1String("allow") || verdict == QLatin1String("deny")) {
+            Identity who;
+            who.key = key;
+            who.uid = uint(meta.value(QLatin1String("uid")).toInteger());
+            who.name = meta.value(QLatin1String("name")).toString();
+            who.icon = meta.value(QLatin1String("icon")).toString();
+            who.kind = meta.value(QLatin1String("kind")).toString();
+            who.exe = meta.value(QLatin1String("exe")).toString();
+            who.file = meta.value(QLatin1String("appimage")).toString();
+            if (who.file.isEmpty()) who.file = meta.value(QLatin1String("file")).toString();
+            who.builtin = meta.value(QLatin1String("why")).toString() == QLatin1String("builtin");
+            decide(who, snitch::Connection(), verdict, QStringLiteral("any"), QStringLiteral("always"));
+        }
+        log(QStringLiteral("rule"), QStringLiteral("%1: %2").arg(meta.value(QLatin1String("name")).toString(),
+            verdict == QLatin1String("allow") ? QStringLiteral("may go online") : verdict == QLatin1String("deny") ? QStringLiteral("stays offline") : QStringLiteral("asks again")));
+        emit Changed();
+    });
+}
+
+void Service::SetSiteRule(const QString &key, const QString &host, const QString &verdict)
+{
+    const uint caller = callerUid();
+    if (host.isEmpty()) { sendErrorReply(QDBusError::InvalidArgs, QStringLiteral("Which site?")); return; }
+    authorize(QStringLiteral("org.ferrix.security.answer"), [this, key, host, verdict, caller] {
+        if (key == QLatin1String("*")) {
+            // Every app: a block that comes before any app's own answer
+            const QString file = kRules + QStringLiteral("/050-ferrix-all-") + shortHash(host) + QStringLiteral(".json");
+            if (verdict != QLatin1String("deny")) {
+                QFile::remove(file);
+            } else {
+                const QJsonObject meta{{"ferrix", 1}, {"key", "*"}, {"uid", qint64(caller)}, {"name", "Every app"}, {"scope", "site"}, {"host", host},
+                                       {"verdict", "deny"}, {"why", "you"}, {"since", now()}};
+                // A site known only by its address is matched by address (names only match named connections)
+                const bool address = !QHostAddress(host).isNull();
+                writeRule(QStringLiteral("050-ferrix-all-") + shortHash(host), QStringLiteral("deny"), true,
+                          {simple(address ? QStringLiteral("dest.ip") : QStringLiteral("dest.host"), address ? QHostAddress(host).toString() : host)}, meta);
+            }
+            log(QStringLiteral("rule"), QStringLiteral("%1: %2 for every app").arg(host, verdict == QLatin1String("deny") ? QStringLiteral("blocked") : QStringLiteral("unblocked")));
+            emit Changed();
+            return;
+        }
+        QJsonObject meta;
+        for (const QJsonObject &r : ferrixRules()) {
+            const QJsonObject m = r.value(QLatin1String("meta")).toObject();
+            if (m.value(QLatin1String("key")).toString() == key && (caller == 0 || uint(m.value(QLatin1String("uid")).toInteger()) == caller)) { meta = m; break; }
+        }
+        if (meta.isEmpty()) return;
+        Identity who;
+        who.key = key;
+        who.uid = uint(meta.value(QLatin1String("uid")).toInteger());
+        who.name = meta.value(QLatin1String("name")).toString();
+        who.icon = meta.value(QLatin1String("icon")).toString();
+        who.kind = meta.value(QLatin1String("kind")).toString();
+        who.exe = meta.value(QLatin1String("exe")).toString();
+        who.file = meta.value(QLatin1String("appimage")).toString();
+        if (who.file.isEmpty()) who.file = meta.value(QLatin1String("file")).toString();
+        who.builtin = meta.value(QLatin1String("why")).toString() == QLatin1String("builtin");
+        snitch::Connection c;
+        if (QHostAddress(host).isNull()) c.host = host;
+        else c.dstIp = QHostAddress(host).toString();
+        decide(who, c, verdict == QLatin1String("allow") ? QStringLiteral("allow") : QStringLiteral("deny"), QStringLiteral("site"), QStringLiteral("always"));
+        log(QStringLiteral("rule"), QStringLiteral("%1, to %2: %3").arg(who.name, host, verdict == QLatin1String("allow") ? QStringLiteral("allowed") : QStringLiteral("blocked")));
+        emit Changed();
+    });
+}
+
+QString Service::Blocklists()
+{
+    QJsonArray out;
+    for (const BlocklistInfo &l : kLists) {
+        const QString id = QString::fromLatin1(l.id);
+        const QDir dir(kBlocklists + u'/' + id);
+        qint64 sites = 0;
+        for (const QString &f : dir.entryList(QDir::Files)) {
+            QFile file(dir.filePath(f));
+            if (!file.open(QIODevice::ReadOnly)) continue;
+            while (!file.atEnd()) {
+                const QByteArray line = file.readLine().trimmed();
+                if (!line.isEmpty() && !line.startsWith('#')) ++sites;
+            }
+        }
+        out.append(QJsonObject{{"id", id}, {"name", QString::fromLatin1(l.name)}, {"on", m_blocklists.value(id).toBool()},
+                               {"sites", sites}, {"installed", sites > 0}});
+    }
+    return compact(out);
+}
+
+void Service::SetBlocklist(const QString &id, bool on)
+{
+    // Turning protection on is anyone's call; turning it off is the administrator's
+    authorize(on ? QStringLiteral("org.ferrix.security.answer") : QStringLiteral("org.ferrix.security.level"), [this, id, on] {
+        m_blocklists.insert(id, on);
+        applyBlocklists();
+        saveState();
+        log(QStringLiteral("rule"), QStringLiteral("Blocklist “%1” turned %2").arg(id, on ? QStringLiteral("on") : QStringLiteral("off")));
+        emit Changed();
+    }, !on);
+}
+
+QString Service::Activity()
+{
+    const uint caller = callerUid();
+    QJsonArray out;
+    for (const QJsonValue &v : std::as_const(m_activity)) {
+        const QJsonObject e = v.toObject();
+        const qint64 uid = e.value(QLatin1String("uid")).toInteger(-1);
+        if (caller == 0 || uid < 0 || uint(uid) == caller) out.append(e);
+    }
+    return compact(out);
+}
+
+void Service::ClearHistory()
+{
+    const uint caller = callerUid();
+    authorize(QStringLiteral("org.ferrix.security.answer"), [this, caller] {
+        m_traffic.clear(caller);
+        emit Changed();
+    });
+}
+
+// ---- USB control's news --------------------------------------------------
+
+namespace {
+QString deviceName(const QString &rule, const QMap<QString, QString> &attributes)
+{
+    QString name = attributes.value(QStringLiteral("name"));
+    if (name.isEmpty()) {
+        const int at = rule.indexOf(QLatin1String("name \""));
+        if (at >= 0) name = rule.mid(at + 6).section(u'"', 0, 0);
+    }
+    return name.isEmpty() ? QStringLiteral("A USB device") : name;
+}
+}   // namespace
+
+void Service::usbPresence(uint, uint event, uint target, const QString &rule, const QMap<QString, QString> &attributes)
+{
+    if (event != 1) return;   // plugged in
+    if (target == 0) log(QStringLiteral("allowed"), QStringLiteral("%1, a device you allowed before").arg(deviceName(rule, attributes)));
+    else log(QStringLiteral("blocked"), QStringLiteral("%1, plugged in: blocked until someone allows it").arg(deviceName(rule, attributes)));
+}
+
+void Service::usbPolicy(uint, uint oldTarget, uint newTarget, const QString &rule, uint, const QMap<QString, QString> &attributes)
+{
+    if (oldTarget == newTarget) return;
+    log(newTarget == 0 ? QStringLiteral("allowed") : QStringLiteral("blocked"),
+        QStringLiteral("%1: %2").arg(deviceName(rule, attributes), newTarget == 0 ? QStringLiteral("allowed") : QStringLiteral("blocked")));
+}
+
+// ---- Bits ----------------------------------------------------------------
+
+// ---- Remote access ----------------------------------------------------------
+
+QString Service::Remote()
+{
+    const auto net = currentNetwork();
+    return compact(m_remote.status(net.first, net.second));
+}
+
+void Service::SetRemoteLogin(bool on, const QString &choices)
+{
+    if (on && m_level == QLatin1String("strict")) {
+        sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Strict keeps remote access off. Choose Standard in Security Center first."));
+        return;
+    }
+    const uint uid = callerUid();
+    const QJsonObject c = QJsonDocument::fromJson(choices.toUtf8()).object();
+    // Turning on needs the administrator; turning off, anyone at the computer
+    authorizeWhy(on ? QStringLiteral("org.ferrix.security.remote") : QStringLiteral("org.ferrix.security.remote-off"), [this, on, c, uid] {
+        const auto net = currentNetwork();
+        return m_remote.setLogin(on, c, uid, net.first, net.second, m_level == QLatin1String("strict"));
+    }, true);
+}
+
+void Service::SetRemoteDesktop(bool on, const QString &choices)
+{
+    if (on && m_level == QLatin1String("strict")) {
+        sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Strict keeps remote access off. Choose Standard in Security Center first."));
+        return;
+    }
+    const uint uid = callerUid();
+    const QJsonObject c = QJsonDocument::fromJson(choices.toUtf8()).object();
+    authorizeWhy(on ? QStringLiteral("org.ferrix.security.remote") : QStringLiteral("org.ferrix.security.remote-off"), [this, on, c, uid] {
+        const auto net = currentNetwork();
+        return m_remote.setDesktop(on, c, uid, net.first, net.second, m_level == QLatin1String("strict"));
+    }, true);
+}
+
+QString Service::Network()
+{
+    const auto net = currentNetwork();
+    return compact(QJsonObject{{"id", net.first}, {"name", net.second}, {"trusted", m_remote.trusted(net.first)}});
+}
+
+void Service::SetTrusted(bool on)
+{
+    authorize(on ? QStringLiteral("org.ferrix.security.remote") : QStringLiteral("org.ferrix.security.remote-off"), [this, on] {
+        const auto net = currentNetwork();
+        m_remote.setTrusted(net.first, net.second, on);
+    }, true);
+}
+
+void Service::KeepRemoteOn(const QString &which)
+{
+    authorize(QStringLiteral("org.ferrix.security.remote"), [this, which] { m_remote.keepOn(which); }, true);
+}
+
+void Service::DisconnectRemote(const QString &session)
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.remote-off"), [this, session] {
+        return m_remote.disconnect(session) ? QString() : QStringLiteral("That isn't a remote login.");
+    }, true);
+}
+
+uint Service::callerUid() const
+{
+    if (!calledFromDBus()) return 0;
+    return connection().interface()->serviceUid(message().service()).value();
+}
+
+// Ask polkit whether the caller may do this, then do it and reply. The reply
+// waits (for the administrator's password, when the action needs one).
+void Service::authorize(const QString &action, const std::function<void()> &then, bool interactive)
+{
+    authorizeWhy(action, [then] { then(); return QString(); }, interactive);
+}
+
+void Service::authorizeWhy(const QString &action, const std::function<QString()> &then, bool interactive)
+{
+    // Root can change all of this anyway (the files are root's)
+    if (!calledFromDBus() || callerUid() == 0) {
+        const QString why = then();
+        if (!why.isEmpty() && calledFromDBus()) sendErrorReply(QDBusError::Failed, why);
+        return;
+    }
+    setDelayedReply(true);
+    const QDBusMessage msg = message();
+    QDBusConnection conn = connection();
+    QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.PolicyKit1"), QStringLiteral("/org/freedesktop/PolicyKit1/Authority"),
+                                                       QStringLiteral("org.freedesktop.PolicyKit1.Authority"), QStringLiteral("CheckAuthorization"));
+    QDBusArgument subject;
+    subject.beginStructure();
+    subject << QStringLiteral("system-bus-name");
+    subject.beginMap(QMetaType::fromType<QString>(), QMetaType::fromType<QDBusVariant>());
+    subject.beginMapEntry();
+    subject << QStringLiteral("name") << QDBusVariant(msg.service());
+    subject.endMapEntry();
+    subject.endMap();
+    subject.endStructure();
+    QDBusArgument details;
+    details.beginMap(QMetaType::fromType<QString>(), QMetaType::fromType<QString>());
+    details.endMap();
+    call << QVariant::fromValue(subject) << action << QVariant::fromValue(details) << uint(interactive ? 1 : 0) << QString();
+    auto *watcher = new QDBusPendingCallWatcher(conn.asyncCall(call, 5 * 60 * 1000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [msg, conn, then](QDBusPendingCallWatcher *w) mutable {
+        w->deleteLater();
+        bool authorized = false;
+        const QDBusMessage reply = w->reply();
+        if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
+            const QDBusArgument arg = reply.arguments().first().value<QDBusArgument>();
+            arg.beginStructure();
+            arg >> authorized;
+            arg.endStructure();
+        }
+        if (!authorized) {
+            conn.send(msg.createErrorReply(QDBusError::AccessDenied, QStringLiteral("Not allowed.")));
+            return;
+        }
+        const QString why = then();
+        conn.send(why.isEmpty() ? msg.createReply() : msg.createErrorReply(QDBusError::Failed, why));
+    });
+}
+
+void Service::log(const QString &kind, const QString &text)
+{
+    m_activity.prepend(QJsonObject{{"time", now()}, {"kind", kind}, {"text", text}});
+    while (m_activity.size() > 200) m_activity.removeLast();
+    writeJson(kState + QStringLiteral("/activity.json"), QJsonDocument(m_activity));
+}
+
+bool Service::quietOn() const
+{
+    return m_quietUntil < 0 || m_quietUntil > now();
+}
+
+void Service::loadState()
+{
+    const QJsonObject s = readJson(kState + QStringLiteral("/state.json"));
+    m_level = s.value(QLatin1String("level")).toString(QStringLiteral("standard"));
+    m_offline = s.value(QLatin1String("offline")).toBool();
+    m_quietUntil = s.value(QLatin1String("quietUntil")).toInteger();
+    m_blocklists = s.value(QLatin1String("blocklists")).toObject(QJsonObject{{"malware", true}, {"trackers", false}});
+    m_incoming = s.value(QLatin1String("incoming")).toArray();
+    m_remote.load(s.value(QLatin1String("remote")).toObject());
+    QFile a(kState + QStringLiteral("/activity.json"));
+    if (a.open(QIODevice::ReadOnly)) m_activity = QJsonDocument::fromJson(a.readAll()).array();
+}
+
+void Service::saveState()
+{
+    writeJson(kState + QStringLiteral("/state.json"),
+              QJsonDocument(QJsonObject{{"level", m_level}, {"offline", m_offline}, {"quietUntil", m_quietUntil},
+                                        {"blocklists", m_blocklists}, {"incoming", m_incoming}, {"remote", m_remote.saved()}}));
+}

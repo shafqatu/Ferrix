@@ -1,0 +1,231 @@
+<!doctype html>
+<!--
+  The content script in an ordinary browser, without Firefox or the bridge:
+  form detection on many layouts (checked automatically on load, results in
+  #results and window.__results), and the panels and filling by hand (click
+  the fields). Serve this folder over http (the content script runs only on
+  http and https pages), e.g.
+      python3 -m http.server -b 127.0.0.1 8765 -d src/passwords-firefox
+  and open http://127.0.0.1:8765/tests/content-test.html
+  ?theme=Glass (or Gel, Unix Classic, Gray Classic, Mono) draws the panels in that theme.
+
+  Stand-ins (test only): browser.runtime answers from canned data, and
+  attachShadow is wrapped so the test can look inside the closed shadow root
+  (a page can't do this in Firefox: content scripts run in their own world).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ferrix Passwords: content script test</title>
+<style>
+  body { margin: 0; padding: 16px 24px 400px; background: #F7F3EE; color: #3B2A1A; font: 14px Georgia, serif; }
+  h2 { font-size: 15px; margin: 18px 0 6px; }
+  form, .box { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; background: #fff; border-radius: 8px; width: 760px; }
+  input { height: 30px; padding: 0 8px; border: 1px solid #D6CFC6; border-radius: 6px; font: 14px Inter, sans-serif; }
+  button { height: 32px; padding: 0 12px; border: none; border-radius: 6px; background: #3B2A1A; color: #fff; }
+  pre { background: #fff; padding: 8px; width: 760px; white-space: pre-wrap; font-size: 12px; }
+  /* A page that tries to hide anything appended to the document */
+  html > div:last-child { display: none !important; opacity: 0 !important; }
+</style>
+<script>
+  "use strict";
+  window.__sent = [];
+  window.__listeners = [];
+  const params = new URLSearchParams(location.search);
+  window.__look = { theme: params.get("theme") || "Frosted", accent: "", uiFont: "", textSize: "Default", reduceMotion: params.has("still") };
+  window.__insecure = params.has("insecure");
+  window.__crossSite = params.get("crossSite");
+  window.__locked = params.has("locked");
+  const day = 86400;
+  window.__logins = [
+    { id: "alex1", username: "alex@example.com", title: "Fieldnote Roastery", site: "fieldnote.example", lastUsed: Math.floor(Date.now() / 1000) - day },
+    { id: "shop2", username: "orders@example.com", title: "Shop account", site: "shop.fieldnote.example", lastUsed: 0 }
+  ];
+  const passwords = { alex1: "kXu4vb-qafpe7-nymcoS", shop2: "shop-Password-9" };
+  function answer(m) {
+    const common = { site: "fieldnote.example", insecure: __insecure, crossSite: __crossSite, look: __look };
+    switch (m.type) {
+      case "logins": return __locked ? { ok: true, locked: true, logins: [], ...common } : { ok: true, logins: __logins, preferred: null, ...common };
+      case "fill": {
+        if ((__insecure || __crossSite) && m.confirmed !== true) return { ok: false, error: "needsConfirm" };
+        const l = __logins.find((x) => x.id === m.login);
+        return l ? { ok: true, username: l.username, password: passwords[l.id] } : { ok: false, error: "notForSite" };
+      }
+      case "picked": {
+        const l = __logins.find((x) => x.id === m.login);
+        return l ? { ok: true, username: l.username } : { ok: false, error: "notForSite" };
+      }
+      case "generate": return { ok: true, password: m.maxLength && m.maxLength < 20 ? "a1B2c3D4e5F6g7H8i9".slice(0, m.maxLength) : "kofmuz-vyqwep-bin2Ta", look: __look };
+      case "unlock": __locked = false; return { ok: true, allowed: true };
+      case "pendingSave": return { ok: true };
+      default: return { ok: true };
+    }
+  }
+  window.browser = {
+    runtime: {
+      sendMessage: async (m) => { __sent.push(JSON.parse(JSON.stringify(m))); await new Promise((r) => setTimeout(r, 20)); return answer(m); },
+      onMessage: { addListener: (f) => __listeners.push(f) }
+    }
+  };
+  const realAttach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function (init) {
+    const root = realAttach.call(this, init);
+    if (init && init.mode === "closed") { window.__panelRoot = root; window.__panelHost = this; }
+    return root;
+  };
+</script>
+<script src="../extension/look.js"></script>
+<script src="../extension/forms.js"></script>
+<script src="../extension/panels.js"></script>
+</head>
+<body>
+<h1 style="font-size:18px">Fieldnote Roastery (test page)</h1>
+
+<h2>A. Sign in</h2>
+<form id="fa" action="/sign-in">
+  <label>Email <input id="a-user" type="email" name="email" autocomplete="username"></label>
+  <label>Password <input id="a-pass" type="password" name="password" autocomplete="current-password"></label>
+  <input id="a-trap" type="password" name="trap" style="display:none">
+  <button>Sign in</button>
+</form>
+
+<h2>B. Make an account (autocomplete=new-password, repeat without)</h2>
+<form id="fb" action="/join">
+  <input id="b-user" type="email" name="email" placeholder="Email">
+  <input id="b-pass" type="password" name="password" autocomplete="new-password" maxlength="64">
+  <input id="b-pass2" type="password" name="confirm">
+  <button>Make account</button>
+</form>
+
+<h2>C. Register (no hints, two password fields)</h2>
+<form id="fc">
+  <input id="c-user" name="login_name">
+  <input id="c-pass" type="password" name="pw1" maxlength="12">
+  <input id="c-pass2" type="password" name="pw2">
+  <button>Register</button>
+</form>
+
+<h2>D. Change password</h2>
+<form id="fd">
+  <input id="d-user" autocomplete="username" value="alex@example.com" readonly>
+  <input id="d-cur" type="password" autocomplete="current-password">
+  <input id="d-new" type="password" autocomplete="new-password">
+  <input id="d-new2" type="password" autocomplete="new-password">
+  <button>Change password</button>
+</form>
+
+<h2>E. Two-step sign in, first step</h2>
+<form id="fe">
+  <label>Email or phone <input id="e-user" type="text" name="identifier"></label>
+  <button>Next</button>
+</form>
+
+<h2>F. A sign-in without a form element</h2>
+<div class="box" id="ff">
+  <div><input id="f-user" placeholder="User name"></div>
+  <div><input id="f-pass" type="password" placeholder="Password"></div>
+  <div><span role="button" id="f-go" style="padding:6px 10px;background:#3B2A1A;color:#fff;border-radius:6px">Log in</span></div>
+</div>
+
+<h2>G. Search and newsletter (nothing to offer)</h2>
+<form role="search" id="fg"><input id="g-search" type="search" name="q"> <input id="g-q" type="text" name="q" placeholder="Search beans"></form>
+<form id="fh"><input id="h-email" type="email" name="newsletter_email" placeholder="Your email"><button>Subscribe</button></form>
+<form id="fi"><input id="i-zip" name="postcode" placeholder="Postcode"><input id="i-city" name="city"></form>
+
+<h2>H. Change password: "old" and "new" by name</h2>
+<form id="fj"><input id="j-old" type="password" name="old_password"><input id="j-new" type="password" name="new_password"><button>Save</button></form>
+
+<h2>I. A sign-in in a web component (open shadow root)</h2>
+<div id="wc"></div>
+
+<h2>J. A form added later</h2>
+<div id="later"></div>
+
+<h2>K. A framework field (value tracked like React's)</h2>
+<form id="fk"><input id="k-user" type="email" autocomplete="username"><input id="k-pass" type="password"><button>Sign in</button></form>
+<p id="k-seen">framework saw: (nothing)</p>
+
+<pre id="results">running…</pre>
+
+<script>
+  "use strict";
+  // A web component with its own sign-in form
+  const wc = document.getElementById("wc").attachShadow({ mode: "open" });
+  wc.innerHTML = '<form><input id="w-user" type="email" autocomplete="username"><input id="w-pass" type="password"><button>Sign in</button></form>';
+  // A sign-in form that appears later, as single-page apps do
+  setTimeout(() => {
+    document.getElementById("later").innerHTML =
+      '<form class="box" id="fl"><input id="l-user" type="email" name="email"><input id="l-pass" type="password" name="password"><button>Log in</button></form>';
+  }, 300);
+  // React keeps the last value it saw and fires onChange only when the node's value differs on "input".
+  (() => {
+    for (const id of ["k-user", "k-pass"]) {
+      const el = document.getElementById(id);
+      const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      let tracked = "";
+      Object.defineProperty(el, "value", { configurable: true, get() { return proto.get.call(this); }, set(v) { tracked = String(v); proto.set.call(this, v); } });
+      el.addEventListener("input", () => {
+        const now = proto.get.call(el);
+        if (now !== tracked) { tracked = now; document.getElementById("k-seen").textContent = "framework saw: " + id + " = " + (id === "k-pass" ? "•".repeat(now.length) : now); el.dataset.seen = now; }
+      });
+    }
+  })();
+</script>
+<script src="../extension/content.js"></script>
+<script>
+  "use strict";
+  // ---- form detection, checked on load ----
+  setTimeout(() => {
+    const $ = (id) => document.getElementById(id) || wc.getElementById(id);
+    const ids = (list) => (list || []).map((e) => e && e.id);
+    const cases = [
+      ["a-user", { kind: "login", username: "a-user", current: "a-pass", fresh: [] }],
+      ["a-pass", { kind: "login", username: "a-user", current: "a-pass", fresh: [] }],
+      ["a-trap", null],
+      ["b-pass", { kind: "signup", username: "b-user", current: null, fresh: ["b-pass", "b-pass2"] }],
+      ["b-pass2", { kind: "signup", username: "b-user", current: null, fresh: ["b-pass", "b-pass2"] }],
+      ["c-pass", { kind: "signup", username: "c-user", current: null, fresh: ["c-pass", "c-pass2"] }],
+      ["d-cur", { kind: "change", current: "d-cur", fresh: ["d-new", "d-new2"] }],
+      ["d-new", { kind: "change", current: "d-cur", fresh: ["d-new", "d-new2"] }],
+      ["e-user", { kind: "username", username: "e-user", current: null, fresh: [] }],
+      ["f-user", { kind: "login", username: "f-user", current: "f-pass", fresh: [] }],
+      ["f-pass", { kind: "login", username: "f-user", current: "f-pass", fresh: [] }],
+      ["g-search", null],
+      ["g-q", null],
+      ["h-email", null],
+      ["i-zip", null],
+      ["j-new", { kind: "change", current: "j-old", fresh: ["j-new"] }],
+      ["w-pass", { kind: "login", username: "w-user", current: "w-pass", fresh: [] }],
+      ["l-pass", { kind: "login", username: "l-user", current: "l-pass", fresh: [] }],
+      ["k-pass", { kind: "login", username: "k-user", current: "k-pass", fresh: [] }]
+    ];
+    const out = [];
+    let failed = 0;
+    for (const [id, want] of cases) {
+      const a = FerrixForms.analyze($(id));
+      const got = a && { kind: a.kind, username: a.username && a.username.id, current: a.current && a.current.id, fresh: ids(a.fresh) };
+      let ok;
+      if (want === null) ok = got === null;
+      else ok = !!got && Object.keys(want).every((k) => JSON.stringify(got[k] ?? null) === JSON.stringify(want[k]));
+      if (!ok) failed++;
+      out.push((ok ? "ok   " : "FAIL ") + id + "  " + JSON.stringify(got));
+    }
+    // Look tokens for every theme, and odd values cleaned
+    for (const theme of FerrixLook.themes) {
+      const tk = FerrixLook.tokens({ theme, accent: "#FF00AA" });
+      const missing = ["font", "text", "muted", "accent", "popBg", "popBorder", "popShadow", "sBg", "pBg", "selBg", "selText", "line", "codeBg"]
+        .filter((k) => typeof tk[k] !== "string" || !tk[k]);
+      const ok = missing.length === 0 && (theme === "Frosted" ? tk.accent === "#FF00AA" : tk.accent !== "#FF00AA");
+      if (!ok) failed++;
+      out.push((ok ? "ok   " : "FAIL ") + "look " + theme + (missing.length ? " missing " + missing : ""));
+    }
+    const odd = FerrixLook.clean({ theme: "constructor", accent: "red;x", uiFont: "x'; background:url(y)", textSize: "__proto__", reduceMotion: "yes" });
+    const oddOk = odd.theme === "Frosted" && odd.accent === "" && odd.uiFont === "" && odd.textSize === "Default" && odd.reduceMotion === false;
+    if (!oddOk) failed++;
+    out.push((oddOk ? "ok   " : "FAIL ") + "odd look values fall back " + JSON.stringify(odd));
+    window.__results = { failed, total: cases.length + FerrixLook.themes.length + 1, lines: out };
+    document.getElementById("results").textContent = `${failed} failed of ${window.__results.total}\n` + out.join("\n");
+  }, 600);
+</script>
+</body>
+</html>

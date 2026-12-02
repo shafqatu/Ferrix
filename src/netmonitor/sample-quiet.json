@@ -1,0 +1,300 @@
+{
+ "about": "Made-up data for Network Monitor (FERRIX_NETMON_SAMPLE=sample.json): the design's board, in Quiet mode until 16:00, at 15:12 on a Tuesday. Big public services use their real names; everything else is example.org-style on documentation addresses. \"countries\" places every address, so pictures match the board without the country lists. Times move to today when the file is read.",
+ "monitor": {
+  "time": 1796137920,
+  "quiet": {
+   "on": true,
+   "until": 1796140800
+  },
+  "totals": {
+   "down": 2432000,
+   "up": 96000,
+   "bytes": 1500000000,
+   "sites": 23,
+   "blocked": 5
+  },
+  "apps": [
+   {
+    "key": "app:firefox-esr",
+    "name": "Firefox",
+    "icon": "firefox-esr",
+    "kind": "app",
+    "down": 2100000,
+    "up": 64000,
+    "bytes": 1200000000,
+    "state": "active",
+    "tries": 0,
+    "sites": [
+     {
+      "host": "www.wikipedia.org",
+      "ip": "185.15.59.224",
+      "port": 443,
+      "proto": "tcp",
+      "bytes": 18000000,
+      "count": 46,
+      "last": 1796137860,
+      "action": "allow",
+      "why": "builtin"
+     },
+     {
+      "host": "fonts.gstatic.com",
+      "ip": "142.250.180.3",
+      "port": 443,
+      "proto": "tcp",
+      "bytes": 2100000,
+      "count": 12,
+      "last": 1796137800,
+      "action": "allow",
+      "why": "builtin"
+     },
+     {
+      "host": "firefox.settings.services.mozilla.com",
+      "ip": "34.149.100.209",
+      "port": 443,
+      "proto": "tcp",
+      "bytes": 140000,
+      "count": 3,
+      "last": 1796132400,
+      "action": "allow",
+      "why": "builtin"
+     },
+     {
+      "host": "login-verify.example.net",
+      "ip": "203.0.113.45",
+      "port": 443,
+      "proto": "tcp",
+      "bytes": 0,
+      "count": 2,
+      "last": 1796133720,
+      "action": "deny",
+      "why": "list:malware"
+     }
+    ]
+   },
+   {
+    "key": "appimage:/home/alex/Applications/Tunes.AppImage",
+    "name": "Tunes",
+    "icon": "",
+    "kind": "appimage",
+    "down": 320000,
+    "up": 4000,
+    "bytes": 210000000,
+    "state": "active",
+    "tries": 0,
+    "sites": [
+     {
+      "host": "music.example.org",
+      "ip": "198.51.100.20",
+      "port": 443,
+      "proto": "tcp",
+      "bytes": 210000000,
+      "count": 31,
+      "last": 1796137920,
+      "action": "allow",
+      "why": "you"
+     },
+     {
+      "host": "cdn.tunes.example",
+      "ip": "198.51.100.140",
+      "port": 443,
+      "proto": "tcp",
+      "bytes": 0,
+      "count": 3,
+      "last": 1796137740,
+      "action": "wait",
+      "why": "quiet"
+     }
+    ]
+   },
+   {
+    "key": "app:org.ferrix.Mail",
+    "name": "Mail",
+    "icon": "",
+    "kind": "app",
+    "down": 12000,
+    "up": 2000,
+    "bytes": 48000000,
+    "state": "active",
+    "tries": 0,
+    "sites": [
+     {
+      "host": "imap.mail.example.net",
+      "ip": "198.51.100.77",
+      "port": 993,
+      "proto": "tcp",
+      "bytes": 48000000,
+      "count": 9,
+      "last": 1796137920,
+      "action": "allow",
+      "why": "you"
+     }
+    ]
+   },
+   {
+    "key": "app:org.ferrix.Calculator",
+    "name": "Calculator",
+    "icon": "",
+    "kind": "app",
+    "down": 0,
+    "up": 0,
+    "bytes": 64000,
+    "state": "idle",
+    "tries": 0,
+    "sites": [
+     {
+      "host": "www.ecb.europa.eu",
+      "ip": "192.0.2.30",
+      "port": 443,
+      "proto": "tcp",
+      "bytes": 64000,
+      "count": 1,
+      "last": 1796117400,
+      "action": "allow",
+      "why": "builtin"
+     }
+    ]
+   },
+   {
+    "key": "system",
+    "name": "Ferrix",
+    "icon": "",
+    "kind": "system",
+    "down": 0,
+    "up": 0,
+    "bytes": 2000,
+    "state": "idle",
+    "tries": 0,
+    "sites": [
+     {
+      "host": "2.debian.pool.ntp.org",
+      "ip": "192.0.2.123",
+      "port": 123,
+      "proto": "udp",
+      "bytes": 2000,
+      "count": 4,
+      "last": 1796137260,
+      "action": "allow",
+      "why": "builtin"
+     }
+    ]
+   },
+   {
+    "key": "app:org.example.Weather",
+    "name": "Weather",
+    "icon": "",
+    "kind": "app",
+    "down": 0,
+    "up": 0,
+    "bytes": 0,
+    "state": "waiting",
+    "tries": 14,
+    "sites": [
+     {
+      "host": "api.weather.example",
+      "ip": "203.0.113.80",
+      "port": 443,
+      "proto": "tcp",
+      "bytes": 0,
+      "count": 14,
+      "last": 1796137500,
+      "action": "wait",
+      "why": "quiet"
+     }
+    ]
+   },
+   {
+    "key": "exe:/home/alex/.local/bin/sync-photos",
+    "name": "sync-photos",
+    "icon": "",
+    "kind": "program",
+    "down": 0,
+    "up": 0,
+    "bytes": 0,
+    "state": "waiting",
+    "tries": 6,
+    "sites": [
+     {
+      "host": "photos.example.net",
+      "ip": "203.0.113.99",
+      "port": 443,
+      "proto": "tcp",
+      "bytes": 0,
+      "count": 6,
+      "last": 1796137860,
+      "action": "wait",
+      "why": "quiet"
+     }
+    ]
+   }
+  ]
+ },
+ "later": [
+  {
+   "id": "w1",
+   "key": "app:org.example.Weather",
+   "name": "Weather",
+   "icon": "",
+   "host": "api.weather.example",
+   "ip": "203.0.113.80",
+   "port": 443,
+   "proto": "tcp",
+   "tries": 14,
+   "first": 1796133600
+  },
+  {
+   "id": "t1",
+   "key": "appimage:/home/alex/Applications/Tunes.AppImage",
+   "name": "Tunes",
+   "icon": "",
+   "host": "cdn.tunes.example",
+   "ip": "198.51.100.140",
+   "port": 443,
+   "proto": "tcp",
+   "tries": 3,
+   "first": 1796137500,
+   "note": "a new site for Tunes, which you allowed only for music.example.org"
+  },
+  {
+   "id": "s1",
+   "key": "exe:/home/alex/.local/bin/sync-photos",
+   "name": "sync-photos",
+   "icon": "",
+   "host": "photos.example.net",
+   "ip": "203.0.113.99",
+   "port": 443,
+   "proto": "tcp",
+   "tries": 6,
+   "first": 1796137260,
+   "note": "started from Terminal"
+  }
+ ],
+ "blocklists": [
+  {
+   "id": "malware",
+   "name": "Malware and phishing sites",
+   "on": true,
+   "sites": 412000,
+   "installed": true
+  },
+  {
+   "id": "trackers",
+   "name": "Trackers and ads",
+   "on": false,
+   "sites": 96000,
+   "installed": true
+  }
+ ],
+ "countries": {
+  "185.15.59.224": "NL",
+  "142.250.180.3": "IE",
+  "34.149.100.209": "US",
+  "203.0.113.45": "US",
+  "198.51.100.20": "US",
+  "198.51.100.77": "FI",
+  "192.0.2.30": "DE",
+  "192.0.2.123": "GB",
+  "203.0.113.80": "SG",
+  "198.51.100.140": "BR",
+  "203.0.113.99": "JP"
+ }
+}

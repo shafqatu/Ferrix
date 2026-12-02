@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QList>
+#include <QString>
+
+// The firewall's moving parts (the fixed rules are /etc/nftables.conf)
+namespace netfilter {
+
+// Block all network: everything in and out stops, except this computer
+// talking to itself. Kept in its own table, so the firewall's rules stay.
+bool setOffline(bool on);
+// The ports apps may accept connections on, on the network you're on now
+bool setOpenPorts(const QList<quint16> &tcp, const QList<quint16> &udp);
+// New connections from outside the firewall blocked since it started
+qint64 blockedIn();
+// Count each connection's bytes (/proc/net/nf_conntrack), for Network Monitor
+void enableAccounting();
+// Read /proc/net/nf_conntrack; one line per connection
+QList<QByteArray> conntrack();
+
+}   // namespace netfilter

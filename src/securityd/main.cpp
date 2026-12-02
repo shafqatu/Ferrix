@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// ferrix-securityd: Ferrix's security service (see service.h). Runs as root,
+// started by systemd (ferrix-securityd.service).
+#include "service.h"
+
+#include <QCoreApplication>
+#include <QSocketNotifier>
+
+#include <csignal>
+#include <sys/socket.h>
+#include <unistd.h>
+
+namespace {
+int g_signalFd[2] = {-1, -1};
+void onSignal(int) { const char c = 1; (void)!::write(g_signalFd[0], &c, 1); }
+}   // namespace
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("ferrix-securityd"));
+
+    // Stop cleanly on SIGTERM: answer open questions and save the day's counts
+    ::socketpair(AF_UNIX, SOCK_STREAM, 0, g_signalFd);
+    QSocketNotifier notifier(g_signalFd[1], QSocketNotifier::Read);
+    QObject::connect(&notifier, &QSocketNotifier::activated, &app, [] {
+        char c;
+        (void)!::read(g_signalFd[1], &c, 1);
+        QCoreApplication::quit();
+    });
+    std::signal(SIGTERM, onSignal);
+    std::signal(SIGINT, onSignal);
+
+    Service service;
+    if (!service.start()) return 1;
+    const int rc = app.exec();
+    service.stop();
+    return rc;
+}
