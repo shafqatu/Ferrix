@@ -19,8 +19,32 @@ h1, h2, h3 { margin: 0; }
 
 @keyframes fxspin { to { transform: rotate(360deg); } }
 .fxspin { animation: fxspin 0.9s linear infinite; transform-origin: 50% 50%; }
-@media (prefers-reduced-motion: reduce) { .fxspin { animation-duration: 3s; } }
 
-.row:hover:not(:disabled) { filter: brightness(0.985); }
+/* The progress bar's fill has a slow shine moving across it. */
+@keyframes fxsheen { from { background-position: -160px 0, 0 0; } to { background-position: 560px 0, 0 0; } }
+.bar > span { transition: width 0.25s linear; }
+.bar > span.sheen { background-image: linear-gradient(100deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.45) 50%, rgba(255,255,255,0) 100%), var(--fill, none); background-size: 160px 100%, 100% 100%; background-repeat: no-repeat; animation: fxsheen 2.4s ease-in-out infinite; }
+
+/* The USB stick on "Plug in a USB stick" bobs as if being plugged in. */
+@keyframes fxplug { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+.fxplug { animation: fxplug 2.2s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fxspin { animation-duration: 3s; }
+  .fxplug, .bar > span.sheen { animation: none; }
+  img.slide { transition: none !important; }
+}
+
+.btn { transition: filter 0.12s ease, transform 0.06s ease; }
+.btn:hover:not(:disabled) { filter: brightness(1.05); }
+.dark .btn:hover:not(:disabled) { filter: brightness(1.15); }
+.btn:active:not(:disabled) { transform: translateY(0.5px); filter: brightness(0.96); }
+.wb:hover { filter: brightness(0.92); }
+.row { transition: box-shadow 0.12s ease, background 0.12s ease; }
+.row:hover:not(:disabled) { filter: brightness(0.99); }
+.dark .row:hover:not(:disabled) { filter: brightness(1.12); }
+.look { transition: transform 0.12s ease, box-shadow 0.12s ease; }
+.look:hover:not(:disabled) { transform: translateY(-1px); }
+.dot { cursor: pointer; }
+.drop { transition: background 0.15s ease, border-color 0.15s ease; }
 .drop.over { outline: 3px solid var(--focus, #2563EB); outline-offset: -3px; }
-.bar > span { transition: width 0.2s linear; }

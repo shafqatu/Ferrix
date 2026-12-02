@@ -12,7 +12,7 @@ The app people download to put Ferrix on a USB stick, so they can start a PC fro
 
 There are no 32-bit builds: Ferrix itself needs a 64-bit PC.
 
-The design is the board "Ferrix USB Maker" on the Ferrix design canvas (the clickable flow and every screen side by side). The window is drawn in Ferrix's own look, in all six themes; on Ferrix it follows the desktop's theme.
+The design is on the Ferrix design canvas: the boards "USB Maker, dressed as Ferrix" (every screen) and "USB Maker in all six looks", next to the first flow. The window is dressed as Ferrix itself, so people see what they're about to start: the look's own wallpaper behind glass panels (or bevels, in the classic looks), a side panel with the steps and Ferrix's six looks to try, and, while the stick is written, a slideshow of real Ferrix screenshots. On Ferrix it opens in the desktop's own look.
 
 ## What it does
 
@@ -100,7 +100,7 @@ The pieces it uses, for trying things by hand:
 - `FERRIX_THEME="Gray Classic"` picks a theme.
 - The command line: `ferrix-usb-maker list`, `inspect IMAGE`, `write IMAGE DISK`. `write` asks you to type the stick's short name, like the window.
 
-To look at the window in a browser, serve `ui/` (`python3 -m http.server -d ui`) and open `index.html?theme=Gel&computer=Windows&go=Confirm`. A stand-in for the engine (`ui/mock.js`) answers with sample sticks; `go` is any screen (Image, Image ready, Stick, Confirm, Writing, Verifying, Done) and `&fail=1` ends on the Problem screen. In the app, the stand-in does nothing.
+To look at the window in a browser, serve `ui/` (`python3 -m http.server -d ui`) and open `index.html?theme=Gel&computer=Windows&go=Confirm`. A stand-in for the engine (`ui/mock.js`) answers with sample sticks; `go` is any screen (Image, Image ready, No stick, Stick, Confirm, Writing, Verifying, Done), `&fail=1` ends on the Problem screen, `&nostick=1` lists no sticks, and `&hold=0.64` stops writing at 64% (`&hold=v0.4` stops the check at 40%). In the app, the stand-in does nothing.
 
 Writing a real stick is for a person to do, with a stick whose contents they don't need.
 
@@ -111,3 +111,5 @@ There's no Ferrix release site yet, so the Download card says so. The plan: a sm
 ## Licences
 
 The fonts in `ui/fonts/` are Inter, IBM Plex Sans, Chivo and Pixelify Sans (SIL Open Font License 1.1) and JetBrains Mono (Apache 2.0, per the Debian package); their notices are next to them.
+
+The pictures in `ui/look/` are Ferrix's own: screenshots of Ferrix (from `docs/images`) and its wallpapers (from `branding/wallpapers`). Three wallpapers are photographs used under the Unsplash License; `ui/look/CREDITS.md` names the photographers.

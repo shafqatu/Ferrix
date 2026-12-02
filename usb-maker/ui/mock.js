@@ -32,6 +32,8 @@
   };
   let timer = null;
   let cancelled = false;
+  const holdArg = q.get('hold');
+  const hold = holdArg ? { stage: holdArg.startsWith('v') ? 'verifying' : 'writing', at: parseFloat(holdArg.replace(/^v/, '')) } : null;
   function play(job) {
     const total = image.size;
     const steps = [['stage', 'permission', 1200], ['stage', 'preparing', 500], ['stage', 'writing', 0]];
@@ -50,6 +52,8 @@
         }
         done = Math.min(total, done + (stage === 'writing' ? 0.12 : 0.3) * GB);
         emit('usb-write', { type: 'progress', stage, done, total, rate: stage === 'writing' ? 38e6 : 92e6 });
+        // ?hold=0.64 stops writing at 64%; ?hold=v0.4 stops checking at 40%.
+        if (hold && stage === hold.stage && done / total >= hold.at) return clearInterval(timer);
         if (done >= total) {
           if (stage === 'writing') {
             stage = 'verifying';

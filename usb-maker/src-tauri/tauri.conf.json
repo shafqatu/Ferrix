@@ -13,8 +13,8 @@
       {
         "label": "main",
         "title": "Ferrix USB Maker",
-        "width": 760,
-        "height": 600,
+        "width": 940,
+        "height": 620,
         "resizable": false,
         "maximizable": false,
         "decorations": false,
