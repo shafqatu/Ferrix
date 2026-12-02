@@ -1,0 +1,28 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot
+GenericName=Screenshot and Screen Recording
+Comment=Take a picture of an area, a window or the screen; record it; copy its text or a colour
+Exec=ferrix-screenshot --bar
+Icon=accessories-screenshot
+Terminal=false
+Categories=Utility;Graphics;
+Keywords=screenshot;screen;capture;print;snip;record;recording;colour;color;picker;text;ocr;pin;scrolling;
+StartupNotify=false
+Actions=Area;Window;Record;Colour;
+
+[Desktop Action Area]
+Name=Take an Area
+Exec=ferrix-screenshot --area
+
+[Desktop Action Window]
+Name=Take the Window in Use
+Exec=ferrix-screenshot --window
+
+[Desktop Action Record]
+Name=Record the Screen
+Exec=ferrix-screenshot --record
+
+[Desktop Action Colour]
+Name=Pick a Colour
+Exec=ferrix-screenshot --colour
