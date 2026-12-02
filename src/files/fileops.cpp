@@ -1,8 +1,17 @@
 #include "fileops.h"
+
+#include <QDBusConnection>
+#include <QDBusMessage>
 #include "opener.h"
 #include "folder.h"
+#include "packagekind.h"
+#include "archives.h"
+#include "recent.h"
 #include <QClipboard>
 #include <QDir>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QStorageInfo>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -12,6 +21,8 @@
 #include <QStandardPaths>
 #include <QUrl>
 #include <QtConcurrent>
+#include <algorithm>
+#include <cmath>
 #include <functional>
 
 namespace
@@ -78,11 +89,261 @@ FileOps::FileOps(QObject *parent) : QObject(parent)
     QDir().mkpath(trashRoot() + "/files");
     QDir().mkpath(trashRoot() + "/info");
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &FileOps::clipboardChanged);
-    connect(&m_job, &QFutureWatcher<QString>::finished, this, [this] {
+    connect(&m_job, &QFutureWatcher<JobResult>::finished, this, [this] {
+        const JobResult result = m_job.result();
+        m_jobTimer.stop();
         m_busy = false;
+        m_jobInfo = {};
+        m_jobState.reset();
+        const auto after = m_jobAfter;
+        m_jobAfter = {};
+        emit jobChanged();
         emit busyChanged();
-        emit done(m_job.result());
+        emit trashChanged();
+        if (after) after(result);
+        emit done(result.message.isEmpty() ? m_jobDone : result.message);
     });
+    m_jobTimer.setInterval(250);
+    connect(&m_jobTimer, &QTimer::timeout, this, &FileOps::updateJob);
+    // Drives come and go under /media/NAME (udisks2), and free space
+    // changes: look again every few seconds, as the desktop does
+    watchPins();
+    m_drivePoll.setInterval(3000);
+    connect(&m_drivePoll, &QTimer::timeout, this, &FileOps::pollDrives);
+    m_drivePoll.start();
+    // ...and hear at once from udisks2 when a drive or a file system comes
+    // or goes (drives that aren't open, fileops-drives.cpp)
+    m_udSoon.setSingleShot(true);
+    m_udSoon.setInterval(300);
+    connect(&m_udSoon, &QTimer::timeout, this, &FileOps::refreshUdisks);
+    for (const char *signal : {"InterfacesAdded", "InterfacesRemoved"})
+        QDBusConnection::systemBus().connect("org.freedesktop.UDisks2", "/org/freedesktop/UDisks2", "org.freedesktop.DBus.ObjectManager",
+                                             signal, this, SLOT(udisksChanged()));
+    pollDrives();
+}
+
+QString FileOps::sizeText(double bytes) const
+{
+    return FolderModel::sizeText(qint64(bytes));
+}
+
+QString FileOps::busyText() const
+{
+    if (!m_busy) return {};
+    const int percent = qRound(m_jobInfo.value("fraction").toDouble() * 100);
+    return QStringLiteral("%1 %2 %").arg(m_jobInfo.value("verb").toString()).arg(percent);
+}
+
+// ---- the long job and its panel ----
+
+void FileOps::runJob(const QString &kind, const QString &title, const QString &doneText, std::function<JobResult(JobState *)> work,
+                     std::function<void(const JobResult &)> after)
+{
+    if (m_busy) return;
+    m_busy = true;
+    m_jobKind = kind;
+    m_jobTitle = title;
+    m_jobDone = doneText;
+    m_jobAfter = after;
+    m_jobState = std::make_shared<JobState>();
+    m_jobSamples.clear();
+    m_jobClock.start();
+    auto state = m_jobState;
+    m_job.setFuture(QtConcurrent::run([work, state] { return work(state.get()); }));
+    m_jobTimer.start();
+    updateJob();
+    emit busyChanged();
+}
+
+void FileOps::updateJob()
+{
+    if (!m_jobState) return;
+    JobState *s = m_jobState.get();
+    const qint64 ms = m_jobClock.elapsed(), done = s->done, total = s->total;
+    const int itemsDone = s->itemsDone, itemsTotal = s->itemsTotal;
+    // The speed over the last few seconds (not counting a pause)
+    if (!s->paused) m_jobSamples.append({ms, done});
+    while (m_jobSamples.size() > 2 && m_jobSamples.first().first < ms - 4000) m_jobSamples.removeFirst();
+    double speed = 0;
+    if (m_jobSamples.size() >= 2) {
+        const auto &a = m_jobSamples.first(), &b = m_jobSamples.last();
+        if (b.first > a.first) speed = double(b.second - a.second) * 1000.0 / double(b.first - a.first);
+    }
+    const double fraction = total > 0 ? double(done) / double(total) : (itemsTotal > 0 ? double(itemsDone) / itemsTotal : 0.0);
+    QString left;
+    if (speed > 0 && total > done && ms > 2000 && !s->paused) {
+        const qint64 secs = qint64((total - done) / speed);
+        left = secs < 5 ? tr("Almost done") : secs < 60 ? tr("About %1 seconds left").arg((secs + 4) / 5 * 5)
+             : secs < 90 ? tr("About a minute left")
+             : secs < 3600 ? tr("About %1 minutes left").arg((secs + 30) / 60)
+             : secs < 5400 ? tr("About an hour left") : tr("About %1 hours left").arg((secs + 1800) / 3600);
+    }
+    QString amount = total > 0 ? tr("%1 of %2").arg(FolderModel::sizeText(done), FolderModel::sizeText(total))
+                               : tr("%1 of %2 items").arg(itemsDone).arg(itemsTotal);
+    const QString verb = m_jobKind == "move" ? tr("Moving") : m_jobKind == "extract" ? tr("Unpacking")
+                       : m_jobKind == "compress" ? tr("Zipping") : m_jobKind == "undo" ? tr("Moving back") : tr("Copying");
+    m_jobInfo = {{"active", true}, {"kind", m_jobKind}, {"title", m_jobTitle}, {"verb", verb},
+                 {"fraction", std::min(1.0, fraction)}, {"amount", amount},
+                 {"speed", speed > 0 && !s->paused && !s->finishing ? tr("%1/s").arg(FolderModel::sizeText(qint64(speed))) : QString()},
+                 {"left", left}, {"current", s->currentName()}, {"paused", bool(s->paused)},
+                 {"counting", bool(s->counting)}, {"finishing", bool(s->finishing)}, {"seconds", double(ms) / 1000.0}};
+    emit jobChanged();
+}
+
+void FileOps::pauseJob(bool pause)
+{
+    if (!m_jobState) return;
+    m_jobState->paused = pause;
+    m_jobSamples.clear();
+    updateJob();
+}
+
+void FileOps::stopJob()
+{
+    if (!m_jobState) return;
+    m_jobState->cancel = true;
+    m_jobState->paused = false;
+}
+
+// ---- zip, tar, rar ----
+
+bool FileOps::isArchive(const QString &path) const
+{
+    return archives::isArchive(path);
+}
+
+bool FileOps::unpacksOnOpen(const QString &path) const
+{
+    return archives::unpacksOnOpen(path);
+}
+
+QString FileOps::unpack(const QString &path)
+{
+    if (m_busy) return tr("Wait for the last job to finish, then try again.");
+    if (!archives::isArchive(path)) return tr("Files can’t unpack “%1”.").arg(display(path));
+    if (!QFileInfo(QFileInfo(path).absolutePath()).isWritable())
+        return tr("“%1” can’t be unpacked here: nothing can be put in this folder.").arg(display(path));
+    runJob("extract", tr("Unpacking “%1”").arg(display(path)), QString(),
+           [path](JobState *s) { return archives::extract(path, s); },
+           [this](const JobResult &r) {
+               if (r.made.isEmpty()) return;
+               pushUndo({"copy", tr("Undo Unpack"), {}, r.made});
+               emit reveal(r.made.first());
+           });
+    return {};
+}
+
+QString FileOps::compress(const QStringList &paths)
+{
+    if (m_busy) return tr("Wait for the last job to finish, then try again.");
+    if (paths.isEmpty()) return {};
+    const QString dir = QFileInfo(paths.first()).absolutePath();
+    if (!QFileInfo(dir).isWritable()) return tr("A zip can’t be made here: nothing can be put in this folder.");
+    // "report.zip" for one file, "Photos.zip" for a folder, "Archive.zip" for several
+    QString name = tr("Archive");
+    if (paths.size() == 1) {
+        const QFileInfo one(paths.first());
+        name = one.isDir() || one.completeBaseName().isEmpty() ? one.fileName() : one.completeBaseName();
+    }
+    const QString zip = dir + "/" + jobs::uniqueIn(dir, name + ".zip");
+    runJob("compress", tr("Zipping %1").arg(paths.size() == 1 ? "“" + display(paths.first()) + "”" : tr("%1 items").arg(paths.size())), QString(),
+           [paths, zip](JobState *s) { return archives::compress(paths, zip, s); },
+           [this](const JobResult &r) {
+               if (r.made.isEmpty()) return;
+               pushUndo({"copy", tr("Undo Zip"), {}, r.made});
+               emit reveal(r.made.first());
+           });
+    return {};
+}
+
+// ---- Undo ----
+
+void FileOps::pushUndo(const UndoStep &step)
+{
+    m_undo.append(step);
+    while (m_undo.size() > 20) m_undo.removeFirst();
+    ++m_undoSerial;
+    emit undoChanged();
+}
+
+QString FileOps::undo()
+{
+    if (m_busy) return tr("Wait for the copy to finish, then try again.");
+    if (m_undo.isEmpty()) return tr("There’s nothing to undo.");
+    const UndoStep step = m_undo.takeLast();
+    emit undoChanged();
+    if (step.kind == "rename") {
+        // Every name back, in two steps (some may have swapped)
+        QList<QPair<QString, QString>> live;
+        QSet<QString> leaving;
+        for (const auto &p : step.pairs)
+            if (QFileInfo::exists(p.first) || QFileInfo(p.first).isSymLink()) { live << p; leaving.insert(p.first); }
+        if (live.isEmpty()) return tr("It isn’t there any more.");
+        for (const auto &p : std::as_const(live))
+            if (QFileInfo::exists(p.second) && !leaving.contains(p.second))
+                return tr("There is already something called “%1” there.").arg(display(p.second));
+        QStringList passing;
+        for (int i = 0; i < live.size(); ++i) {
+            const QString tmp = QFileInfo(live.at(i).first).absolutePath() + "/.ferrix-renaming-" + QString::number(i);
+            passing << (QFile::rename(live.at(i).first, tmp) ? tmp : live.at(i).first);
+        }
+        int back = 0;
+        for (int i = 0; i < live.size(); ++i) if (QFile::rename(passing.at(i), live.at(i).second)) ++back;
+        return live.size() == 1 ? tr("It’s called “%1” again.").arg(display(live.first().second)) : tr("%1 names put back.").arg(back);
+    }
+    if (step.kind == "trash") {
+        QStringList inTrash;
+        for (const auto &p : step.pairs) if (QFileInfo::exists(p.first) || QFileInfo(p.first).isSymLink()) inTrash << p.first;
+        if (inTrash.isEmpty()) return tr("It isn’t in the Trash any more.");
+        const QString why = restore(inTrash);
+        return why.isEmpty() ? (inTrash.size() == 1 ? tr("Put back from the Trash.") : tr("%1 items put back from the Trash.").arg(inTrash.size())) : why;
+    }
+    if (step.kind == "newfolder" || step.kind == "copy") {
+        QStringList there;
+        for (const QString &p : step.made) if (QFileInfo::exists(p)) there << p;
+        if (there.isEmpty()) return tr("It isn’t there any more.");
+        // An empty new folder just goes; anything else goes to the Trash, never gone for good
+        if (step.kind == "newfolder" && there.size() == 1 && QDir(there.first()).isEmpty() && QDir().rmdir(there.first()))
+            return tr("Removed “%1”.").arg(display(there.first()));
+        const QString why = moveToTrashQuiet(there);
+        return why.isEmpty() ? (step.kind == "copy" ? tr("The copies are in the Trash.") : tr("“%1” is in the Trash.").arg(display(there.first()))) : why;
+    }
+    if (step.kind == "move") {
+        // Back where they were: at once on the same disk, else as a job
+        QList<QPair<QString, QString>> across;
+        int back = 0;
+        for (const auto &p : step.pairs) {
+            if (!QFileInfo::exists(p.first) && !QFileInfo(p.first).isSymLink()) continue;
+            const QString dir = QFileInfo(p.second).path();
+            const QString to = dir + "/" + jobs::uniqueIn(dir, QFileInfo(p.second).fileName());
+            if (QFile::rename(p.first, to)) ++back;
+            else across << p;
+        }
+        if (!across.isEmpty()) {
+            runJob("undo", across.size() == 1 ? tr("Moving “%1” back").arg(display(across.first().first)) : tr("Moving %1 items back").arg(across.size()),
+                   QString(), [across](JobState *s) { return jobs::moveBack(across, s); });
+            return {};
+        }
+        emit trashChanged();
+        return back == 0 ? tr("They aren’t there any more.") : back == 1 ? tr("Moved back.") : tr("%1 items moved back.").arg(back);
+    }
+    return {};
+}
+
+bool FileOps::isDir(const QString &path) const
+{
+    return QFileInfo(path).isDir();
+}
+
+QVariantMap FileOps::volumeOf(const QString &path) const
+{
+    const QStorageInfo v(path);
+    if (!v.isValid() || !v.isReady() || v.bytesTotal() <= 0) return {};
+    // To the nearest 10 MB, so it doesn't flicker (and the sidebar and the status line agree)
+    const qint64 total = v.bytesTotal(), free = qRound64(double(v.bytesAvailable()) / 1e7) * 10'000'000;
+    return {{"total", double(total)}, {"free", double(free)}, {"freeText", FolderModel::sizeText(free)},
+            {"totalText", FolderModel::sizeText(total)}, {"used", total > 0 ? double(total - v.bytesFree()) / double(total) : 0.0},
+            {"name", v.displayName()}};
 }
 
 QString FileOps::homePath() const
@@ -97,26 +358,45 @@ QString FileOps::trashPath() const
 
 QVariantList FileOps::places() const
 {
-    // Icons are the design's 24-unit line paths.
-    struct Place { QString label; QStandardPaths::StandardLocation where; QString icon; };
+    // Icons: Ferrix's illustrated ones (fx, src/ui/FxIcon.qml) where there is
+    // one, else the design's 24-unit line path on a tile tinted fg/bg
+    // (IconTile); the line path is also the fallback when the pictures
+    // aren't installed.
+    struct Place { QString label; QStandardPaths::StandardLocation where; QString fx, icon, fg, bg; };
     const QList<Place> list{
-        {tr("Home"), QStandardPaths::HomeLocation, "M4 11l8-7l8 7v9H4z M10 20v-5h4v5"},
-        {tr("Documents"), QStandardPaths::DocumentsLocation, "M6 3h9l4 4v14H6z M14 3v5h5"},
-        {tr("Downloads"), QStandardPaths::DownloadLocation, "M12 4v11 M7 10l5 5l5-5 M5 20h14"},
-        {tr("Pictures"), QStandardPaths::PicturesLocation, "M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M4 16l5-5l4 4l3-3l4 4"},
-        {tr("Music"), QStandardPaths::MusicLocation, "M9 18V6l10-2v12 M6.5 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z M16.5 13.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z"},
-        {tr("Videos"), QStandardPaths::MoviesLocation, "M4 6h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z M16 10l5-3v10l-5-3"},
+        {tr("Home"), QStandardPaths::HomeLocation, "home", "M4 11l8-7l8 7v9H4z M10 20v-5h4v5", "#2563EB", "#DBEAFE"},
+        {tr("Desktop"), QStandardPaths::DesktopLocation, "", "M3 5h18v11H3z M8 20h8 M12 16v4", "#0D9488", "#CCFBF1"},
+        {tr("Documents"), QStandardPaths::DocumentsLocation, "documents", "M6 3h9l4 4v14H6z M14 3v5h5", "#2563EB", "#DBEAFE"},
+        {tr("Downloads"), QStandardPaths::DownloadLocation, "downloads", "M12 4v11 M7 10l5 5l5-5 M5 20h14", "#2563EB", "#DBEAFE"},
+        {tr("Pictures"), QStandardPaths::PicturesLocation, "pictures", "M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M4 16l5-5l4 4l3-3l4 4", "#2563EB", "#DBEAFE"},
+        {tr("Music"), QStandardPaths::MusicLocation, "", "M9 18V6l10-2v12 M6.5 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z M16.5 13.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z", "#DB2777", "#FCE7F3"},
+        {tr("Videos"), QStandardPaths::MoviesLocation, "", "M4 6h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z M16 10l5-3v10l-5-3", "#EA580C", "#FFEDD5"},
     };
     QVariantList out;
+    // Applications first: not a folder but the installed apps; packages dropped on it install
+    out.append(QVariantMap{{"label", tr("Applications")}, {"path", QString::fromLatin1(FolderModel::kAppsPath)}, {"fx", ""},
+                           {"icon", "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"}, {"fg", "#4F46E5"}, {"bg", "#E0E7FF"},
+                           {"section", "places"}});
     for (const Place &p : list) {
         const QString path = QStandardPaths::writableLocation(p.where);
-        // XDG folders that are just Home (not set up) are left out.
+        // XDG folders that are just Home (not set up) are left out, and the Desktop unless it's there.
         if (path.isEmpty() || !QFileInfo(path).isDir()) continue;
         if (p.where != QStandardPaths::HomeLocation && QDir(path) == QDir::home()) continue;
-        out.append(QVariantMap{{"label", p.label}, {"path", QDir::cleanPath(path)}, {"icon", p.icon}, {"section", "places"}});
+        out.append(QVariantMap{{"label", p.label}, {"path", QDir::cleanPath(path)}, {"fx", p.fx}, {"icon", p.icon},
+                               {"fg", p.fg}, {"bg", p.bg}, {"section", "places"}});
+        // Recent, under Home: the files opened lately
+        if (p.where == QStandardPaths::HomeLocation)
+            out.append(QVariantMap{{"label", tr("Recent")}, {"path", QString::fromLatin1(FolderModel::kRecentPath)}, {"fx", ""},
+                                   {"icon", "M12 7v5l3 2 M12 3a9 9 0 1 0 0.01 0z"}, {"fg", "#7C3AED"}, {"bg", "#EDE9FE"},
+                                   {"section", "places"}});
     }
-    out.append(QVariantMap{{"label", tr("Trash")}, {"path", trashPath()}, {"icon", "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6"}, {"section", "other"}});
-    out.append(QVariantMap{{"label", tr("Computer")}, {"path", "/"}, {"icon", "M3 5h18v11H3z M8 20h8 M12 16v4"}, {"section", "other"}});
+    out.append(QVariantMap{{"label", tr("Trash")}, {"path", trashPath()}, {"fx", "trash"},
+                           {"icon", "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6"}, {"fg", "#475569"}, {"bg", "#E2E8F0"},
+                           {"section", "other"}});
+    out.append(QVariantMap{{"label", tr("Network")}, {"path", QString::fromLatin1(FolderModel::kNetworkPath)}, {"fx", ""},
+                           {"icon", "M4 5h16v10H4z M8 19h8 M12 15v4"}, {"fg", "#0D9488"}, {"bg", "#CCFBF1"}, {"section", "other"}});
+    out.append(QVariantMap{{"label", tr("Computer")}, {"path", "/"}, {"fx", ""}, {"icon", "M3 5h18v11H3z M8 20h8 M12 16v4"},
+                           {"fg", "#475569"}, {"bg", "#E2E8F0"}, {"section", "other"}});
     return out;
 }
 
@@ -129,13 +409,17 @@ QString FileOps::open(const QString &path)
 {
     // Files opens documents in their default app (src/common/opener.h); it
     // never runs programs.
-    return ferrix::openDocument(path);
+    const QString why = ferrix::openDocument(path);
+    if (why.isEmpty()) recent::add(QFileInfo(path).absoluteFilePath());
+    return why;
 }
 
 QString FileOps::newFolder(const QString &dir)
 {
     const QString name = uniqueIn(dir, tr("New folder"));
-    return QDir(dir).mkdir(name) ? name : QString();
+    if (!QDir(dir).mkdir(name)) return {};
+    pushUndo({"newfolder", tr("Undo New Folder"), {}, {QDir(dir).filePath(name)}});
+    return name;
 }
 
 QString FileOps::rename(const QString &path, const QString &newName)
@@ -150,17 +434,32 @@ QString FileOps::rename(const QString &path, const QString &newName)
     QDir parent = info.dir();
     if (parent.exists(name)) return tr("There is already something called “%1” here.").arg(name);
     if (!parent.rename(info.fileName(), name)) return tr("Couldn't rename “%1”.").arg(info.fileName());
+    pushUndo({"rename", tr("Undo Rename"), {qMakePair(parent.filePath(name), info.absoluteFilePath())}, {}});
     return {};
 }
 
 QString FileOps::moveToTrash(const QStringList &paths)
 {
     QStringList failed;
-    for (const QString &p : paths)
-        if (!QFile::moveToTrash(p)) failed << display(p);
+    QList<QPair<QString, QString>> trashed;
+    for (const QString &p : paths) {
+        QString inTrash;
+        if (QFile::moveToTrash(p, &inTrash)) trashed << qMakePair(inTrash, p);
+        else failed << display(p);
+    }
+    if (!trashed.isEmpty()) pushUndo({"trash", tr("Undo Move to Trash"), trashed, {}});
     emit trashChanged();
     if (failed.isEmpty()) return {};
     return tr("Couldn't move %1 to the Trash.").arg(failed.join(", "));
+}
+
+QString FileOps::moveToTrashQuiet(const QStringList &paths)
+{
+    QStringList failed;
+    for (const QString &p : paths)
+        if (!QFile::moveToTrash(p)) failed << display(p);
+    emit trashChanged();
+    return failed.isEmpty() ? QString() : tr("Couldn't move %1 to the Trash.").arg(failed.join(", "));
 }
 
 QString FileOps::restore(const QStringList &trashedPaths)
@@ -228,6 +527,57 @@ void FileOps::copy(const QStringList &paths)
     putOnClipboard(paths, false);
 }
 
+void FileOps::copyPaths(const QStringList &paths)
+{
+    QGuiApplication::clipboard()->setText(paths.join('\n'));
+}
+
+namespace
+{
+/** A typed path made absolute: ~ is your home folder, the rest is from @base */
+QString expandTyped(const QString &text, const QString &base)
+{
+    const QString t = text.trimmed();
+    if (t == QLatin1String("~")) return QDir::homePath();
+    if (t.startsWith(QLatin1String("~/"))) return QDir::homePath() + t.mid(1);
+    if (t.startsWith('/')) return t;
+    return (base == QLatin1String("/") ? QString() : base) + "/" + t;
+}
+}
+
+QVariantMap FileOps::resolvePath(const QString &text, const QString &base) const
+{
+    const QString path = QDir::cleanPath(expandTyped(text, base));
+    const QFileInfo info(path);
+    return {{"path", path}, {"exists", info.exists()}, {"isDir", info.isDir()}};
+}
+
+QVariantMap FileOps::complete(const QString &text, const QString &base, int max) const
+{
+    const QString raw = expandTyped(text, base);
+    const int slash = raw.lastIndexOf('/');
+    const QString dir = QDir::cleanPath(slash <= 0 ? QStringLiteral("/") : raw.left(slash));
+    const QString prefix = raw.mid(slash + 1);
+    QDir::Filters filters = QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System;
+    if (prefix.startsWith('.')) filters |= QDir::Hidden;
+    QList<QFileInfo> found;
+    for (const QFileInfo &e : QDir(dir).entryInfoList(filters))
+        if (e.fileName().startsWith(prefix, Qt::CaseInsensitive)) found << e;
+    // Folders first; the name as typed (same case) before the rest; then A to Z
+    std::sort(found.begin(), found.end(), [&prefix](const QFileInfo &a, const QFileInfo &b) {
+        if (a.isDir() != b.isDir()) return a.isDir();
+        const bool ea = a.fileName().startsWith(prefix), eb = b.fileName().startsWith(prefix);
+        if (ea != eb) return ea;
+        return a.fileName().localeAwareCompare(b.fileName()) < 0;
+    });
+    QVariantList items;
+    for (const QFileInfo &e : std::as_const(found)) {
+        if (items.size() >= max) break;
+        items << QVariantMap{{"name", e.fileName()}, {"path", QDir::cleanPath(dir + "/" + e.fileName())}, {"isDir", e.isDir()}};
+    }
+    return {{"dir", dir}, {"prefix", prefix}, {"items", items}};
+}
+
 void FileOps::cut(const QStringList &paths)
 {
     putOnClipboard(paths, true);
@@ -253,31 +603,81 @@ void FileOps::paste(const QString &dir)
     const bool cut = data->data(kGnomeCopied).startsWith("cut");
     if (sources.isEmpty()) return;
     if (cut) QGuiApplication::clipboard()->clear();
+    startJob(sources, dir, cut ? TransferMode::Move : TransferMode::Copy);
+}
 
-    m_busy = true;
-    emit busyChanged();
-    m_job.setFuture(QtConcurrent::run([sources, dir, cut]() -> QString {
-        QStringList failed;
-        const QString target = QDir::cleanPath(QFileInfo(dir).absoluteFilePath());
-        for (const QString &src : sources) {
-            const QFileInfo info(src);
-            if (!info.exists()) { failed << info.fileName(); continue; }
-            const QString from = QDir::cleanPath(info.absoluteFilePath());
-            // A folder can't go inside itself.
-            if (info.isDir() && (target == from || target.startsWith(from + "/"))) { failed << info.fileName(); continue; }
-            const bool sameDir = QDir::cleanPath(info.absolutePath()) == target;
-            if (cut && sameDir) continue;
-            const QString name = sameDir ? uniqueIn(target, info.fileName(), QObject::tr(" (copy)"))
-                                         : uniqueIn(target, info.fileName());
-            const QString to = target + "/" + name;
-            bool ok;
-            if (cut) ok = QFile::rename(from, to) || (copyRecursive(from, to) && removeAny(from));
-            else ok = copyRecursive(from, to);
-            if (!ok) failed << info.fileName();
-        }
-        if (failed.isEmpty()) return {};
-        return QObject::tr("Couldn't %1 %2.").arg(cut ? QObject::tr("move") : QObject::tr("copy"), failed.join(", "));
-    }));
+QString FileOps::copyTo(const QStringList &paths, const QString &dir)
+{
+    if (m_busy) return tr("Wait for the last copy to finish, then try again.");
+    if (!QFileInfo(dir).isDir() || !QFileInfo(dir).isWritable()) return tr("Nothing can be put in “%1”.").arg(display(dir));
+    startJob(paths, dir, TransferMode::Copy);
+    return {};
+}
+
+QString FileOps::moveTo(const QStringList &paths, const QString &dir)
+{
+    if (m_busy) return tr("Wait for the last copy to finish, then try again.");
+    if (!QFileInfo(dir).isDir() || !QFileInfo(dir).isWritable()) return tr("Nothing can be put in “%1”.").arg(display(dir));
+    const QString target = QDir::cleanPath(QFileInfo(dir).absoluteFilePath());
+    for (const QString &p : paths) {
+        const QString from = QDir::cleanPath(QFileInfo(p).absoluteFilePath());
+        if (from == target || target.startsWith(from + "/")) return tr("A folder can’t go inside itself.");
+    }
+    startJob(paths, dir, TransferMode::Move);
+    return {};
+}
+
+bool FileOps::canTransfer(const QStringList &paths, const QString &dir) const
+{
+    const QString target = QDir::cleanPath(QFileInfo(dir).absoluteFilePath());
+    if (paths.isEmpty() || !QFileInfo(target).isDir() || !QFileInfo(target).isWritable()) return false;
+    const bool copying = QGuiApplication::queryKeyboardModifiers() & Qt::ControlModifier;
+    for (const QString &p : paths) {
+        const QString from = QDir::cleanPath(QFileInfo(p).absoluteFilePath());
+        if (from == target || target.startsWith(from + "/")) return false;   // not into itself
+        if (!copying && QDir::cleanPath(QFileInfo(from).absolutePath()) == target) continue;   // already there
+        return true;
+    }
+    return false;
+}
+
+QString FileOps::transfer(const QStringList &paths, const QString &dir)
+{
+    if (m_busy) return tr("Wait for the last copy to finish, then try again.");
+    const QString target = QDir::cleanPath(QFileInfo(dir).absoluteFilePath());
+    if (!QFileInfo(target).isDir() || !QFileInfo(target).isWritable())
+        return tr("Nothing can be put in “%1”.").arg(display(target).isEmpty() ? target : display(target));
+    const bool copying = QGuiApplication::queryKeyboardModifiers() & Qt::ControlModifier;
+    QStringList sources;
+    for (const QString &p : paths) {
+        const QString from = QDir::cleanPath(QFileInfo(p).absoluteFilePath());
+        if (from == target || target.startsWith(from + "/")) return tr("A folder can’t go inside itself.");
+        if (!copying && QDir::cleanPath(QFileInfo(from).absolutePath()) == target) continue;
+        sources << from;
+    }
+    if (sources.isEmpty()) return {};
+    startJob(sources, target, copying ? TransferMode::Copy : TransferMode::DropMove);
+    return {};
+}
+
+void FileOps::startJob(const QStringList &sources, const QString &dir, TransferMode mode)
+{
+    if (m_busy || sources.isEmpty()) return;
+    const QString trash = trashPath();
+    const QString target = QDir::cleanPath(QFileInfo(dir).absoluteFilePath());
+    const QStorageInfo volume(target);
+    const QString where = target == QDir::homePath() ? tr("Home")
+                        : (volume.rootPath() == target && !volume.displayName().isEmpty()) ? volume.displayName() : display(target);
+    const bool copying = mode == TransferMode::Copy;
+    const QString what = sources.size() == 1 ? "“" + display(sources.first()) + "”" : tr("%1 items").arg(sources.size());
+    const QString title = (copying ? tr("Copying %1 to “%2”") : tr("Moving %1 to “%2”")).arg(what, where);
+    const QString doneText = (copying ? tr("Copied %1 to “%2”.") : tr("Moved %1 to “%2”.")).arg(what, where);
+    runJob(copying ? "copy" : "move", title, doneText,
+           [sources, target, mode, trash](JobState *s) { return jobs::transfer(sources, target, mode, trash, s); },
+           [this, copying](const JobResult &r) {
+               if (!r.moved.isEmpty()) pushUndo({"move", tr("Undo Move"), r.moved, {}});
+               if (!r.made.isEmpty()) pushUndo({"copy", copying ? tr("Undo Copy") : tr("Undo Move"), {}, r.made});
+           });
 }
 
 bool FileOps::rootIsEncrypted()
@@ -306,4 +706,54 @@ bool FileOps::rootIsEncrypted()
         return false;
     };
     return crypt(dev, 0);
+}
+
+QString FileOps::setAsWallpaper(const QString &path)
+{
+    QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.Shell", "/org/ferrix/Shell", "org.ferrix.Shell", "SetWallpaperFromFile");
+    m.setArguments({path});
+    const QDBusMessage reply = QDBusConnection::sessionBus().call(m, QDBus::Block, 5000);
+    if (reply.type() == QDBusMessage::ErrorMessage) return tr("The desktop isn’t running, so the wallpaper can’t change.");
+    return reply.arguments().value(0).toString();
+}
+
+QStringList FileOps::localPaths(const QList<QUrl> &urls) const
+{
+    QStringList out;
+    for (const QUrl &u : urls)
+        if (u.isLocalFile()) out << u.toLocalFile();
+    return out;
+}
+
+QStringList FileOps::packagesIn(const QList<QUrl> &urls) const
+{
+    QStringList out;
+    for (const QString &path : localPaths(urls))
+        if (!ferrix::packageKind(path).isEmpty()) out << path;
+    return out;
+}
+
+QString FileOps::installPackage(const QString &path)
+{
+    if (ferrix::packageKind(path).isEmpty()) return tr("“%1” isn’t a software package.").arg(display(path));
+    // The installer asks the one question; nothing is installed without it
+    if (ferrix::launchApp("org.ferrix.Installer", {"--install", path})) return {};
+    const QString installer = QStandardPaths::findExecutable("ferrix-installer");
+    if (!installer.isEmpty() && ferrix::launchDetached({installer, "--install", path}, "org.ferrix.Installer")) return {};
+    return tr("Ferrix’s installer is missing, so nothing was installed.");
+}
+
+QString FileOps::openApp(const QString &appId)
+{
+    if (ferrix::launchApp(appId)) return {};
+    return tr("%1 didn’t start.").arg(ferrix::appName(appId));
+}
+
+QString FileOps::uninstallApp(const QString &appId)
+{
+    QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.Shell", "/org/ferrix/Shell", "org.ferrix.Shell", "Uninstall");
+    m.setArguments({appId});
+    const QDBusMessage reply = QDBusConnection::sessionBus().call(m, QDBus::Block, 5000);
+    if (reply.type() == QDBusMessage::ErrorMessage) return tr("The desktop isn’t running, so apps can’t be uninstalled from here.");
+    return {};
 }

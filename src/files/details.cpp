@@ -1,0 +1,214 @@
+#include "details.h"
+
+#include "folder.h"
+#include "opener.h"
+#include <QDateTime>
+#include <QDir>
+#include <QDirIterator>
+#include <QElapsedTimer>
+#include <QFileInfo>
+#include <QImageReader>
+#include <QLocale>
+#include <QMimeDatabase>
+#include <QThreadPool>
+#include <QtConcurrent/QtConcurrentRun>
+#ifdef FERRIX_HAVE_POPPLER
+#include <poppler-qt6.h>
+#endif
+
+namespace
+{
+// Measuring a folder gives up past these (and says "more than")
+constexpr int kMaxEntries = 300000;
+constexpr int kMaxMs = 6000;
+
+QThreadPool *measurers()
+{
+    static QThreadPool *pool = [] {
+        auto *p = new QThreadPool;
+        p->setMaxThreadCount(1);
+        return p;
+    }();
+    return pool;
+}
+
+QString capitalized(QString s)
+{
+    if (!s.isEmpty()) s[0] = s.at(0).toUpper();
+    return s;
+}
+
+// Where something is, as people say it: "Home › Documents › Work"
+QString displayDir(const QString &dir)
+{
+    const QString home = QDir::homePath();
+    const QString sep = QStringLiteral(" › ");
+    if (dir == home) return ItemDetails::tr("Home");
+    if (dir.startsWith(home + "/")) return ItemDetails::tr("Home") + sep + dir.mid(home.size() + 1).split('/').join(sep);
+    if (dir == QDir::cleanPath(FolderModel::trashFilesPath())) return ItemDetails::tr("Trash");
+    if (dir == "/") return ItemDetails::tr("Computer");
+    const QString user = qEnvironmentVariable("USER");
+    for (const QString &media : {QString("/media/") + user, QString("/run/media/") + user}) {
+        if (user.isEmpty()) continue;
+        if (dir == media) return ItemDetails::tr("Drives");
+        if (dir.startsWith(media + "/")) return dir.mid(media.size() + 1).split('/').join(sep);
+    }
+    return dir;
+}
+
+ItemDetails::Measured measure(const QString &path, bool isDir, std::shared_ptr<std::atomic_bool> cancel)
+{
+    ItemDetails::Measured m;
+    if (!isDir) {
+        static QMimeDatabase mimes;
+        const QString mime = mimes.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name();
+        if (mime.startsWith("image/")) {
+            QImageReader reader(path);
+            QSize size = reader.size();
+            if (size.isValid()) {
+                if (reader.transformation() & QImageIOHandler::TransformationRotate90) size.transpose();
+                m.extra = ItemDetails::tr("%1 × %2 pixels").arg(QLocale().toString(size.width()), QLocale().toString(size.height()));
+            }
+        }
+#ifdef FERRIX_HAVE_POPPLER
+        else if (mime == QLatin1String("application/pdf")) {
+            static const bool quiet = [] { Poppler::setDebugErrorFunction([](const QString &, const QVariant &) {}, QVariant()); return true; }();
+            Q_UNUSED(quiet);
+            std::unique_ptr<Poppler::Document> doc = Poppler::Document::load(path);
+            if (doc && !doc->isLocked()) {
+                const int n = doc->numPages();
+                m.extra = n == 1 ? ItemDetails::tr("1 page") : ItemDetails::tr("%1 pages").arg(QLocale().toString(n));
+            } else if (doc) {
+                m.extra = ItemDetails::tr("Locked with a password");
+            }
+        }
+#endif
+        return m;
+    }
+    QElapsedTimer clock;
+    clock.start();
+    QDirIterator it(path, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
+    int n = 0;
+    while (it.hasNext()) {
+        it.next();
+        const QFileInfo fi = it.fileInfo();
+        if (fi.isDir() && !fi.isSymLink()) ++m.folders;
+        else {
+            ++m.files;
+            if (!fi.isSymLink()) m.bytes += fi.size();
+        }
+        if (++n % 512 == 0 && (cancel->load() || n > kMaxEntries || clock.elapsed() > kMaxMs)) {
+            m.complete = false;
+            break;
+        }
+    }
+    return m;
+}
+}
+
+ItemDetails::ItemDetails(QObject *parent) : QObject(parent) {}
+
+ItemDetails::~ItemDetails()
+{
+    cancel();
+}
+
+void ItemDetails::cancel()
+{
+    ++m_generation;
+    if (m_cancel) m_cancel->store(true);
+    m_cancel.reset();
+}
+
+void ItemDetails::setPath(const QString &path)
+{
+    if (path == m_path) return;
+    m_path = path;
+    emit pathChanged();
+    reload();
+}
+
+QString ItemDetails::longWhen(const QDateTime &when)
+{
+    if (!when.isValid()) return {};
+    const QDate today = QDate::currentDate();
+    const QString time = when.toString("HH:mm");
+    if (when.date() == today) return tr("Today, %1").arg(time);
+    if (when.date() == today.addDays(-1)) return tr("Yesterday, %1").arg(time);
+    return QLocale().toString(when.date(), "d MMMM yyyy") + ", " + time;
+}
+
+void ItemDetails::reload()
+{
+    cancel();
+    QVariantMap info;
+    const QFileInfo fi(m_path);
+    const bool real = !m_path.isEmpty() && m_path.startsWith('/') && (fi.exists() || fi.isSymLink());
+    info.insert("exists", real);
+    m_contentsText.clear();
+    m_contentsSize.clear();
+    m_extraText.clear();
+    if (!real) {
+        m_info = info;
+        m_measuring = false;
+        emit infoChanged();
+        emit measuredChanged();
+        return;
+    }
+    static QMimeDatabase mimes;
+    const bool isDir = fi.isDir();
+    const QMimeType mime = isDir ? QMimeType() : mimes.mimeTypeForFile(fi, QMimeDatabase::MatchExtension);
+    info.insert("name", fi.fileName().isEmpty() ? tr("Computer") : fi.fileName());
+    info.insert("isDir", isDir);
+    info.insert("kindLabel", isDir ? tr("Folder") : capitalized(mime.isValid() && !mime.isDefault() ? mime.comment() : tr("Document")));
+    info.insert("mime", mime.name());
+    if (!isDir) {
+        info.insert("bytes", double(fi.size()));
+        info.insert("sizeText", FolderModel::sizeText(fi.size()));
+        const QString app = ferrix::defaultAppFor(m_path);
+        if (!app.isEmpty()) info.insert("opensWith", ferrix::appName(app));
+    } else {
+        const int n = QDir(m_path).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size();
+        info.insert("items", n);
+        info.insert("itemsText", n == 0 ? tr("Empty") : (n == 1 ? tr("1 item") : tr("%1 items").arg(QLocale().toString(n))));
+    }
+    info.insert("modified", longWhen(fi.lastModified()));
+    const QDateTime born = fi.birthTime();
+    if (born.isValid() && born.secsTo(fi.lastModified()) > 60) info.insert("created", longWhen(born));
+    const QString parent = fi.absolutePath();
+    info.insert("whereDir", parent);
+    info.insert("where", m_path == "/" ? QString() : displayDir(parent));
+    info.insert("readOnly", !fi.isWritable());
+    if (fi.isSymLink()) info.insert("linksTo", fi.symLinkTarget());
+    m_info = info;
+    emit infoChanged();
+
+    // The slow parts, off the window's thread: a folder's contents, a
+    // picture's size, a PDF's pages. Not the whole computer.
+    const bool worth = isDir ? (m_path != "/" && !m_path.startsWith("/proc") && !m_path.startsWith("/sys"))
+                             : (mime.name().startsWith("image/") || mime.name() == QLatin1String("application/pdf"));
+    m_measuring = worth;
+    emit measuredChanged();
+    if (!worth) return;
+    const int generation = m_generation;
+    m_cancel = std::make_shared<std::atomic_bool>(false);
+    auto *watcher = new QFutureWatcher<Measured>(this);
+    connect(watcher, &QFutureWatcher<Measured>::finished, this, [this, watcher, generation, isDir] {
+        watcher->deleteLater();
+        if (generation != m_generation) return;
+        const Measured m = watcher->result();
+        m_measuring = false;
+        const QLocale locale;
+        if (isDir) {
+            const QString files = m.files == 1 ? tr("1 file") : tr("%1 files").arg(locale.toString(m.files));
+            if (m.files == 0 && m.folders == 0) m_contentsText = tr("Nothing inside");
+            else if (m.folders == 0) m_contentsText = files;
+            else m_contentsText = tr("%1 in %2").arg(files, m.folders == 1 ? tr("1 folder") : tr("%1 folders").arg(locale.toString(m.folders)));
+            m_contentsSize = m.complete ? FolderModel::sizeText(m.bytes) : tr("More than %1").arg(FolderModel::sizeText(m.bytes));
+            if (!m.complete) m_contentsText = tr("At least %1").arg(m_contentsText);
+        }
+        m_extraText = m.extra;
+        emit measuredChanged();
+    });
+    watcher->setFuture(QtConcurrent::run(measurers(), measure, m_path, isDir, m_cancel));
+}

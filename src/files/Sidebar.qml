@@ -4,125 +4,410 @@ import Ferrix.Ui
 import Ferrix.App
 import Ferrix.Files
 
-// The left column from the design: window buttons, places, the disk's status.
+// The sidebar panel: places with Ferrix's illustrated folders, the drives
+// that are plugged in (how full, eject; open, format), the Trash and the
+// Computer; at the bottom, this computer's disk: free space and whether
+// it's encrypted.
 Item {
     id: side
-    required property Window window
+    required property var host
     required property string currentPath
-    property real radius: 0
     signal placeClicked(string path)
     readonly property var t: Theme.t
-    readonly property bool solid: Theme.level === "Basic"
+    readonly property bool mono: t.style === "mono"
+    readonly property bool square: t.appRadius === 0
+    readonly property color ring: mono ? t.sideText : t.accent
+    // A solid selection colour (Gel, the classic themes, Mono), not a tint
+    readonly property bool strongSel: Qt.color(t.selBg).a > 0.9 || t.selGrad.length === 2
 
-    // Background, rounded on the left only (the clip squares the right side)
-    Item {
-        anchors.fill: parent
-        clip: true
-        Rectangle {
-            id: sideFill
-            width: parent.width + side.radius + 1; height: parent.height
-            radius: side.radius
-            readonly property color flat: side.solid ? side.t.sideSolid : side.t.sideBg
-            gradient: Gradient {
-                GradientStop { position: 0; color: side.t.sideGrad.length === 2 ? side.t.sideGrad[0] : sideFill.flat }
-                GradientStop { position: 1; color: side.t.sideGrad.length === 2 ? side.t.sideGrad[1] : sideFill.flat }
-            }
-            // Glass: the glossy top half
-            Rectangle {
-                visible: side.t.sideGloss && !side.solid
-                anchors.fill: parent; radius: parent.radius
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.30) }
-                    GradientStop { position: 0.46; color: Qt.rgba(1, 1, 1, 0.10) }
-                    GradientStop { position: 0.54; color: Qt.rgba(1, 1, 1, 0.02) }
-                    GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.10) }
-                }
+    component SectionLabel: Text {
+        leftPadding: 10; topPadding: 14; bottomPadding: 5
+        color: side.t.sideMuted
+        font.family: side.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold
+        font.letterSpacing: 0.2
+    }
+
+    // Where a folder is dropped to pin it (folders only; files are left alone)
+    component PinTarget: Rectangle {
+        id: target
+        readonly property bool empty: FileOps.pins.length === 0
+        width: parent ? parent.width : 0
+        height: empty ? 46 : 28
+        radius: side.square ? 0 : 8
+        color: pinDrop.ok ? (side.mono ? side.t.sideHover : Qt.rgba(Qt.color(side.t.accent).r, Qt.color(side.t.accent).g, Qt.color(side.t.accent).b, 0.14)) : "transparent"
+        border.width: 1
+        border.color: pinDrop.ok ? side.ring : (side.mono ? side.t.sideText : Qt.rgba(Qt.color(side.t.sideMuted).r, Qt.color(side.t.sideMuted).g, Qt.color(side.t.sideMuted).b, 0.35))
+        opacity: pinDrop.ok || empty ? 1 : 0.75
+        Text {
+            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+            verticalAlignment: Text.AlignVCenter
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: pinDrop.ok ? qsTr("Pin it here") : target.empty ? qsTr("Drag a folder here to pin it") : qsTr("+ Drop a folder to pin it")
+            color: pinDrop.ok ? side.t.sideText : side.t.sideMuted
+            font.family: side.t.font; font.pixelSize: Theme.fs(11.5)
+        }
+        DropArea {
+            id: pinDrop
+            anchors.fill: parent
+            keys: ["text/uri-list"]
+            property bool ok: false
+            onEntered: (drag) => { ok = FileOps.localPaths(drag.urls).some(p => FileOps.isDir(p)); if (!ok) drag.accepted = false }
+            onExited: ok = false
+            onDropped: (drop) => {
+                ok = false
+                const dirs = FileOps.localPaths(drop.urls).filter(p => FileOps.isDir(p))
+                for (const d of dirs) { const why = FileOps.pin(d); if (why) { side.host.toast(why); break } }
+                drop.accept(Qt.CopyAction)   // (nothing moves: the folder stays where it is)
             }
         }
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("Pinned folders: drag a folder here to pin it")
     }
-    Rectangle { anchors.right: parent.right; width: side.t.sideBorderWidth; height: parent.height; color: side.t.sideBorder }
 
-    component PlaceRow: Rectangle {
+    // The row's look: lit when it's where you are, when hovered, when something it takes is over it
+    component RowFace: Rectangle {
+        id: face
+        property bool on: false
+        property bool hovered: false
+        property bool dropping: false
+        anchors.fill: parent
+        radius: side.square ? 0 : 8
+        readonly property color flat: on ? side.t.selBg : (hovered ? side.t.sideHover : "transparent")
+        gradient: Gradient {
+            GradientStop { position: 0; color: face.on && side.t.selGrad.length === 2 ? side.t.selGrad[0] : face.flat }
+            GradientStop { position: 1; color: face.on && side.t.selGrad.length === 2 ? side.t.selGrad[1] : face.flat }
+        }
+        Rectangle {
+            visible: face.dropping
+            anchors.fill: parent
+            radius: parent.radius
+            color: side.mono ? "#FFFFFF" : Qt.rgba(Qt.color(side.t.accent).r, Qt.color(side.t.accent).g, Qt.color(side.t.accent).b, 0.14)
+            border.width: 2; border.color: side.ring
+        }
+    }
+
+    // A place's picture: Ferrix's illustrated icon, or its line drawing on a tile
+    component PlaceIcon: Item {
+        property string fx: ""
+        property string line: ""
+        property string fg: "#475569"
+        property string bg: "#E2E8F0"
+        width: 20; height: 20
+        FxIcon { id: pic; anchors.fill: parent; size: 20; iconId: parent.fx; visible: available }
+        IconTile { anchors.fill: parent; visible: !pic.available; size: 20; path: parent.line; fg: parent.fg; bg: parent.bg }
+    }
+
+    component PlaceRow: Item {
         id: row
         required property var modelData
         readonly property bool on: side.currentPath === modelData.path
+        readonly property bool apps: modelData.path === "applications:"
+        readonly property bool trash: modelData.path === FileOps.trashPath
         width: parent ? parent.width : 0
-        height: 30
-        radius: side.t.appRadius > 0 ? 5 : 0
-        readonly property color flat: on ? side.t.selBg : (mouse.containsMouse ? side.t.sideHover : "transparent")
-        gradient: Gradient {
-            GradientStop { position: 0; color: row.on && side.t.selGrad.length === 2 ? side.t.selGrad[0] : row.flat }
-            GradientStop { position: 1; color: row.on && side.t.selGrad.length === 2 ? side.t.selGrad[1] : row.flat }
-        }
+        height: Math.max(32, Theme.fs(13) + 18)
         Accessible.role: Accessible.Button
         Accessible.name: modelData.label
+        Accessible.checked: on
+        RowFace { on: row.on; hovered: mouse.containsMouse; dropping: drop.ok }
         Row {
-            x: 8; anchors.verticalCenter: parent.verticalCenter
+            x: 9; anchors.verticalCenter: parent.verticalCenter
             spacing: 10
-            PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 16; path: row.modelData.icon; color: row.on ? side.t.selIcon : side.t.sideMuted }
+            opacity: row.modelData.missing ? 0.45 : 1
+            PlaceIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                fx: row.modelData.fx || ""; line: row.modelData.icon; fg: row.modelData.fg || "#475569"; bg: row.modelData.bg || "#E2E8F0"
+            }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.modelData.label
                 color: row.on ? side.t.selText : side.t.sideText
-                font.family: side.t.font; font.pixelSize: 13
+                font.family: side.t.font; font.pixelSize: Theme.fs(13)
+                font.weight: row.on ? Font.DemiBold : Font.Normal
             }
         }
-        MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; onClicked: side.placeClicked(row.modelData.path) }
+        MouseArea {
+            id: mouse
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: (e) => {
+                if (e.button === Qt.RightButton) { const p = mapToItem(side.host.popupMenu, e.x, e.y); side.host.placeMenu(p.x, p.y, row.modelData) }
+                else side.placeClicked(row.modelData.path)
+            }
+        }
+
+        // Applications takes software packages (they install, after the
+        // installer's question); the Trash takes apps (they uninstall, after
+        // the shell's) and files; the folders take files (moved there, or
+        // copied from another disk)
+        DropArea {
+            id: drop
+            anchors.fill: parent
+            keys: row.apps ? ["text/uri-list"] : (row.trash ? ["application/x-ferrix-app", "text/uri-list"] : ["text/uri-list"])
+            property bool ok: false
+            onEntered: (drag) => {
+                if (row.apps) ok = FileOps.packagesIn(drag.urls).length > 0
+                else if (row.trash) ok = drag.formats.indexOf("application/x-ferrix-app") >= 0 || FileOps.localPaths(drag.urls).some(p => !p.startsWith(FileOps.trashPath + "/"))
+                else ok = FileOps.canTransfer(FileOps.localPaths(drag.urls), row.modelData.path)
+                if (!ok) drag.accepted = false
+            }
+            onExited: ok = false
+            onDropped: (drop) => {
+                ok = false
+                if (row.apps) {
+                    const pkgs = FileOps.packagesIn(drop.urls)
+                    if (!pkgs.length) return
+                    drop.accept(Qt.CopyAction)
+                    side.host.installPackages(pkgs)
+                    return
+                }
+                if (row.trash && drop.formats.indexOf("application/x-ferrix-app") >= 0) {
+                    const id = drop.getDataAsString("application/x-ferrix-app")
+                    drop.accept(Qt.MoveAction)
+                    const why = id ? FileOps.uninstallApp(id) : ""
+                    if (why) side.host.toast(why)
+                    return
+                }
+                if (side.host.dropInto(drop.urls, row.modelData.path)) drop.accept(Qt.MoveAction)
+            }
+        }
     }
 
-    Column {
-        x: 10; y: 12
-        width: parent.width - 20
-        spacing: 2
+    // A slim bar: how full a disk is (amber past 90 %)
+    component Fullness: Rectangle {
+        id: fullness
+        property real used: 0
+        property bool onSelection: false    // drawn on the selection colour: in its text colour
+        readonly property color ink: onSelection ? side.t.selText : side.t.sideText
+        height: 4
+        radius: side.square ? 0 : 2
+        color: side.mono ? "transparent" : (onSelection ? Qt.rgba(Qt.color(ink).r, Qt.color(ink).g, Qt.color(ink).b, 0.3)
+                                                        : (side.t.dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.1)))
+        border.width: side.mono ? 1 : 0
+        border.color: ink
+        Rectangle {
+            width: Math.max(parent.height, parent.width * Math.min(1, parent.used)); height: parent.height
+            radius: parent.radius
+            color: side.mono || fullness.onSelection ? fullness.ink : (parent.used > 0.9 ? side.t.warnDot : side.t.accent)
+        }
+    }
 
-        // Window buttons; the rest of the row moves the window.
-        Item {
-            width: parent.width; height: 28
+    // A drive: open ones show how full they are and an eject button; one
+    // that isn't open yet (ext4 isn't opened by itself) opens with a click;
+    // a blank one asks to be formatted. Right-click: Open, Format…, Eject.
+    component DriveRow: Item {
+        id: drive
+        required property var modelData
+        readonly property bool open: modelData.state === "open"
+        readonly property bool blank: modelData.state === "blank"
+        readonly property bool locked: modelData.state === "locked"
+        readonly property string busy: modelData.busy || ""
+        readonly property bool on: open && (side.currentPath === modelData.path || side.currentPath.startsWith(modelData.path + "/"))
+        readonly property bool here: open && side.currentPath === modelData.path   // lit with the selection colour
+        readonly property bool inked: here && side.strongSel                       // so its bar and words take the selection's text colour
+        readonly property string status: busy === "ejecting" ? qsTr("Ejecting…")
+                                       : busy === "opening" ? qsTr("Opening…")
+                                       : busy === "formatting" ? qsTr("Formatting…")
+                                       : open ? qsTr("%1 free").arg(modelData.freeText)
+                                       : blank ? qsTr("Needs formatting")
+                                       : locked ? qsTr("Locked")
+                                       : qsTr("Click to open")
+        width: parent ? parent.width : 0
+        height: Theme.fs(13) + Theme.fs(11) + 30
+        Accessible.role: Accessible.Button
+        Accessible.name: open ? qsTr("%1, %2 free").arg(modelData.name).arg(modelData.freeText)
+                              : blank ? qsTr("%1, %2").arg(modelData.name).arg(status)
+                              : qsTr("%1, %2, %3, %4").arg(modelData.name).arg(modelData.fsText).arg(modelData.totalText).arg(status)
+        RowFace { on: drive.here; hovered: driveMouse.containsMouse; dropping: driveDrop.ok }
+        MouseArea {
+            id: driveMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: (e) => {
+                if (e.button === Qt.RightButton) {
+                    const p = mapToItem(side.host.popupMenu, e.x, e.y)
+                    side.host.driveMenu(p.x, p.y, drive.modelData)
+                } else if (drive.busy === "") {
+                    if (drive.open) side.placeClicked(drive.modelData.path)
+                    else if (drive.blank) side.host.formatDrive(drive.modelData)
+                    else if (drive.locked) side.host.unlockDrive(drive.modelData)
+                    else side.host.openDrive(drive.modelData)
+                }
+            }
+        }
+        FileIcon {
+            id: driveIcon
+            x: 9 - 24; y: Math.round((parent.height - 56) / 2)
+            kind: "drive"
+            scale: 0.4
+            opacity: drive.open ? 1 : 0.55
+        }
+        // A padlock on a password-protected drive
+        Rectangle {
+            visible: drive.modelData.encrypted === true
+            x: 22; y: Math.round(parent.height / 2) + 1
+            width: 14; height: 14; radius: side.square ? 0 : 7
+            color: side.mono ? side.t.sideText : (drive.locked ? side.t.warnDot : side.t.okDot)
+            PathIcon {
+                anchors.centerIn: parent
+                size: 9; lineWidth: 2.2
+                path: drive.locked ? "M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3" : "M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0"
+                color: side.mono ? side.t.sideBg || "#FFFFFF" : "#FFFFFF"
+            }
+        }
+        Column {
+            x: 39; anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - x - (eject.visible ? eject.width : 0) - 10
+            spacing: 4
+            Text {
+                width: parent.width
+                elide: Text.ElideRight
+                text: drive.modelData.name
+                color: drive.here ? side.t.selText : side.t.sideText
+                font.family: side.t.font; font.pixelSize: Theme.fs(13)
+                font.weight: drive.on ? Font.DemiBold : Font.Normal
+            }
+            Fullness { visible: drive.open; width: parent.width; used: drive.modelData.used; onSelection: drive.inked }
+            Text {
+                width: parent.width
+                elide: Text.ElideRight
+                text: drive.status
+                color: drive.inked ? side.t.selText : side.t.sideMuted
+                opacity: drive.inked ? 0.85 : 1
+                font.family: side.t.font; font.pixelSize: Theme.fs(11)
+            }
+        }
+        Rectangle {
+            id: eject
+            visible: drive.modelData.drive !== "" && !drive.modelData.key.startsWith("format:")
+            anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
+            width: 26; height: 26; radius: side.square ? 0 : 13
+            color: ejectMouse.containsMouse ? (side.mono ? side.t.sideHover : (side.t.dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.09))) : "transparent"
+            opacity: drive.busy !== "" ? 0.4 : 1
+            PathIcon {
+                anchors.centerIn: parent
+                size: 15; lineWidth: 2
+                path: "M12 5.5l6.5 7.5h-13z M5.5 18h13"
+                color: drive.inked ? side.t.selText : side.t.sideText
+            }
             MouseArea {
+                id: ejectMouse
                 anchors.fill: parent
-                property point pressAt
-                onPressed: (e) => pressAt = Qt.point(e.x, e.y)
-                onPositionChanged: (e) => { if (pressed && (Math.abs(e.x - pressAt.x) > 3 || Math.abs(e.y - pressAt.y) > 3)) WindowControl.startMove(side.window) }
-                onDoubleClicked: WindowControl.toggleMaximize(side.window)
+                hoverEnabled: true
+                enabled: drive.busy === ""
+                onClicked: side.host.ejectDrive(drive.modelData)
             }
-            WindowButtons {
-                x: 4; anchors.verticalCenter: parent.verticalCenter
-                active: side.window.active
-                maximized: side.window.visibility === Window.Maximized
-                onCloseClicked: side.window.close()
-                onMinimizeClicked: WindowControl.minimize(side.window)
-                onMaximizeClicked: WindowControl.toggleMaximize(side.window)
-            }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Eject %1").arg(drive.modelData.name)
         }
-        Item { width: 1; height: 14 }
-        Text {
-            leftPadding: 8; bottomPadding: 4
-            text: qsTr("Places")
-            color: side.t.sideMuted; font.family: side.t.font; font.pixelSize: 11; font.weight: Font.Medium
+        DropArea {
+            id: driveDrop
+            anchors.fill: parent
+            keys: ["text/uri-list"]
+            property bool ok: false
+            onEntered: (drag) => { ok = drive.open && drive.busy === "" && FileOps.canTransfer(FileOps.localPaths(drag.urls), drive.modelData.path); if (!ok) drag.accepted = false }
+            onExited: ok = false
+            onDropped: (drop) => { ok = false; if (side.host.dropInto(drop.urls, drive.modelData.path)) drop.accept(Qt.CopyAction) }
         }
-        Repeater { model: FileOps.places.filter(p => p.section === "places"); delegate: PlaceRow {} }
-        Text {
-            leftPadding: 8; topPadding: 14; bottomPadding: 4
-            text: qsTr("Other")
-            color: side.t.sideMuted; font.family: side.t.font; font.pixelSize: 11; font.weight: Font.Medium
-        }
-        Repeater { model: FileOps.places.filter(p => p.section === "other"); delegate: PlaceRow {} }
     }
 
-    // The disk's real state, not a promise: development images are not encrypted.
-    Row {
-        x: 18; anchors.bottom: parent.bottom; anchors.bottomMargin: 14
-        spacing: 8
-        PathIcon {
-            anchors.verticalCenter: parent.verticalCenter
-            size: 14
-            color: FileOps.diskEncrypted ? side.t.sideMuted : side.t.warnDot
-            path: FileOps.diskEncrypted ? "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3" : "M6 11h12v9H6z M8 11V8a4 4 0 0 1 7.5-2"
+    Flickable {
+        id: scroller
+        anchors.top: parent.top; anchors.bottom: diskCard.top; anchors.bottomMargin: 6
+        width: parent.width
+        clip: true
+        contentHeight: column.height + 16
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+
+        Column {
+            id: column
+            x: 10; y: 4
+            width: scroller.width - 20
+            spacing: 2
+
+            SectionLabel { text: qsTr("Places") }
+            Repeater { model: FileOps.places.filter(p => p.section === "places"); delegate: PlaceRow {} }
+            SectionLabel { text: qsTr("Pinned") }
+            Repeater { model: FileOps.pins; delegate: PlaceRow {} }
+            Item { width: 1; height: FileOps.pins.length ? 4 : 0 }
+            PinTarget {}
+            SectionLabel { visible: FileOps.drives.length > 0; text: qsTr("Drives") }
+            Repeater { model: FileOps.drives; delegate: DriveRow {} }
+            SectionLabel { text: qsTr("Other") }
+            Repeater { model: FileOps.places.filter(p => p.section === "other"); delegate: PlaceRow {} }
         }
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
-            text: FileOps.diskEncrypted ? qsTr("Disk encrypted") : qsTr("Disk not encrypted")
-            color: side.t.sideMuted; font.family: side.t.font; font.pixelSize: 12
+    }
+    ScrollBar {
+        flickable: scroller
+        anchors.right: parent.right; anchors.rightMargin: 1
+        y: scroller.y + 2; height: scroller.height - 4
+    }
+
+    // This computer's disk: how full, and whether it's encrypted (the disk's
+    // real state, not a promise: development images are not encrypted)
+    Rectangle {
+        id: diskCard
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 10
+        x: 10; width: parent.width - 20
+        height: diskColumn.height + 22
+        radius: side.square ? 0 : 10
+        readonly property bool classic: side.t.bevel === true
+        color: side.mono ? "transparent" : (classic ? side.t.cardBg : (side.t.dark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, side.t.style === "frosted" ? 0.55 : 0.6)))
+        border.width: 1
+        border.color: side.mono ? side.t.sideText : (classic ? side.t.cardBorder : (side.t.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.08)))
+        Rectangle {   // the classic themes' bevel
+            visible: diskCard.classic
+            anchors.fill: parent; anchors.margins: 1
+            color: "transparent"; border.width: 1; border.color: side.t.bevelLight
+        }
+        visible: FileOps.disk.total !== undefined
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("%1 free of %2. %3").arg(FileOps.disk.freeText || "").arg(FileOps.disk.totalText || "")
+                         .arg(FileOps.diskEncrypted ? qsTr("Disk encrypted") : qsTr("Disk not encrypted"))
+        Column {
+            id: diskColumn
+            x: 12; y: 11
+            width: parent.width - 24
+            spacing: 7
+            Item {
+                width: parent.width; height: diskTitle.implicitHeight
+                Text {
+                    id: diskTitle
+                    width: parent.width - diskTotal.implicitWidth - 6
+                    elide: Text.ElideRight
+                    text: qsTr("%1 free").arg(FileOps.disk.freeText || "")
+                    color: side.t.sideText
+                    font.family: side.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold
+                }
+                Text {
+                    id: diskTotal
+                    anchors.right: parent.right; anchors.baseline: diskTitle.baseline
+                    text: qsTr("of %1").arg(FileOps.disk.totalText || "")
+                    color: side.t.sideMuted
+                    font.family: side.t.font; font.pixelSize: Theme.fs(11)
+                }
+            }
+            Fullness { width: parent.width; used: FileOps.disk.used || 0 }
+            Row {
+                spacing: 5
+                PathIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 13; lineWidth: 2
+                    color: FileOps.diskEncrypted ? (side.mono ? side.t.sideText : side.t.okDot) : side.t.warnDot
+                    path: FileOps.diskEncrypted ? "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3" : "M6 11h12v9H6z M8 11V8a4 4 0 0 1 7.5-2"
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: diskColumn.width - 18
+                    elide: Text.ElideRight
+                    text: FileOps.diskEncrypted ? qsTr("Disk encrypted") : qsTr("Disk not encrypted")
+                    color: side.t.sideMuted
+                    font.family: side.t.font; font.pixelSize: Theme.fs(11)
+                }
+            }
         }
     }
 }

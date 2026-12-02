@@ -1,6 +1,9 @@
 // ferrix-files: the Ferrix file manager.
 #include "ferrixapp.h"
 #include "fullframes.h"
+#include "themeicon.h"
+#include "thumbnails.h"
+#include "quicklook.h"
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -20,8 +23,14 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     ferrix::registerAppTypes(engine);
+    // Apps' icons in Applications, and the generic one for packages without their own
+    engine.addImageProvider("themeicon", new ferrix::ThemeIconProvider);
+    // Previews of pictures and PDFs (image://thumb/…)
+    engine.addImageProvider("thumb", new ThumbnailProvider);
+    engine.addImageProvider("page", new PageProvider);   // Quick Look's PDF pages
     engine.loadFromModule("Ferrix.Files", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     ferrix::paintWholeFramesForAllWindows();
+    ferrix::snapshotIfAsked();
     return app.exec();
 }
