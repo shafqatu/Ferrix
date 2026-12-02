@@ -1,12 +1,57 @@
-# Built images and caches
+# What git leaves out. Built things are made again from the sources;
+# secrets and personal settings never go in.
+
+# Built images, test disks and mkosi's caches (scripts/build.sh, out/)
 /out/
 mkosi.output/
 mkosi.cache/
 mkosi.workspace/
+mkosi.builddir/
 *.raw
 *.qcow2
+*.img
 *.fd
 
-# Editors and OS
+# Compiled programs and build folders (CMake builds live outside the repo,
+# in the build VM's /var/tmp/ferrix-dev; these catch one made here by
+# mistake. The top-level build/ is the build VM's own settings, kept.)
+/src/build/
+/src/build-*/
+CMakeCache.txt
+CMakeFiles/
+CMakeLists.txt.user
+compile_commands.json
+*.o
+*.a
+*.so
+*.so.*
+
+# Downloaded packages (Ferrix's own are folders in packages/, built by
+# scripts/build.sh; .deb and .rpm files here are downloads)
+/*.deb
+/*.rpm
+
+# Python
+__pycache__/
+*.pyc
+
+# Rust and web tools (USB Maker keeps its own .gitignore too)
+node_modules/
+target/
+
+# Secrets and personal settings: never committed
+.env
+.env.*
+*.pem
+*.key
+*.p12
+id_rsa*
+id_ed25519*
+.claude/settings.local.json
+
+# Editors and the OS
 .DS_Store
 *.swp
+*~
+.idea/
+.vscode/
