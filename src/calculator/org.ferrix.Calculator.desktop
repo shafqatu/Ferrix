@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+GenericName=Calculator
+Comment=Sums, science, graphs and unit conversions
+Keywords=calculator;calc;maths;math;sum;percent;units;convert;currency;graph;plot;solve;equation;scientific;programmer;hex;binary;
+Exec=ferrix-calculator
+Icon=accessories-calculator
+Terminal=false
+StartupNotify=true
+Categories=Utility;Calculator;

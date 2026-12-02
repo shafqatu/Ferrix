@@ -5,9 +5,10 @@ import Ferrix.App
 import Ferrix.Notes
 
 // Ferrix Notes: one text file per window, like a classic Notepad, in the
-// design's Notes window (title bar with window buttons and pinstripes).
-// Menu bar, find bar, the page, and a status bar. Wayfire adds the theme's
-// outline, shadow and resize margin around it.
+// design's Notes window (title bar with window buttons and pinstripes). As
+// USB Maker draws its window: the page floats on the theme's backdrop as a
+// panel, with the menu bar, find bar and status bar inside it. Wayfire adds
+// the theme's outline, shadow and resize margin around it.
 Window {
     id: win
     property string startPath: ""
@@ -21,9 +22,21 @@ Window {
 
     // The desktop's look, live
     Binding { target: Theme; property: "name"; value: Appearance.theme }
+    Binding { target: Theme; property: "night"; value: Appearance.dark }
     Binding { target: Theme; property: "level"; value: Appearance.level }
+    // The wallpaper: on the Basic level the window's backdrop shows a softened copy (WindowBackdrop)
+    Binding {
+        target: Theme; property: "wallpaper"
+        value: {
+            const v = (Appearance.wallpapers || {})[Appearance.theme] ?? Theme.defaultWallpaper(Appearance.theme)
+            return v === "pattern" ? "" : v         // the theme's own drawing: no picture
+        }
+    }
     Binding { target: Theme; property: "accentOverride"; value: Appearance.accent }
     Binding { target: Theme; property: "reduceMotion"; value: Appearance.reduceMotion }
+    Binding { target: Theme; property: "uiFont"; value: Appearance.uiFont }
+    Binding { target: Theme; property: "monoFont"; value: Appearance.monoFont }
+    Binding { target: Theme; property: "textScale"; value: Theme.scaleFor(Appearance.textSize) }
 
     readonly property var t: Theme.t
     readonly property bool maximized: visibility === Window.Maximized || visibility === Window.FullScreen
@@ -277,6 +290,18 @@ Window {
         }
     }
 
+    // A cell of the status bar
+    component Cell: Item {
+        property alias text: label.text
+        width: label.implicitWidth + 24; height: parent ? parent.height : 0
+        Rectangle { x: 0; y: 7; width: 1; height: parent.height - 14; color: Theme.c.divider }
+        Text {
+            id: label
+            anchors.centerIn: parent
+            color: Theme.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+        }
+    }
+
     // Keyboard shortcuts (copy, paste, undo and select all are the editor's own)
     component Key: Shortcut { enabled: !win.modal }
     Key { sequence: "Ctrl+N"; onActivated: win.run("new") }
@@ -311,18 +336,15 @@ Window {
     Item {
         id: frame
         anchors.fill: parent
+        readonly property real gap: win.t.panelGap
 
-        // Page background, rounded at the bottom
-        Item {
-            anchors.fill: parent
-            clip: true
-            Rectangle { y: -win.radius - 1; width: parent.width; height: parent.height + win.radius + 1; radius: win.radius; color: win.t.cBg }
-        }
+        WindowBackdrop { anchors.fill: parent; radius: win.radius }
 
         TitleBar {
             id: titleBar
             width: parent.width
             title: win.modified ? qsTr("%1 — Edited").arg(doc.name) : doc.name
+            clear: true
             active: win.active
             maximized: win.maximized
             radius: win.radius
@@ -332,202 +354,193 @@ Window {
             onDragStarted: WindowControl.startMove(win)
         }
 
-        MenuBar {
-            id: menuBar
-            anchors.top: titleBar.bottom
-            width: parent.width
-            menu: menu
-            menus: win.menus
-        }
+        // The page, its menus and its status, on one floating panel
+        Panel {
+            id: sheet
+            x: frame.gap; y: titleBar.height + (win.t.titleClear ? 0 : frame.gap)
+            width: parent.width - 2 * frame.gap; height: parent.height - y - frame.gap
 
-        FindBar {
-            id: findBar
-            anchors.top: menuBar.bottom
-            width: parent.width
-            onFindNext: win.findStep(false)
-            onFindPrevious: win.findStep(true)
-            onReplaceOne: win.replaceOne()
-            onReplaceAll: win.replaceAll()
-            onGoToLine: (line) => { editor.cursorPosition = doc.positionOfLine(editor.textDocument, line); win.closeFind() }
-            onCloseRequested: win.closeFind()
-            onNeedleEdited: win.findAsYouType()
-        }
-
-        // Things to know about the file, with what you can do about them
-        Rectangle {
-            id: bannerBar
-            anchors.top: findBar.bottom
-            width: parent.width
-            readonly property bool shown: win.banner === "recovered" || win.banner === "gone"
-                                          || (win.banner === "changed" && win.modified)
-            visible: shown
-            height: shown ? 38 : 0
-            color: win.t.cSelBg
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: win.t.toolBorder }
-            Accessible.role: Accessible.AlertMessage
-            Accessible.name: bannerText.text
-            Text {
-                id: bannerText
-                x: 16; anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - bannerButtons.width - 40
-                elide: Text.ElideRight
-                text: win.banner === "recovered" ? qsTr("Notes kept your unsaved changes from last time. Save them, or close to let them go.")
-                    : win.banner === "gone" ? qsTr("“%1” was deleted or moved. Save to keep this text.").arg(doc.name)
-                    : qsTr("Another program changed “%1”.").arg(doc.name)
-                color: win.t.cSelText; font.family: win.t.font; font.pixelSize: 13
-            }
-            Row {
-                id: bannerButtons
-                anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
-                FButton {
-                    visible: win.banner === "changed"
-                    text: qsTr("Reload"); padding: 10
-                    onClicked: { editor.textDocument.modified = false; win.reloadKeepingPlace() }
-                }
-                FButton {
-                    visible: win.banner === "changed"
-                    text: qsTr("Keep Mine"); padding: 10
-                    onClicked: { doc.acceptDiskVersion(); win.banner = "" }
-                }
-                FButton {
-                    visible: win.banner !== "changed"
-                    text: qsTr("OK"); padding: 10
-                    onClicked: win.banner = ""
-                }
-            }
-        }
-
-        // The page
-        Item {
-            id: page
-            anchors.top: bannerBar.bottom
-            anchors.bottom: statusBar.visible ? statusBar.top : parent.bottom
-            anchors.bottomMargin: statusBar.visible ? 0 : win.radius / 2
-            width: parent.width
-            clip: true
-
-            Flickable {
-                id: flick
-                anchors.fill: parent
-                // Scrolled by the wheel handler below, so dragging selects text.
-                interactive: false
-                contentWidth: editor.width
-                contentHeight: editor.height
-                boundsBehavior: Flickable.StopAtBounds
-
-                TextEdit {
-                    id: editor
-                    width: NotesApp.wrap ? flick.width : Math.max(flick.width, implicitWidth)
-                    height: Math.max(flick.height, implicitHeight)
-                    leftPadding: 18; rightPadding: 18; topPadding: 16; bottomPadding: 16
-                    focus: true
-                    textFormat: TextEdit.PlainText
-                    wrapMode: NotesApp.wrap ? TextEdit.Wrap : TextEdit.NoWrap
-                    selectByMouse: true
-                    persistentSelection: true
-                    readonly property bool strongSelection: win.t.appRadius === 0 || win.t.style === "gel"
-                    color: win.t.cText
-                    selectionColor: strongSelection ? win.t.cSelBg
-                                  : Qt.rgba(Qt.color(win.t.accent).r, Qt.color(win.t.accent).g, Qt.color(win.t.accent).b, 0.28)
-                    selectedTextColor: strongSelection ? win.t.cSelText : win.t.cText
-                    font.family: NotesApp.monospace ? "DejaVu Sans Mono" : win.t.font
-                    font.pixelSize: Math.round(14 * NotesApp.zoom / 100)
-                    tabStopDistance: metrics.averageCharacterWidth * 4
-                    Accessible.name: doc.name
-                    onCursorRectangleChanged: win.ensureVisible(cursorRectangle)
-                    onTextChanged: if (win.modified) stashTimer.restart()
-                    FontMetrics { id: metrics; font: editor.font }
-                }
+            MenuBar {
+                id: menuBar
+                width: parent.width
+                menu: menu
+                menus: win.menus
             }
 
-            // Wheel and touchpad scrolling; Ctrl + wheel zooms
-            WheelHandler {
-                target: null
-                onWheel: (e) => {
-                    if (e.modifiers & Qt.ControlModifier) {
-                        if (e.angleDelta.y > 0) win.zoomBy(10)
-                        else if (e.angleDelta.y < 0) win.zoomBy(-10)
-                        return
+            FindBar {
+                id: findBar
+                anchors.top: menuBar.bottom
+                width: parent.width
+                onFindNext: win.findStep(false)
+                onFindPrevious: win.findStep(true)
+                onReplaceOne: win.replaceOne()
+                onReplaceAll: win.replaceAll()
+                onGoToLine: (line) => { editor.cursorPosition = doc.positionOfLine(editor.textDocument, line); win.closeFind() }
+                onCloseRequested: win.closeFind()
+                onNeedleEdited: win.findAsYouType()
+            }
+
+            // Things to know about the file, with what you can do about them
+            Rectangle {
+                id: bannerBar
+                anchors.top: findBar.bottom
+                width: parent.width
+                readonly property bool shown: win.banner === "recovered" || win.banner === "gone"
+                                              || (win.banner === "changed" && win.modified)
+                visible: shown
+                height: shown ? 38 : 0
+                color: win.t.cSelBg
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: win.t.toolBorder }
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: bannerText.text
+                Text {
+                    id: bannerText
+                    x: 16; anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - bannerButtons.width - 40
+                    elide: Text.ElideRight
+                    text: win.banner === "recovered" ? qsTr("Notes kept your unsaved changes from last time. Save them, or close to let them go.")
+                        : win.banner === "gone" ? qsTr("“%1” was deleted or moved. Save to keep this text.").arg(doc.name)
+                        : qsTr("Another program changed “%1”.").arg(doc.name)
+                    color: win.t.cSelText; font.family: win.t.font; font.pixelSize: Theme.fs(13)
+                }
+                Row {
+                    id: bannerButtons
+                    anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+                    FButton {
+                        visible: win.banner === "changed"
+                        text: qsTr("Reload"); padding: 10
+                        onClicked: { editor.textDocument.modified = false; win.reloadKeepingPlace() }
                     }
-                    const step = metrics.height * win.lineHeight * 3
-                    let dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 120 * step
-                    let dx = e.pixelDelta.x !== 0 ? e.pixelDelta.x : e.angleDelta.x / 120 * step
-                    if ((e.modifiers & Qt.ShiftModifier) && dx === 0) { dx = dy; dy = 0 }
-                    flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY - dy))
-                    flick.contentX = Math.max(0, Math.min(flick.contentWidth - flick.width, flick.contentX - dx))
+                    FButton {
+                        visible: win.banner === "changed"
+                        text: qsTr("Keep Mine"); padding: 10
+                        onClicked: { doc.acceptDiskVersion(); win.banner = "" }
+                    }
+                    FButton {
+                        visible: win.banner !== "changed"
+                        text: qsTr("OK"); padding: 10
+                        onClicked: win.banner = ""
+                    }
                 }
             }
 
-            // Right click: the Edit menu's basics
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.RightButton
-                cursorShape: Qt.IBeamCursor
-                onPressed: (e) => {
-                    editor.forceActiveFocus()
-                    const p = mapToItem(frame, e.x, e.y)
-                    menu.openAt(p.x, p.y, win.editEntries(false))
-                }
-            }
-
-            ScrollBar {
-                flickable: flick
-                anchors.right: parent.right; anchors.top: parent.top
-                anchors.bottom: parent.bottom; anchors.bottomMargin: hbar.visible ? hbar.height : 0
-            }
-            ScrollBar {
-                id: hbar
-                flickable: flick
-                horizontal: true
-                anchors.left: parent.left; anchors.bottom: parent.bottom
-                anchors.right: parent.right; anchors.rightMargin: 12
-            }
-        }
-
-        // Status bar
-        Rectangle {
-            id: statusBar
-            visible: NotesApp.statusBar
-            anchors.bottom: parent.bottom
-            width: parent.width; height: 26
-            color: "transparent"
+            // The page
             Item {
-                anchors.fill: parent
+                id: page
+                anchors.top: bannerBar.bottom
+                anchors.bottom: statusBar.visible ? statusBar.top : parent.bottom
+                anchors.bottomMargin: statusBar.visible ? 0 : win.t.panelRadius / 2
+                width: parent.width
                 clip: true
-                Rectangle { y: -win.radius - 1; width: parent.width; height: parent.height + win.radius + 1; radius: win.radius; color: win.t.sideSolid }
-            }
-            Rectangle { width: parent.width; height: 1; color: win.t.toolBorder }
-            // (editor.length: also recount when text changes before the cursor)
-            readonly property point lc: editor.length >= 0 ? doc.lineColumn(editor.textDocument, editor.cursorPosition) : Qt.point(1, 1)
 
-            Text {
-                x: 14; anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - cells.width - 40
-                elide: Text.ElideRight
-                text: win.noteText !== "" ? win.noteText
-                    : (doc.readOnly && doc.exists ? qsTr("Read-only")
-                    : (!doc.exists && doc.path ? qsTr("New file") : (doc.exists ? NotesApp.displayPath(doc.path) : "")))
-                color: win.t.sideMuted; font.family: win.t.font; font.pixelSize: 12
-            }
-            Row {
-                id: cells
-                anchors.right: parent.right; anchors.rightMargin: 6
-                height: parent.height
-                component Cell: Item {
-                    property alias text: label.text
-                    width: label.implicitWidth + 24; height: parent.height
-                    Rectangle { x: 0; y: 6; width: 1; height: parent.height - 12; color: win.t.sideBorder }
-                    Text {
-                        id: label
-                        anchors.centerIn: parent
-                        color: win.t.sideText; font.family: win.t.font; font.pixelSize: 12
+                Flickable {
+                    id: flick
+                    anchors.fill: parent
+                    // Scrolled by the wheel handler below, so dragging selects text.
+                    interactive: false
+                    contentWidth: editor.width
+                    contentHeight: editor.height
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    TextEdit {
+                        id: editor
+                        width: NotesApp.wrap ? flick.width : Math.max(flick.width, implicitWidth)
+                        height: Math.max(flick.height, implicitHeight)
+                        leftPadding: 18; rightPadding: 18; topPadding: 16; bottomPadding: 16
+                        focus: true
+                        textFormat: TextEdit.PlainText
+                        wrapMode: NotesApp.wrap ? TextEdit.Wrap : TextEdit.NoWrap
+                        selectByMouse: true
+                        persistentSelection: true
+                        readonly property bool strongSelection: win.t.appRadius === 0 || win.t.style === "gel"
+                        color: win.t.cText
+                        selectionColor: strongSelection ? win.t.cSelBg
+                                      : Qt.rgba(Qt.color(win.t.accent).r, Qt.color(win.t.accent).g, Qt.color(win.t.accent).b, 0.28)
+                        selectedTextColor: strongSelection ? win.t.cSelText : win.t.cText
+                        font.family: NotesApp.monospace ? win.t.monoFont : win.t.font
+                        font.pixelSize: Math.round(14 * NotesApp.zoom / 100 * Theme.textScale)
+                        tabStopDistance: metrics.averageCharacterWidth * 4
+                        Accessible.name: doc.name
+                        onCursorRectangleChanged: win.ensureVisible(cursorRectangle)
+                        onTextChanged: if (win.modified) stashTimer.restart()
+                        FontMetrics { id: metrics; font: editor.font }
                     }
                 }
-                Cell { text: qsTr("Ln %1, Col %2").arg(statusBar.lc.y).arg(statusBar.lc.x) }
-                Cell { text: NotesApp.zoom + "%" }
-                Cell { text: doc.crlf ? qsTr("Windows (CRLF)") : qsTr("Unix (LF)") }
-                Cell { text: doc.encoding }
+
+                // Wheel and touchpad scrolling; Ctrl + wheel zooms
+                WheelHandler {
+                    target: null
+                    onWheel: (e) => {
+                        if (e.modifiers & Qt.ControlModifier) {
+                            if (e.angleDelta.y > 0) win.zoomBy(10)
+                            else if (e.angleDelta.y < 0) win.zoomBy(-10)
+                            return
+                        }
+                        const step = metrics.height * win.lineHeight * 3
+                        let dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 120 * step
+                        let dx = e.pixelDelta.x !== 0 ? e.pixelDelta.x : e.angleDelta.x / 120 * step
+                        if ((e.modifiers & Qt.ShiftModifier) && dx === 0) { dx = dy; dy = 0 }
+                        flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY - dy))
+                        flick.contentX = Math.max(0, Math.min(flick.contentWidth - flick.width, flick.contentX - dx))
+                    }
+                }
+
+                // Right click: the Edit menu's basics
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.RightButton
+                    cursorShape: Qt.IBeamCursor
+                    onPressed: (e) => {
+                        editor.forceActiveFocus()
+                        const p = mapToItem(frame, e.x, e.y)
+                        menu.openAt(p.x, p.y, win.editEntries(false))
+                    }
+                }
+
+                ScrollBar {
+                    flickable: flick
+                    anchors.right: parent.right; anchors.top: parent.top
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: hbar.visible ? hbar.height : 0
+                }
+                ScrollBar {
+                    id: hbar
+                    flickable: flick
+                    horizontal: true
+                    anchors.left: parent.left; anchors.bottom: parent.bottom
+                    anchors.right: parent.right; anchors.rightMargin: 12
+                }
+            }
+
+            // Status bar, along the bottom of the panel (as Files' status line)
+            Rectangle {
+                id: statusBar
+                visible: NotesApp.statusBar
+                anchors.bottom: parent.bottom
+                width: parent.width; height: Math.round(Theme.fs(12) * 1.4 + 14)
+                color: "transparent"
+                Rectangle { width: parent.width; height: 1; color: Theme.c.divider }
+                // (editor.length: also recount when text changes before the cursor)
+                readonly property point lc: editor.length >= 0 ? doc.lineColumn(editor.textDocument, editor.cursorPosition) : Qt.point(1, 1)
+
+                Text {
+                    x: 14; anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - cells.width - 40
+                    elide: Text.ElideRight
+                    text: win.noteText !== "" ? win.noteText
+                        : (doc.readOnly && doc.exists ? qsTr("Read-only")
+                        : (!doc.exists && doc.path ? qsTr("New file") : (doc.exists ? NotesApp.displayPath(doc.path) : "")))
+                    color: Theme.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                }
+                Row {
+                    id: cells
+                    anchors.right: parent.right; anchors.rightMargin: 6
+                    height: parent.height
+                    Cell { text: qsTr("Ln %1, Col %2").arg(statusBar.lc.y).arg(statusBar.lc.x) }
+                    Cell { text: NotesApp.zoom + "%" }
+                    Cell { text: doc.crlf ? qsTr("Windows (CRLF)") : qsTr("Unix (LF)") }
+                    Cell { text: doc.encoding }
+                }
             }
         }
 
@@ -536,7 +549,7 @@ Window {
             kind: "menu"
             visible: win.message !== ""
             anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: statusBar.visible ? statusBar.top : parent.bottom; anchors.bottomMargin: 14
+            anchors.bottom: sheet.bottom; anchors.bottomMargin: (statusBar.visible ? statusBar.height : 0) + 14
             width: Math.min(messageText.implicitWidth + 32, frame.width - 40)
             height: messageText.implicitHeight + 18
             Text {
@@ -545,7 +558,7 @@ Window {
                 width: Math.min(implicitWidth, frame.width - 72)
                 wrapMode: Text.Wrap
                 text: win.message
-                color: win.t.text; font.family: win.t.font; font.pixelSize: 13
+                color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13)
             }
             Accessible.role: Accessible.AlertMessage
             Accessible.name: win.message

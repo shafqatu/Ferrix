@@ -1,0 +1,24 @@
+# Ferrix Disk Usage: a map of what fills the disk and ways to free space, in
+# the desktop's look (Qt Quick, no GTK or KDE).
+qt_add_executable(ferrix-disk-usage
+    main.cpp
+    ${CMAKE_SOURCE_DIR}/common/ferrixapp.cpp ${CMAKE_SOURCE_DIR}/common/ferrixapp.h
+    ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
+    ${CMAKE_SOURCE_DIR}/common/sysfacts.cpp ${CMAKE_SOURCE_DIR}/common/sysfacts.h
+)
+qt_add_qml_module(ferrix-disk-usage
+    URI Ferrix.DiskUsage
+    VERSION 1.0
+    QML_FILES
+        Main.qml
+        Treemap.qml
+    SOURCES
+        scanner.cpp scanner.h
+)
+target_include_directories(ferrix-disk-usage PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ferrix-disk-usage PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Concurrent
+    ferrixuiplugin
+)
+install(TARGETS ferrix-disk-usage RUNTIME DESTINATION bin)
+install(FILES org.ferrix.DiskUsage.desktop DESTINATION share/applications)

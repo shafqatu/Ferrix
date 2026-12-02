@@ -1,0 +1,223 @@
+#pragma once
+// One terminal: a shell (or a command) on a pseudo-terminal, emulated by
+// libvterm (the xterm-compatible engine Neovim uses), drawn by Ferrix in the
+// theme's colours and font. Scrollback, selection, copy and paste, mouse
+// reporting for programs that ask for it, and the title and folder that the
+// shell reports.
+#include <QColor>
+#include <QElapsedTimer>
+#include <QFont>
+#include <QList>
+#include <QPointer>
+#include <QQuickPaintedItem>
+#include <QSocketNotifier>
+#include <QTimer>
+#include <QVariantList>
+#include <vterm.h>
+
+class TerminalView : public QQuickPaintedItem
+{
+    Q_OBJECT
+    QML_ELEMENT
+    // Look
+    Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY lookChanged)
+    Q_PROPERTY(int fontSize READ fontSize WRITE setFontSize NOTIFY lookChanged)
+    Q_PROPERTY(qreal lineHeight READ lineHeight WRITE setLineHeight NOTIFY lookChanged)
+    Q_PROPERTY(QColor foreground READ foreground WRITE setForeground NOTIFY lookChanged)
+    Q_PROPERTY(QColor background READ background WRITE setBackground NOTIFY lookChanged)
+    Q_PROPERTY(QColor cursorColor READ cursorColor WRITE setCursorColor NOTIFY lookChanged)
+    Q_PROPERTY(QColor cursorText READ cursorText WRITE setCursorText NOTIFY lookChanged)
+    Q_PROPERTY(QColor selectionColor READ selectionColor WRITE setSelectionColor NOTIFY lookChanged)
+    Q_PROPERTY(QColor selectionText READ selectionText WRITE setSelectionText NOTIFY lookChanged)   // invalid: keep text colours
+    Q_PROPERTY(QVariantList palette READ palette WRITE setPalette NOTIFY lookChanged)              // 16 colours
+    Q_PROPERTY(QString cursorShape READ cursorShape WRITE setCursorShape NOTIFY lookChanged)       // block, beam, underline
+    Q_PROPERTY(int padding READ padding WRITE setPadding NOTIFY lookChanged)
+    // False: cells with the default background are left for the window to draw (rounded, translucent)
+    Q_PROPERTY(bool fillBackground READ fillBackground WRITE setFillBackground NOTIFY lookChanged)
+    // One bit: every colour becomes black or white (the Mono theme)
+    Q_PROPERTY(bool monochrome READ monochrome WRITE setMonochrome NOTIFY lookChanged)
+    // State
+    Q_PROPERTY(QString title READ title NOTIFY titleChanged)
+    Q_PROPERTY(QString workingDirectory READ workingDirectory NOTIFY workingDirectoryChanged)
+    Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+    Q_PROPERTY(int columns READ columns NOTIFY sizeChanged)
+    Q_PROPERTY(int rows READ rows NOTIFY sizeChanged)
+    Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
+    Q_PROPERTY(int scrollback READ scrollback NOTIFY scrollChanged)        // lines above the screen
+    Q_PROPERTY(int scrollOffset READ scrollOffset WRITE setScrollOffset NOTIFY scrollChanged)   // lines scrolled back
+
+  public:
+    explicit TerminalView(QQuickItem *parent = nullptr);
+    ~TerminalView() override;
+
+    void paint(QPainter *painter) override;
+
+    QString fontFamily() const { return m_fontFamily; }
+    void setFontFamily(const QString &f);
+    int fontSize() const { return m_fontSize; }
+    void setFontSize(int px);
+    qreal lineHeight() const { return m_lineHeight; }
+    void setLineHeight(qreal h);
+    QColor foreground() const { return m_fg; }
+    void setForeground(const QColor &c);
+    QColor background() const { return m_bg; }
+    void setBackground(const QColor &c);
+    QColor cursorColor() const { return m_cursorColor; }
+    void setCursorColor(const QColor &c);
+    QColor cursorText() const { return m_cursorText; }
+    void setCursorText(const QColor &c);
+    QColor selectionColor() const { return m_selColor; }
+    void setSelectionColor(const QColor &c);
+    QColor selectionText() const { return m_selText; }
+    void setSelectionText(const QColor &c);
+    QVariantList palette() const;
+    void setPalette(const QVariantList &colors);
+    QString cursorShape() const { return m_cursorShape; }
+    void setCursorShape(const QString &s);
+    int padding() const { return m_padding; }
+    void setPadding(int p);
+    bool fillBackground() const { return m_fillBackground; }
+    void setFillBackground(bool on);
+    bool monochrome() const { return m_monochrome; }
+    void setMonochrome(bool on);
+
+    QString title() const { return m_title; }
+    QString workingDirectory() const { return m_cwd; }
+    bool running() const { return m_child > 0; }
+    int columns() const { return m_cols; }
+    int rows() const { return m_rows; }
+    bool hasSelection() const { return m_selActive && m_selStart != m_selEnd; }
+    int scrollback() const { return m_scrollback.size(); }
+    int scrollOffset() const { return m_scrollOffset; }
+    void setScrollOffset(int lines);
+
+    /** Start the person's shell (or `command`) in `directory`. */
+    Q_INVOKABLE bool start(const QString &directory = QString(), const QStringList &command = {});
+    /** True when a program other than the shell is in the foreground (closing would stop it). */
+    Q_INVOKABLE bool busy() const;
+    Q_INVOKABLE QString foregroundName() const;
+    Q_INVOKABLE void copy();
+    Q_INVOKABLE void paste();
+    Q_INVOKABLE void selectAll();
+    Q_INVOKABLE void clearScrollback();
+    Q_INVOKABLE void scrollBy(int lines);
+    Q_INVOKABLE void scrollToBottom();
+    Q_INVOKABLE void sendText(const QString &text);
+    Q_INVOKABLE void terminate();
+
+  signals:
+    void lookChanged();
+    void titleChanged();
+    void workingDirectoryChanged();
+    void runningChanged();
+    void sizeChanged();
+    void selectionChanged();
+    void scrollChanged();
+    void finished(int exitCode);
+    void bell();
+
+  protected:
+    void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
+    bool event(QEvent *e) override;
+    void keyPressEvent(QKeyEvent *e) override;
+    void inputMethodEvent(QInputMethodEvent *e) override;
+    QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
+    void mousePressEvent(QMouseEvent *e) override;
+    void mouseMoveEvent(QMouseEvent *e) override;
+    void mouseReleaseEvent(QMouseEvent *e) override;
+    void mouseDoubleClickEvent(QMouseEvent *e) override;
+    void wheelEvent(QWheelEvent *e) override;
+    void focusInEvent(QFocusEvent *e) override;
+    void focusOutEvent(QFocusEvent *e) override;
+
+  private:
+    struct Line
+    {
+        QList<VTermScreenCell> cells;
+    };
+    struct Pos   // a cell in the whole buffer: scrollback lines, then the screen
+    {
+        qint64 line = 0;
+        int col = 0;
+        bool operator==(const Pos &o) const { return line == o.line && col == o.col; }
+        bool operator!=(const Pos &o) const { return !(*this == o); }
+        bool operator<(const Pos &o) const { return line < o.line || (line == o.line && col < o.col); }
+    };
+
+    // libvterm callbacks
+    static int onDamage(VTermRect rect, void *user);
+    static int onMoveCursor(VTermPos pos, VTermPos oldpos, int visible, void *user);
+    static int onSetTermProp(VTermProp prop, VTermValue *val, void *user);
+    static int onBell(void *user);
+    static int onPushLine(int cols, const VTermScreenCell *cells, void *user);
+    static int onPopLine(int cols, VTermScreenCell *cells, void *user);
+    static int onClearScrollback(void *user);
+    static int onOsc(int command, VTermStringFragment frag, void *user);
+    static void onOutput(const char *s, size_t len, void *user);
+
+    void readPty();
+    void writePty(const QByteArray &bytes);
+    void flushWrites();
+    void childGone();
+    void applyColors();
+    void updateMetrics();
+    void resizeTerminal();
+    void scheduleUpdate();
+    void resetBlink();
+
+    VTermScreenCell cellAt(qint64 line, int col) const;
+    qint64 firstScreenLine() const { return m_dropped + m_scrollback.size(); }
+    qint64 topVisibleLine() const { return firstScreenLine() - m_scrollOffset; }
+    Pos posAt(const QPointF &p) const;
+    QString textBetween(Pos a, Pos b) const;
+    QString lineText(qint64 line) const;
+    void selectWordAt(Pos p);
+    bool mouseReporting(Qt::KeyboardModifiers mods) const;
+    QColor resolve(VTermColor c, bool isFg) const;
+
+    VTerm *m_vt = nullptr;
+    VTermScreen *m_screen = nullptr;
+    int m_master = -1;
+    pid_t m_child = -1;
+    QPointer<QSocketNotifier> m_readNotifier, m_writeNotifier;
+    QByteArray m_pending;   // keystrokes the pty couldn't take yet
+
+    QList<Line> m_scrollback;
+    qint64 m_dropped = 0;   // scrollback lines dropped off the top (keeps positions stable)
+    int m_scrollOffset = 0;
+    int m_rows = 24, m_cols = 80;
+
+    QString m_fontFamily = QStringLiteral("monospace");
+    int m_fontSize = 14;
+    qreal m_lineHeight = 1.15;
+    qreal m_cellW = 8, m_cellH = 17, m_ascent = 13;
+    QColor m_fg = Qt::white, m_bg = Qt::black, m_cursorColor = Qt::white, m_cursorText = Qt::black;
+    QColor m_selColor = QColor(255, 255, 255, 80), m_selText;
+    QList<QColor> m_palette;
+    QString m_cursorShape = QStringLiteral("block");
+    int m_padding = 10;
+    bool m_fillBackground = true;
+    bool m_monochrome = false;
+    QFont m_font, m_fontBold, m_fontItalic, m_fontBoldItalic;
+    bool m_scrollDirty = false;
+    qreal m_wheelRest = 0;
+
+    VTermPos m_cursor{0, 0};
+    bool m_cursorVisible = true;
+    bool m_cursorBlinkWanted = true;
+    bool m_blinkOn = true;
+    int m_appCursorShape = 0;   // what the program asked for (0 = the theme's)
+    int m_mouseMode = VTERM_PROP_MOUSE_NONE;
+    bool m_altScreen = false;
+    QTimer m_blink, m_repaint;
+
+    bool m_selActive = false, m_selecting = false;
+    Pos m_selStart, m_selEnd, m_selAnchor;
+    int m_clickCount = 0;
+    QElapsedTimer m_lastClick;
+    int m_mouseButtonDown = 0;
+
+    QString m_title, m_cwd;
+    QByteArray m_titleBuf, m_oscBuf;
+    QString m_preedit;
+};

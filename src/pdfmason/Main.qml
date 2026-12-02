@@ -1,0 +1,668 @@
+import QtQuick
+import QtQuick.Window
+import Ferrix.Ui
+import Ferrix.App
+import Ferrix.PDFMason
+import "Icons.js" as Icons
+
+// PDFMason: the window from the design, drawn as USB Maker draws its window:
+// the theme's backdrop with floating panels. The page thumbnails on the left;
+// in the middle the labelled toolbar, the tool rail, the pages, and the open
+// documents as tabs along the bottom with the status line; the inspector on
+// the right.
+Window {
+    id: root
+    width: 1240; height: 820
+    minimumWidth: 720; minimumHeight: 480
+    visible: true
+    color: "transparent"
+    flags: Qt.Window | Qt.FramelessWindowHint
+    title: pane ? qsTr("%1 — PDFMason").arg(pane.title) : "PDFMason"
+
+    // The desktop's look, live
+    Binding { target: Theme; property: "name"; value: Appearance.theme }
+    Binding { target: Theme; property: "night"; value: Appearance.dark }
+    Binding { target: Theme; property: "level"; value: Appearance.level }
+    // The wallpaper: on the Basic level the window's backdrop shows a softened copy (WindowBackdrop)
+    Binding {
+        target: Theme; property: "wallpaper"
+        value: {
+            const v = (Appearance.wallpapers || {})[Appearance.theme] ?? Theme.defaultWallpaper(Appearance.theme)
+            return v === "pattern" ? "" : v         // the theme's own drawing: no picture
+        }
+    }
+    Binding { target: Theme; property: "accentOverride"; value: Appearance.accent }
+    Binding { target: Theme; property: "reduceMotion"; value: Appearance.reduceMotion }
+    Binding { target: Theme; property: "uiFont"; value: Appearance.uiFont }
+    Binding { target: Theme; property: "monoFont"; value: Appearance.monoFont }
+    Binding { target: Theme; property: "textScale"; value: Theme.scaleFor(Appearance.textSize) }
+
+    readonly property var t: Theme.t
+    readonly property var c: Theme.c
+    readonly property bool maximized: visibility === Window.Maximized || visibility === Window.FullScreen
+    readonly property real radius: maximized ? 0 : t.appRadius
+    readonly property alias frame: frame
+    readonly property alias chooser: chooser
+    // The desk the pages lie on
+    readonly property color deskColor: t.style === "mono" ? t.cBg : Qt.darker(t.style === "glass" ? t.toolBg : t.sideSolid, 1.1)
+
+    // ---- documents ---------------------------------------------------------------------
+    property var paneList: []
+    property int current: -1
+    readonly property int tabCount: paneList.length
+    readonly property var pane: current >= 0 && current < paneList.length ? paneList[current] : null
+    function paneAt(i, count) { return i < paneList.length ? paneList[i] : null }
+    function indexOfPane(p) { return paneList.indexOf(p) }
+    onCurrentChanged: { if (pane && !pane.isPdf) { mode = "view"; tool = "select" } }
+
+    Component { id: paneComponent; DocumentPane { win: root } }
+
+    function addPane(props) {
+        const p = paneComponent.createObject(stack, props)
+        p.anchors.fill = stack
+        paneList = paneList.concat([p])
+        current = paneList.length - 1
+        return p
+    }
+    function openFiles(paths) {
+        for (let i = 0; i < paths.length; ++i) {
+            const path = PdfApp.localPath(paths[i])
+            const kind = PdfApp.kindOf(path)
+            if (kind === "") { toast(qsTr("PDFMason opens PDFs, Markdown files and pictures. “%1” isn't one of those.").arg(PdfApp.fileName(path))); continue }
+            const open = paneList.findIndex((p) => p.path === path && p.kind !== "combine" && p.kind !== "images")
+            if (open >= 0 && kind !== "image") { current = open; continue }
+            addPane({ path: path, kind: kind === "markdown" ? "markdown" : "pdf" })
+        }
+    }
+    function openNew(kind, sources, suggestedPath) {
+        const p = addPane({ kind: kind, sources: sources, suggestedPath: suggestedPath, path: "" })
+        if (p.doc.status === "ok") note(kind === "combine" ? qsTr("Combined. Save to keep it.") : qsTr("Made a PDF. Save to keep it."))
+    }
+    function closeTab(i, then) {
+        const p = paneList[i]
+        if (!p) return
+        const drop = () => {
+            const list = paneList.slice()
+            list.splice(i, 1)
+            if (current >= list.length) current = list.length - 1
+            else if (current > i) current = current - 1
+            paneList = list
+            p.destroy()
+            if (then) then()
+        }
+        if (!p.modified) { drop(); return }
+        current = i
+        confirm.ask(qsTr("Save changes to “%1”?").arg(p.title),
+                    qsTr("If you don't save, your changes will be lost."),
+                    qsTr("Save"), () => save(drop),
+                    { danger: false, alt: qsTr("Don't Save"), onAlt: drop })
+    }
+    property bool closing: false
+    onClosing: (close) => {
+        if (closing) return
+        const dirty = paneList.findIndex((p) => p.modified)
+        if (dirty < 0) return
+        close.accepted = false
+        closeTab(dirty, () => { closing = paneList.every((p) => !p.modified); root.close() })
+    }
+    Connections {
+        target: PdfApp
+        function onOpenRequested(files) {
+            root.openFiles(files)
+            root.raise()
+            root.requestActivate()
+        }
+    }
+
+    // ---- tools and style -------------------------------------------------------------------
+    property string mode: "view"            // view, pages, sign
+    property string tool: "select"
+    property int fillSwatch: 0
+    property int inkSwatch: 5
+    property real penWidth: 2
+    property string stampPath: ""
+    readonly property string fillColor: Icons.swatches[fillSwatch].fill
+    readonly property string inkColor: Icons.swatches[inkSwatch].ink
+    readonly property string textColor: inkColor
+    property bool findOpen: false
+    readonly property bool inspectorShown: PdfApp.showInspector && width >= 760 && pane !== null
+    readonly property bool modal: chooser.visible || confirm.visible || finalizeSheet.visible || combineSheet.visible
+                                  || signatureSheet.visible || editor.visible || menu.visible
+
+    function toolName(id) {
+        const names = { select: qsTr("Select"), ink: qsTr("Draw"), rect: qsTr("Rectangle"), oval: qsTr("Oval"), line: qsTr("Line"),
+                        arrow: qsTr("Arrow"), note: qsTr("Note"), text: qsTr("Text box"), highlight: qsTr("Highlight"),
+                        underline: qsTr("Underline"), strike: qsTr("Strikethrough"), redact: qsTr("Redact"), stamp: qsTr("Signature") }
+        return names[id] || ""
+    }
+    function chooseTool(id) {
+        if (!pane || !pane.isPdf) return
+        if (mode === "pages") mode = "view"
+        // With text chosen, the text tools act on it at once
+        if (pane.selection && (Icons.markupTool(id) || id === "redact")) {
+            if (id === "redact") pane.redactSelection()
+            else pane.markSelection(id)
+            return
+        }
+        if (id === "stamp" && stampPath === "") {
+            const sigs = PdfApp.signatures
+            if (sigs.length === 0) { signatureSheet.start(); return }
+            stampPath = sigs[sigs.length - 1].path
+        }
+        tool = id
+        if (id !== "select") pane.selection = null
+        focusPages()
+    }
+    function pickSwatch(i, kind) {
+        const spec = pane ? pane.selectedSpec : null
+        const k = spec ? spec.type : kind
+        if (Icons.usesFill(k)) fillSwatch = i; else inkSwatch = i
+        if (spec) pane.doc.setAnnotationColor(spec.id, Icons.usesFill(k) ? Icons.swatches[i].fill : Icons.swatches[i].ink)
+    }
+    function placeSignature(page, p, w, h) {
+        if (stampPath === "" || !PdfApp.exists(stampPath)) {
+            const sigs = PdfApp.signatures
+            if (sigs.length === 0) { signatureSheet.start(); return }
+            stampPath = sigs[sigs.length - 1].path
+        }
+        const size = pane.pageSizeAt(page)
+        const width = w || Math.min(0.4, 160 / size.w)
+        const id = pane.doc.addStamp(page, stampPath, p.x, p.y, width)
+        if (id === "") { toast(qsTr("The signature couldn't be placed.")); return }
+        if (h) {
+            const a = pane.doc.annotation(id)
+            if (a.h > h) {
+                const f = h / a.h
+                pane.doc.setAnnotationRect(id, p.x - a.w * f / 2, p.y - h / 2, a.w * f, h)
+            }
+        }
+        pane.selectedAnnot = id
+        tool = "select"
+    }
+    function confirmRemoveSignature(path) {
+        confirm.ask(qsTr("Delete this signature?"), qsTr("It's removed from this computer. Documents you already signed keep it."),
+                    qsTr("Delete"), () => { if (stampPath === path) stampPath = ""; PdfApp.removeSignature(path) })
+    }
+
+    // ---- files ------------------------------------------------------------------------------
+    function openDialog() {
+        const folder = pane && pane.path ? PdfApp.folderOf(pane.path) : PdfApp.lastFolder
+        chooser.openIn("open", folder, { multiple: true }, (paths) => openFiles(paths))
+    }
+    function save(then) {
+        const p = pane
+        if (!p || !p.ready) return
+        if (!p.isPdf) { exportMarkdown(); return }
+        if (p.doc.untitled || p.doc.path === "") { saveAs(then); return }
+        const r = p.doc.save("")
+        if (!r.ok) { toast(r.error); saveAs(then); return }
+        note(qsTr("Saved"))
+        if (then) then()
+    }
+    function saveAs(then) {
+        const p = pane
+        if (!p || !p.isPdf || !p.ready) return
+        const folder = p.doc.path !== "" ? PdfApp.folderOf(p.doc.path) : PdfApp.lastFolder
+        chooser.openIn("save", folder, { name: p.doc.name }, (path) => {
+            const r = p.doc.save(path)
+            if (!r.ok) { toast(r.error); return }
+            note(qsTr("Saved"))
+            if (then) then()
+        })
+    }
+    function exportMarkdown() {
+        const p = pane
+        if (!p || p.isPdf || !p.md) return
+        const folder = PdfApp.folderOf(p.path)
+        chooser.openIn("save", folder, { title: qsTr("Export as PDF"), action: qsTr("Export"), name: PdfApp.freeName(folder, PdfApp.baseName(p.path) + ".pdf") }, (path) => {
+            const r = p.md.exportPdf(path)
+            if (!r.ok) { toast(r.error); return }
+            openFiles([path])
+            note(qsTr("Exported as PDF"))
+        })
+    }
+    function picturesToPdf() {
+        chooser.openIn("pick", PdfApp.lastFolder, { title: qsTr("Make a PDF from Pictures"), action: qsTr("Make PDF"), filter: "images", multiple: true }, (paths) => {
+            const folder = PdfApp.folderOf(paths[0])
+            openNew("images", paths, PdfApp.join(folder, PdfApp.freeName(folder, paths.length === 1 ? PdfApp.baseName(paths[0]) + ".pdf" : qsTr("Pictures.pdf"))))
+        })
+    }
+    function followLink(link) {
+        if (!link) return
+        if (link.kind === "page") { pane.goToPage(link.page, link.top); return }
+        if (link.kind === "file") {
+            if (PdfApp.kindOf(link.url) !== "" && PdfApp.exists(link.url)) openFiles([link.url])
+            else toast(qsTr("“%1” can't be opened here.").arg(PdfApp.fileName(link.url)))
+            return
+        }
+        confirm.ask(qsTr("Open this link?"), link.url, qsTr("Open in Browser"), () => {
+            const err = PdfApp.openUrl(link.url)
+            if (err !== "") toast(err)
+        }, { danger: false })
+    }
+
+    // ---- actions --------------------------------------------------------------------------------
+    property var menuContext: null
+    property var pickCallback: null
+    function run(id) {
+        const p = pane
+        const pdf = p !== null && p.isPdf && p.ready
+        switch (id) {
+        case "open": openDialog(); break
+        case "save": save(null); break
+        case "saveAs": if (pdf) saveAs(null); else exportMarkdown(); break
+        case "close": if (current >= 0) closeTab(current); break
+        case "undo": if (pdf && p.doc.canUndo) { p.selectedAnnot = ""; p.doc.undo(); note(qsTr("Undone")) } break
+        case "redo": if (pdf && p.doc.canRedo) { p.selectedAnnot = ""; p.doc.redo() } break
+        case "rotate": if (pdf) { const r = p.doc.rotatePages([p.currentPage], 90); if (!r.ok) toast(r.error) } break
+        case "rotateLeft": if (pdf) p.doc.rotatePages([p.currentPage], -90); break
+        case "pages": if (pdf) mode = mode === "pages" ? "view" : "pages"; break
+        case "combine": combineSheet.start(); break
+        case "sign": if (pdf) { mode = mode === "sign" ? "view" : "sign"; tool = "select" } break
+        case "find": findOpen = true; findBar.show(p && p.isPdf ? p.selectedText().split("\n")[0].slice(0, 80) : ""); break
+        case "finalize": if (pdf) finalizeSheet.start(); break
+        case "inspector": PdfApp.showInspector = !PdfApp.showInspector; break
+        case "newSignature": signatureSheet.start(); break
+        case "exportPdf": exportMarkdown(); break
+        case "pictures": picturesToPdf(); break
+        case "applyRedactions":
+            if (!pdf) break
+            confirm.ask(qsTr("Apply redactions?"),
+                        qsTr("Each page with a marked area becomes a picture of itself, with the marked parts blacked out and its text gone. Undo works until you close the document; save to keep the result."),
+                        qsTr("Apply Redactions"), () => { const r = p.doc.applyRedactions(); if (!r.ok) toast(r.error); else note(qsTr("Redactions applied")) })
+            break
+        case "copy": if (p) p.copySelection(); break
+        case "selectAll": if (p) p.selectAll(); break
+        case "delete": if (pdf) p.deleteSelectedAnnotation(); break
+        case "zoomIn": if (p) p.zoomBy(1.25); break
+        case "zoomOut": if (p) p.zoomBy(1 / 1.25); break
+        case "actualSize": if (p) p.zoomTo(1); break
+        case "fitWidth": if (p && p.isPdf) p.setFitWidth(); break
+        case "escape":
+            if (findOpen) { closeFind(); break }
+            if (p && p.isPdf) { p.selection = null; p.selectedAnnot = "" }
+            if (tool !== "select") tool = "select"
+            else if (mode === "pages") mode = "view"
+            break
+        case "nextTab": if (tabCount > 1) current = (current + 1) % tabCount; break
+        case "previousTab": if (tabCount > 1) current = (current - 1 + tabCount) % tabCount; break
+        // From the page's menu
+        case "highlight": case "underline": case "strike": if (pdf) p.markSelection(id); break
+        case "redactSelection": if (pdf) p.redactSelection(); break
+        case "noteHere": if (menuContext) openEditor({ mode: "new", type: "note", page: menuContext.page, x: menuContext.x, y: menuContext.y, at: menuContext.at }); break
+        case "textHere": if (menuContext) openEditor({ mode: "new", type: "text", page: menuContext.page, x: menuContext.x, y: menuContext.y, at: menuContext.at }); break
+        case "editComment": if (menuContext && menuContext.annot) openEditor({ mode: "edit", id: menuContext.annot.id, type: menuContext.annot.type, page: menuContext.page, at: menuContext.at }); break
+        case "selectPage": if (menuContext) { const n = p.doc.wordCount(menuContext.page); p.selection = n > 0 ? { sp: menuContext.page, si: 0, ep: menuContext.page, ei: n - 1 } : null } break
+        case "rotatePage": if (menuContext) p.doc.rotatePages([menuContext.page], 90); break
+        case "deletePage":
+            if (!menuContext) break
+            if (p.doc.pageCount < 2) { toast(qsTr("A PDF needs at least one page.")); break }
+            { const page = menuContext.page
+              confirm.ask(qsTr("Delete page %1?").arg(page + 1), qsTr("You can undo this until you close the document."), qsTr("Delete Page"), () => p.doc.deletePages([page])) }
+            break
+        default:
+            if (id.startsWith("pick:") && pickCallback) { const f = pickCallback; pickCallback = null; f(parseInt(id.slice(5))) }
+        }
+    }
+    function closeFind() {
+        findOpen = false
+        if (pane) pane.clearFind()
+        focusPages()
+    }
+    function findStep(backward) {
+        if (!pane) return
+        if (!findOpen) { run("find"); return }
+        if (pane.findText !== findBar.field.text) pane.runFind(findBar.field.text, findBar.matchCase)
+        else pane.findNext(backward, findBar.matchCase)
+    }
+    function focusPages() { frame.forceActiveFocus() }
+    function openEditor(req) { editor.open(req) }
+    function chooseFromList(x, y, w, choices, currentIndex, callback) {
+        pickCallback = callback
+        menu.menuWidth = w
+        menu.openAt(x, y, choices.map((c, i) => ({ id: "pick:" + i, label: c, checked: i === currentIndex })))
+    }
+    function openConvertMenu(item) {
+        const p = item.mapToItem(frame, 0, item.height + 2)
+        menu.menuWidth = 260
+        menu.openAt(p.x, p.y, [
+            { id: "exportPdf", label: qsTr("Export Markdown as PDF…"), enabled: pane !== null && !pane.isPdf && pane.ready },
+            { id: "pictures", label: qsTr("Make a PDF from Pictures…") },
+            { separator: true },
+            { id: "saveAs", label: qsTr("Save a Copy As…"), enabled: pane !== null && pane.isPdf && pane.ready }
+        ])
+    }
+    function pageMenu(x, y, page, p, annot) {
+        menuContext = { page: page, x: p.x, y: p.y, at: Qt.point(x, y), annot: annot }
+        const sel = pane.selection !== null
+        const list = []
+        if (annot) {
+            list.push({ id: "editComment", label: annot.type === "text" ? qsTr("Edit Text…") : qsTr("Edit Comment…") })
+            list.push({ id: "delete", label: qsTr("Delete %1").arg(annot.label), danger: true })
+            list.push({ separator: true })
+        }
+        if (sel) {
+            list.push({ id: "copy", label: qsTr("Copy"), shortcut: "Ctrl+C" })
+            list.push({ id: "highlight", label: qsTr("Highlight") })
+            list.push({ id: "underline", label: qsTr("Underline") })
+            list.push({ id: "strike", label: qsTr("Strikethrough") })
+            list.push({ id: "redactSelection", label: qsTr("Mark for Redaction") })
+            list.push({ separator: true })
+        }
+        list.push({ id: "noteHere", label: qsTr("Add Note Here") })
+        list.push({ id: "textHere", label: qsTr("Add Text Here") })
+        list.push({ id: "selectPage", label: qsTr("Select Text on This Page") })
+        list.push({ separator: true })
+        list.push({ id: "rotatePage", label: qsTr("Rotate Page") })
+        list.push({ id: "deletePage", label: qsTr("Delete Page…"), enabled: pane.doc.pageCount > 1 })
+        menu.menuWidth = 240
+        menu.openAt(x, y, list)
+    }
+    function markdownMenu(x, y) {
+        menu.menuWidth = 230
+        menu.openAt(x, y, [
+            { id: "copy", label: qsTr("Copy"), shortcut: "Ctrl+C", enabled: pane !== null && pane.hasSelection },
+            { id: "selectAll", label: qsTr("Select All"), shortcut: "Ctrl+A" },
+            { separator: true },
+            { id: "exportPdf", label: qsTr("Export as PDF…") }
+        ])
+    }
+
+    // For tests (--demo): markup of each kind on the first page, so the
+    // pages, the inspector and the comments list have something to show.
+    property bool demoDone: false
+    function addDemoMarkup(p) {
+        const doc = p.doc
+        const lines = doc.selectionRects(0, 0, -1)
+        const lineWords = (i) => {
+            const r = lines[Math.min(i, lines.length - 1)]
+            return [doc.nearestWord(0, 0, r.y + r.h / 2), doc.nearestWord(0, 1, r.y + r.h / 2)]
+        }
+        if (lines.length > 4) {
+            const a = lineWords(3)
+            const id = doc.markText(0, a[0], 0, a[1], "highlight", Icons.swatches[0].fill)
+            doc.setAnnotationContents(id, qsTr("Check the total against the quote before signing."))
+            const b = lineWords(Math.min(7, lines.length - 1))
+            doc.markText(0, b[0], 0, b[1], "underline", Icons.swatches[2].ink)
+            const r = lines[Math.min(5, lines.length - 1)]
+            doc.addAnnotation(0, { type: "redact", x: r.x, y: r.y - 0.002, w: r.w, h: r.h + 0.004 })
+        }
+        doc.addAnnotation(0, { type: "note", x: 0.9, y: 0.12, color: Icons.swatches[0].fill, contents: qsTr("Note on section 3: price includes delivery.") })
+        doc.addAnnotation(0, { type: "ink", color: "#1E3A8A", width: 2, paths: [[0.12, 0.6, 0.16, 0.56, 0.2, 0.62, 0.25, 0.57, 0.3, 0.61, 0.36, 0.58]] })
+        doc.addAnnotation(0, { type: "rect", color: "#DC2626", width: 2, x: 0.55, y: 0.54, w: 0.3, h: 0.1 })
+    }
+
+    // Test switches (--view, --tool, --find)
+    Timer {
+        interval: 700
+        running: Object.keys(PdfApp.testOptions).length > 0
+        onTriggered: {
+            const o = PdfApp.testOptions
+            if (o.tool) root.chooseTool(o.tool)
+            if (o.find) { root.findOpen = true; findBar.show(o.find) }
+            switch (o.view || "") {
+            case "pages": root.mode = "pages"; break
+            case "sign": root.mode = "sign"; break
+            case "finalize": finalizeSheet.start(); break
+            case "signature": signatureSheet.start(); break
+            case "combine": combineSheet.start(); break
+            case "open": root.openDialog(); break
+            case "select": if (root.pane) { const n = root.pane.doc.wordCount(0); root.pane.selection = { sp: 0, si: 0, ep: 0, ei: Math.min(n - 1, 12) } } break
+            case "note": if (root.pane && root.pane.isPdf) { const c = root.pane.doc.comments(); if (c.length) root.openEditor({ mode: "edit", id: c[0].id, type: c[0].type, page: 0, at: Qt.point(420, 300) }) } break
+            }
+        }
+    }
+
+    Component.onCompleted: openFiles(PdfApp.startFiles)
+
+    // ---- messages ---------------------------------------------------------------------------------
+    property string message: ""
+    function toast(text) { message = text; toastTimer.restart() }
+    Timer { id: toastTimer; interval: 6000; onTriggered: root.message = "" }
+    property string noteText: ""
+    function note(text) { noteText = text; noteTimer.restart() }
+    Timer { id: noteTimer; interval: 3000; onTriggered: root.noteText = "" }
+
+    // ---- keys -------------------------------------------------------------------------------------
+    component Key: Shortcut { enabled: !root.modal }
+    Key { sequence: StandardKey.Open; onActivated: root.run("open") }
+    Key { sequence: StandardKey.Save; onActivated: root.run("save") }
+    Key { sequence: "Ctrl+Shift+S"; onActivated: root.run("saveAs") }
+    Key { sequence: "Ctrl+W"; onActivated: root.run("close") }
+    Key { sequences: [StandardKey.Undo]; onActivated: root.run("undo") }
+    Key { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; onActivated: root.run("redo") }
+    Key { sequence: StandardKey.Find; onActivated: root.run("find") }
+    Key { sequence: "F3"; onActivated: root.findStep(false) }
+    Key { sequence: "Shift+F3"; onActivated: root.findStep(true) }
+    Key { sequences: [StandardKey.Copy]; onActivated: root.run("copy") }
+    Key { sequence: StandardKey.SelectAll; onActivated: root.run("selectAll") }
+    Key { sequences: [StandardKey.Delete, "Backspace"]; onActivated: root.run("delete") }
+    Key { sequence: "Escape"; onActivated: root.run("escape") }
+    Key { sequences: ["Ctrl+=", "Ctrl++", StandardKey.ZoomIn]; onActivated: root.run("zoomIn") }
+    Key { sequences: ["Ctrl+-", StandardKey.ZoomOut]; onActivated: root.run("zoomOut") }
+    Key { sequence: "Ctrl+0"; onActivated: root.run("actualSize") }
+    Key { sequence: "Ctrl+9"; onActivated: root.run("fitWidth") }
+    Key { sequence: "Ctrl+Tab"; onActivated: root.run("nextTab") }
+    Key { sequence: "Ctrl+Shift+Tab"; onActivated: root.run("previousTab") }
+    Key { sequence: "PgDown"; onActivated: if (root.pane) root.pane.scrollPage(1) }
+    Key { sequence: "PgUp"; onActivated: if (root.pane) root.pane.scrollPage(-1) }
+    Key { sequence: "Space"; onActivated: if (root.pane) root.pane.scrollPage(1) }
+    Key { sequence: "Down"; onActivated: if (root.pane) root.pane.scrollLines(1) }
+    Key { sequence: "Up"; onActivated: if (root.pane) root.pane.scrollLines(-1) }
+    Key { sequence: "Home"; onActivated: if (root.pane) root.pane.scrollToEnd(false) }
+    Key { sequence: "End"; onActivated: if (root.pane) root.pane.scrollToEnd(true) }
+
+    // ---- window ----------------------------------------------------------------------------------------
+    Item {
+        id: frame
+        anchors.fill: parent
+        focus: true
+
+        readonly property real gap: root.t.panelGap
+        WindowBackdrop { anchors.fill: parent; radius: root.radius }
+
+        TitleBar {
+            id: titleBar
+            width: parent.width
+            title: root.pane ? (root.pane.modified ? qsTr("%1 — Edited").arg(root.pane.title) : root.pane.title) : "PDFMason"
+            clear: true
+            active: root.active
+            maximized: root.maximized
+            radius: root.radius
+            onCloseClicked: root.close()
+            onMinimizeClicked: WindowControl.minimize(root)
+            onMaximizeClicked: WindowControl.toggleMaximize(root)
+            onDragStarted: WindowControl.startMove(root)
+        }
+
+        Item {
+            id: panels
+            x: frame.gap; y: titleBar.height + (root.t.titleClear ? 0 : frame.gap)
+            width: parent.width - 2 * frame.gap; height: parent.height - y - frame.gap
+
+            // Page thumbnails, or the contents
+            Panel {
+                id: sidePanel
+                kind: "side"
+                visible: root.pane !== null && root.pane.ready && root.mode !== "pages" && frame.width >= 840
+                width: visible ? side.implicitWidth + 2 : 0
+                height: parent.height
+                Thumbnails {
+                    id: side
+                    win: root
+                    anchors.fill: parent
+                }
+            }
+
+            // The inspector
+            Panel {
+                id: inspectorPanel
+                kind: "side"
+                visible: root.inspectorShown
+                anchors.right: parent.right
+                width: visible ? inspector.implicitWidth + 2 : 0
+                height: parent.height
+                Inspector {
+                    id: inspector
+                    win: root
+                    anchors.fill: parent
+                }
+            }
+
+            // The document: toolbar, tools, pages, tabs
+            Panel {
+                id: docPanel
+                anchors.left: sidePanel.right; anchors.leftMargin: sidePanel.visible ? frame.gap : 0
+                anchors.right: inspectorPanel.left; anchors.rightMargin: inspectorPanel.visible ? frame.gap : 0
+                height: parent.height
+
+                Toolbar {
+                    id: toolbar
+                    win: root
+                    width: parent.width
+                }
+
+                Item {
+                    id: body
+                    anchors.top: toolbar.bottom
+                    anchors.bottom: tabs.top
+                    width: parent.width
+
+                    ToolRail {
+                        id: rail
+                        win: root
+                        visible: root.pane !== null && root.pane.isPdf && root.pane.ready && root.mode !== "pages"
+                        width: visible ? implicitWidth : 0
+                        height: parent.height
+                    }
+                    Item {
+                        id: content
+                        anchors.left: rail.right
+                        anchors.right: parent.right
+                        height: parent.height
+                        clip: true
+
+                        FindBar {
+                            id: findBar
+                            win: root
+                            visible: root.findOpen && root.pane !== null
+                            width: parent.width
+                            height: visible ? 44 : 0
+                            onCloseRequested: root.closeFind()
+                        }
+                        Item {
+                            id: stack
+                            anchors.top: findBar.bottom
+                            anchors.bottom: parent.bottom
+                            width: parent.width
+                        }
+
+                        // Nothing open yet
+                        Item {
+                            anchors.fill: parent
+                            visible: root.paneList.length === 0
+                            Column {
+                                anchors.centerIn: parent
+                                width: Math.min(380, parent.width - 40)
+                                spacing: 12
+                                Item {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: 64; height: 64
+                                    FxIcon { id: emptyMark; anchors.fill: parent; size: 64; iconId: "pdfmason" }
+                                    IconTile { visible: !emptyMark.available; anchors.fill: parent; size: 64; path: Icons.doc; fg: "#DC2626"; bg: "#FEE2E2" }
+                                }
+                                Text {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: qsTr("Open a PDF or a Markdown file")
+                                    color: root.c.text; font.family: root.t.font; font.pixelSize: Theme.fs(19); font.weight: Font.DemiBold
+                                    Accessible.role: Accessible.Heading
+                                }
+                                Text {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.Wrap
+                                    text: qsTr("Or drop files here. Pictures become PDFs, and several PDFs can be combined into one.")
+                                    color: root.c.muted; font.family: root.t.font; font.pixelSize: Theme.fs(13)
+                                    lineHeight: 1.2
+                                }
+                                Item { width: 1; height: 2 }
+                                Row {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    spacing: 8
+                                    PushButton { text: qsTr("Open…"); primary: true; onClicked: root.run("open") }
+                                    PushButton { text: qsTr("Combine…"); onClicked: root.run("combine") }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                DocTabs {
+                    id: tabs
+                    win: root
+                    anchors.bottom: parent.bottom
+                    width: parent.width
+                    height: implicitHeight
+                }
+            }
+        }
+
+        // Errors and the like
+        Glass {
+            kind: "menu"
+            z: 90
+            visible: root.message !== ""
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom; anchors.bottomMargin: frame.gap + tabs.height + 14
+            width: Math.min(messageText.implicitWidth + 32, frame.width - 40)
+            height: messageText.implicitHeight + 18
+            Text {
+                id: messageText
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, frame.width - 72)
+                wrapMode: Text.Wrap
+                text: root.message
+                color: root.t.text; font.family: root.t.font; font.pixelSize: Theme.fs(13)
+            }
+            MouseArea { anchors.fill: parent; onClicked: root.message = "" }
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: root.message
+        }
+
+        // Files dropped on the window open in it
+        DropArea {
+            anchors.fill: parent
+            keys: ["text/uri-list"]
+            onDropped: (drop) => {
+                if (!drop.hasUrls) return
+                drop.accept(Qt.CopyAction)
+                root.openFiles(drop.urls.map((u) => u.toString()))
+            }
+        }
+
+        // Outline for the rounded themes (the compositor draws the classic ones)
+        Rectangle {
+            anchors.fill: parent
+            z: 120
+            visible: root.t.appDrawsOutline && !root.maximized
+            radius: root.radius
+            color: "transparent"
+            border.width: 1
+            border.color: root.t.winOutline
+        }
+
+        AnnotationEditor { id: editor; win: root }
+        FinalizeSheet { id: finalizeSheet; win: root; onClosed: root.focusPages() }
+        CombineSheet { id: combineSheet; win: root; onClosed: root.focusPages() }
+        SignatureSheet { id: signatureSheet; win: root; onClosed: root.focusPages() }
+        ContextMenu {
+            id: menu
+            menuWidth: 240
+            onChosen: (id) => root.run(id)
+            onClosed: { root.focusPages(); menuWidth = 240 }
+        }
+        FileChooser { id: chooser; onClosed: if (!finalizeSheet.visible && !combineSheet.visible) root.focusPages() }
+        ConfirmDialog { id: confirm; onClosed: root.focusPages() }
+    }
+}

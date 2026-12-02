@@ -1,0 +1,224 @@
+import QtQuick
+import Ferrix.Ui
+import Ferrix.TaskManager
+
+// The Performance tab: processor, memory (the RAM monitor), disk, network
+// and the GPU where it reports, each over the last 90 seconds. The sidebar
+// lists them; this is the chosen one, on the content panel.
+Item {
+    id: view
+    property string current: "memory"
+    readonly property var t: Theme.t
+    readonly property var c: Theme.c
+    readonly property var res: {
+        for (const r of Monitor.resources) if (r.id === current) return r
+        return Monitor.resources.length ? Monitor.resources[0] : null
+    }
+    // Each resource's colour; lighter on the dark themes' panels, so it reads
+    function colorOf(r) { return c.mono ? c.text : (t.dark ? Qt.lighter(r.color, 1.5) : r.color) }
+    function tint(col, a) { const q = Qt.color(col); return Qt.rgba(q.r, q.g, q.b, a) }
+    // Memory's colour, for its parts
+    readonly property color memInk: c.mono ? c.text : (t.dark ? Qt.lighter("#7C3AED", 1.5) : "#7C3AED")
+
+    Flickable {
+        id: flick
+        anchors.fill: parent
+        clip: true
+        contentHeight: main.height + 48
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: false
+        WheelHandler {
+            onWheel: (e) => {
+                const dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 120 * 60
+                flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY - dy))
+            }
+        }
+        Column {
+            id: main
+            visible: view.res !== null
+            x: 24; y: 20
+            width: flick.width - 48
+            spacing: 16
+
+            // The resource, what it is, and how much right now
+            Item {
+                width: parent.width; height: Math.max(heading.height, bigColumn.height)
+                Row {
+                    id: heading
+                    width: parent.width - bigColumn.width - 20
+                    spacing: 14
+                    Rectangle {
+                        id: swatch
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 44; height: 44
+                        radius: view.c.square ? 0 : 12
+                        color: view.c.mono ? view.c.bg : view.tint(view.res ? view.colorOf(view.res) : view.c.accent, view.t.dark ? 0.22 : 0.13)
+                        border.width: view.c.mono ? 1 : 0
+                        border.color: view.c.text
+                        Graph {
+                            anchors.fill: parent; anchors.margins: 9
+                            grid: false; lineWidth: 1.6; capacity: 12
+                            values: view.res ? view.res.history.slice(-12) : []
+                            max: view.res ? view.res.max : 100
+                            color: view.res ? view.colorOf(view.res) : view.c.text
+                        }
+                    }
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: heading.width - swatch.width - heading.spacing
+                        spacing: 2
+                        Text {
+                            id: title
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: view.res ? view.res.label : ""
+                            color: view.c.text
+                            font.family: view.t.font; font.pixelSize: Theme.fs(22); font.weight: Font.DemiBold
+                            Accessible.role: Accessible.Heading
+                        }
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: view.res ? view.res.model : ""
+                            color: view.c.muted; font.family: view.t.font; font.pixelSize: Theme.fs(13)
+                        }
+                    }
+                }
+                Column {
+                    id: bigColumn
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    spacing: 0
+                    Text {
+                        id: big
+                        anchors.right: parent.right
+                        text: view.res ? view.res.big : ""
+                        color: view.c.mono ? view.c.text : (view.res ? view.colorOf(view.res) : view.c.text)
+                        font.family: view.t.font; font.pixelSize: Theme.fs(24); font.weight: Font.DemiBold
+                    }
+                    Text {
+                        anchors.right: parent.right
+                        text: qsTr("now")
+                        color: view.c.muted; font.family: view.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                }
+            }
+
+            // The last 90 seconds, on a soft card
+            Rectangle {
+                width: parent.width; height: Math.max(200, Math.min(280, flick.height * 0.42))
+                radius: view.c.radius + 2
+                color: view.c.card
+                border.width: 1; border.color: view.c.cardBorder
+                Graph {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12; anchors.rightMargin: 12; anchors.topMargin: 26; anchors.bottomMargin: 26
+                    values: view.res ? view.res.history : []
+                    max: view.res ? view.res.max : 100
+                    color: view.res ? view.colorOf(view.res) : view.c.text
+                    Accessible.role: Accessible.Graphic
+                    Accessible.name: view.res ? qsTr("%1 over the last 90 seconds").arg(view.res.label) : ""
+                }
+                Text { x: 12; y: 7; text: view.res ? view.res.scale : ""; color: view.c.muted; font.family: view.t.font; font.pixelSize: Theme.fs(11) }
+                Text { x: 12; anchors.bottom: parent.bottom; anchors.bottomMargin: 7; text: qsTr("90 seconds"); color: view.c.muted; font.family: view.t.font; font.pixelSize: Theme.fs(11) }
+                Text { anchors.right: parent.right; anchors.rightMargin: 12; anchors.bottom: parent.bottom; anchors.bottomMargin: 7; text: qsTr("now"); color: view.c.muted; font.family: view.t.font; font.pixelSize: Theme.fs(11) }
+            }
+
+            // How the memory is used (memory only)
+            Card {
+                visible: view.current === "memory"
+                width: parent.width
+                padding: 14
+                spacing: 10
+                Text { text: qsTr("How the memory is used"); color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                Rectangle {
+                    width: parent.width; height: 22
+                    radius: view.c.square ? 0 : 6
+                    color: view.c.segBg
+                    border.width: 1; border.color: view.c.mono ? view.c.text : view.c.divider
+                    clip: true
+                    Row {
+                        x: 1; y: 1; height: parent.height - 2
+                        Repeater {
+                            model: Monitor.memoryParts
+                            delegate: Rectangle {
+                                required property var modelData
+                                width: Math.max(0, (parent.parent.width - 2) * modelData.share)
+                                height: parent.height
+                                color: view.memInk
+                                opacity: modelData.opacity
+                            }
+                        }
+                    }
+                }
+                Flow {
+                    width: parent.width
+                    spacing: 18
+                    Repeater {
+                        model: Monitor.memoryParts
+                        delegate: Row {
+                            required property var modelData
+                            spacing: 6
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 10; height: 10
+                                radius: view.c.square ? 0 : 3
+                                color: modelData.opacity > 0 ? view.memInk : view.c.segBg
+                                opacity: modelData.opacity > 0 ? modelData.opacity : 1
+                                border.width: 1; border.color: view.c.mono ? view.c.text : view.c.divider
+                            }
+                            Text { text: modelData.label; color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(13) }
+                            Text { text: modelData.text; color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                        }
+                    }
+                }
+            }
+
+            Grid {
+                id: stats
+                width: parent.width
+                columns: width > 640 ? 4 : 2
+                spacing: 10
+                Repeater {
+                    model: view.res ? view.res.stats : []
+                    delegate: Card {
+                        required property var modelData
+                        width: (stats.width - (stats.columns - 1) * stats.spacing) / stats.columns
+                        padding: 10
+                        spacing: 2
+                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.label; color: view.c.muted; font.family: view.t.font; font.pixelSize: Theme.fs(11) }
+                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.value; color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold }
+                    }
+                }
+            }
+
+            Card {
+                visible: view.current === "memory"
+                width: parent.width
+                Item {
+                    width: parent.width; height: 38
+                    Text { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Using the most memory"); color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: view.c.divider }
+                }
+                Repeater {
+                    model: Monitor.topMemory
+                    delegate: Item {
+                        required property var modelData
+                        width: parent.width; height: 32
+                        Text { x: 14; width: 180; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: modelData.name; color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(13) }
+                        Rectangle {
+                            x: 206; anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - 206 - 106; height: 8
+                            radius: view.c.square ? 0 : 4
+                            color: view.c.segBg
+                            border.width: view.c.mono ? 1 : 0; border.color: view.c.text
+                            Rectangle { width: Math.max(parent.height, parent.width * modelData.share); height: parent.height; radius: parent.radius; color: view.memInk }
+                        }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; text: modelData.text; color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(13) }
+                    }
+                }
+                Item { width: 1; height: 6 }
+            }
+        }
+    }
+    ScrollBar { flickable: flick; anchors.right: parent.right; anchors.rightMargin: 2; y: 2; height: parent.height - 4 }
+}

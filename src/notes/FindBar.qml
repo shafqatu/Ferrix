@@ -65,7 +65,7 @@ Item {
             clip: true
             activeFocusOnTab: true   // Tab moves between Find and Replace
             color: bar.t.toolInputText; selectionColor: bar.t.accent; selectedTextColor: bar.t.onAccent
-            font.family: bar.t.font; font.pixelSize: 13
+            font.family: bar.t.font; font.pixelSize: Theme.fs(13)
             Accessible.name: field.hint
             Keys.onReturnPressed: (e) => { if (e.modifiers & Qt.ShiftModifier) field.shiftAccepted(); else field.accepted() }
             Keys.onEnterPressed: (e) => { if (e.modifiers & Qt.ShiftModifier) field.shiftAccepted(); else field.accepted() }
@@ -101,7 +101,7 @@ Item {
             anchors.centerIn: parent
             text: b.text
             color: b.checked ? bar.t.cSelText : bar.t.sideText
-            font.family: bar.t.font; font.pixelSize: 12
+            font.family: bar.t.font; font.pixelSize: Theme.fs(12)
         }
         PathIcon { visible: !!b.icon; anchors.centerIn: parent; size: 16; lineWidth: 2.2; path: b.icon; color: bar.t.sideText }
         MouseArea { id: m; anchors.fill: parent; hoverEnabled: true; enabled: b.enabled; onClicked: b.clicked() }
@@ -130,7 +130,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 leftPadding: 4
                 text: bar.info
-                color: bar.t.sideMuted; font.family: bar.t.font; font.pixelSize: 12
+                color: bar.t.sideMuted; font.family: bar.t.font; font.pixelSize: Theme.fs(12)
             }
         }
         Row {
@@ -155,7 +155,7 @@ Item {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Go to line")
-            color: bar.t.sideText; font.family: bar.t.font; font.pixelSize: 13
+            color: bar.t.sideText; font.family: bar.t.font; font.pixelSize: Theme.fs(13)
         }
         Field {
             id: lineField
@@ -167,7 +167,7 @@ Item {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: qsTr("of %1").arg(bar.lines)
-            color: bar.t.sideMuted; font.family: bar.t.font; font.pixelSize: 12
+            color: bar.t.sideMuted; font.family: bar.t.font; font.pixelSize: Theme.fs(12)
         }
         BarButton { text: qsTr("Go"); onClicked: lineField.accepted() }
     }

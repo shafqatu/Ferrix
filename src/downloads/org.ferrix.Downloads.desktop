@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Downloads
+GenericName=Download Manager
+Comment=Downloads files in pieces at once, and carries on after a restart
+Exec=ferrix-downloads %U
+Icon=folder-download
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=download;manager;resume;fetch;links;
+StartupNotify=true
+Actions=AddLinks;
+
+[Desktop Action AddLinks]
+Name=Add Links
+Exec=ferrix-downloads --add

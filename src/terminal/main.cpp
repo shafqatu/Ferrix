@@ -1,0 +1,47 @@
+// ferrix-terminal: the Ferrix terminal.
+//   ferrix-terminal [--working-directory DIR] [-e COMMAND [ARGS...]]
+#include "ferrixapp.h"
+#include "terminalapp.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QProcess>
+#include <QQmlApplicationEngine>
+#include <csignal>
+
+int main(int argc, char *argv[])
+{
+    ferrix::prepareRendering();
+    QGuiApplication app(argc, argv);
+    app.setApplicationName("ferrix-terminal");
+    app.setOrganizationName("Ferrix");
+    app.setApplicationDisplayName(QObject::tr("Terminal"));
+    app.setDesktopFileName("org.ferrix.Terminal");
+    QIcon::setFallbackThemeName("Adwaita");
+    QIcon::setThemeName("Papirus");
+    // Writing to a terminal whose program has gone must not end the app.
+    std::signal(SIGPIPE, SIG_IGN);
+
+    QString directory;
+    QStringList command;
+    const QStringList args = app.arguments();
+    for (int i = 1; i < args.size(); ++i) {
+        const QString &a = args.at(i);
+        if (a == "-e" || a == "-x" || a == "--") { command = args.mid(i + 1); break; }
+        if ((a == "--working-directory" || a == "-w") && i + 1 < args.size()) directory = args.at(++i);
+        else if (a.startsWith("--working-directory=")) directory = a.section('=', 1);
+    }
+    // "-e 'ls -l'" (one string) as some launchers pass it
+    if (command.size() == 1 && command.first().contains(' ')) command = QProcess::splitCommand(command.first());
+    if (directory.isEmpty()) directory = QDir::currentPath();
+
+    QQmlApplicationEngine engine;
+    ferrix::registerAppTypes(engine);
+    TerminalApp::setEngine(&engine);
+    TerminalApp::instance()->newWindow(directory, command);
+    if (engine.rootObjects().isEmpty()) return 1;
+    ferrix::snapshotIfAsked();
+    return app.exec();
+}

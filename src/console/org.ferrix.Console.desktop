@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Console
+GenericName=Log Viewer
+Comment=What the system logged, in plain words, and crash reports
+Keywords=logs;journal;crash;errors;events;dmesg;
+Exec=ferrix-console
+Icon=utilities-log-viewer
+Terminal=false
+StartupNotify=true
+Categories=System;Monitor;

@@ -1,0 +1,461 @@
+#!/usr/bin/env python3
+"""The bridge against a stand-in Ferrix Downloads, speaking Firefox's framing.
+
+    python3 bridge_test.py BUILD_DIR     (run-bridge-tests.sh builds what it needs first)
+
+BUILD_DIR has ferrix-downloads-bridge, ferrix-downloads-bridge-test and
+ferrix-downloads-fake. The test starts its own session bus (a dbus-daemon with
+a private config) on which org.ferrix.Downloads is D-Bus-activatable: the
+stand-in starts on the first call, as the real Downloads would. The harness
+plays Firefox: the bridge is its child, and the test build of the bridge is
+told (FERRIX_DOWNLOADS_TEST_PARENT) to take this interpreter for Firefox.
+Only made-up data. Exits non-zero on any failure.
+"""
+import json
+import os
+import pty
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import select
+
+BUILD = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else ".")
+HERE = os.path.join(BUILD, "downloads-firefox")
+BRIDGE = os.path.join(HERE, "ferrix-downloads-bridge-test")
+RELEASE = os.path.join(HERE, "ferrix-downloads-bridge")
+FAKE = os.path.join(HERE, "ferrix-downloads-fake")
+ADDON = "downloads@ferrix"
+MANIFEST = "/usr/lib/mozilla/native-messaging-hosts/org.ferrix.downloads.json"
+PYTHON = os.path.realpath(sys.executable)
+SECRET = "s3cr3t-cookie-value"
+MB = 1024 * 1024
+
+checks = failures = 0
+
+
+def check(cond, what, detail=""):
+    global checks, failures
+    checks += 1
+    if not cond:
+        failures += 1
+        print(f"FAIL {what}" + (f"\n     {detail}" if detail else ""), flush=True)
+    return cond
+
+
+# ---- a private session bus, with Downloads activatable on it ------------------------------------------
+tmp = tempfile.mkdtemp(prefix="dlfx-")
+home = os.path.join(tmp, "home")
+services = os.path.join(tmp, "services")
+os.makedirs(os.path.join(home, ".config", "ferrix"))
+os.makedirs(services)
+config, log = os.path.join(tmp, "fake.json"), os.path.join(tmp, "fake.log")
+service_file = os.path.join(services, "org.ferrix.Downloads.service")
+with open(service_file, "w") as f:
+    f.write(f"[D-BUS Service]\nName=org.ferrix.Downloads\nExec={FAKE} {config} {log}\n")
+with open(os.path.join(tmp, "bus.conf"), "w") as f:
+    f.write(f"""<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:path={tmp}/bus</listen>
+  <servicedir>{services}</servicedir>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+""")
+daemon = subprocess.Popen(["dbus-daemon", f"--config-file={tmp}/bus.conf", "--nofork", "--print-address=1"],
+                          stdout=subprocess.PIPE, stderr=open(os.path.join(tmp, "bus.log"), "w"), text=True)
+address = daemon.stdout.readline().strip()
+check(address.startswith("unix:"), "a private session bus", address)
+
+env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"), DBUS_SESSION_BUS_ADDRESS=address,
+           FERRIX_DOWNLOADS_TEST_PARENT=PYTHON)
+env.pop("DBUS_STARTER_ADDRESS", None)
+
+
+def fake(**settings):
+    with open(config, "w") as f:
+        json.dump(settings, f)
+
+
+def calls():
+    if not os.path.exists(log):
+        return []
+    with open(log) as f:
+        return [json.loads(l) for l in f if l.strip()]
+
+
+def bus(method, *args):
+    r = subprocess.run(["dbus-send", f"--bus={address}", "--print-reply", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus",
+                        f"org.freedesktop.DBus.{method}", *args], capture_output=True, text=True)
+    return r.stdout
+
+
+def downloads_running():
+    return "boolean true" in bus("NameHasOwner", "string:org.ferrix.Downloads")
+
+
+# ---- a bridge, as Firefox starts it ----------------------------------------------------------------------
+class Bridge:
+    def __init__(self, program=BRIDGE, addon=ADDON, extra_env=None):
+        self.err = tempfile.TemporaryFile()
+        self.p = subprocess.Popen([program, MANIFEST, addon], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
+                                  env=dict(env, **(extra_env or {})))
+        self.buf = b""
+        self.next = 1
+        self.events = []
+
+    def raw(self, data):
+        self.p.stdin.write(data)
+        self.p.stdin.flush()
+
+    def frame(self, payload: bytes):
+        self.raw(struct.pack("=I", len(payload)) + payload)
+
+    def send(self, obj):
+        self.frame(json.dumps(obj).encode())
+
+    def read(self, timeout=10.0):
+        """One message, or None on timeout or end of output."""
+        end = time.time() + timeout
+        while True:
+            if len(self.buf) >= 4:
+                (n,) = struct.unpack("=I", self.buf[:4])
+                if len(self.buf) >= 4 + n:
+                    msg, self.buf = self.buf[4:4 + n], self.buf[4 + n:]
+                    return json.loads(msg)
+            left = end - time.time()
+            if left <= 0:
+                return None
+            r, _, _ = select.select([self.p.stdout], [], [], left)
+            if not r:
+                return None
+            chunk = os.read(self.p.stdout.fileno(), 65536)
+            if not chunk:
+                return None
+            self.buf += chunk
+
+    def reply(self, rid, timeout=10.0):
+        while True:
+            m = self.read(timeout)
+            if m is None or "event" not in m:
+                if m is not None and m.get("id") not in (rid, 0):
+                    print(f"     (reply to {m.get('id')} while waiting for {rid})")
+                return m
+            self.events.append(m)
+
+    def call(self, type_, timeout=10.0, **params):
+        rid = self.next
+        self.next += 1
+        self.send({"v": 1, "id": rid, "type": type_, **params})
+        return self.reply(rid, timeout)
+
+    def stderr(self):
+        self.err.seek(0)
+        return self.err.read()
+
+    def close(self):
+        try:
+            self.p.stdin.close()
+        except Exception:
+            pass
+        try:
+            return self.p.wait(5)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            return None
+
+
+def item(**over):
+    base = {"url": "https://cdn.example.org/files/alpha-1.0.iso", "filename": "alpha-1.0.iso", "size": 3328599654}
+    base.update(over)
+    return base
+
+
+COOKIE = {"name": "session", "value": SECRET, "domain": "cdn.example.org", "path": "/", "secure": True, "httpOnly": True,
+          "hostOnly": True, "expires": 0}
+
+# ---- the process: started by "Firefox", dumpable, no core files -------------------------------------------------
+fake(startDelayMs=1500)
+b = Bridge()
+pid = b.p.pid
+r = b.call("hello")
+check(r and r.get("ok") and r.get("protocol") == 1 and isinstance(r.get("version"), str), "hello", r)
+check(r and r.get("look", {}).get("theme") == "Frosted" and r["look"].get("textSize") == "Default", "the default look", r)
+check(not downloads_running() and not calls(), "hello doesn't start Downloads")
+check(os.readlink(f"/proc/{pid}/exe") == os.path.realpath(BRIDGE), "/proc/PID/exe is readable (dumpable)")
+with open(f"/proc/{pid}/limits") as f:
+    core = [l for l in f if l.startswith("Max core file size")]
+check(core and core[0].split()[4] == "0", "no core files", core)
+
+# ---- settings: the first call starts Downloads and waits for it ---------------------------------------------------
+t0 = time.time()
+r = b.call("settings", timeout=30)
+took = time.time() - t0
+check(r and r.get("ok") and r.get("enabled") is True and r.get("minBytes") == 20 * MB, "settings from Downloads", r)
+check(took >= 1.4, "the first call waited while D-Bus started Downloads", took)
+check(downloads_running(), "Downloads is running now")
+c = calls()
+check(len(c) == 1 and c[0]["method"] == "FirefoxSettings", "one FirefoxSettings call", c)
+if c:
+    check(c[0]["pid"] == pid, "the bridge made the D-Bus call itself (no helper in between)", c[0])
+    check(c[0]["exe"] == os.path.realpath(BRIDGE) and c[0]["parentExe"] == PYTHON, "Downloads sees the bridge, and its parent", c[0])
+
+fake(enabled=False, minBytes=100 * MB)
+r = b.call("settings")
+check(r and r.get("ok") and r.get("enabled") is False and r.get("minBytes") == 100 * MB, "settings follow Downloads", r)
+fake(settingsShape="bad")
+r = b.call("settings")
+check(r and r.get("ok") is False and r.get("error") == "failed", "a malformed answer from Downloads", r)
+
+# ---- handOver ------------------------------------------------------------------------------------------------------
+fake(status="accepted", download="dl-7f3a")
+n = len(calls())
+full = item(finalUrl="https://cdn2.example.org/a/alpha-1.0.iso", mime="application/x-iso9660-image",
+            referrer="https://www.example.org/downloads/", page="https://www.example.org/downloads/#alpha",
+            userAgent="Mozilla/5.0 (X11; Linux aarch64; rv:128.0) Gecko/20100101 Firefox/128.0",
+            cookies=[COOKIE, {"name": "pref", "value": "dark mode \"on\"", "domain": ".example.org", "path": "/files",
+                              "secure": False, "httpOnly": False, "hostOnly": False, "expires": 1893456000}],
+            checksum="sha256:" + "ab" * 32)
+r = b.call("handOver", **full)
+check(r and r.get("ok") and r.get("status") == "accepted" and r.get("download") == "dl-7f3a", "a hand-over is accepted", r)
+c = calls()[n:]
+check(len(c) == 1 and c[0]["method"] == "HandOver" and c[0]["signature"] == "a{sv}", "one HandOver(a{sv}) call", c)
+if c:
+    a = c[0]["args"]
+    want = {"url": ("s", full["url"]), "finalUrl": ("s", full["finalUrl"]), "filename": ("s", "alpha-1.0.iso"),
+            "size": ("x", 3328599654), "mime": ("s", full["mime"]), "referrer": ("s", full["referrer"]), "page": ("s", full["page"]),
+            "userAgent": ("s", full["userAgent"]), "checksum": ("s", "sha256:" + "ab" * 32), "checksumSource": ("s", "page")}
+    for k, (t, v) in want.items():
+        check(a.get(k) == {"type": t, "value": v}, f"HandOver gets {k} as {t}", a.get(k))
+    check(set(a) == set(want) | {"cookies"}, "and no other keys", sorted(a))
+    ck = a.get("cookies", {})
+    check(ck.get("type") == "aa{sv}" and len(ck.get("value", [])) == 2, "cookies as aa{sv}", ck.get("type"))
+    if ck.get("value"):
+        first = ck["value"][0]
+        types = {k: v["type"] for k, v in first.items()}
+        check(types == {"name": "s", "value": "s", "domain": "s", "path": "s", "secure": "b", "httpOnly": "b", "hostOnly": "b", "expires": "x"},
+              "each cookie's fields and types", types)
+        check(first["value"]["value"] == SECRET and first["secure"]["value"] is True and first["expires"]["value"] == 0, "a cookie's values", first)
+        check(ck["value"][1]["value"]["value"] == "dark mode \"on\"" and ck["value"][1]["expires"]["value"] == 1893456000, "the second cookie")
+
+n = len(calls())
+r = b.call("handOver", **item(size=-1, filename="Ubuntu 24.04 — ü.iso"))
+check(r and r.get("ok") and r.get("status") == "accepted", "a hand-over with only the required fields", r)
+c = calls()[n:]
+if check(len(c) == 1, "one call"):
+    a = c[0]["args"]
+    check(all(a[k] == {"type": "s", "value": ""} for k in ("finalUrl", "mime", "referrer", "page", "userAgent", "checksum", "checksumSource")),
+          "what was left out is sent as \"\"", a)
+    check(a["size"] == {"type": "x", "value": -1} and a["cookies"] == {"type": "aa{sv}", "value": []}, "size -1, no cookies", a)
+    check(a["filename"]["value"] == "Ubuntu 24.04 — ü.iso", "a name with spaces and accents")
+r = b.call("handOver", **item(size=2 ** 53 - 1, checksum="sha512:" + "0f" * 64, cookies=[dict(COOKIE, name="")]))
+check(r and r.get("ok"), "the largest size, a SHA-512, a cookie without a name", r)
+
+fake(status="declined")
+r = b.call("handOver", **item())
+check(r and r.get("ok") and r.get("status") == "declined" and "download" not in r, "Downloads declines", r)
+for answer in ({"status": "error"}, {"status": "maybe"}, {"status": "accepted", "download": ""}, {"status": "accepted", "download": "a b"}):
+    fake(**answer)
+    r = b.call("handOver", **item())
+    check(r and r.get("ok") is False and r.get("error") == "failed", f"Downloads answers {answer}", r)
+fake(error="org.freedesktop.DBus.Error.AccessDenied")
+r = b.call("handOver", **item())
+check(r and r.get("ok") is False and r.get("error") == "failed", "Downloads refuses the caller", r)
+
+# ---- takeBack, show --------------------------------------------------------------------------------------------------
+fake()
+n = len(calls())
+r = b.call("takeBack", download="dl-7f3a")
+check(r and r.get("ok") and r.get("taken") is True, "takeBack", r)
+c = calls()[n:]
+check(len(c) == 1 and c[0]["method"] == "TakeBack" and c[0]["args"] == {"download": "dl-7f3a"}, "TakeBack(s) with the id", c)
+fake(taken=False)
+r = b.call("takeBack", download="dl-unknown")
+check(r and r.get("ok") and r.get("taken") is False, "takeBack of something Downloads doesn't have", r)
+fake()
+n = len(calls())
+r = b.call("show")
+check(r and r.get("ok") and len(r) == 3, "show", r)
+check([x["method"] for x in calls()[n:]] == ["Show"], "Show()")
+
+# ---- what the bridge refuses (and never passes on) ---------------------------------------------------------------
+n = len(calls())
+
+
+def bad(params, what, type_="handOver", want="badRequest"):
+    r = b.call(type_, **params)
+    check(r and r.get("ok") is False and r.get("error") == want, f"refused: {what}", r)
+
+
+for u in ["ftp://cdn.example.org/a.iso", "javascript:alert(1)", "https://alex:pw@cdn.example.org/a.iso", "https://cdn.example.org/a b.iso",
+          "https://cdn.example.org/ä.iso", "https://", "HTTPS://cdn.example.org/a.iso", "https://cdn.example.org/" + "a" * 17000, "", 42]:
+    bad(item(url=u), f"url {str(u)[:40]!r}")
+bad(item(finalUrl="file:///etc/passwd"), "a file: final address")
+bad(item(referrer="data:,x"), "a data: referrer")
+bad(item(page="blob:https://www.example.org/1"), "a blob: page")
+for name in ["", ".", "..", "a/b.iso", "a\u0000b", "a\nb", "x" * 256, "é" * 128, "report‮gpj.exe", "a‏b", 7]:
+    bad(item(filename=name), f"filename {str(name)[:20]!r}")
+for size in [-2, 1.5, "1", 2 ** 53, None, True]:
+    bad(item(size=size), f"size {size!r}")
+bad(item(mime="a" * 256), "a long type")
+bad(item(mime="text/html\n"), "a type with a line break")
+bad(item(userAgent="x" * 1025), "a long user agent")
+bad(item(userAgent="ua\u0001"), "a user agent with a control character")
+for cs in ["sha256:" + "A" * 64, "sha256:" + "a" * 63, "md5:" + "a" * 32, "sha512:" + "a" * 64, "sha256:" + "g" * 64, 5]:
+    bad(item(checksum=cs), f"checksum {str(cs)[:20]!r}")
+bad(item(cookies={"name": "a"}), "cookies not a list")
+bad(item(cookies=[COOKIE] * 201), "201 cookies")
+for k, v in [("name", "a=b"), ("name", "a;b"), ("value", "a;b"), ("value", "a\r\nSet-Cookie: x"), ("value", "x" * 4097),
+             ("domain", "exa mple.org"), ("domain", ""), ("path", "nopath"), ("path", "/a;b"), ("secure", "true"),
+             ("expires", -1), ("expires", 1.5), ("hostOnly", None)]:
+    bad(item(cookies=[dict(COOKIE, **{k: v})]), f"a cookie's {k} = {str(v)[:20]!r}")
+bad(item(cookies=[{k: v for k, v in COOKIE.items() if k != "path"}]), "a cookie without a path")
+bad(item(cookies=[dict(COOKIE, sameSite="lax")]), "a cookie with an unknown field")
+bad(item(cookies=["session=x"]), "a cookie that isn't an object")
+bad(item(extra=1), "an unknown field")
+bad({"filename": "a.iso", "size": 1}, "no address")
+bad({"url": "https://a.example/a.iso", "size": 1}, "no name")
+bad({"url": "https://a.example/a.iso", "filename": "a.iso"}, "no size")
+for d in ["", "a b", "x" * 257, 5]:
+    bad({"download": d}, f"takeBack {str(d)[:20]!r}", "takeBack")
+bad({}, "takeBack without an id", "takeBack")
+bad({"x": 1}, "show with a field", "show")
+bad({"x": 1}, "settings with a field", "settings")
+bad({}, "an unknown type", "fetch", "unknownType")
+check(len(calls()) == n, "nothing refused reached Downloads", calls()[n:])
+
+b.send({"v": 2, "id": 900, "type": "hello"})
+r = b.reply(900)
+check(r and r.get("error") == "badVersion" and r.get("id") == 900, "another protocol version", r)
+for payload, what in [(b"not json", "not JSON"), (b"[1,2]", "not an object"), (b'{"v":1,"type":"hello"}', "no id"),
+                      (b'{"v":1,"id":0,"type":"hello"}', "id 0"), (b'{"v":1,"id":1.5,"type":"hello"}', "a fractional id"),
+                      (b'{"v":1,"id":9007199254740992,"type":"hello"}', "an id past 2^53")]:
+    b.frame(payload)
+    r = b.reply(0)
+    check(r and r.get("id") == 0 and r.get("error") == "badRequest", f"unreadable: {what}", r)
+b.send({"v": 1, "id": 901, "type": 5})
+r = b.reply(901)
+check(r and r.get("error") == "badRequest", "a type that isn't a string", r)
+
+# ---- framing: oversized, split and joined frames -----------------------------------------------------------------
+big = json.dumps({"v": 1, "id": 950, "type": "handOver", **item(), "mime": "x" * (300 * 1024)}).encode()
+b.frame(big)
+r = b.reply(0)
+check(r and r.get("id") == 0 and r.get("error") == "tooLarge", "a message over 256 KiB is skipped unread", r)
+r = b.call("hello")
+check(r and r.get("ok"), "and the next one is read", r)
+msg = json.dumps({"v": 1, "id": 960, "type": "hello"}).encode()
+whole = struct.pack("=I", len(msg)) + msg
+b.raw(whole[:2])
+time.sleep(0.1)
+b.raw(whole[2:9])
+time.sleep(0.1)
+b.raw(whole[9:])
+r = b.reply(960)
+check(r and r.get("ok"), "a frame in pieces", r)
+two = b"".join(struct.pack("=I", len(m)) + m for m in (json.dumps({"v": 1, "id": i, "type": "hello"}).encode() for i in (961, 962)))
+b.raw(two)
+r1, r2 = b.reply(961), b.reply(962)
+check(r1 and r2 and r1.get("id") == 961 and r2.get("id") == 962, "two frames at once", (r1, r2))
+
+# ---- busy, a repeated id, a slow Downloads --------------------------------------------------------------------------
+fake(replyDelayMs=1500)
+for i in range(1000, 1017):
+    b.send({"v": 1, "id": i, "type": "settings"})
+b.send({"v": 1, "id": 1000, "type": "settings"})
+got = []
+while len(got) < 18:
+    m = b.read(5)
+    if m is None:
+        break
+    if "event" not in m:
+        got.append(m)
+errors = {m["id"]: m.get("error") for m in got if m and not m.get("ok")}
+check(errors.get(1016) == "busy", "more than 16 waiting: busy", errors)
+check(sum(1 for m in got if m and m.get("ok")) == 16, "the 16 waiting are answered", [m and m.get("id") for m in got])
+check(list(errors.values()).count("badRequest") == 1, "an id still being answered can't be used again", errors)
+fake()
+
+t = Bridge(extra_env={"FERRIX_DOWNLOADS_TEST_TIMEOUT_MS": "1000"})
+fake(replyDelayMs=4000)
+t0 = time.time()
+r = t.call("settings", timeout=10)
+check(r and r.get("ok") is False and r.get("error") == "unavailable", "Downloads doesn't answer in time: unavailable", r)
+check(time.time() - t0 < 3, "after the bridge's own timeout", time.time() - t0)
+fake()
+time.sleep(3.2)   # the late answer arrives and is dropped
+r = t.call("hello")
+check(r and r.get("ok") and t.stderr() == b"", "the late answer changes nothing", r)
+t.close()
+
+# ---- the theme --------------------------------------------------------------------------------------------------------
+with open(os.path.join(home, ".config", "ferrix", "shell.json"), "w") as f:
+    json.dump({"theme": "Glass", "textSize": "Large", "uiFont": "x'; }"}, f)
+m = None
+end = time.time() + 5
+while time.time() < end and not b.events:
+    m = b.read(0.5)
+    if m and "event" in m:
+        b.events.append(m)
+ev = b.events[-1] if b.events else None
+check(ev and ev.get("event") == "theme" and ev["look"]["theme"] == "Glass" and ev["look"]["textSize"] == "Large", "a theme change is sent", ev)
+check(ev and ev["look"]["uiFont"] == "", "a font name that could break CSS is dropped", ev)
+r = b.call("hello")
+check(r and r.get("look", {}).get("theme") == "Glass", "hello has the new theme", r)
+
+# ---- Downloads not installed ----------------------------------------------------------------------------------------
+out = bus("GetConnectionUnixProcessID", "string:org.ferrix.Downloads")
+fake_pid = int(out.split()[-1]) if "uint32" in out else 0
+os.remove(service_file)
+bus("ReloadConfig")
+if fake_pid:
+    os.kill(fake_pid, signal.SIGTERM)
+for _ in range(50):
+    if not downloads_running():
+        break
+    time.sleep(0.1)
+t0 = time.time()
+r = b.call("settings")
+check(r and r.get("ok") is False and r.get("error") == "unavailable" and time.time() - t0 < 2, "no Downloads on the bus: unavailable, at once", r)
+r = b.call("show")
+check(r and r.get("error") == "unavailable", "show without Downloads", r)
+
+# ---- end of input: the bridge exits, having said nothing --------------------------------------------------------------
+code = b.close()
+check(code == 0, "exits when Firefox closes its input", code)
+err = b.stderr()
+check(err == b"", "nothing on stderr", err[:300])
+check(SECRET.encode() not in err, "cookie values never logged")
+
+# ---- who may start it -------------------------------------------------------------------------------------------------
+x = Bridge(program=RELEASE)
+code = x.close()
+err = x.stderr().decode()
+check(code == 2 and "only Firefox" in err and x.read(0.2) is None, "the installed bridge refuses to run under anything but Firefox", (code, err))
+with open(RELEASE, "rb") as f:
+    check(b"FERRIX_DOWNLOADS_TEST" not in f.read(), "the installed bridge has no test hooks")
+x = Bridge(extra_env={"FERRIX_DOWNLOADS_TEST_PARENT": "/usr/lib/firefox-esr/firefox-esr"})
+code = x.close()
+check(code == 2 and "only Firefox" in x.stderr().decode(), "the test bridge too, when its parent isn't the one it's told", code)
+x = Bridge(addon="evil@example")
+code = x.close()
+check(code == 2 and x.read(0.2) is None, "another add-on's id", code)
+master, slave = pty.openpty()
+r = subprocess.run([BRIDGE, MANIFEST, ADDON], stdin=slave, stdout=slave, stderr=subprocess.PIPE, env=env, timeout=5)
+os.close(slave)
+os.close(master)
+check(r.returncode == 2 and b"isn't run by hand" in r.stderr, "on a terminal: a note, no protocol", r.stderr)
+
+daemon.terminate()
+daemon.wait(5)
+shutil.rmtree(tmp, ignore_errors=True)
+print(f"{checks - failures}/{checks} checks passed")
+sys.exit(1 if failures else 0)

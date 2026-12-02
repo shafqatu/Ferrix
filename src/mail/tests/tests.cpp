@@ -1,0 +1,406 @@
+// Tests for Mail without a mail server: MIME reading and writing, the HTML
+// cleaner, S/MIME against messages made by the openssl command line, Mail's
+// own signing and encryption, the secret file and the OAuth listener.
+//
+//   make-samples.sh /tmp/s && ferrix-mail-tests /tmp/s
+//
+// Writes our-signed.eml and our-encrypted.eml into the samples folder so
+// `openssl cms -verify` and `-decrypt` can check them too.
+#include "accounts.h"
+#include "certstore.h"
+#include "mime.h"
+#include "net.h"
+#include "oauth.h"
+#include "secrets.h"
+#include "smime.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QRegularExpression>
+#include <QUrlQuery>
+#include <QEventLoop>
+#include <QTemporaryDir>
+#include <QTimer>
+
+#include <cstdio>
+#include <sys/stat.h>
+
+using namespace mail;
+
+static int failures = 0, checks = 0;
+#define CHECK(cond) do { ++checks; if (!(cond)) { ++failures; std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+#define CHECK_EQ(a, b) do { ++checks; const auto _a = (a); const auto _b = (b); if (!(_a == _b)) { ++failures; \
+    std::fprintf(stderr, "FAIL %s:%d: %s == %s\n   got: %s\n  want: %s\n", __FILE__, __LINE__, #a, #b, \
+                 qPrintable(QVariant::fromValue(_a).toString()), qPrintable(QVariant::fromValue(_b).toString())); } } while (0)
+
+static QByteArray readAll(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+static void writeAll(const QString &path, const QByteArray &data)
+{
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly)) f.write(data);
+}
+
+static void testMime()
+{
+    // Content-Type parameters, quoted and RFC 2231
+    const mime::ContentType ct = mime::parseContentType(
+        R"(multipart/signed; protocol="application/pkcs7-signature"; micalg=sha-256; boundary="a;b")");
+    CHECK_EQ(ct.type, QString("multipart/signed"));
+    CHECK_EQ(ct.params.value("boundary"), QString("a;b"));
+    CHECK_EQ(ct.params.value("micalg"), QString("sha-256"));
+    const mime::ContentType ct2 = mime::parseContentType("application/pdf; name*0*=utf-8''Gr%C3%BC; name*1*=%C3%9Fe.pdf");
+    CHECK_EQ(ct2.params.value("name"), QString::fromUtf8("Grüße.pdf"));
+
+    // Quoted-printable: short lines, encoded '=', "From " and trailing space, non-ASCII
+    const QByteArray qp = mime::quotedPrintable((QString::fromUtf8("From here = there \nCafé ") + QString(100, 'x') + "\n.dot\n").toUtf8());
+    for (const QByteArray &line : qp.split('\n')) CHECK(line.size() <= 77);
+    CHECK(qp.startsWith("=46rom here =3D there=20\r\n"));
+    CHECK(qp.contains("Caf=C3=A9"));
+    CHECK(qp.contains("\r\n=2Edot"));
+
+    // Addresses
+    const QList<mime::Address> list = mime::parseAddresses(R"("Lee, Dana" <dana@example.com>, sam@example.com; Priya <priya@example.com>)");
+    CHECK_EQ(list.size(), 3);
+    CHECK_EQ(list.value(0).name, QString("Lee, Dana"));
+    CHECK_EQ(list.value(0).email, QString("dana@example.com"));
+    CHECK_EQ(list.value(1).email, QString("sam@example.com"));
+    CHECK(mime::plausibleEmail("dana@example.com"));
+    CHECK(!mime::plausibleEmail("dana@example"));
+    CHECK(!mime::plausibleEmail("da na@example.com"));
+    CHECK_EQ(mime::encodeAddress({"Lee, Dana", "dana@example.com"}), QByteArray(R"("Lee, Dana" <dana@example.com>)"));
+
+    // A message with a non-ASCII subject, name and attachment, read back by vmime
+    mime::Outgoing o;
+    o.from = {QString::fromUtf8("Zoë Example"), "zoe@example.com"};
+    o.to = {{"Dana Lee", "dana@example.com"}};
+    o.cc = {{"", "sam@example.com"}};
+    o.subject = QString::fromUtf8("Grüße aus Köln — a rather long subject line that needs folding across lines to stay short");
+    o.text = QString::fromUtf8("Hallo Dana,\n\nfünf Äpfel. A line with = and trailing space \n\nZoë\n");
+    o.attachments = {{QString::fromUtf8("Bericht ü.pdf"), "application/pdf", {}, QByteArray("%PDF-1.4 test\x00\x01\xff", 17)}};
+    const QByteArray msg = mime::buildHeaders(o, mime::newMessageId(o.from.email), QDateTime::currentDateTime()) + mime::buildContent(o);
+    for (const QByteArray &line : msg.split('\n')) {
+        CHECK(line.size() <= 78);
+        if (line.size() > 78) std::fprintf(stderr, "  long line: %s\n", line.constData());
+    }
+    CHECK(!msg.contains("\n\n") || msg.contains("\r\n\r\n"));
+    CHECK(!QRegularExpression("[^\\r]\\n").match(QString::fromLatin1(msg)).hasMatch());   // CRLF only
+    const mime::Envelope e = mime::envelopeOf(msg);
+    CHECK_EQ(e.subject, o.subject);
+    CHECK_EQ(e.from.name, o.from.name);
+    CHECK_EQ(e.from.email, o.from.email);
+    CHECK_EQ(e.to.size(), 1);
+    CHECK_EQ(e.cc.value(0).email, QString("sam@example.com"));
+    const mime::Body b = mime::parseBody(msg);
+    CHECK_EQ(b.plain.trimmed(), o.text.trimmed());
+    CHECK_EQ(b.attachments.size(), 1);
+    CHECK_EQ(b.attachments.value(0).name, o.attachments[0].name);
+    CHECK_EQ(b.attachments.value(0).data, o.attachments[0].data);
+
+    // Replies
+    CHECK_EQ(mime::replySubject("Re: x"), QString("Re: x"));
+    CHECK_EQ(mime::replySubject("x"), QString("Re: x"));
+    CHECK_EQ(mime::forwardSubject("Fw: x"), QString("Fw: x"));
+    CHECK(mime::quoted("a\nb", e).contains("> a\n> b"));
+
+    // Plain text to rich text
+    const QString html = mime::plainToHtml("See https://example.com/a. <b>\n> quoted", "#777");
+    CHECK(html.contains("<a href=\"https://example.com/a\">"));
+    CHECK(html.contains("&lt;b&gt;"));
+    CHECK(html.contains("color:#777"));
+}
+
+static void testSanitizer(const QString &samples)
+{
+    const QByteArray raw = readAll(samples + "/tests/04-photos.eml");
+    const mime::Body b = mime::parseBody(raw);
+    CHECK(b.html.contains("<script>"));
+    CHECK_EQ(b.related.size(), 1);
+    CHECK_EQ(b.attachments.size(), 1);
+    CHECK_EQ(b.related.value(0).contentId, QString("lake@example.com"));
+    QStringList asked;
+    const mime::Html clean = mime::sanitizeHtml(b.html, false, [&](const QString &src) { asked << src; return QString("image://mailpart/1/0"); });
+    CHECK_EQ(clean.blocked, 1);
+    CHECK(asked.contains("cid:lake@example.com"));
+    CHECK(!clean.html.contains("script", Qt::CaseInsensitive));
+    CHECK(!clean.html.contains("alert"));
+    CHECK(!clean.html.contains("tracker.example.com"));
+    CHECK(!clean.html.contains("javascript", Qt::CaseInsensitive));
+    CHECK(!clean.html.contains("<form", Qt::CaseInsensitive));
+    CHECK(!clean.html.contains("<input", Qt::CaseInsensitive));
+    CHECK(clean.html.contains("image://mailpart/1/0"));
+    CHECK(clean.html.contains("https://example.com/album"));
+    CHECK(clean.html.contains("Not a link"));
+    const mime::Html allowed = mime::sanitizeHtml(b.html, true, {});
+    CHECK_EQ(allowed.blocked, 0);
+    CHECK(allowed.html.contains("https://tracker.example.com/pixel.gif"));
+    CHECK(!allowed.html.contains("s.css"));   // stylesheets never load
+    const mime::Html css = mime::sanitizeHtml("<p style=\"background: url(https://x.example.com/a.png)\">x</p>"
+                                              "<style>@import url(https://x.example.com/b.css); p{background-image:url(https://x.example.com/c.png)}</style>"
+                                              "<table background=\"https://x.example.com/d.png\"><tr><td>y</td></tr></table>", false, {});
+    CHECK(!css.html.contains("x.example.com"));
+    CHECK_EQ(mime::snippetOf(b).left(30), QString("Here are the ones from the hik"));
+}
+
+static void testSmime(const QString &samples)
+{
+    QTemporaryDir tmp;
+    const QString base = tmp.path() + "/certificates";
+    CertStore store(base);
+    QDir().mkpath(base + "/yours/alex");
+    QDir().mkpath(base + "/authorities");
+    QFile::copy(samples + "/keys/alex.pem", base + "/yours/alex/cert.pem");
+    QFile::copy(samples + "/keys/alex.p8", base + "/yours/alex/key.pem");
+    writeAll(base + "/yours/alex/meta.json", R"({"name": "Alex test", "purposes": ["email-sign", "email-encrypt"], "created": "2026-11-01"})");
+    const QByteArray caPem = readAll(samples + "/keys/ca.pem");
+    X509Ptr ca = CertStore::readPem(caPem);
+    CHECK(ca != nullptr);
+
+    // An authority nobody added: the signature is good, the signer unknown
+    smime::Layers l = smime::unwrap(readAll(samples + "/tests/signed.eml"), "dana@example.com", store, true);
+    CHECK(l.signedMsg);
+    CHECK_EQ(l.sig.state, QString("warn"));
+    CHECK_EQ(l.sig.code, QString("untrusted"));
+    CHECK(!l.sig.saved);   // only good signers are kept
+
+    writeAll(base + "/authorities/" + CertStore::fingerprint(ca.get()) + ".pem", caPem);
+    l = smime::unwrap(readAll(samples + "/tests/signed.eml"), "dana@example.com", store, true);
+    CHECK_EQ(l.sig.code, QString("ok"));
+    CHECK_EQ(l.sig.state, QString("good"));
+    CHECK_EQ(l.sig.signerName, QString("Dana Lee"));
+    CHECK_EQ(l.sig.issuer, QString("Example Issuing CA"));
+    CHECK(l.sig.validUntil.isValid());
+    CHECK(l.sig.signedAt.isValid());
+    CHECK(l.sig.saved);
+    CHECK(store.hasPersonCert("dana@example.com"));
+    CHECK(mime::parseBody(l.content).plain.contains("countersign by Friday"));
+    CHECK_EQ(mime::parseBody(l.content).attachments.value(0).name, QString("Q1-order-contract.pdf"));
+
+    l = smime::unwrap(readAll(samples + "/tests/tampered.eml"), "dana@example.com", store, true);
+    CHECK_EQ(l.sig.code, QString("tampered"));
+    CHECK_EQ(l.sig.state, QString("bad"));
+
+    l = smime::unwrap(readAll(samples + "/tests/mismatch.eml"), "dana@example.org", store, true);
+    CHECK_EQ(l.sig.code, QString("mismatch"));
+
+    l = smime::unwrap(readAll(samples + "/tests/selfsigned.eml"), "mallory@example.net", store, true);
+    CHECK_EQ(l.sig.code, QString("selfsigned"));
+    CHECK(!store.hasPersonCert("mallory@example.net"));
+
+    l = smime::unwrap(readAll(samples + "/tests/opaque.eml"), "updates@example.com", store, true);
+    CHECK_EQ(l.sig.code, QString("ok"));
+    CHECK(mime::parseBody(l.content).plain.contains("Security update 0.0.2"));
+
+    // Signed inside, encrypted outside
+    l = smime::unwrap(readAll(samples + "/tests/01-secure.eml"), "dana@example.com", store, true);
+    CHECK(l.encrypted);
+    CHECK(l.decrypted);
+    CHECK_EQ(l.decryptedWith, QString("Alex test"));
+    CHECK(l.signedMsg);
+    CHECK_EQ(l.sig.code, QString("ok"));
+    CHECK(mime::parseBody(l.content).plain.contains("countersign"));
+
+    l = smime::unwrap(readAll(samples + "/tests/not-for-alex.eml"), "x@example.com", store, true);
+    CHECK(l.encrypted);
+    CHECK(!l.decrypted);
+    CHECK_EQ(l.decryptProblem, QString("nokey"));
+
+    // An authority the person turned off
+    QDir().mkpath(base + "/distrusted");
+    writeAll(base + "/distrusted/" + CertStore::fingerprint(ca.get()) + ".pem", caPem);
+    l = smime::unwrap(readAll(samples + "/tests/signed.eml"), "dana@example.com", store, false);
+    CHECK_EQ(l.sig.code, QString("distrusted"));
+    QFile::remove(base + "/distrusted/" + CertStore::fingerprint(ca.get()) + ".pem");
+
+    // Microsoft protection
+    CHECK_EQ(mime::protectionOf(mime::parseBody(readAll(samples + "/tests/02-ome.eml"))).kind, QString("ome"));
+    const mime::Protection ome = mime::protectionOf(mime::parseBody(readAll(samples + "/tests/02-ome.eml")));
+    CHECK(ome.link.startsWith("https://outlook.office365.com/Encryption/retrieve.ashx?"));
+    CHECK(ome.linkIsMicrosoft);
+    CHECK_EQ(mime::protectionOf(mime::parseBody(readAll(samples + "/tests/rpmsg.eml"))).kind, QString("rpmsg"));
+    CHECK(mime::protectionOf(mime::parseBody(readAll(samples + "/tests/04-photos.eml"))).kind.isEmpty());
+
+    // Mail's own signing and encryption, read back by Mail (openssl checks them in the script)
+    const std::optional<CertStore::Identity> me = store.yoursFor("alex@example.com", "email-sign");
+    CHECK(me.has_value());
+    if (!me) return;
+    X509Ptr cert;
+    PkeyPtr key;
+    X509StackPtr chain;
+    QString error;
+    CHECK(store.load(*me, cert, key, chain, &error));
+    mime::Outgoing o;
+    o.from = {"Alex Example", "alex@example.com"};
+    o.to = {{"Dana Lee", "dana@example.com"}};
+    o.subject = "Countersigned";
+    o.text = "Hi Dana,\n\nFrom now on, signed.\n\nAlex\n";
+    o.attachments = {{"contract.pdf", "application/pdf", {}, readAll(samples + "/keys/contract.pdf")}};
+    const QByteArray content = mime::buildContent(o);
+    const QByteArray headers = mime::buildHeaders(o, mime::newMessageId(o.from.email), QDateTime::currentDateTime());
+    const QByteArray signedEntity = smime::sign(content, cert.get(), key.get(), chain.get(), &error);
+    CHECK(!signedEntity.isEmpty());
+    writeAll(samples + "/our-signed.eml", headers + signedEntity);
+    l = smime::unwrap(headers + signedEntity, "alex@example.com", store, false);
+    CHECK_EQ(l.sig.code, QString("ok"));
+    CHECK_EQ(mime::parseBody(l.content).plain, o.text);
+
+    X509Ptr dana = store.personCert("dana@example.com");
+    CHECK(dana != nullptr);
+    const QByteArray enc = smime::encrypt(signedEntity, {dana.get(), cert.get()}, &error);
+    CHECK(!enc.isEmpty());
+    CHECK(enc.contains("smime-type=enveloped-data"));
+    writeAll(samples + "/our-encrypted.eml", headers + enc);
+    l = smime::unwrap(headers + enc, "alex@example.com", store, false);
+    CHECK(l.decrypted);   // the sender can read their own Sent copy
+    CHECK_EQ(l.sig.code, QString("ok"));
+    CHECK_EQ(mime::parseBody(l.content).attachments.value(0).data, readAll(samples + "/keys/contract.pdf"));
+
+    // Loading the identity again after signing (sending loads it twice)
+    {
+        X509Ptr c2; PkeyPtr k2; X509StackPtr ch2; QString e2;
+        const bool again = store.load(*me, c2, k2, ch2, &e2);
+        if (!again) std::fprintf(stderr, "  second load: %s / %s\n", qPrintable(e2), qPrintable(opensslError()));
+        CHECK(again);
+    }
+
+    // Header rows for the list
+    const QVariantMap row = net::rowFromMessage(readAll(samples + "/tests/01-secure.eml"));
+    CHECK(row.value("encrypted").toBool());
+    CHECK_EQ(row.value("from").toString(), QString("Dana Lee"));
+    const QVariantMap row2 = net::rowFromMessage(readAll(samples + "/tests/signed.eml"));
+    CHECK(row2.value("signed").toBool());
+    CHECK(row2.value("attachment").toBool());
+    const QVariantMap row3 = net::rowFromMessage(readAll(samples + "/tests/rpmsg.eml"));
+    CHECK(row3.value("protected").toBool());
+}
+
+static void testSecrets()
+{
+    QTemporaryDir tmp;
+    const QString path = tmp.path() + "/mail/secrets.json";
+    auto s = makeFileSecretStore(path);
+    CHECK(s->write("acc1", "password", "p@ss wörd+/="));
+    CHECK(s->write("acc2", "refresh_token", "1//0abc"));
+    CHECK_EQ(s->read("acc1", "password"), QByteArray("p@ss wörd+/="));
+    struct stat st{};
+    CHECK(::stat(QFile::encodeName(path).constData(), &st) == 0 && (st.st_mode & 0777) == 0600);
+    CHECK(::stat(QFile::encodeName(tmp.path() + "/mail").constData(), &st) == 0 && (st.st_mode & 0777) == 0700);
+    s->removeAccount("acc1");
+    CHECK(s->read("acc1", "password").isEmpty());
+    CHECK_EQ(s->read("acc2", "refresh_token"), QByteArray("1//0abc"));
+    // Nothing secret in mail.json
+    Account a = preset("google", "alex@example.com");
+    a.id = "acc1";
+    for (const QString &k : a.toJson().keys()) CHECK(!k.contains("pass") && !k.contains("token") && !k.contains("secret"));
+    CHECK_EQ(a.imap.host, QString("imap.gmail.com"));
+    CHECK_EQ(a.smtp.port, 465);
+    Account m = preset("microsoft", "alex@example.com");
+    CHECK_EQ(m.smtp.host, QString("smtp.office365.com"));
+    CHECK_EQ(m.smtp.security, QString("starttls"));
+    Account other = preset("other", "alex@mail.example.org");
+    CHECK_EQ(other.imap.host, QString("imap.mail.example.org"));
+}
+
+static void testOAuth()
+{
+    // S256: base64url(sha256("abc")), as `openssl dgst -sha256 -binary | base64` (url alphabet) gives it
+    CHECK_EQ(pkceChallenge("abc"), QString("ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0"));
+    CHECK(pkceVerifier().size() >= 43);
+
+    // The loopback listener: a wrong state is ignored, a refusal ends the flow
+    QTemporaryDir tmp;
+    writeAll(tmp.path() + "/oauth.conf", "[google]\nclient_id=test-client\n");
+    qputenv("FERRIX_MAIL_OAUTH_CONF", QFile::encodeName(tmp.path() + "/oauth.conf"));
+    qputenv("FERRIX_MAIL_OAUTH_NO_BROWSER", "1");
+    OAuthClient client = oauthClient("google");
+    CHECK(client.configured());
+    OAuthFlow flow(client, "alex@example.com");
+    QString error;
+    CHECK(flow.start(&error));
+    const QUrl auth(flow.authUrl());
+    const QUrlQuery q(auth);
+    CHECK_EQ(q.queryItemValue("code_challenge_method"), QString("S256"));
+    CHECK_EQ(q.queryItemValue("client_id"), QString("test-client"));
+    const QString redirect = q.queryItemValue("redirect_uri", QUrl::FullyDecoded);
+    CHECK(redirect.startsWith("http://127.0.0.1:"));
+    const QString state = q.queryItemValue("state", QUrl::FullyDecoded);
+    QNetworkAccessManager nam;
+    auto get = [&](const QString &url) {
+        QNetworkReply *r = nam.get(QNetworkRequest(QUrl(url)));
+        QEventLoop loop;
+        QObject::connect(r, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+        loop.exec();
+        const QByteArray body = r->readAll();
+        r->deleteLater();
+        return body;
+    };
+    bool finished = false;
+    Tokens got;
+    QObject::connect(&flow, &OAuthFlow::finished, [&](const Tokens &t) { finished = true; got = t; });
+    CHECK(get(redirect + "?code=abc&state=wrong").contains("didn't come from Mail"));
+    CHECK(!finished);
+    get(redirect + "?error=access_denied&state=" + QUrl::toPercentEncoding(state));
+    CHECK(finished);
+    CHECK(got.access.isEmpty());
+    CHECK(got.error.contains("wasn't allowed"));
+    qunsetenv("FERRIX_MAIL_OAUTH_NO_BROWSER");
+    qunsetenv("FERRIX_MAIL_OAUTH_CONF");
+}
+
+// Only with FERRIX_MAIL_NET_TESTS=1: TLS handshakes with public servers (no
+// sign-in, nothing sent): the name is sent (SNI) and certificates are checked.
+static void testTls()
+{
+    if (qEnvironmentVariable("FERRIX_MAIL_NET_TESTS") != "1") {
+        std::printf("(TLS checks against public servers skipped; FERRIX_MAIL_NET_TESTS=1 runs them)\n");
+        return;
+    }
+    for (const auto &[host, port] : {std::pair{"imap.gmail.com", 993}, {"smtp.gmail.com", 465}, {"outlook.office365.com", 993}}) {
+        try {
+            const QString greeting = net::probe(host, port);
+            std::printf("  %s:%d says: %s\n", host, port, qPrintable(greeting.left(60)));
+            CHECK(greeting.startsWith("* OK") || greeting.startsWith("220"));
+        } catch (const net::Error &e) {
+            ++checks; ++failures;
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", host, port, qPrintable(e.message()));
+        }
+    }
+    // A certificate for another name, from an unknown authority, self-made: refused
+    for (const char *bad : {"wrong.host.badssl.com", "untrusted-root.badssl.com", "self-signed.badssl.com"}) {
+        bool refused = false;
+        QString why;
+        try { net::probe(bad, 443); } catch (const net::Error &e) { refused = true; why = e.message(); }
+        std::printf("  %s: %s\n", bad, qPrintable(why.left(110)));
+        CHECK(refused);   // badssl.com sometimes drops the handshake instead; refused either way
+    }
+}
+
+int main(int argc, char *argv[])
+{
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QGuiApplication app(argc, argv);
+    const QString samples = app.arguments().value(1);
+    if (samples.isEmpty() || !QFileInfo(samples + "/keys/ca.pem").exists()) {
+        std::fprintf(stderr, "usage: ferrix-mail-tests SAMPLES (from make-samples.sh)\n");
+        return 2;
+    }
+    net::init();
+    testMime();
+    testSanitizer(samples);
+    testSmime(samples);
+    testSecrets();
+    testOAuth();
+    testTls();
+    std::printf("%d checks, %d failed\n", checks, failures);
+    return failures ? 1 : 0;
+}

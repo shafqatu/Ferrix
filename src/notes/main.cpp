@@ -52,5 +52,6 @@ int main(int argc, char *argv[])
         if (!opened) notes->newWindow();
     }
     if (engine.rootObjects().isEmpty()) return 1;
+    ferrix::snapshotIfAsked();
     return app.exec();
 }

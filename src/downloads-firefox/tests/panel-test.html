@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ferrix Downloads: panel test page</title>
+<!--
+  The "Sent to Ferrix Downloads" panel (extension/panel.js) by hand, in any
+  browser: open this file and press a theme. A stand-in for the add-on's
+  messaging lists what the buttons would send. Check: top right, the theme's
+  colours, a long name cut with "…", Escape and the 12 s close, the countdown
+  pausing while the pointer is on the panel, page styles not leaking in.
+-->
+<style>
+  /* Hostile page styles: none of these may reach the panel. */
+  * { font-family: "Comic Sans MS", cursive !important; color: #c00; letter-spacing: 2px; }
+  button { background: hotpink; border-radius: 0; }
+  div { border: 1px dotted green; }
+  body { margin: 24px; background: #eef1f5; }
+</style>
+</head>
+<body>
+<h1>Panel test</h1>
+<p id="themes"></p>
+<p><label><input type="checkbox" id="long"> a very long file name</label>
+   <label><input type="checkbox" id="nolimit"> no limit text</label>
+   <label><input type="checkbox" id="large"> larger text, no motion</label></p>
+<ol id="sent"></ol>
+<script>
+  // The add-on's messaging, as panel.js sees it.
+  globalThis.browser = {
+    runtime: {
+      sendMessage(m) {
+        const li = document.createElement("li");
+        li.textContent = "sent: " + JSON.stringify(m);
+        document.getElementById("sent").append(li);
+        return Promise.resolve({ ok: true });
+      },
+      onMessage: { addListener() {} }
+    }
+  };
+</script>
+<script src="../../passwords-firefox/extension/look.js"></script>
+<script src="../extension/panel.js"></script>
+<script>
+  for (const theme of FerrixLook.themes) {
+    const b = document.createElement("button");
+    b.textContent = theme;
+    b.addEventListener("click", () => {
+      const long = document.getElementById("long").checked;
+      const large = document.getElementById("large").checked;
+      FerrixDownloadPanel.show({
+        token: "0123456789abcdef0123456789abcdef",
+        look: { theme, textSize: large ? "Larger" : "Default", reduceMotion: large },
+        name: long ? "ubuntu-24.04.1-desktop-arm64-with-extra-long-name-for-testing-the-cut.iso" : "ubuntu-24.04.1-desktop-arm64.iso",
+        size: "3.1 GB",
+        from: "downloads.example.com",
+        limit: document.getElementById("nolimit").checked ? "" : "20 MB"
+      });
+    });
+    document.getElementById("themes").append(b, " ");
+  }
+</script>
+</body>
+</html>

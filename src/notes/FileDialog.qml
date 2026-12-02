@@ -80,7 +80,7 @@ Item {
             id: header
             x: 18; y: 14
             text: dialog.saving ? qsTr("Save As") : qsTr("Open")
-            color: dialog.t.text; font.family: dialog.t.font; font.pixelSize: 15; font.weight: Font.DemiBold
+            color: dialog.t.text; font.family: dialog.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold
         }
 
         // Places
@@ -105,7 +105,7 @@ Item {
                         width: parent.width - 16; elide: Text.ElideRight
                         text: place.modelData.name
                         color: place.here ? dialog.t.cSelText : dialog.t.text
-                        font.family: dialog.t.font; font.pixelSize: 13
+                        font.family: dialog.t.font; font.pixelSize: Theme.fs(13)
                     }
                     MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; onClicked: { dir.path = place.modelData.path; list.currentIndex = -1 } }
                 }
@@ -134,7 +134,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 elide: Text.ElideMiddle
                 text: NotesApp.displayPath(dir.path)
-                color: dialog.t.muted; font.family: dialog.t.font; font.pixelSize: 12
+                color: dialog.t.muted; font.family: dialog.t.font; font.pixelSize: Theme.fs(12)
             }
         }
 
@@ -194,14 +194,14 @@ Item {
                         text: row.name
                         color: row.current ? dialog.t.cSelText : dialog.t.cText
                         opacity: row.dim ? 0.5 : 1
-                        font.family: dialog.t.font; font.pixelSize: 13
+                        font.family: dialog.t.font; font.pixelSize: Theme.fs(13)
                     }
                     Text {
                         anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
                         text: row.sub
                         color: row.current ? dialog.t.cSelText : dialog.t.cMuted
                         opacity: row.dim ? 0.5 : 0.85
-                        font.family: dialog.t.font; font.pixelSize: 11
+                        font.family: dialog.t.font; font.pixelSize: Theme.fs(11)
                     }
                     MouseArea {
                         id: rm
@@ -219,7 +219,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: dir.error || qsTr("This folder is empty.")
-                color: dialog.t.cMuted; font.family: dialog.t.font; font.pixelSize: 13
+                color: dialog.t.cMuted; font.family: dialog.t.font; font.pixelSize: Theme.fs(13)
             }
         }
 
@@ -234,7 +234,7 @@ Item {
                 visible: dialog.saving
                 y: 7
                 text: qsTr("Name")
-                color: dialog.t.text; font.family: dialog.t.font; font.pixelSize: 13
+                color: dialog.t.text; font.family: dialog.t.font; font.pixelSize: Theme.fs(13)
             }
             Rectangle {
                 id: nameBox
@@ -249,7 +249,7 @@ Item {
                     verticalAlignment: TextInput.AlignVCenter
                     clip: true
                     color: dialog.t.fieldText; selectionColor: dialog.t.accent; selectedTextColor: dialog.t.onAccent
-                    font.family: dialog.t.font; font.pixelSize: 13
+                    font.family: dialog.t.font; font.pixelSize: Theme.fs(13)
                     Accessible.name: qsTr("File name")
                     onTextChanged: dialog.problem = ""
                     Keys.onReturnPressed: dialog.accept()
@@ -264,7 +264,7 @@ Item {
                 anchors.verticalCenter: buttons.verticalCenter
                 elide: Text.ElideRight
                 text: dialog.problem
-                color: dialog.t.danger; font.family: dialog.t.font; font.pixelSize: 12
+                color: dialog.t.danger; font.family: dialog.t.font; font.pixelSize: Theme.fs(12)
             }
             Row {
                 id: buttons

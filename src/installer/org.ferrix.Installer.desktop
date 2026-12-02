@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Installer
+Comment=Install an app from a software package
+Exec=ferrix-installer %f
+Icon=system-software-install
+Terminal=false
+NoDisplay=true
+StartupNotify=true
+Categories=System;PackageManager;
+MimeType=application/vnd.debian.binary-package;application/x-deb;application/vnd.appimage;application/x-rpm;application/x-redhat-package-manager;application/vnd.flatpak;application/vnd.flatpak.ref;

@@ -1,0 +1,33 @@
+{
+  "manifest_version": 2,
+  "name": "Ferrix Downloads",
+  "version": "1.0",
+  "description": "Hands big downloads over to Ferrix Downloads, which carries on after a restart. Nothing leaves this computer.",
+  "author": "Ferrix",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "downloads@ferrix",
+      "strict_min_version": "128.0"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "downloads",
+    "cookies",
+    "tabs",
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": ["look.js", "checksum.js", "background.js"],
+    "persistent": true
+  },
+  "browser_action": {
+    "default_title": "Ferrix Downloads",
+    "default_icon": "icons/downloads.svg",
+    "default_area": "navbar"
+  },
+  "icons": {
+    "48": "icons/downloads.svg",
+    "96": "icons/downloads.svg"
+  }
+}

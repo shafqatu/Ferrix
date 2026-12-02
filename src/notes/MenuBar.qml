@@ -11,8 +11,9 @@ Item {
     property int openIndex: -1
     signal chosen(string id)
     readonly property var t: Theme.t
+    readonly property var c: Theme.c
     readonly property bool strong: t.appRadius === 0 || t.style === "gel"
-    height: 28
+    height: 34
 
     function open(i, fromKeyboard) {
         const item = titles.itemAt(i)
@@ -22,12 +23,12 @@ Item {
         menu.openAt(p.x, p.y + 1, menus[i].entries(), fromKeyboard)
     }
 
-    Rectangle { anchors.fill: parent; color: bar.t.sideSolid }
-    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: bar.t.toolBorder }
+    // On the page's panel, under its top edge: no band of its own, a line under it
+    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: bar.c.divider }
 
     Row {
-        x: 6
-        height: parent.height - 1
+        x: 8; y: 4
+        height: parent.height - 9
         Repeater {
             id: titles
             model: bar.menus
@@ -36,18 +37,18 @@ Item {
                 required property var modelData
                 required property int index
                 readonly property bool lit: bar.openIndex === index && bar.menu.visible
-                width: label.implicitWidth + 20; height: parent.height
-                radius: bar.t.appRadius > 0 ? 4 : 0
-                color: lit ? (bar.strong ? bar.t.cSelBg : bar.t.sideHover)
-                           : (mouse.containsMouse ? bar.t.sideHover : "transparent")
+                width: label.implicitWidth + 22; height: parent.height
+                radius: bar.t.appRadius > 0 ? 6 : 0
+                color: lit ? (bar.strong ? bar.t.cSelBg : bar.c.hover)
+                           : (mouse.containsMouse ? bar.c.hover : "transparent")
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: modelData.title
                 Text {
                     id: label
                     anchors.centerIn: parent
                     text: title.modelData.title
-                    color: title.lit && bar.strong ? bar.t.cSelText : bar.t.sideText
-                    font.family: bar.t.font; font.pixelSize: 13
+                    color: title.lit && bar.strong ? bar.t.cSelText : bar.c.text
+                    font.family: bar.t.font; font.pixelSize: Theme.fs(13)
                 }
                 MouseArea {
                     id: mouse

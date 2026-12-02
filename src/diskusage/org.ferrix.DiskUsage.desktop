@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Disk Usage
+GenericName=Disk Usage Analyzer
+Comment=See what fills your disk and free up space
+Keywords=storage;space;full;drive;cleanup;du;
+Exec=ferrix-disk-usage
+Icon=baobab
+Terminal=false
+StartupNotify=true
+Categories=System;Filesystem;

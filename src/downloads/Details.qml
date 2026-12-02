@@ -1,0 +1,283 @@
+import QtQuick
+import Ferrix.Ui
+import Ferrix.Downloads
+
+// The chosen download: its pieces and their speeds, where it came from and
+// goes, its checksum, what a restart does to it; or, when its checksum
+// didn't match, what that means and what can be done. It fills the details
+// panel at the window's right.
+Rectangle {
+    id: panel
+    property var d: Downloads.selected
+    property var toneColor: function (t) { return Theme.c.text }
+    readonly property var t: Theme.t
+    readonly property var c: Theme.c
+    readonly property bool has: d && d.id !== undefined
+    // On its own floating panel, which paints it
+    color: "transparent"
+
+    Text {
+        visible: !panel.has
+        anchors.centerIn: parent
+        width: parent.width - 40
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.WordWrap
+        text: qsTr("Downloads you add, and big ones from Firefox, show here.")
+        color: panel.c.muted
+        font.family: panel.t.font; font.pixelSize: Theme.fs(12.5)
+    }
+
+    Flickable {
+        id: flick
+        visible: panel.has
+        anchors.fill: parent
+        anchors.leftMargin: 17; anchors.rightMargin: 16; anchors.topMargin: 16
+        contentHeight: col.implicitHeight + 20
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+
+        Column {
+            id: col
+            width: flick.width
+            spacing: 14
+
+            Row {
+                spacing: 12
+                width: parent.width
+                FileTile { kind: panel.has ? panel.d.kind : "other"; size: 44 }
+                Column {
+                    width: parent.width - 56
+                    spacing: 3
+                    anchors.verticalCenter: parent.verticalCenter
+                    Text {
+                        width: parent.width
+                        text: panel.has ? panel.d.name : ""
+                        wrapMode: Text.WrapAnywhere
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                        color: panel.c.text
+                        font.family: panel.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold
+                    }
+                    Text {
+                        width: parent.width
+                        text: panel.has ? panel.d.line : ""
+                        wrapMode: Text.WordWrap
+                        color: panel.toneColor(panel.has ? panel.d.lineTone : "muted")
+                        font.family: panel.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                }
+            }
+
+            // ---- The checksum didn't match ----
+            Rectangle {
+                visible: panel.has && panel.d.mismatch
+                width: parent.width
+                height: mismatchCol.implicitHeight + 24
+                radius: panel.c.itemRadius
+                color: panel.c.mono ? panel.c.bg : Qt.rgba(Qt.color(panel.c.bad).r, Qt.color(panel.c.bad).g, Qt.color(panel.c.bad).b, 0.08)
+                border.width: panel.c.mono ? 2 : 1
+                border.color: panel.c.mono ? panel.c.text : Qt.rgba(Qt.color(panel.c.bad).r, Qt.color(panel.c.bad).g, Qt.color(panel.c.bad).b, 0.4)
+                Column {
+                    id: mismatchCol
+                    x: 12; y: 12
+                    width: parent.width - 24
+                    spacing: 8
+                    Row {
+                        spacing: 8
+                        Glyph { name: "shield"; size: 18; lineWidth: 2.2; color: panel.toneColor("bad") }
+                        Text {
+                            text: qsTr("This isn’t the file the site described")
+                            color: panel.toneColor("bad")
+                            font.family: panel.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+                        }
+                    }
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        text: qsTr("The checksum %1 published doesn’t match what arrived. It may have been damaged on the way, or changed by someone. Ferrix keeps it locked: it can’t be opened or run until you decide.").arg(panel.has ? panel.d.site : "")
+                        color: panel.c.text
+                        lineHeight: 1.3
+                        font.family: panel.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                }
+            }
+            Column {
+                visible: panel.has && panel.d.mismatch
+                width: parent.width
+                spacing: 4
+                Text { text: panel.has ? panel.d.sumFrom : ""; color: panel.c.muted; width: parent.width; wrapMode: Text.WordWrap; font.family: panel.t.font; font.pixelSize: Theme.fs(11.5) }
+                Text { text: panel.has ? panel.d.expected : ""; color: panel.c.text; font.family: panel.t.monoFont; font.pixelSize: Theme.fs(12) }
+                Item { width: 1; height: 4 }
+                Text { text: qsTr("Arrived"); color: panel.c.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11.5) }
+                Text { text: panel.has ? panel.d.got : ""; color: panel.toneColor("bad"); font.family: panel.t.monoFont; font.pixelSize: Theme.fs(12) }
+            }
+            Row {
+                visible: panel.has && panel.d.mismatch
+                spacing: 8
+                PushButton { text: qsTr("Download again"); primary: true; onClicked: Downloads.retry(panel.d.id) }
+                PushButton { text: qsTr("Delete"); onClicked: Downloads.remove(panel.d.id, true) }
+            }
+            Text {
+                visible: panel.has && panel.d.mismatch
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: qsTr("Download again fetches every piece fresh. If it still doesn’t match, the site’s own copy or its checksum is wrong.")
+                color: panel.c.muted
+                font.family: panel.t.font; font.pixelSize: Theme.fs(11.5)
+            }
+            Text {
+                visible: panel.has && panel.d.mismatch
+                text: qsTr("Keep it anyway…")
+                color: panel.c.mono ? panel.c.text : panel.c.accent
+                font.family: panel.t.font; font.pixelSize: Theme.fs(12.5); font.underline: true
+                Accessible.role: Accessible.Button
+                Accessible.name: text
+                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: keepConfirm.visible = true }
+            }
+            Rectangle {
+                id: keepConfirm
+                visible: false
+                width: parent.width
+                height: keepCol.implicitHeight + 20
+                radius: panel.c.itemRadius
+                color: panel.c.card; border.width: 1; border.color: panel.c.cardBorder
+                Column {
+                    id: keepCol
+                    x: 10; y: 10; width: parent.width - 20; spacing: 8
+                    Text {
+                        width: parent.width; wrapMode: Text.WordWrap
+                        text: qsTr("Keep a file that isn’t what the site described? Only if you know why it’s different.")
+                        color: panel.c.text; font.family: panel.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                    Row {
+                        spacing: 8
+                        PushButton { text: qsTr("Keep it"); danger: true; onClicked: { keepConfirm.visible = false; Downloads.keepAnyway(panel.d.id) } }
+                        PushButton { text: qsTr("Cancel"); onClicked: keepConfirm.visible = false }
+                    }
+                }
+            }
+
+            // ---- Stopped ----
+            Row {
+                visible: panel.has && panel.d.failed
+                spacing: 8
+                PushButton { text: qsTr("Try again"); primary: true; onClicked: Downloads.retry(panel.d.id) }
+                PushButton { text: qsTr("Remove"); onClicked: Downloads.remove(panel.d.id, false) }
+            }
+
+            // ---- Pieces ----
+            Column {
+                visible: panel.has && panel.d.showLanes
+                width: parent.width
+                spacing: 6
+                Item {
+                    width: parent.width; height: piecesTitle.implicitHeight
+                    Text { id: piecesTitle; text: qsTr("Pieces"); color: panel.c.text; font.family: panel.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                    Text { anchors.right: parent.right; text: panel.has ? panel.d.lanesTitle : ""; color: panel.c.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12) }
+                }
+                Repeater {
+                    model: panel.has ? panel.d.lanes.length : 0
+                    delegate: Item {
+                        required property int index
+                        readonly property var modelData: panel.d.lanes[index] || ({ fraction: 0, speed: "" })
+                        width: col.width; height: 14
+                        Text { id: num; width: 14; text: index + 1; color: panel.c.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11.5); anchors.verticalCenter: parent.verticalCenter }
+                        Lanes {
+                            anchors.left: num.right; anchors.leftMargin: 8
+                            anchors.right: speedText.left; anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            barHeight: 8
+                            fractions: [modelData.fraction]
+                            fill: panel.toneColor("runFill")
+                        }
+                        Text { id: speedText; anchors.right: parent.right; width: 76; horizontalAlignment: Text.AlignRight; text: modelData.speed; color: panel.c.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11.5); anchors.verticalCenter: parent.verticalCenter }
+                    }
+                }
+                Text {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: panel.has ? panel.d.piecesNote : ""
+                    color: panel.c.muted
+                    lineHeight: 1.25
+                    font.family: panel.t.font; font.pixelSize: Theme.fs(11.5)
+                }
+            }
+            Rectangle {
+                visible: panel.has && panel.d.waitNote !== ""
+                width: parent.width
+                height: waitText.implicitHeight + 16
+                radius: panel.c.itemRadius
+                color: panel.c.mono ? panel.c.bg : Qt.rgba(Qt.color(panel.c.warn).r, Qt.color(panel.c.warn).g, Qt.color(panel.c.warn).b, 0.12)
+                border.width: panel.c.mono ? 2 : 1
+                border.color: panel.c.mono ? panel.c.text : Qt.rgba(Qt.color(panel.c.warn).r, Qt.color(panel.c.warn).g, Qt.color(panel.c.warn).b, 0.45)
+                Text {
+                    id: waitText
+                    x: 10; y: 8; width: parent.width - 20
+                    wrapMode: Text.WordWrap
+                    text: panel.has ? panel.d.waitNote : ""
+                    color: panel.c.text
+                    font.family: panel.t.font; font.pixelSize: Theme.fs(12)
+                }
+            }
+
+            // ---- Where from, where to, checksum, after a restart ----
+            Column {
+                width: parent.width
+                spacing: 9
+                Repeater {
+                    model: panel.has ? panel.d.info : []
+                    delegate: Row {
+                        required property var modelData
+                        width: col.width
+                        spacing: 10
+                        Text { width: 96; text: modelData.k; color: panel.c.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12) }
+                        Column {
+                            width: parent.width - 106
+                            spacing: 1
+                            Text { width: parent.width; text: modelData.v; wrapMode: Text.WordWrap; color: panel.c.text; font.family: panel.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium }
+                            Text { width: parent.width; visible: text !== ""; text: modelData.sub; wrapMode: Text.WordWrap; color: panel.c.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11.5) }
+                        }
+                    }
+                }
+            }
+            // A checksum to check it with
+            Column {
+                visible: panel.has && panel.d.needsChecksum
+                width: parent.width
+                spacing: 6
+                Text { text: qsTr("Have a checksum for it?"); color: panel.c.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11.5) }
+                Row {
+                    spacing: 6
+                    width: parent.width
+                    Field {
+                        id: sumField
+                        width: parent.width - checkButton.width - 6
+                        mono: true
+                        placeholder: qsTr("SHA-256 or SHA-512")
+                        name: qsTr("Checksum")
+                        onAccepted: checkButton.clicked()
+                    }
+                    PushButton {
+                        id: checkButton
+                        text: qsTr("Check")
+                        enabled: sumField.text.trim() !== ""
+                        onClicked: { Downloads.setChecksum(panel.d.id, sumField.text); sumField.text = "" }
+                    }
+                }
+            }
+
+            Flow {
+                width: parent.width
+                spacing: 8
+                PushButton { visible: panel.has && panel.d.canPause; text: qsTr("Pause"); onClicked: Downloads.pause(panel.d.id) }
+                PushButton { visible: panel.has && panel.d.canResume; text: qsTr("Resume"); primary: true; onClicked: Downloads.resume(panel.d.id) }
+                PushButton { visible: panel.has && panel.d.done; text: qsTr("Open"); primary: true; onClicked: Downloads.openFile(panel.d.id) }
+                PushButton { visible: panel.has && panel.d.done; text: qsTr("Show in Files"); onClicked: Downloads.showInFiles(panel.d.id) }
+                PushButton { visible: panel.has && (panel.d.canPause || panel.d.canResume); text: qsTr("Cancel"); onClicked: Downloads.remove(panel.d.id, false) }
+                PushButton { visible: panel.has && panel.d.done; text: qsTr("Remove from list"); onClicked: Downloads.remove(panel.d.id, false) }
+                PushButton { visible: panel.has; text: qsTr("Copy link"); onClicked: Downloads.copyLink(panel.d.id) }
+            }
+        }
+    }
+    ScrollBar { flickable: flick; anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom }
+}

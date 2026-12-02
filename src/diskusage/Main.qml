@@ -1,0 +1,584 @@
+import QtQuick
+import QtQuick.Window
+import Ferrix.Ui
+import Ferrix.App
+import Ferrix.DiskUsage
+
+// Disk Usage: how full the drive is, a map of your home folder (or a
+// removable drive) to click through, the largest things in it, and ways to
+// free space. The window as USB Maker draws it: the theme's backdrop with
+// the drives in a sidebar and the chosen one floating beside it as panels.
+Window {
+    id: win
+    width: 1120; height: 760
+    minimumWidth: 780; minimumHeight: 500
+    visible: true
+    color: "transparent"
+    flags: Qt.Window | Qt.FramelessWindowHint
+    title: qsTr("Disk Usage")
+
+    Binding { target: Theme; property: "name"; value: Appearance.theme }
+    Binding { target: Theme; property: "night"; value: Appearance.dark }
+    Binding { target: Theme; property: "level"; value: Appearance.level }
+    // The wallpaper: on the Basic level the window's backdrop shows a softened copy (WindowBackdrop)
+    Binding {
+        target: Theme; property: "wallpaper"
+        value: {
+            const v = (Appearance.wallpapers || {})[Appearance.theme] ?? Theme.defaultWallpaper(Appearance.theme)
+            return v === "pattern" ? "" : v         // the theme's own drawing: no picture
+        }
+    }
+    Binding { target: Theme; property: "accentOverride"; value: Appearance.accent }
+    Binding { target: Theme; property: "reduceMotion"; value: Appearance.reduceMotion }
+    Binding { target: Theme; property: "uiFont"; value: Appearance.uiFont }
+    Binding { target: Theme; property: "monoFont"; value: Appearance.monoFont }
+    Binding { target: Theme; property: "textScale"; value: Theme.scaleFor(Appearance.textSize) }
+
+    readonly property var t: Theme.t
+    readonly property var c: Theme.c
+    readonly property bool maximized: visibility === Window.Maximized || visibility === Window.FullScreen
+    readonly property real radius: maximized ? 0 : t.appRadius
+
+    // Where in the map we are: names from the top
+    property var path: []
+    readonly property var here: Disk.revision >= 0 ? Disk.children(path) : []    // (read again after each scan)
+    readonly property var top: Disk.revision >= 0 ? Disk.children([]) : []
+    readonly property var drive: {
+        for (const d of Disk.drives) if (d.mount === Disk.drive) return d
+        return Disk.drives.length ? Disk.drives[0] : ({})
+    }
+    Connections { target: Disk; function onDriveChanged() { win.path = [] } }
+
+    readonly property var hues: ["#2563EB", "#059669", "#7C3AED", "#DB2777", "#D97706", "#0891B2", "#64748B", "#4F46E5", "#B45309"]
+    function mix(a, b, amount) {
+        function p(h) { return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)) }
+        const x = p(a), y = p(b)
+        return "#" + x.map((v, i) => ("0" + Math.round(v + (y[i] - v) * amount).toString(16)).slice(-2)).join("")
+    }
+    // A colour per top-level folder; inside one, its shades
+    function colorAt(index, item) {
+        if (item && item.rest) return { bg: c.mono ? "#FFFFFF" : "#94A3B8", fg: c.mono ? "#000000" : "#FFFFFF" }
+        if (c.mono) return index % 2 === 0 ? { bg: "#000000", fg: "#FFFFFF" } : { bg: "#FFFFFF", fg: "#000000" }
+        let i = index
+        let lift = 0
+        if (path.length) {
+            i = Math.max(0, top.findIndex(x => x.name === path[0]))
+            lift = 0.12 * (index % 3) + 0.1
+        }
+        let base = hues[i % hues.length]
+        if (t.style === "unix" || t.style === "gray") base = mix(base, "#9A9A9A", 0.45)
+        return { bg: lift ? mix(base, "#FFFFFF", lift) : base, fg: "#FFFFFF" }
+    }
+    function overallColor(hue) {
+        if (hue < 0) return c.mono ? c.bg : c.segBg
+        if (c.mono) return hue === 0 ? c.text : (hue === 2 ? "#777777" : "#BBBBBB")
+        const base = hues[hue % hues.length]
+        return t.style === "unix" || t.style === "gray" ? mix(base, "#9A9A9A", 0.45) : base
+    }
+
+    property string message: ""
+    function toast(text) { message = text; toastTimer.restart() }
+    Timer { id: toastTimer; interval: 6000; onTriggered: win.message = "" }
+    property bool showBuild: false
+
+    function act(tip) {
+        switch (tip.id) {
+        case "trash":
+            confirmDialog.ask(qsTr("Empty the Trash?"), qsTr("Everything in it (%1) is deleted for good.").arg(tip.size), qsTr("Empty Trash"),
+                              () => { const why = Disk.emptyTrash(); win.toast(why || qsTr("The Trash is empty.")) })
+            break
+        case "downloads": Disk.showInFiles(Disk.fullPath([]) + "/Downloads"); break
+        case "caches": Disk.showInFiles(Disk.fullPath([]) + "/.cache"); break
+        case "thumbnails": { const why = Disk.clearThumbnails(); toast(why || qsTr("Thumbnails cleared.")); break }
+        case "build": showBuild = !showBuild; break
+        }
+    }
+
+    Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
+    Shortcut { sequence: "F5"; onActivated: Disk.rescan() }
+    Shortcut { sequence: "Backspace"; enabled: win.path.length > 0; onActivated: win.path = win.path.slice(0, -1) }
+
+    Item {
+        id: frame
+        anchors.fill: parent
+        readonly property real gap: win.t.panelGap
+
+        // The window as USB Maker draws it: the theme's backdrop with the
+        // drives and the chosen one floating on it as panels
+        WindowBackdrop { anchors.fill: parent; radius: win.radius }
+
+        TitleBar {
+            id: titleBar
+            width: parent.width
+            title: win.title
+            clear: true
+            active: win.active
+            maximized: win.maximized
+            radius: win.radius
+            onCloseClicked: win.close()
+            onMinimizeClicked: WindowControl.minimize(win)
+            onMaximizeClicked: WindowControl.toggleMaximize(win)
+            onDragStarted: WindowControl.startMove(win)
+        }
+
+        // ---- sidebar: the app, the drives, and scanning ----
+        Panel {
+            id: sidePanel
+            kind: "side"
+            x: frame.gap; y: titleBar.height + (win.t.titleClear ? 0 : frame.gap)
+            width: 236
+            height: frame.height - y - frame.gap
+
+            Column {
+                id: sideColumn
+                x: 10; y: 14
+                width: parent.width - 20
+                spacing: 4
+
+                // Who this is, as USB Maker's sidebar starts
+                Item {
+                    width: parent.width; height: 58
+                    AppIcon {
+                        id: appMark
+                        x: 4; anchors.verticalCenter: parent.verticalCenter
+                        appId: "org.ferrix.DiskUsage"
+                        size: 42
+                    }
+                    Column {
+                        anchors.left: appMark.right; anchors.leftMargin: 12
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 1
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: qsTr("Disk Usage")
+                            color: win.t.sideText
+                            font.family: win.t.font; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold
+                            Accessible.role: Accessible.Heading
+                        }
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: qsTr("What takes the space")
+                            color: win.t.sideMuted
+                            font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                        }
+                    }
+                }
+
+                Text {
+                    leftPadding: 8; topPadding: 12; bottomPadding: 2
+                    text: qsTr("Drives")
+                    color: win.t.sideMuted
+                    font.family: win.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Heading
+                }
+
+                // Each drive: its name, how full, and what it is
+                Repeater {
+                    id: drives
+                    model: Disk.drives
+                    delegate: Rectangle {
+                        id: driveRow
+                        required property var modelData
+                        readonly property bool on: modelData.mount === Disk.drive
+                        readonly property real used: modelData.total ? (modelData.total - modelData.free) / modelData.total : 0
+                        readonly property color ink: on ? win.t.selText : win.t.sideText
+                        readonly property color flat: on ? win.t.selBg : (driveMouse.containsMouse || activeFocus ? win.t.sideHover : "transparent")
+                        width: sideColumn.width
+                        height: driveColumn.implicitHeight + 18
+                        radius: win.t.appRadius > 0 ? 8 : 0
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: driveRow.on && win.t.selGrad.length === 2 ? win.t.selGrad[0] : driveRow.flat }
+                            GradientStop { position: 1; color: driveRow.on && win.t.selGrad.length === 2 ? win.t.selGrad[1] : driveRow.flat }
+                        }
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: modelData.label
+                        Accessible.checked: on
+                        Keys.onReturnPressed: Disk.drive = modelData.mount
+                        Keys.onSpacePressed: Disk.drive = modelData.mount
+                        PathIcon {
+                            id: driveIcon
+                            x: 11; y: 11
+                            size: 18; lineWidth: 1.8
+                            path: driveRow.modelData.root ? "M3 13h18v6H3z M5 13l2-7h10l2 7 M17 16h.01"
+                                                          : "M8 3h8v6H8z M6 9h12v12H6z M10 5v2 M14 5v2"
+                            color: driveRow.on ? win.t.selIcon : driveRow.ink
+                        }
+                        Column {
+                            id: driveColumn
+                            x: 39; y: 9
+                            width: parent.width - x - 10
+                            spacing: 4
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: driveRow.modelData.label
+                                color: driveRow.ink
+                                font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+                            }
+                            // How full, as Files' sidebar shows its drives
+                            Rectangle {
+                                width: parent.width; height: 5
+                                radius: win.c.square ? 0 : 2.5
+                                readonly property color base: driveRow.on && Qt.color(win.t.selBg).a > 0.9 ? win.t.selText : win.t.sideText
+                                color: win.c.mono ? "transparent" : Qt.rgba(Qt.color(base).r, Qt.color(base).g, Qt.color(base).b, 0.16)
+                                border.width: win.c.mono ? 1 : 0; border.color: driveRow.ink
+                                Rectangle {
+                                    width: Math.max(parent.height, parent.width * driveRow.used); height: parent.height; radius: parent.radius
+                                    color: win.c.mono || (driveRow.on && Qt.color(win.t.selBg).a > 0.9) ? driveRow.ink
+                                         : (driveRow.used > 0.9 ? win.t.warnDot : win.t.accent)
+                                }
+                            }
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: driveRow.modelData.total
+                                      ? qsTr("%1 free").arg(win.human(driveRow.modelData.free)) + " · " + driveRow.modelData.note
+                                      : driveRow.modelData.note
+                                color: driveRow.ink
+                                opacity: 0.8
+                                font.family: win.t.font; font.pixelSize: Theme.fs(11.5)
+                            }
+                        }
+                        MouseArea { id: driveMouse; anchors.fill: parent; hoverEnabled: true; onClicked: Disk.drive = driveRow.modelData.mount }
+                    }
+                }
+            }
+
+            // Scanning: how far, or when; and again
+            Column {
+                anchors.bottom: parent.bottom; anchors.bottomMargin: 14
+                x: 18; width: parent.width - 36
+                spacing: 10
+                Row {
+                    width: parent.width
+                    spacing: 8
+                    // Busy: three dots going round
+                    Row {
+                        id: busyDots
+                        visible: Disk.scanning
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 3
+                        Repeater {
+                            model: 3
+                            delegate: Rectangle {
+                                required property int index
+                                width: 5; height: 5; radius: win.c.square ? 0 : 2.5
+                                color: win.c.mono ? win.t.sideText : win.t.accent
+                                opacity: (dotTimer.step % 3) === index ? 1 : 0.3
+                            }
+                        }
+                        Timer { id: dotTimer; property int step: 0; interval: 260; repeat: true; running: busyDots.visible && !Theme.reduceMotion; onTriggered: step++ }
+                    }
+                    Text {
+                        width: parent.width - (busyDots.visible ? busyDots.width + 8 : 0)
+                        wrapMode: Text.Wrap
+                        text: Disk.scanning ? qsTr("Looking… %1 items so far").arg(Disk.scanned.toLocaleString(Qt.locale(), "f", 0))
+                                            : (Disk.lastScan ? qsTr("Looked at %1").arg(Disk.lastScan) : "")
+                        color: win.t.sideMuted
+                        font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                }
+                PushButton { id: rescan; width: parent.width; text: qsTr("Scan again"); enabled: !Disk.scanning; onClicked: Disk.rescan() }
+            }
+        }
+
+        // ---- the chosen drive ----
+        Panel {
+            id: contentPanel
+            anchors.left: sidePanel.right; anchors.leftMargin: frame.gap
+            anchors.right: parent.right; anchors.rightMargin: frame.gap
+            y: sidePanel.y; height: sidePanel.height
+
+        Flickable {
+            id: flick
+            anchors.fill: parent
+            clip: true
+            contentHeight: page.height + 48
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: false
+            WheelHandler {
+                onWheel: (e) => {
+                    const dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 120 * 60
+                    flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY - dy))
+                }
+            }
+
+            Column {
+                id: page
+                x: 26; y: 22
+                width: flick.width - 52
+                spacing: 18
+
+                // The drive, and how full it is
+                Column {
+                    width: parent.width
+                    spacing: 10
+                    Item {
+                        width: parent.width; height: headCol.height
+                        Column {
+                            id: headCol
+                            width: parent.width
+                            spacing: 2
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: win.drive.label || ""
+                                color: win.c.text
+                                font.family: win.t.font; font.pixelSize: Theme.fs(22); font.weight: Font.DemiBold
+                                Accessible.role: Accessible.Heading
+                            }
+                            Row {
+                                spacing: 8
+                                Text {
+                                    id: usedText
+                                    text: qsTr("%1 used").arg(win.drive.total ? win.human(win.drive.total - win.drive.free) : "")
+                                    color: win.c.text
+                                    font.family: win.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    anchors.baseline: usedText.baseline
+                                    text: win.drive.total ? qsTr("of %1 · %2 free").arg(win.human(win.drive.total)).arg(win.human(win.drive.free)) : ""
+                                    color: win.c.muted
+                                    font.family: win.t.font; font.pixelSize: Theme.fs(13)
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: parent.width; height: 22
+                        radius: win.c.square ? 0 : 6
+                        color: win.c.segBg
+                        border.width: 1; border.color: win.c.mono ? win.c.text : win.c.divider
+                        clip: true
+                        Row {
+                            x: 1; y: 1; height: parent.height - 2
+                            Repeater {
+                                model: Disk.overall
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    width: (page.width - 2) * modelData.share
+                                    height: parent.height
+                                    color: win.overallColor(modelData.hue)
+                                }
+                            }
+                        }
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: 18
+                        Repeater {
+                            model: Disk.overall
+                            delegate: Row {
+                                required property var modelData
+                                spacing: 6
+                                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: win.c.square ? 0 : 3; color: win.overallColor(modelData.hue); border.width: 1; border.color: win.c.mono ? win.c.text : win.c.divider }
+                                Text { text: modelData.label; color: win.c.text; font.family: win.t.font; font.pixelSize: Theme.fs(13) }
+                                Text { text: modelData.text; color: win.c.text; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                            }
+                        }
+                    }
+                }
+
+                // The map, and the largest things
+                Item {
+                    width: parent.width
+                    height: Math.max(mapColumn.height, largest.height)
+                    Column {
+                        id: mapColumn
+                        width: parent.width - largest.width - 16
+                        spacing: 8
+                        Row {
+                            spacing: 4
+                            height: 28
+                            PushButton {
+                                width: 28; implicitHeight: 28; padding: 0
+                                text: "↑"
+                                enabled: win.path.length > 0
+                                Accessible.name: qsTr("Up one folder")
+                                onClicked: win.path = win.path.slice(0, -1)
+                            }
+                            Repeater {
+                                model: [Disk.rootName].concat(win.path)
+                                delegate: Row {
+                                    id: crumb
+                                    required property string modelData
+                                    required property int index
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 4
+                                    Text {
+                                        visible: crumb.index > 0
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "›"; color: win.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(13)
+                                    }
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        leftPadding: 4; rightPadding: 4
+                                        text: crumb.modelData
+                                        color: crumb.index === win.path.length ? win.c.text : win.c.muted
+                                        font.family: win.t.font; font.pixelSize: Theme.fs(13)
+                                        font.weight: crumb.index === win.path.length ? Font.DemiBold : Font.Normal
+                                        MouseArea { anchors.fill: parent; onClicked: win.path = win.path.slice(0, crumb.index) }
+                                    }
+                                }
+                            }
+                        }
+                        Treemap {
+                            width: parent.width; height: 400
+                            items: win.here
+                            colorFor: (i) => win.colorAt(i, win.here[i])
+                            onOpened: (item) => win.path = win.path.concat([item.name])
+                            Text {
+                                visible: Disk.scanning && win.here.length === 0
+                                anchors.centerIn: parent
+                                text: qsTr("Looking at what's here…")
+                                color: win.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(13)
+                            }
+                        }
+                        Row {
+                            spacing: 10
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("Bigger boxes take more space. Click a folder to look inside.")
+                                color: win.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                            }
+                            PushButton {
+                                implicitHeight: 26; fontSize: 12
+                                text: qsTr("Show in Files")
+                                onClicked: Disk.showInFiles(Disk.fullPath(win.path))
+                            }
+                        }
+                    }
+                    Card {
+                        id: largest
+                        anchors.right: parent.right
+                        width: Math.min(320, page.width * 0.34)
+                        Item {
+                            width: parent.width; height: 38
+                            Text {
+                                x: 14; width: parent.width - 28; anchors.verticalCenter: parent.verticalCenter
+                                elide: Text.ElideRight
+                                text: qsTr("Largest in %1").arg(win.path.length ? win.path[win.path.length - 1] : Disk.rootName)
+                                color: win.c.text; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+                            }
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: win.c.divider }
+                        }
+                        Repeater {
+                            model: win.here.slice(0, 12)
+                            delegate: Rectangle {
+                                id: big
+                                required property var modelData
+                                required property int index
+                                width: largest.width; height: 40
+                                color: mouse.containsMouse && modelData.dir ? win.c.hover : "transparent"
+                                Rectangle { x: 14; anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: win.c.square ? 0 : 3; color: win.colorAt(big.index, big.modelData).bg; border.width: 1; border.color: win.c.mono ? win.c.text : win.c.divider }
+                                Column {
+                                    x: 34; anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width - 34 - 90
+                                    spacing: 4
+                                    Text { width: parent.width; elide: Text.ElideMiddle; text: big.modelData.name; color: win.c.text; font.family: win.t.font; font.pixelSize: Theme.fs(13) }
+                                    Rectangle {
+                                        width: parent.width; height: 5; radius: win.c.square ? 0 : 2.5; color: win.c.segBg
+                                        border.width: win.c.mono ? 1 : 0; border.color: win.c.text
+                                        Rectangle { width: Math.max(parent.height, parent.width * big.modelData.size / Math.max(1, win.here[0].size)); height: parent.height; radius: parent.radius; color: win.c.mono ? win.c.text : win.colorAt(big.index, big.modelData).bg }
+                                    }
+                                }
+                                Text { anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; text: big.modelData.sizeText; color: win.c.text; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                                MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; onClicked: if (big.modelData.dir) win.path = win.path.concat([big.modelData.name]) }
+                            }
+                        }
+                        Item { width: 1; height: 6 }
+                    }
+                }
+
+                // Ways to free space
+                Card {
+                    visible: Disk.tips.length > 0
+                    width: parent.width
+                    Item {
+                        width: parent.width; height: 38
+                        Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Free up space"); color: win.c.text; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: win.c.divider }
+                    }
+                    Repeater {
+                        model: Disk.tips
+                        delegate: Column {
+                            id: tip
+                            required property var modelData
+                            required property int index
+                            width: page.width
+                            SettingRow {
+                                title: tip.modelData.title
+                                subtitle: tip.modelData.detail
+                                divider: tip.index < Disk.tips.length - 1 || (tip.modelData.id === "build" && win.showBuild)
+                                Row {
+                                    spacing: 14
+                                    Text { anchors.verticalCenter: parent.verticalCenter; text: tip.modelData.size; color: win.c.text; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                                    PushButton {
+                                        visible: tip.modelData.action !== ""
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: tip.modelData.id === "build" && win.showBuild ? qsTr("Hide") : tip.modelData.action
+                                        onClicked: win.act(tip.modelData)
+                                    }
+                                }
+                            }
+                            Repeater {
+                                model: tip.modelData.id === "build" && win.showBuild ? tip.modelData.folders : []
+                                delegate: SettingRow {
+                                    required property var modelData
+                                    title: modelData.path.replace(/^\/home\/[^/]+/, "~")
+                                    subtitle: modelData.sizeText
+                                    PushButton { implicitHeight: 26; fontSize: 12; text: qsTr("Show in Files"); onClicked: Disk.showInFiles(modelData.path) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ScrollBar { flickable: flick; anchors.right: parent.right; anchors.rightMargin: 2; y: 2; height: parent.height - 4 }
+        }
+
+        Glass {
+            kind: "menu"
+            visible: win.message !== ""
+            z: 50
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 24
+            width: Math.min(messageText.implicitWidth + 32, frame.width - 40)
+            height: messageText.implicitHeight + 18
+            Text {
+                id: messageText
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, frame.width - 72)
+                wrapMode: Text.Wrap
+                text: win.message
+                color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13)
+            }
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: win.message
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: win.t.appDrawsOutline && !win.maximized
+            radius: win.radius
+            color: "transparent"
+            border.width: 1
+            border.color: win.t.winOutline
+        }
+        ConfirmDialog { id: confirmDialog }
+    }
+
+    // Sizes as Files shows them (powers of 1000)
+    function human(bytes) {
+        if (!bytes) return "0 B"
+        const units = ["B", "kB", "MB", "GB", "TB"]
+        let v = bytes, u = 0
+        while (v >= 1000 && u < units.length - 1) { v /= 1000; ++u }
+        return (v < 10 && u > 0 ? v.toFixed(1) : Math.round(v)) + " " + units[u]
+    }
+}

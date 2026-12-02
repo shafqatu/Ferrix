@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ferrix Downloads: checksum finder test page</title>
+<!--
+  Download pages the way sites lay them out, for extension/checksum.js.
+  Made-up files and checksums only.
+
+  In node: tests/background-test.mjs reads this file, builds a small DOM from
+  it and runs every case below (and uses it as the page in the hand-over tests).
+  In a browser: open this file; the list at the bottom says PASS or FAIL for
+  each case (relative addresses resolve against wherever the file is).
+
+  Each case: the download's address(es), the file name Firefox gave it, and
+  the checksum that should be found ("" for none).
+-->
+<script type="application/json" id="cases">
+[
+  {"what": "a table row",                              "urls": ["https://cdn.example.org/files/alpha-1.0.iso"], "name": "alpha-1.0.iso", "expect": "sha256:237e56e051700509eefba2242aba38b22c1f2bb2944bea6fdb74b2a5f5891178"},
+  {"what": "the next table row",                       "urls": ["https://cdn.example.org/files/beta-1.0.iso"], "name": "beta-1.0.iso", "expect": "sha256:c15177250245728d3c58ff10232d7d6b1247296c2eeacc8d817123e0ee821d72"},
+  {"what": "a list item, relative link, SHA-512 in capitals, a signature link beside it", "urls": ["files/gamma.tar.xz"], "name": "gamma.tar.xz", "expect": "sha512:427b38ad6cc778fd4e6abe7e5997c30312dc77f81c8f7b6fbf78eabf4f51a782b74f0583834cdaabac43ae381276e97f123ca919c5ad500312dcc0d150ff2d71"},
+  {"what": "a list item without one, among others",    "urls": ["files/delta.tar.xz"], "name": "delta.tar.xz", "expect": ""},
+  {"what": "a paragraph under the download button",    "urls": ["https://downloads.example.net/epsilon-2.0-amd64.deb"], "name": "epsilon-2.0-amd64.deb", "expect": "sha256:5cb43d6e851ff56154861bef456743e7c8c803e8a45a4503a72b53ecb318d24c"},
+  {"what": "a SHA256SUMS list in a pre",               "urls": ["https://mirror.example.com/pub/zeta-3.img.xz"], "name": "zeta-3.img.xz", "expect": "sha256:58ad0e3cc7ee2edfa670f97d13437ac7f32a57af4c3771d1b91068bc60717b1d"},
+  {"what": "a binary-mode line (*name)",               "urls": ["https://mirror.example.com/pub/eta-3.img.xz"], "name": "eta-3.img.xz", "expect": "sha256:390faa40009f874db78574056ce818dda17df50fe6e8caf40f33ea9f96b20ec1"},
+  {"what": "BSD style, no link on the page",           "urls": ["https://cdn.example.org/theta.zip?token=abc"], "name": "theta.zip", "expect": "sha256:9f083620727ae952fbc7b0bbb76b0e21320a77709be35f3a826ca8733e4eec96"},
+  {"what": "two different SHA-256 in one row",         "urls": ["https://cdn.example.org/files/iota.bin"], "name": "iota.bin", "expect": ""},
+  {"what": "the link found by its text",               "urls": ["https://www.example.org/go/k7", "https://cdn.example.org/kappa-1.2.dmg"], "name": "kappa-1.2.dmg", "expect": "sha256:a5a68957e1b88ff93182e4ae14240dfa01c160ac82a580463a1a8cf0eb5f24c6"},
+  {"what": "SHA-256 and SHA-512: SHA-256 first",       "urls": ["https://cdn.example.org/files/lambda.iso"], "name": "lambda.iso", "expect": "sha256:1b3fe212330a131e0a0f24e73cda1a11426474c5ffcc323b7ee8e0e059d1bd83"},
+  {"what": "none, the next item's isn't ours",         "urls": ["https://cdn.example.org/files/mu.iso"], "name": "mu.iso", "expect": ""},
+  {"what": "the next item's own",                      "urls": ["https://cdn.example.org/files/nu.iso"], "name": "nu.iso", "expect": "sha256:379eb9100e0d6edf55345b05d5b6a84dc6c61187e2d91490fc54e2f48990cab1"},
+  {"what": "nothing on the page about it",             "urls": ["https://cdn.example.org/files/omicron.img"], "name": "omicron.img", "expect": ""},
+  {"what": "a one-line table row",                     "urls": ["https://cdn.example.org/files/pi.iso"], "name": "pi.iso", "expect": "sha256:c6424df57a3a7daf7d9a93589970a172256fabba56ff419fab6c18e90230ab4b"},
+  {"what": "the row after it: no checksum borrowed",   "urls": ["https://cdn.example.org/files/rho.iso"], "name": "rho.iso", "expect": ""}
+]
+</script>
+</head>
+<body>
+<header><nav><a href="https://www.example.org/">Home</a> <a href="https://www.example.org/about.html">About</a></nav></header>
+<main>
+<h1>Downloads</h1>
+
+<section>
+  <h2>Alpha and Beta</h2>
+  <table>
+    <tr><th>File</th><th>Size</th><th>SHA-256</th></tr>
+    <tr>
+      <td><a href="https://cdn.example.org/files/alpha-1.0.iso">alpha-1.0.iso</a></td>
+      <td>3.1 GB</td>
+      <td><code>237e56e051700509eefba2242aba38b22c1f2bb2944bea6fdb74b2a5f5891178</code></td>
+    </tr>
+    <tr>
+      <td><a href="https://cdn.example.org/files/beta-1.0.iso">beta-1.0.iso</a></td>
+      <td>2.0 GB</td>
+      <td><code>c15177250245728d3c58ff10232d7d6b1247296c2eeacc8d817123e0ee821d72</code></td>
+    </tr>
+  </table>
+</section>
+
+<section>
+  <h2>Gamma and Delta</h2>
+  <ul>
+    <li><a href="files/gamma.tar.xz">gamma.tar.xz</a> &mdash; SHA-512: <code>427B38AD6CC778FD4E6ABE7E5997C30312DC77F81C8F7B6FBF78EABF4F51A782B74F0583834CDAABAC43AE381276E97F123CA919C5AD500312DCC0D150FF2D71</code> (<a href="files/gamma.tar.xz.sig">signature</a>)</li>
+    <li><a href="files/delta.tar.xz">delta.tar.xz</a> (no checksum published)</li>
+  </ul>
+</section>
+
+<section>
+  <div class="release">
+    <h2>Epsilon 2.0</h2>
+    <p><a class="button" href="https://downloads.example.net/epsilon-2.0-amd64.deb">Download for PCs</a></p>
+    <p>SHA-256: 5cb43d6e851ff56154861bef456743e7c8c803e8a45a4503a72b53ecb318d24c</p>
+  </div>
+</section>
+
+<section>
+  <h2>Zeta and Eta</h2>
+  <div class="buttons"><a href="https://mirror.example.com/pub/zeta-3.img.xz">Get Zeta</a> <a href="https://mirror.example.com/pub/eta-3.img.xz">Get Eta</a></div>
+  <h3>Checksums</h3>
+  <pre>58ad0e3cc7ee2edfa670f97d13437ac7f32a57af4c3771d1b91068bc60717b1d  zeta-3.img.xz
+390faa40009f874db78574056ce818dda17df50fe6e8caf40f33ea9f96b20ec1 *eta-3.img.xz
+</pre>
+</section>
+
+<section>
+  <h2>Theta</h2>
+  <p>Theta starts from a button that runs a script, so there is no link to it.</p>
+  <p class="hash">SHA256 (theta.zip) = 9f083620727ae952fbc7b0bbb76b0e21320a77709be35f3a826ca8733e4eec96</p>
+</section>
+
+<section>
+  <h2>Iota</h2>
+  <table>
+    <tr><td><a href="https://cdn.example.org/files/iota.bin">iota.bin</a></td><td>a0d86a453c4b3c6bc8e1bf443d98c7e3db6da10a57d3ae57791a2729ec2cce42</td><td>02edb8f05b314816a83d894195166dc375af86e92d75a097949ebbb725b9fbd4</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>Kappa</h2>
+  <ul>
+    <li><a href="https://www.example.org/go/kappa">kappa-1.2.dmg</a> <code>sha256:a5a68957e1b88ff93182e4ae14240dfa01c160ac82a580463a1a8cf0eb5f24c6</code></li>
+  </ul>
+</section>
+
+<section>
+  <h2>Lambda</h2>
+  <ul>
+    <li><a href="https://cdn.example.org/files/lambda.iso">lambda.iso</a> SHA-256 <code>1b3fe212330a131e0a0f24e73cda1a11426474c5ffcc323b7ee8e0e059d1bd83</code> &middot; SHA-512 <code>a1617a3a949a2832e9f5268d2a7ef39eab81f3c6f419d6bcc3d0fbc7e7b4b7b2bbfa5d625425f7c9d7e5ddd5ed69ab6dd4f283ee0bc13c0a8f79b1cc0b476a80</code></li>
+  </ul>
+</section>
+
+<section>
+  <h2>Mu and Nu</h2>
+  <ul>
+    <li><a href="https://cdn.example.org/files/mu.iso">mu.iso</a></li>
+    <li><a href="https://cdn.example.org/files/nu.iso">nu.iso</a> 379eb9100e0d6edf55345b05d5b6a84dc6c61187e2d91490fc54e2f48990cab1</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Pi and Rho</h2>
+  <table><tr><td><a href="https://cdn.example.org/files/pi.iso">pi.iso</a></td> <td>c6424df57a3a7daf7d9a93589970a172256fabba56ff419fab6c18e90230ab4b</td></tr> <tr><td><a href="https://cdn.example.org/files/rho.iso">rho.iso</a></td> <td>not published</td></tr></table>
+</section>
+</main>
+
+<ol id="results"></ol>
+<script src="../extension/checksum.js"></script>
+<script>
+  // In a browser: run every case and list the answers (no checksums are
+  // written into the page, so the results don't change later cases).
+  (function () {
+    const out = document.getElementById("results");
+    const cases = JSON.parse(document.getElementById("cases").textContent);
+    for (const c of cases) {
+      const urls = c.urls.map((u) => new URL(u, document.baseURI).href);
+      const got = ferrixFindChecksum({ urls, names: [c.name] });
+      const li = document.createElement("li");
+      li.textContent = (got === c.expect ? "PASS " : "FAIL ") + c.what + (got === c.expect ? "" : " (got " + (got ? got.slice(0, 15) : "nothing") + "…)");
+      out.append(li);
+    }
+  })();
+</script>
+</body>
+</html>

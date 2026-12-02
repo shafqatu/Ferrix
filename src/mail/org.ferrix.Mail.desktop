@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Mail
+GenericName=Email
+Comment=Read and write email, signed and encrypted with certificates
+Keywords=email;mail;imap;smtp;gmail;outlook;smime;certificate;
+Exec=ferrix-mail %U
+Icon=internet-mail
+Terminal=false
+StartupNotify=true
+Categories=Network;Email;
+MimeType=x-scheme-handler/mailto;
+Actions=compose;
+
+[Desktop Action compose]
+Name=New Message
+Exec=ferrix-mail mailto:

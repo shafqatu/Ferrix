@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Task Manager
+GenericName=System Monitor
+Comment=See what runs, how busy the computer is, and end apps that hang
+Keywords=processes;ram;memory;cpu;monitor;performance;kill;services;
+Exec=ferrix-task-manager
+Icon=utilities-system-monitor
+Terminal=false
+StartupNotify=true
+Categories=System;Monitor;
