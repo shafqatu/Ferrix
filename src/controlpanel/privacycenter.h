@@ -1,0 +1,56 @@
+#pragma once
+// Control Panel › Privacy: the camera off for every app (ferrix-settings-helper
+// camera, which keeps the camera driver from loading), the microphone off
+// (the shell mutes every microphone: shell.json prefs "privacy.mic"), which
+// apps used the camera, microphone and screen and when (the shell's usage
+// log, ~/.local/state/ferrix/privacy-log.json, kept on this computer only),
+// and the recent-files list some apps keep (recently-used.xbel, switched by
+// GTK's own setting, which those apps follow).
+#include <QFileSystemWatcher>
+#include <QObject>
+#include <QQmlEngine>
+#include <QVariantList>
+
+class PrivacyCenter : public QObject
+{
+    Q_OBJECT
+    QML_NAMED_ELEMENT(PrivacyCenter)
+    QML_SINGLETON
+    Q_PROPERTY(bool cameraOn READ cameraOn NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+    // Today: [{what: camera|mic|screen, app, from, to: fraction of the day (0..1), minutes, now: still going}]
+    Q_PROPERTY(QVariantList today READ today NOTIFY changed)
+    // The last 7 days, per app and what: [{what, app, minutes, times, last: "Today 14:02"}]
+    Q_PROPERTY(QVariantList week READ week NOTIFY changed)
+    // The last use of each: {camera: "Firefox, today 14:02", mic: …, screen: …}
+    Q_PROPERTY(QVariantMap lastUse READ lastUse NOTIFY changed)
+    Q_PROPERTY(bool rememberRecent READ rememberRecent NOTIFY changed)
+    Q_PROPERTY(int recentCount READ recentCount NOTIFY changed)
+
+public:
+    explicit PrivacyCenter(QObject *parent = nullptr);
+    bool cameraOn() const;
+    bool busy() const { return m_busy; }
+    QString error() const { return m_error; }
+    QVariantList today() const { return m_today; }
+    QVariantList week() const { return m_week; }
+    QVariantMap lastUse() const { return m_last; }
+    bool rememberRecent() const;
+    int recentCount() const;
+
+    Q_INVOKABLE void setCamera(bool on);
+    Q_INVOKABLE void setRememberRecent(bool on);
+    Q_INVOKABLE void clearRecent();
+    Q_INVOKABLE void refresh();
+
+signals:
+    void changed();
+
+private:
+    bool m_busy = false;
+    QString m_error;
+    QVariantList m_today, m_week;
+    QVariantMap m_last;
+    QFileSystemWatcher m_watcher;
+};

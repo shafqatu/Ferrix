@@ -1,0 +1,389 @@
+import QtQuick
+import Ferrix.Ui
+import Ferrix.App
+import Ferrix.ControlPanel
+import "Paint.js" as Paint
+
+// Control Panel › Language & Region (the canvas board "Control Panel:
+// Everyday"): your languages as cards that say hello in their own words, in
+// order; the formats shown as the real thing (a calendar page, the clock, a
+// date, a number, a price); the time zone on a map that shows where it's
+// night now, and a picker that finds a place by city. Languages and formats
+// go to apps opened from now on (the shell hands them over), the top bar's
+// clock at once.
+Column {
+    id: page
+    property var host
+    spacing: 14
+    readonly property var t: Theme.t
+    readonly property var c: Theme.c
+    readonly property var hue: Paint.hue("#22C55E", t, c)
+    readonly property var langs: Region.languages
+    readonly property var sm: Region.samples
+    readonly property var clk: Region.clock
+    readonly property bool h24: Appearance.prefs["clock.24h"] !== false
+    property bool tzOpen: false
+
+    Connections { target: Appearance; function onChanged() { Region.refresh() } }
+    // The samples' time and the map's night move on
+    Timer { interval: 30000; repeat: true; running: true; onTriggered: Region.refresh() }
+    Component.onCompleted: Region.refresh()
+
+    function codes() { return page.langs.map((l) => l.code) }
+    function moveFirst(code) { Region.setLanguages([code].concat(codes().filter((c) => c !== code))) }
+    function remove(code) { Region.setLanguages(codes().filter((c) => c !== code)) }
+
+    component Line: Rectangle { width: parent ? parent.width : 0; height: 1; color: page.c.divider }
+    component Small: Text { color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5); wrapMode: Text.Wrap }
+    component Tile: Rectangle {
+        radius: page.c.itemRadius
+        color: page.c.mono ? page.c.bg : page.c.card
+        border.width: 1; border.color: page.c.mono ? page.c.text : page.c.cardBorder
+    }
+
+    Text {
+        visible: Region.error !== ""
+        width: parent.width; wrapMode: Text.Wrap
+        text: Region.error
+        color: page.c.bad; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+    }
+
+    // ---- Languages -----------------------------------------------------------
+    Card {
+        width: parent.width
+        padding: 16
+        spacing: 12
+        Row {
+            spacing: 10
+            Text { id: langTitle; text: qsTr("Languages"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+            Small { anchors.baseline: langTitle.baseline; text: qsTr("Apps use the first one they have, in this order.") }
+        }
+        Flow {
+            width: parent.width
+            spacing: 10
+            Repeater {
+                model: page.langs
+                delegate: Tile {
+                    id: lang
+                    required property var modelData
+                    required property int index
+                    width: 210; height: 62
+                    Rectangle {
+                        x: 12; anchors.verticalCenter: parent.verticalCenter
+                        width: 24; height: 24; radius: page.c.square ? 0 : 12
+                        color: lang.index === 0 ? page.hue.mid : "transparent"
+                        border.width: lang.index === 0 ? 0 : 1.5; border.color: page.hue.mid
+                        Text { anchors.centerIn: parent; text: lang.index + 1; color: lang.index === 0 ? (page.c.mono ? page.c.bg : "#FFFFFF") : page.hue.ink
+                               font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Bold }
+                    }
+                    Column {
+                        x: 46; anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 46 - 34
+                        Text { width: parent.width; elide: Text.ElideRight; text: lang.modelData.hello; color: page.hue.ink; font.family: page.t.font; font.pixelSize: Theme.fs(18); font.weight: Font.DemiBold }
+                        Text { width: parent.width; elide: Text.ElideRight; text: lang.modelData.name; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                    }
+                    // Order and removal: a small menu
+                    Text {
+                        anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                        visible: page.langs.length > 1
+                        text: "⋯"; color: page.c.muted; font.pixelSize: 18
+                        MouseArea {
+                            anchors.fill: parent; anchors.margins: -8
+                            cursorShape: Qt.PointingHandCursor
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("More for %1").arg(lang.modelData.name)
+                            onClicked: {
+                                if (!page.host) return
+                                const p = mapToItem(page.host.menu, mouseX, mouseY)
+                                const items = []
+                                if (lang.index > 0) items.push({ id: "first", label: qsTr("Make it the first") })
+                                items.push({ id: "remove", label: qsTr("Remove") })
+                                page.menuTarget = lang.modelData.code
+                                page.menuAwaiting = true
+                                page.host.menu.openAt(p.x, p.y, items)
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                width: 170; height: 62
+                radius: page.c.itemRadius
+                color: "transparent"
+                border.width: 1.5; border.color: page.c.divider
+                Text { anchors.centerIn: parent; text: "+  " + qsTr("Add a language…"); color: page.c.accent; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.Medium }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    enabled: !Region.busy
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Add a language")
+                    onClicked: if (page.host) page.host.picker.open(qsTr("Add a language"), Region.languageChoices().filter((l) => page.codes().indexOf(l.value) < 0), "",
+                                                                    (v) => Region.setLanguages(page.codes().concat([v])))
+                }
+            }
+        }
+        Small { width: parent.width; text: Region.busy ? qsTr("Adding it to this computer…") : qsTr("Ferrix itself speaks English for now, and follows as it’s translated.") }
+    }
+    // The languages' menu (the window's shared one)
+    property string menuTarget: ""
+    property bool menuAwaiting: false
+    Connections {
+        target: page.host ? page.host.menu : null
+        enabled: page.menuAwaiting
+        function onChosen(id) {
+            page.menuAwaiting = false
+            if (id === "first") page.moveFirst(page.menuTarget)
+            else if (id === "remove") page.remove(page.menuTarget)
+        }
+        function onClosed() { Qt.callLater(() => page.menuAwaiting = false) }
+    }
+
+    // ---- Formats, shown ------------------------------------------------------
+    PageHero {
+        width: parent.width
+        hue: "#22C55E"
+        padding: 16
+        Row {
+            width: parent.width
+            spacing: 14
+            Column {
+                width: 200
+                spacing: 8
+                Text { text: qsTr("Formats"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                Small { width: parent.width; text: qsTr("Dates, times, numbers and money, written the way they are in") }
+                Dropdown {
+                    width: parent.width; fontSize: 13
+                    text: Region.formatsName
+                    enabled: !Region.busy
+                    onClicked: if (page.host) page.host.picker.open(qsTr("Formats of"), Region.regionChoices(), Region.formats, (v) => Region.setFormats(v))
+                }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Week starts on <b>%1</b>").arg(page.sm.weekStart); textFormat: Text.StyledText; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Measures in <b>%1</b>").arg(page.sm.measures); textFormat: Text.StyledText; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                Small { width: parent.width; text: qsTr("The top bar changes at once; other apps when you next open them.") }
+            }
+            // A calendar page
+            Tile {
+                id: calendar
+                width: 124; height: formatsGrid.height
+                clip: true
+                Rectangle {
+                    width: parent.width; height: 28
+                    radius: page.c.itemRadius
+                    color: page.hue.mid
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: parent.radius; color: parent.color }
+                    Text { anchors.centerIn: parent; text: page.sm.month; color: page.c.mono ? page.c.bg : "#FFFFFF"; font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Bold; font.letterSpacing: 1 }
+                }
+                Column {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 34
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: page.sm.day; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(46); font.weight: Font.DemiBold }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: page.sm.weekday; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12) }
+                }
+                Text {
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: 8
+                    width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                    text: page.sm.date; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10.5)
+                }
+                Accessible.role: Accessible.StaticText
+                Accessible.name: page.sm.date
+            }
+            Grid {
+                id: formatsGrid
+                width: parent.width - 200 - 124 - 28
+                columns: 2
+                spacing: 10
+                Repeater {
+                    model: [{ k: qsTr("Time"), v: page.sm.time, sub: page.h24 ? qsTr("24-hour clock") : qsTr("12-hour clock") },
+                            { k: qsTr("Short date"), v: page.sm.shortDate, sub: qsTr("As in lists and forms") },
+                            { k: qsTr("Numbers"), v: page.sm.number, sub: page.sm.thousands },
+                            { k: qsTr("Money"), v: page.sm.money, sub: page.sm.currency }]
+                    delegate: Tile {
+                        required property var modelData
+                        width: (formatsGrid.width - 10) / 2; height: 72
+                        Column {
+                            x: 12; anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - 24
+                            Text { text: modelData.k; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11) }
+                            Text { width: parent.width; elide: Text.ElideRight; text: modelData.v; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(20); font.weight: Font.DemiBold; font.features: { "tnum": 1 } }
+                            Text { width: parent.width; elide: Text.ElideRight; text: modelData.sub; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10.5) }
+                        }
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: modelData.k + ": " + modelData.v
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- Date and time -------------------------------------------------------
+    Card {
+        width: parent.width
+        padding: 14
+        Row {
+            width: parent.width
+            spacing: 18
+            WorldMapView {
+                id: smallMap
+                width: 300
+                pins: page.clk.x >= 0 ? [{ x: page.clk.x, y: page.clk.y, on: true }] : []
+                Accessible.role: Accessible.Graphic
+                Accessible.name: qsTr("%1 on the map; the shaded part is night now").arg(page.clk.city)
+            }
+            Column {
+                width: parent.width - 300 - 18
+                anchors.verticalCenter: parent.verticalCenter
+                Item {
+                    width: parent.width; height: 46
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        Text { text: qsTr("Time zone"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                        Small { text: [page.clk.city, page.clk.abbreviation, page.clk.time ? qsTr("%1 now").arg(page.clk.time) : ""].filter((x) => x).join(" · ") }
+                    }
+                    PushButton { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Change…"); enabled: !Region.busy; onClicked: page.tzOpen = true }
+                }
+                Line {}
+                Item {
+                    width: parent.width; height: 46
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        Text { text: qsTr("Set the time by itself"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                        Small { text: page.clk.canNtp ? qsTr("From time servers on the internet") : qsTr("Not available on this computer") }
+                    }
+                    Toggle { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; name: qsTr("Set the time by itself"); enabled: page.clk.canNtp === true; checked: page.clk.ntp === true; onToggled: (on) => Region.setNtp(on) }
+                }
+                Line {}
+                Item {
+                    width: parent.width; height: 46
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        Text { text: qsTr("24-hour clock"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                        Small { text: qsTr("%1 rather than %2").arg(page.sm.time24).arg(page.sm.time12) }
+                    }
+                    Toggle { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; name: qsTr("24-hour clock"); checked: page.h24; onToggled: (on) => ControlPanel.setPref("clock.24h", on) }
+                }
+            }
+        }
+    }
+    Small { width: parent.width; text: qsTr("Typing in Chinese, Japanese, Korean and other scripts that need an input method comes later.") }
+
+    // ---- The time zone picker ----------------------------------------------
+    Item {
+        id: tzDialog
+        parent: page.host ? page.host.contentItem : page
+        anchors.fill: parent
+        z: 120
+        visible: page.tzOpen
+        property string query: ""
+        property var found: []
+        property string chosen: ""
+        onVisibleChanged: if (visible) { query = ""; found = []; chosen = ""; search.text = ""; search.forceActiveFocus() }
+        onQueryChanged: { found = Region.findZones(query); chosen = found.length ? found[0].zone : "" }
+        readonly property var picked: found.find((z) => z.zone === chosen) || null
+        Connections {
+            target: Region
+            function onZoneDone(ok, why) { if (ok) page.tzOpen = false }
+        }
+        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.25) }
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
+        Glass {
+            kind: "menu"
+            anchors.centerIn: parent
+            width: 560
+            height: tzCol.implicitHeight + 40
+            Accessible.role: Accessible.Dialog
+            Accessible.name: qsTr("Time zone")
+            Keys.onEscapePressed: page.tzOpen = false
+            Column {
+                id: tzCol
+                x: 22; y: 20
+                width: parent.width - 44
+                spacing: 12
+                Text { text: qsTr("Time zone"); color: page.t.text; font.family: page.t.font; font.pixelSize: Theme.fs(17); font.weight: Font.DemiBold }
+                Rectangle {
+                    width: parent.width; height: 34
+                    radius: page.c.fieldRadius
+                    color: page.t.fieldBg
+                    border.width: search.activeFocus ? 2 : 1
+                    border.color: search.activeFocus ? (page.c.mono ? page.t.text : page.t.accent) : page.t.fieldBorder
+                    TextInput {
+                        id: search
+                        anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                        verticalAlignment: TextInput.AlignVCenter
+                        clip: true
+                        color: page.t.fieldText; font.family: page.t.font; font.pixelSize: Theme.fs(13)
+                        selectionColor: page.t.accent; selectedTextColor: page.t.onAccent
+                        onTextChanged: tzDialog.query = text
+                        Keys.onReturnPressed: if (tzDialog.chosen) Region.setTimeZone(tzDialog.chosen)
+                        Keys.onDownPressed: { const i = tzDialog.found.findIndex((z) => z.zone === tzDialog.chosen); if (i + 1 < tzDialog.found.length) tzDialog.chosen = tzDialog.found[i + 1].zone }
+                        Keys.onUpPressed: { const i = tzDialog.found.findIndex((z) => z.zone === tzDialog.chosen); if (i > 0) tzDialog.chosen = tzDialog.found[i - 1].zone }
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: qsTr("A city or a country")
+                    }
+                    Text { visible: search.text === ""; x: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Type a city or a country"); color: page.t.muted; font.family: page.t.font; font.pixelSize: Theme.fs(13) }
+                }
+                WorldMapView {
+                    width: parent.width
+                    onDark: page.t.dark === true && !page.c.mono
+                    pins: tzDialog.found.map((z) => ({ x: z.x, y: z.y, on: z.zone === tzDialog.chosen }))
+                    Rectangle {
+                        visible: tzDialog.picked !== null
+                        x: tzDialog.picked ? Math.min(parent.width - width - 6, tzDialog.picked.x * parent.k + 12) : 0
+                        y: tzDialog.picked ? Math.max(4, tzDialog.picked.y * parent.k - height / 2) : 0
+                        width: pickedText.implicitWidth + 16; height: 22; radius: page.c.square ? 0 : 11
+                        color: page.c.mono ? page.c.text : page.t.dark ? "#FFFFFF" : page.c.accent
+                        Text { id: pickedText; anchors.centerIn: parent; text: tzDialog.picked ? tzDialog.picked.city + " · " + tzDialog.picked.time : ""
+                               color: page.c.mono ? page.c.bg : page.t.dark ? "#0F172A" : "#FFFFFF"; font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold }
+                    }
+                }
+                Column {
+                    width: parent.width
+                    spacing: 1
+                    Text {
+                        visible: tzDialog.query !== "" && tzDialog.found.length === 0
+                        text: qsTr("No place called that. Try the nearest big city.")
+                        color: page.t.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+                    }
+                    Repeater {
+                        model: tzDialog.found
+                        delegate: Rectangle {
+                            id: zoneRow
+                            required property var modelData
+                            readonly property bool on: modelData.zone === tzDialog.chosen
+                            width: parent.width; height: 38
+                            radius: page.c.itemRadius
+                            color: on ? (page.c.mono ? page.t.text : Paint.alpha(page.t.accent, page.t.dark ? 0.28 : 0.12)) : "transparent"
+                            readonly property color ink: on && page.c.mono ? page.c.bg : page.t.text
+                            Text { x: 10; anchors.verticalCenter: parent.verticalCenter; text: zoneRow.modelData.day ? "☀" : "☾"; color: zoneRow.ink; opacity: 0.75; font.pixelSize: 14 }
+                            Column {
+                                x: 34; anchors.verticalCenter: parent.verticalCenter
+                                Text { text: zoneRow.modelData.city; color: zoneRow.ink; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: zoneRow.on ? Font.DemiBold : Font.Medium }
+                                Text {
+                                    text: [zoneRow.modelData.country, zoneRow.modelData.abbreviation, zoneRow.modelData.tomorrow ? qsTr("tomorrow") : zoneRow.modelData.yesterday ? qsTr("yesterday") : ""].filter((x) => x).join(" · ")
+                                    color: zoneRow.ink; opacity: 0.75; font.family: page.t.font; font.pixelSize: Theme.fs(11)
+                                }
+                            }
+                            Text { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; text: zoneRow.modelData.time; color: zoneRow.ink; font.family: page.t.monoFont; font.pixelSize: Theme.fs(12.5) }
+                            MouseArea { anchors.fill: parent; onClicked: tzDialog.chosen = zoneRow.modelData.zone; onDoubleClicked: Region.setTimeZone(zoneRow.modelData.zone) }
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: zoneRow.modelData.city + ", " + zoneRow.modelData.country + ", " + zoneRow.modelData.time
+                            Accessible.selected: on
+                        }
+                    }
+                }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Changing it for the whole computer asks for an administrator’s password."); color: page.t.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                Row {
+                    anchors.right: parent.right
+                    spacing: 8
+                    FButton { text: qsTr("Cancel"); onClicked: page.tzOpen = false }
+                    FButton {
+                        primary: true
+                        enabled: tzDialog.chosen !== "" && !Region.busy
+                        text: tzDialog.picked ? qsTr("Use %1").arg(tzDialog.picked.city) : qsTr("Use it")
+                        onClicked: Region.setTimeZone(tzDialog.chosen)
+                    }
+                }
+            }
+        }
+    }
+}

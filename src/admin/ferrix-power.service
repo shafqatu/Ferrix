@@ -1,0 +1,13 @@
+[Unit]
+Description=Ferrix power settings (power mode, battery charge limit)
+# The firmware forgets them at every start: Control Panel › Power & Battery
+# keeps them in /var/lib/ferrix/power.conf
+ConditionPathExists=/var/lib/ferrix/power.conf
+After=systemd-modules-load.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/ferrix/ferrix-power-helper apply
+
+[Install]
+WantedBy=multi-user.target

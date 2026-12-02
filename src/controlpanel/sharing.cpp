@@ -1,0 +1,199 @@
+#include "sharing.h"
+
+#include <QClipboard>
+#include <QDateTime>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QJsonDocument>
+#include <QRegularExpression>
+#include <QSaveFile>
+
+#include <grp.h>
+#include <pwd.h>
+#include <unistd.h>
+
+namespace {
+const QString kService = QStringLiteral("org.ferrix.Security");
+const QString kPath = QStringLiteral("/org/ferrix/Security");
+const QString kInterface = QStringLiteral("org.ferrix.Security1");
+
+QVariant callJson(const QString &method)
+{
+    const QDBusMessage m = QDBusMessage::createMethodCall(kService, kPath, kInterface, method);
+    const QDBusMessage r = QDBusConnection::systemBus().call(m, QDBus::Block, 5000);
+    if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) return {};
+    return QJsonDocument::fromJson(r.arguments().first().toString().toUtf8()).toVariant();
+}
+
+// A public key line: [options] type base64 [comment]
+const QRegularExpression &keyLine()
+{
+    static const QRegularExpression re(QStringLiteral(
+        "^(?:\\S+\\s+)?((?:ssh-(?:ed25519|rsa)|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\\.com|sk-ecdsa-sha2-nistp256@openssh\\.com))\\s+([A-Za-z0-9+/]{40,}={0,3})(?:\\s+(.*))?$"));
+    return re;
+}
+
+QString typeWords(const QString &type)
+{
+    if (type.contains(QLatin1String("ed25519"))) return type.startsWith(QLatin1String("sk-")) ? QStringLiteral("security key") : QStringLiteral("ed25519");
+    if (type.contains(QLatin1String("ecdsa"))) return type.startsWith(QLatin1String("sk-")) ? QStringLiteral("security key") : QStringLiteral("ECDSA");
+    return QStringLiteral("RSA");
+}
+}   // namespace
+
+SharingStatus::SharingStatus(QObject *parent) : QObject(parent)
+{
+    QDBusConnection::systemBus().connect(kService, kPath, kInterface, QStringLiteral("Changed"), this, SLOT(serviceChanged()));
+    refresh();
+}
+
+void SharingStatus::serviceChanged() { refresh(); }
+
+QString SharingStatus::userName() const
+{
+    const passwd *pw = getpwuid(getuid());
+    return pw ? QString::fromLocal8Bit(pw->pw_name) : QString();
+}
+
+bool SharingStatus::admin() const
+{
+    const passwd *pw = getpwuid(getuid());
+    if (!pw) return false;
+    int count = 64;
+    QList<gid_t> groups(count);
+    if (getgrouplist(pw->pw_name, pw->pw_gid, groups.data(), &count) < 0) {
+        groups.resize(count);
+        if (getgrouplist(pw->pw_name, pw->pw_gid, groups.data(), &count) < 0) return false;
+    }
+    for (int i = 0; i < count; ++i)
+        if (const group *g = getgrgid(groups[i]); g && qstrcmp(g->gr_name, "sudo") == 0) return true;
+    return false;
+}
+
+void SharingStatus::refresh()
+{
+    m_remote = callJson(QStringLiteral("Remote")).toMap();
+    m_network = callJson(QStringLiteral("Network")).toMap();
+    m_strict = callJson(QStringLiteral("Status")).toMap().value(QStringLiteral("level")).toString() == QLatin1String("strict");
+    readKeys();
+    emit changed();
+}
+
+void SharingStatus::call(const QString &method, const QVariantList &args, bool interactive)
+{
+    QDBusMessage m = QDBusMessage::createMethodCall(kService, kPath, kInterface, method);
+    m.setArguments(args);
+    if (interactive) m.setInteractiveAuthorizationAllowed(true);
+    m_busy = true;
+    m_error.clear();
+    emit changed();
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 5 * 60 * 1000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        const QDBusMessage r = w->reply();
+        m_busy = false;
+        m_error = r.type() != QDBusMessage::ErrorMessage ? QString()
+                : r.errorName() == QLatin1String("org.freedesktop.DBus.Error.AccessDenied") && r.errorMessage() == QLatin1String("Not allowed.")
+                    ? tr("Nothing changed: that needs an administrator’s password.")
+                    : r.errorMessage();
+        refresh();
+    });
+}
+
+void SharingStatus::turnOn(const QString &which, const QVariantMap &choices)
+{
+    const QString json = QString::fromUtf8(QJsonDocument::fromVariant(choices).toJson(QJsonDocument::Compact));
+    call(which == QLatin1String("desktop") ? QStringLiteral("SetRemoteDesktop") : QStringLiteral("SetRemoteLogin"), {true, json}, true);
+}
+
+void SharingStatus::turnOff(const QString &which)
+{
+    call(which == QLatin1String("desktop") ? QStringLiteral("SetRemoteDesktop") : QStringLiteral("SetRemoteLogin"), {false, QStringLiteral("{}")}, true);
+}
+
+void SharingStatus::keepOn(const QString &which) { call(QStringLiteral("KeepRemoteOn"), {which}, true); }
+
+void SharingStatus::disconnect(const QString &session) { call(QStringLiteral("DisconnectRemote"), {session}, true); }
+
+void SharingStatus::setTrusted(bool on) { call(QStringLiteral("SetTrusted"), {on}, true); }
+
+// ---- the keys that may log in ----------------------------------------------
+
+QString SharingStatus::keysFile() const { return QDir::homePath() + QStringLiteral("/.ssh/authorized_keys"); }
+
+void SharingStatus::readKeys()
+{
+    m_keys.clear();
+    QFile f(keysFile());
+    if (!f.open(QIODevice::ReadOnly)) return;
+    while (!f.atEnd()) {
+        const QString line = QString::fromUtf8(f.readLine()).trimmed();
+        if (line.isEmpty() || line.startsWith(u'#')) continue;
+        const auto m = keyLine().match(line);
+        if (!m.hasMatch()) continue;
+        const QString blob = m.captured(2);
+        m_keys << QVariantMap{{QStringLiteral("type"), typeWords(m.captured(1))}, {QStringLiteral("comment"), m.captured(3).trimmed()},
+                              {QStringLiteral("short"), QStringLiteral("…") + blob.right(10).remove(u'=')}, {QStringLiteral("line"), line}};
+    }
+}
+
+QString SharingStatus::addKey(const QString &text)
+{
+    const QString line = text.simplified();
+    if (line.contains(QLatin1String("PRIVATE KEY"))) return tr("That’s a private key: keep it on the other computer. Paste the public one (it ends in .pub).");
+    if (!keyLine().match(line).hasMatch())
+        return tr("That doesn’t look like a public key. It starts with ssh-ed25519 or ssh-rsa, from a file ending in .pub on the other computer.");
+    for (const QVariant &k : std::as_const(m_keys))
+        if (keyLine().match(k.toMap().value(QStringLiteral("line")).toString()).captured(2) == keyLine().match(line).captured(2)) return tr("That key is already here.");
+    const QString dir = QDir::homePath() + QStringLiteral("/.ssh");
+    QDir().mkpath(dir);
+    QFile::setPermissions(dir, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    QFile f(keysFile());
+    if (!f.open(QIODevice::Append)) return tr("The key couldn’t be saved: %1").arg(f.errorString());
+    if (f.size() > 0) {
+        // Start on a new line if the file doesn't end with one
+        QFile r(keysFile());
+        if (r.open(QIODevice::ReadOnly) && r.seek(r.size() - 1) && r.read(1) != "\n") f.write("\n");
+    }
+    f.write(line.toUtf8() + '\n');
+    f.close();
+    QFile::setPermissions(keysFile(), QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    readKeys();
+    emit changed();
+    return {};
+}
+
+void SharingStatus::removeKey(const QString &line)
+{
+    QFile f(keysFile());
+    if (!f.open(QIODevice::ReadOnly)) return;
+    QByteArray kept;
+    while (!f.atEnd()) {
+        const QByteArray raw = f.readLine();
+        if (QString::fromUtf8(raw).trimmed() != line) kept += raw;
+    }
+    f.close();
+    QSaveFile out(keysFile());
+    if (out.open(QIODevice::WriteOnly)) {
+        out.write(kept);
+        if (out.commit()) QFile::setPermissions(keysFile(), QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    }
+    readKeys();
+    emit changed();
+}
+
+void SharingStatus::copy(const QString &text) { QGuiApplication::clipboard()->setText(text); }
+
+QString SharingStatus::clock(qint64 secs) const { return QDateTime::fromSecsSinceEpoch(secs).toString(QStringLiteral("HH:mm")); }
+
+QString SharingStatus::left(qint64 secs) const
+{
+    const qint64 s = qMax<qint64>(0, secs - QDateTime::currentSecsSinceEpoch());
+    const qint64 h = s / 3600, m = (s % 3600) / 60;
+    if (h > 0) return tr("in %1 h %2 min").arg(h).arg(m);
+    return m <= 1 ? tr("in 1 minute") : tr("in %1 minutes").arg(m);
+}

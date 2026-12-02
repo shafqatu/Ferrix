@@ -1,0 +1,81 @@
+// ferrix-control-panel: Ferrix's settings, in one window.
+// One window per session: starting it again (from the launcher, or with
+// --page from the shell's quick settings) shows the running one instead.
+#include "cpapp.h"
+#include "ferrixapp.h"
+#include "fullframes.h"
+#include "themeicon.h"
+
+#include <QCommandLineParser>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+
+// org.ferrix.ControlPanel on the session bus: ShowPage("fonts")
+class ControlPanelBus : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ferrix.ControlPanel")
+  public slots:
+    void ShowPage(const QString &page) { ControlPanelApp::instance()->requestPage(page); }
+};
+
+int main(int argc, char *argv[])
+{
+    ferrix::prepareRendering();
+    // Without a display (a terminal over SSH) this start can still hand the
+    // page to a running Control Panel; it just can't open a window itself.
+    const bool noDisplay = qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY") && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM");
+    if (noDisplay) qputenv("QT_QPA_PLATFORM", "offscreen");
+    QGuiApplication app(argc, argv);
+    app.setApplicationName("ferrix-control-panel");
+    app.setOrganizationName("Ferrix");
+    app.setApplicationDisplayName(QObject::tr("Control Panel"));
+    app.setDesktopFileName("org.ferrix.ControlPanel");
+    QIcon::setFallbackThemeName("Adwaita");
+    QIcon::setThemeName("Papirus");
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription("Ferrix's settings");
+    parser.addHelpOption();
+    QCommandLineOption pageOpt("page", "Open at a page (appearance, fonts, env, hardware, drivers, security, software, displays, about…)", "page");
+    parser.addOption(pageOpt);
+    parser.process(app);
+    const QString page = parser.value(pageOpt);
+
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (bus.isConnected() && bus.interface()->isServiceRegistered("org.ferrix.ControlPanel")) {
+        QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.ControlPanel", "/org/ferrix/ControlPanel",
+                                                        "org.ferrix.ControlPanel", "ShowPage");
+        m.setArguments({page});
+        bus.call(m, QDBus::Block, 3000);
+        return 0;
+    }
+
+    if (noDisplay) {
+        qWarning("ferrix-control-panel: no Wayland display; start it inside a Ferrix session");
+        return 1;
+    }
+    ControlPanelApp::setStartPage(page);
+    QQmlApplicationEngine engine;
+    // Apps' own icons (Security Center's list of apps)
+    engine.addImageProvider("themeicon", new ferrix::ThemeIconProvider);
+    ferrix::registerAppTypes(engine);
+    engine.loadFromModule("Ferrix.ControlPanel", "Main");
+    if (engine.rootObjects().isEmpty()) return 1;
+    ferrix::paintWholeFramesForAllWindows();
+    ferrix::snapshotIfAsked();
+
+    ControlPanelBus object;
+    if (bus.isConnected()) {
+        bus.registerObject("/org/ferrix/ControlPanel", &object, QDBusConnection::ExportAllSlots);
+        bus.registerService("org.ferrix.ControlPanel");
+    }
+    return app.exec();
+}
+
+#include "main.moc"

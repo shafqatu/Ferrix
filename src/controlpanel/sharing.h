@@ -1,0 +1,73 @@
+#pragma once
+// Control Panel › Sharing & Casting (the canvas board "Remote access"):
+// remote login (SSH) and remote desktop (VNC), both off until turned on here.
+// The security service (src/securityd/remote.cpp) keeps the switches, the end
+// times and the firewall; turning one on asks for the administrator's
+// password (the shell's prompt). The keys that may log in are this person's
+// own (~/.ssh/authorized_keys), kept here.
+#include <QObject>
+#include <QQmlEngine>
+#include <QVariantList>
+#include <QVariantMap>
+
+class SharingStatus : public QObject
+{
+    Q_OBJECT
+    QML_NAMED_ELEMENT(Sharing)
+    QML_SINGLETON
+    // The service's Remote(): {network, address, login{on, until, where, here, owner, who, keys, fingerprint, sessions[]}, desktop{…}}
+    Q_PROPERTY(QVariantMap remote READ remote NOTIFY changed)
+    Q_PROPERTY(bool service READ service NOTIFY changed)
+    Q_PROPERTY(bool strict READ strict NOTIFY changed)
+    Q_PROPERTY(QString userName READ userName CONSTANT)
+    Q_PROPERTY(bool admin READ admin CONSTANT)
+    // [{type, comment, short, line}] from ~/.ssh/authorized_keys
+    Q_PROPERTY(QVariantList keys READ keys NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    // The network this computer is on, as the service knows it: {id, name, trusted}
+    // (Network › details, "Trust this network")
+    Q_PROPERTY(QVariantMap network READ network NOTIFY changed)
+
+public:
+    explicit SharingStatus(QObject *parent = nullptr);
+    QVariantMap remote() const { return m_remote; }
+    bool service() const { return !m_remote.isEmpty(); }
+    bool strict() const { return m_strict; }
+    QString userName() const;
+    bool admin() const;
+    QVariantList keys() const { return m_keys; }
+    QString error() const { return m_error; }
+    bool busy() const { return m_busy; }
+    QVariantMap network() const { return m_network; }
+
+    Q_INVOKABLE void refresh();
+    // which: login | desktop; choices as the service takes them
+    Q_INVOKABLE void turnOn(const QString &which, const QVariantMap &choices);
+    Q_INVOKABLE void turnOff(const QString &which);
+    Q_INVOKABLE void keepOn(const QString &which);
+    Q_INVOKABLE void disconnect(const QString &session);
+    // Trust the network this computer is on now, or stop trusting it
+    Q_INVOKABLE void setTrusted(bool on);
+    // A public key pasted in: "" or why it can't be used
+    Q_INVOKABLE QString addKey(const QString &text);
+    Q_INVOKABLE void removeKey(const QString &line);
+    Q_INVOKABLE void copy(const QString &text);
+    Q_INVOKABLE QString clock(qint64 secs) const;
+    Q_INVOKABLE QString left(qint64 secs) const;
+
+signals:
+    void changed();
+
+private slots:
+    void serviceChanged();
+
+private:
+    void call(const QString &method, const QVariantList &args, bool interactive);
+    void readKeys();
+    QString keysFile() const;
+    QVariantMap m_remote, m_network;
+    QVariantList m_keys;
+    bool m_strict = false, m_busy = false;
+    QString m_error;
+};

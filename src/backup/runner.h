@@ -1,0 +1,51 @@
+#pragma once
+// `ferrix-backup run`: one backup, if one is due (or now), then thinning out
+// the old ones by the keeping rule, writing what happens to the status file
+// as it goes (the Control Panel shows it).
+#include "backupcore.h"
+
+#include <QElapsedTimer>
+#include <QJsonObject>
+#include <QProcessEnvironment>
+
+#include <functional>
+
+namespace ferrix::backup
+{
+class Runner
+{
+  public:
+    explicit Runner(bool now) : m_now(now) {}
+    int exec();
+
+  private:
+    struct Result
+    {
+        int code = -1;
+        QByteArray out;   // stdout, when there's no line handler
+        QByteArray err;
+    };
+    Result restic(const QStringList &args, const std::function<void(const QJsonObject &)> &onLine = {});
+    bool backUp();
+    void thinOut();
+    void makeRoom(bool urgent);
+    void rememberSnapshots();
+    void measure();
+    void onLine(const QJsonObject &line);
+    void fail(const Problem &p);
+    void finish();
+    void save(bool now);
+
+    bool m_now = false;
+    Config m_config;
+    QString m_repo;
+    QString m_mount;   // the drive's, for a drive
+    QProcessEnvironment m_env;
+    QJsonObject m_status;
+    QJsonObject m_summary;
+    Problem m_problem;
+    int m_unreadable = 0;
+    QString m_unreadableExample;
+    QElapsedTimer m_saved;
+};
+}

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- What Ferrix's software tools may do as root, each only after an
+     administrator types their password (the shell's polkit agent asks). -->
+<policyconfig>
+  <vendor>Ferrix</vendor>
+  <action id="org.ferrix.software.remove">
+    <description>Uninstall an app</description>
+    <message>An administrator’s password is needed to uninstall an app.</message>
+    <icon_name>user-trash</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/ferrix/ferrix-software-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove</annotate>
+  </action>
+  <action id="org.ferrix.software.install">
+    <description>Install an app for everyone</description>
+    <message>An administrator’s password is needed to install an app for everyone on this computer.</message>
+    <icon_name>system-software-install</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/ferrix/ferrix-software-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">install</annotate>
+  </action>
+</policyconfig>

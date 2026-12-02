@@ -1,0 +1,91 @@
+#pragma once
+// Control Panel › Keyboard & Mouse and › Shortcuts. Each person's own
+// settings live in ~/.config/ferrix/session.json; the shell applies them to
+// Wayfire at once (src/shell/sessionsettings.cpp). This reads them back, with
+// Ferrix's shipped values (/etc/ferrix/wayfire.ini) for the rest.
+#include <QFileSystemWatcher>
+#include <QJsonObject>
+#include <QObject>
+#include <QQmlEngine>
+#include <QVariantList>
+
+class InputSettings : public QObject
+{
+    Q_OBJECT
+    QML_NAMED_ELEMENT(Input)
+    QML_SINGLETON
+    // [{code, name}] in the order they switch
+    Q_PROPERTY(QVariantList layouts READ layouts NOTIFY changed)
+    // Every layout the system knows, for the picker: [{value, label}]
+    Q_PROPERTY(QVariantList allLayouts READ allLayouts CONSTANT)
+    Q_PROPERTY(int repeatDelay READ repeatDelay NOTIFY changed)        // ms
+    Q_PROPERTY(int repeatRate READ repeatRate NOTIFY changed)          // per second
+    Q_PROPERTY(bool numLock READ numLock NOTIFY changed)
+    Q_PROPERTY(double mouseSpeed READ mouseSpeed NOTIFY changed)       // -1..1
+    Q_PROPERTY(bool mouseNatural READ mouseNatural NOTIFY changed)
+    Q_PROPERTY(bool leftHanded READ leftHanded NOTIFY changed)
+    Q_PROPERTY(int cursorSize READ cursorSize NOTIFY changed)          // 24, 32, 48
+    Q_PROPERTY(bool touchpad READ touchpad CONSTANT)                   // one is there
+    Q_PROPERTY(bool tapToClick READ tapToClick NOTIFY changed)
+    Q_PROPERTY(bool touchNatural READ touchNatural NOTIFY changed)
+    Q_PROPERTY(bool typingOff READ typingOff NOTIFY changed)
+    Q_PROPERTY(double touchSpeed READ touchSpeed NOTIFY changed)
+    Q_PROPERTY(bool twoFingerRightClick READ twoFingerRightClick NOTIFY changed)
+    // [{title, items: [{id, what, keys: [labels], also, binding, editable, changed}]}]
+    Q_PROPERTY(QVariantList shortcutGroups READ shortcutGroups NOTIFY changed)
+    Q_PROPERTY(bool anyShortcutChanged READ anyShortcutChanged NOTIFY changed)
+
+public:
+    explicit InputSettings(QObject *parent = nullptr);
+
+    QVariantList layouts() const;
+    QVariantList allLayouts() const;
+    int repeatDelay() const { return value("input/kb_repeat_delay").toInt(); }
+    int repeatRate() const { return value("input/kb_repeat_rate").toInt(); }
+    bool numLock() const { return flag("input/kb_numlock_default_state"); }
+    double mouseSpeed() const { return value("input/mouse_cursor_speed").toDouble(); }
+    bool mouseNatural() const { return flag("input/mouse_natural_scroll"); }
+    bool leftHanded() const { return flag("input/left_handed_mode"); }
+    int cursorSize() const { return value("input/cursor_size").toInt(); }
+    bool touchpad() const { return m_touchpad; }
+    bool tapToClick() const { return flag("input/tap_to_click"); }
+    bool touchNatural() const { return flag("input/natural_scroll"); }
+    bool typingOff() const { return flag("input/disable_touchpad_while_typing"); }
+    double touchSpeed() const { return value("input/touchpad_cursor_speed").toDouble(); }
+    bool twoFingerRightClick() const { return value("input/click_method") != QLatin1String("button-areas"); }
+    QVariantList shortcutGroups() const;
+    bool anyShortcutChanged() const;
+
+    // Simple settings by name: repeatDelay, repeatRate, numLock, mouseSpeed,
+    // mouseNatural, leftHanded, cursorSize, tapToClick, touchNatural,
+    // typingOff, touchSpeed, twoFingerRightClick
+    Q_INVOKABLE void set(const QString &name, const QVariant &value);
+    Q_INVOKABLE void addLayout(const QString &code);
+    Q_INVOKABLE void removeLayout(const QString &code);
+
+    // Shortcuts. A key press while waiting for new keys, as Wayfire writes
+    // them ("<super> KEY_T"), or "" for a modifier on its own.
+    Q_INVOKABLE QString bindingFor(int nativeScanCode, int modifiers) const;
+    Q_INVOKABLE QStringList labelsFor(const QString &binding) const;
+    // "" if it was set, else why not (what already uses those keys)
+    Q_INVOKABLE QString setShortcut(const QString &id, const QString &binding);
+    Q_INVOKABLE void resetShortcuts();
+    // While the page waits for keys, the desktop's shortcuts are off
+    Q_INVOKABLE void waitForKeys(bool on);
+
+signals:
+    void changed();
+
+private:
+    void load();
+    QString value(const QString &key) const;
+    bool flag(const QString &key) const { return value(key) == QLatin1String("true"); }
+    QString setOption(const QString &key, const QString &value);
+    QString callShell(const QString &method, const QVariantList &args);
+    QString shortcutValue(const QString &id) const;
+    static QString normalized(const QString &binding);
+
+    QJsonObject m_options, m_shortcuts;
+    bool m_touchpad = false;
+    QFileSystemWatcher m_watch;
+};

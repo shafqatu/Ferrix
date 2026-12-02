@@ -1,0 +1,184 @@
+#pragma once
+// Control Panel › Printers & Scanners: the printers CUPS knows (their state,
+// toner or ink, what's printing), each person's own default printer
+// (~/.cups/lpoptions, as `lpoptions -d` keeps it: no root), and printers and
+// scanners found on the network (Avahi over the system bus, which here only
+// listens and starts when asked) or plugged in by USB (ipp-usb serves those on
+// localhost:60000–60009 but can't announce them, so the ports are asked).
+// Adding and removing run lpadmin: CUPS lets administrators (the lpadmin
+// group) do that over its local socket without a password. Everything that
+// waits on CUPS, a printer or Avahi runs off the UI thread; while the page is
+// open (`active`) the lists refresh by themselves.
+#include <QHash>
+#include <QList>
+#include <QObject>
+#include <QPair>
+#include <QQmlEngine>
+#include <QStringList>
+#include <QTimer>
+#include <QVariantList>
+#include <QVariantMap>
+
+#include <functional>
+
+namespace printing {
+// One supply (a toner or ink cartridge), as the printer reports it
+struct Marker
+{
+    QString name, type, color;
+    int level = -1, low = -1;
+};
+// A queue as CUPS keeps it
+struct Queue
+{
+    QString name, info, model, location, deviceUri, stateMessage;
+    int state = 3;                         // idle, processing (4), stopped (5)
+    QStringList reasons;
+    bool accepting = true;
+    QList<Marker> markers;
+};
+// What a network or USB printer says about itself when asked directly: CUPS
+// only learns about paper and toner while it prints
+struct Device
+{
+    bool answered = false;
+    QStringList reasons;
+    QList<Marker> markers;
+    QString moreInfo;
+};
+struct Job
+{
+    int id = 0;
+    QString printer, title, user, app;
+    int state = 3, done = 0, total = 0;    // pending (3), held, processing, stopped
+};
+struct UsbPrinter
+{
+    int port = 0;
+    QString model;
+    bool color = false;
+};
+// One refresh, made off the UI thread
+struct Snapshot
+{
+    bool cups = false;
+    QList<Queue> queues;
+    QList<Job> jobs;
+    QString defaultName;
+    bool devicesAsked = false, usbAsked = false;
+    QHash<QString, Device> devices;        // by the queue's device-uri
+    QList<UsbPrinter> usb;
+};
+// A printer or scanner Avahi heard of (one DNS-SD service)
+struct Service
+{
+    QString name, type, domain, host, address;
+    QList<QPair<int, int>> seen;           // (interface, protocol) it was heard on
+    quint16 port = 0;
+    QHash<QString, QString> txt;           // keys in lower case
+    bool resolving = false, resolved = false, retried = false;
+};
+}   // namespace printing
+
+class Printing : public QObject
+{
+    Q_OBJECT
+    QML_NAMED_ELEMENT(Printing)
+    QML_SINGLETON
+    // The page is open: refresh while it is, and look for printers
+    Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
+    Q_PROPERTY(bool loaded READ loaded NOTIFY changed)             // CUPS was asked at least once
+    Q_PROPERTY(bool cups READ cups NOTIFY changed)                 // and answered, the last time
+    // [{name, title, model, line (model · where), connection (network|usb|other), isDefault, state, stateWords,
+    //   kind (ok|warn|bad|busy), note, supplyLabel, supplyNote, supplies [{label, level (-1 unknown), color, low}],
+    //   waiting, queueWords, paused, accepting, adminUrl, paperIn, paperOut}]
+    Q_PROPERTY(QVariantList printers READ printers NOTIFY changed)
+    // [{id, printer, printerTitle, title, sub, state (printing|waiting|held|stopped), percent (-1 not known), stateWords, canCancel}]
+    Q_PROPERTY(QVariantList jobs READ jobs NOTIFY changed)
+    // Not added yet, or scanners: [{key, name, sub, canPrint, canScan, driverless, usb, scanName}]
+    Q_PROPERTY(QVariantList found READ found NOTIFY foundChanged)
+    Q_PROPERTY(bool looking READ looking NOTIFY foundChanged)      // Avahi is listening
+    Q_PROPERTY(bool canLook READ canLook NOTIFY foundChanged)      // false once Avahi couldn't be started
+    Q_PROPERTY(bool admin READ admin CONSTANT)                     // in the lpadmin group: may add and remove
+    // What's being done: "test:<name>", "cancel:<id>", "pause:<name>", "add:<key>", "add:address", "remove:<name>"; "" for nothing
+    Q_PROPERTY(QString working READ working NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+
+public:
+    explicit Printing(QObject *parent = nullptr);
+    ~Printing() override;
+
+    bool active() const { return m_active; }
+    void setActive(bool on);
+    bool loaded() const { return m_loaded; }
+    bool cups() const { return m_cups; }
+    QVariantList printers() const { return m_printers; }
+    QVariantList jobs() const { return m_jobs; }
+    QVariantList found() const { return m_found; }
+    bool looking() const { return m_looking; }
+    bool canLook() const { return m_canLook; }
+    bool admin() const { return m_admin; }
+    QString working() const { return m_working; }
+    QString error() const { return m_error; }
+
+    Q_INVOKABLE void refresh();
+    // This person's default printer; "" or why not
+    Q_INVOKABLE QString setDefault(const QString &name);
+    Q_INVOKABLE void printTestPage(const QString &name);
+    Q_INVOKABLE void cancelJob(int id, const QString &printer);
+    // Pause or resume a printer (administrators)
+    Q_INVOKABLE void pause(const QString &name, bool on);
+    // Add a printer from `found`
+    Q_INVOKABLE void add(const QString &key);
+    // An address typed in (192.168.1.20, printer.local, ipp://…): "" if it can be used, else why not
+    Q_INVOKABLE QString checkAddress(const QString &text) const;
+    Q_INVOKABLE void addAddress(const QString &text);
+    Q_INVOKABLE void remove(const QString &name);
+    // A printer's own web page, in the web browser; "" or why not
+    Q_INVOKABLE QString openUrl(const QString &url) const;
+    Q_INVOKABLE void clearError();
+
+signals:
+    void changed();
+    void foundChanged();
+    void activeChanged();
+    // what: test | cancel | pause | add | remove
+    void done(const QString &what, bool ok, const QString &message);
+
+private slots:
+    void itemNew(int iface, int protocol, const QString &name, const QString &type, const QString &domain, uint flags);
+    void itemRemove(int iface, int protocol, const QString &name, const QString &type, const QString &domain, uint flags);
+
+private:
+    void request(bool devices);
+    void apply(const printing::Snapshot &s);
+    void rebuild();
+    void rebuildFound();
+    void startLooking();
+    void stopLooking();
+    void resolve(const QString &key);
+    QHash<QString, QString> resolvedPrinters() const;
+    bool isAdded(const QString &host, const QString &address, const QString &instance, const QString &uuid) const;
+    bool isAddedUsb(int port) const;
+    QString queueName(const QString &model) const;
+    QString titleOf(const QString &name) const;
+    QString uriFor(const QString &text, QString *why) const;
+    void runTask(const QString &what, const std::function<QString()> &task, const QString &okMessage);
+    void runLpadmin(const QString &what, const QStringList &args, const QString &queue, const QString &title);
+    void finish(const QString &what, const QString &why, const QString &okMessage);
+
+    bool m_active = false, m_loaded = false, m_cups = false, m_looking = false, m_canLook = true, m_admin = false;
+    bool m_running = false, m_again = false, m_wantDevices = false;
+    int m_ticks = 0, m_generation = 0;
+    QString m_user, m_working, m_error, m_default;
+    QList<printing::Queue> m_queues;
+    QList<printing::Job> m_rawJobs;
+    QHash<QString, printing::Device> m_devices;
+    QHash<QString, qint64> m_connectingSince;      // queue → when CUPS began trying to reach it (ms since epoch)
+    QList<printing::UsbPrinter> m_usb;
+    QHash<QString, printing::Service> m_services;  // by type, domain and name
+    QStringList m_browsers;                        // Avahi's service browsers, freed when the page closes
+    QHash<QString, QVariantMap> m_foundByKey;
+    QVariantList m_printers, m_jobs, m_found;
+    QTimer m_tick;
+};

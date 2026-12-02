@@ -1,0 +1,94 @@
+.pragma library
+
+// Everything the Control Panel lists, in the design's groups and order.
+// page: a page in this window; app: a tool that opens in its own window;
+// plan: a page that is designed but not built yet (what it will hold).
+// Icons are 24-unit line drawings; bg and fg are the Frosted tile's colours,
+// from which the other themes paint their own tiles.
+
+var groups = ["Personal", "Hardware", "System", "Security & Privacy"]
+
+var items = [
+    { id: "appearance", group: "Personal", label: "Appearance", desc: "Theme, top bar, effects", long: "How Ferrix looks: theme, the top bar, accent, effects and motion.", bg: "#FCE7F3", fg: "#BE185D", page: true, d: "M12 3a9 9 0 1 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3c2.6 0 4.7-2.1 4.7-4.7C22 6.2 17.5 3 12 3z M7.5 11.5h.01 M10.5 7.5h.01 M15 7.5h.01" },
+    { id: "wallpaper", group: "Personal", label: "Wallpaper", desc: "Pictures and colours", long: "The picture behind your windows, for each theme.", bg: "#E0F2FE", fg: "#0369A1", page: true, d: "M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M15.5 8.5h.01" },
+    { id: "fonts", group: "Personal", label: "Fonts", desc: "Install and choose fonts", long: "Install fonts and choose the ones Ferrix uses.", bg: "#FEF3C7", fg: "#B45309", page: true, d: "M4 20L10 4h1l6 16 M6.5 14h8 M17 20h4" },
+    { id: "desktop", group: "Personal", label: "Desktop & Dock", desc: "Dock, desktop icons", long: "The dock, the desktop's icons and hot corners.", bg: "#E0E7FF", fg: "#4338CA", page: true, d: "M3 5h18v10H3z M6 18h12a1 1 0 0 1 1 1v1H5v-1a1 1 0 0 1 1-1z" },
+    { id: "notifications", group: "Personal", label: "Notifications", desc: "Alerts, Do Not Disturb", long: "Which apps may notify you, and when to keep quiet.", bg: "#FFE4E6", fg: "#BE123C", page: true, d: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 20a2 2 0 0 0 4 0" },
+    { id: "language", group: "Personal", label: "Language & Region", desc: "Language, formats, time", long: "Your languages, how dates, numbers and money look, the time zone and the clock.", bg: "#DCFCE7", fg: "#15803D", page: true, d: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M3 12h18 M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9 M12 3c-2.5 2.5-3.5 5.5-3.5 9s1 6.5 3.5 9" },
+    { id: "accessibility", group: "Personal", label: "Accessibility", desc: "Vision, hearing, motion", long: "Make Ferrix easier to see, hear and use.", bg: "#DBEAFE", fg: "#1D4ED8", page: true, d: "M12 4a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z M5 9l7 1 7-1 M12 10v4 M9 21l3-7 3 7" },
+    { id: "users", group: "Personal", label: "Users", desc: "Accounts and sign-in", long: "People who use this computer, and how they sign in.", bg: "#F3E8FF", fg: "#7E22CE", d: "M9 11a4 4 0 1 0 0-8a4 4 0 1 0 0 8z M2 21c0-3.9 3.1-7 7-7s7 3.1 7 7 M17 4a3 3 0 0 1 0 6 M19 14c1.8.7 3 2.5 3 4.6", plan: ["Add and remove people; standard or administrator", "Password, PIN and fingerprint sign-in", "Picture and name", "Automatic login (off in Strict)"] },
+
+    { id: "displays", group: "Hardware", label: "Displays", desc: "Resolution, scale, night light", long: "Your screens: arrangement, resolution, scale and night light.", bg: "#DBEAFE", fg: "#1E40AF", page: true, d: "M3 4h18v12H3z M8 20h8 M12 16v4" },
+    { id: "screenshot", group: "Hardware", label: "Screenshot & Recording", desc: "Pictures, recordings, shortcuts", long: "Where pictures go, how recordings are made, the shortcuts, and which apps may see your screen.", bg: "#FEE2E2", fg: "#B91C1C", page: true, d: "M4 8V4h4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4 M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z" },
+    { id: "sound", group: "Hardware", label: "Sound", desc: "Speakers, microphones", long: "What plays sound, what listens, and how loud.", bg: "#FCE7F3", fg: "#9D174D", d: "M4 10v4h4l5 4V6L8 10z M16 9a4 4 0 0 1 0 6 M19 6a8 8 0 0 1 0 12", plan: ["Output and input devices, with a level meter", "Volume per app", "Alert sound and sound theme", "Balance and mono audio"] },
+    { id: "network", group: "Hardware", label: "Network", desc: "Wi-Fi, wired, VPN", long: "Wi-Fi, wired networks, VPNs and proxies.", bg: "#CFFAFE", fg: "#0E7490", d: "M2 9a15 15 0 0 1 20 0 M5 12.5a10 10 0 0 1 14 0 M8.5 16a5 5 0 0 1 7 0 M12 19.5h.01", plan: ["Wi-Fi networks nearby, with signal and security", "Wired connections", "WireGuard and other VPNs", "Hotspot, metered networks, private addresses"] },
+    { id: "bluetooth", group: "Hardware", label: "Bluetooth", desc: "Pair devices", long: "Headphones, keyboards, mice and other Bluetooth devices.", bg: "#E0E7FF", fg: "#3730A3", d: "M7 7l10 10-5 4V3l5 4L7 17", plan: ["Turn Bluetooth on or off", "Pair a new device; battery level of paired ones", "Who can see this computer"] },
+    { id: "input", group: "Hardware", label: "Keyboard & Mouse", desc: "Layouts, shortcuts, touchpad", long: "Keyboard layouts, shortcuts, the mouse and touchpad.", bg: "#F1F5F9", fg: "#334155", d: "M3 7h18v10H3z M6 10h.01 M9 10h.01 M12 10h.01 M15 10h.01 M18 10h.01 M7 14h10", plan: ["Keyboard layouts and switching between them", "All keyboard shortcuts, searchable and changeable", "Pointer speed, natural scrolling, tap to click", "Touchpad gestures"] },
+    { id: "printers", group: "Hardware", label: "Printers & Scanners", desc: "Add and manage", long: "Printers and scanners on this computer and the network.", bg: "#F5F5F4", fg: "#44403C", page: true, d: "M7 8V3h10v5 M5 8h14a2 2 0 0 1 2 2v6h-4 M3 16v-6a2 2 0 0 1 2-2 M7 14h10v7H7z" },
+    { id: "power", group: "Hardware", label: "Power & Battery", desc: "Sleep, battery health", long: "Sleep, the lid, power modes and battery health.", bg: "#DCFCE7", fg: "#166534", d: "M7 6h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z M21 10v4 M10 9l-2 3h4l-2 3", plan: ["Power mode: saver, balanced, performance", "When to dim, lock and sleep", "Battery health and a charge limit to make it last", "What the lid and the power button do"] },
+    { id: "hardware", group: "Hardware", label: "Hardware", desc: "Every part, and its driver", long: "Every part of this computer, and the driver each one uses.", bg: "#E2E8F0", fg: "#1E293B", page: true, d: "M8 8h8v8H8z M5 5h14v14H5z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3" },
+    { id: "drivers", group: "Hardware", label: "Drivers", desc: "Free and non-free", long: "Drivers that make some hardware work better, free and non-free.", bg: "#FFEDD5", fg: "#C2410C", page: true, d: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" },
+    { id: "sharing", group: "Hardware", label: "Sharing & Casting", desc: "Remote access, nearby share, cast screens", long: "Let other computers reach this one, send files to phones and computers nearby, and show your screen on a TV.", bg: "#CCFBF1", fg: "#0F766E", d: "M3 18a3 3 0 0 1 3 3 M3 14a7 7 0 0 1 7 7 M3 10a11 11 0 0 1 11 11 M3 7V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5", plan: ["Nearby Share: send and receive files with phones and computers that run the free LocalSend app", "Who can send you files: nobody, contacts, everyone for 10 minutes", "Cast your screen or one window to Google TV and Chromecast", "Mirror to monitors and TVs that support Miracast"] },
+
+    { id: "tasks", group: "System", label: "Task Manager", desc: "Apps, CPU and memory", long: "", bg: "#DCFCE7", fg: "#15803D", app: "org.ferrix.TaskManager", d: "M3 12h4l3-8 4 16 3-8h4" },
+    { id: "console", group: "System", label: "Console", desc: "Logs and crash reports", long: "", bg: "#1E293B", fg: "#E2E8F0", app: "org.ferrix.Console", d: "M4 5h16v14H4z M7 10l3 2-3 2 M12 15h5" },
+    { id: "disks", group: "System", label: "Disk Usage", desc: "What fills your disk", long: "", bg: "#FEF9C3", fg: "#A16207", app: "org.ferrix.DiskUsage", d: "M12 3a9 9 0 1 0 9 9h-9z M14 3.2A9 9 0 0 1 20.8 10H14z" },
+    { id: "env", group: "System", label: "Environment & Aliases", desc: "Variables and shortcuts", long: "Environment variables for your programs, and short names for Terminal commands.", bg: "#EDE9FE", fg: "#6D28D9", page: true, d: "M8 4H6a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h2 M16 4h2a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-2" },
+    { id: "software", group: "System", label: "Software", desc: "Apps, defaults, startup", long: "Installed apps, which app opens what, and what starts when you log in.", bg: "#DBEAFE", fg: "#1D4ED8", page: true, d: "M5 8h14l-1 12H6z M9 8V6a3 3 0 0 1 6 0v2" },
+    { id: "updates", group: "System", label: "Updates & Recovery", desc: "Version, recovery", long: "System updates that can be undone, and ways to recover.", bg: "#D1FAE5", fg: "#047857", page: true, d: "M20 12a8 8 0 1 1-2.3-5.6 M20 4v4h-4" },
+    { id: "backup", group: "System", label: "Backup", desc: "Copies of your files", long: "Encrypted copies of your files, on a drive or a server.", bg: "#E0F2FE", fg: "#075985", page: true, d: "M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3z M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6 M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" },
+    { id: "about", group: "System", label: "About", desc: "This computer, Ferrix", long: "Ferrix version, this computer, and the licences.", bg: "#F1F5F9", fg: "#334155", page: true, d: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 11v6 M12 7.5h.01" },
+
+    { id: "security", group: "Security & Privacy", label: "Security Center", desc: "Firewall, encryption, USB", long: "Everything that keeps this computer safe, and what is not set up yet.", bg: "#DCFCE7", fg: "#166534", page: true, d: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z M9 12l2 2 4-4" },
+    { id: "netmonitor", group: "Security & Privacy", label: "Network Monitor", desc: "Where apps connect", long: "", bg: "#CFFAFE", fg: "#155E75", app: "org.ferrix.NetworkMonitor", d: "M5 14.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z M19 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M20 14a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M6.3 14.9C7.8 9.6 11.8 6.4 17 6 M7.5 16.3c3.2-1.9 6.8-2 10.5-.6" },
+    { id: "certificates", group: "Security & Privacy", label: "Certificates", desc: "Sign and encrypt mail", long: "Prove who you are in email and documents, read mail encrypted to you, and choose which authorities this account trusts.", bg: "#E0E7FF", fg: "#3730A3", page: true, d: "M4 4h16v11H4z M8 8h8 M8 11h5 M15 15l-1.5 6 2.5-1.5 2.5 1.5-1.5-6" },
+    { id: "privacy", group: "Security & Privacy", label: "Privacy", desc: "Camera, mic, location", long: "The camera, the microphone, your screen and your history, and which apps used them.", bg: "#FEF3C7", fg: "#92400E", page: true, d: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z" },
+    { id: "ai", group: "Security & Privacy", label: "AI Assistant", desc: "On-device, what it sees", long: "The assistant that runs on this computer: its model and what it may see.", bg: "#F3E8FF", fg: "#7E22CE", d: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z", plan: ["On or off; which model, downloaded to this computer", "What it may see: files, the screen, apps", "History, and deleting it"] }
+]
+
+// Everyday words that should find an item ("ram" finds Task Manager)
+var keywords = {
+    tasks: "processes ram memory cpu monitor performance kill services", console: "logs journal crash errors events",
+    disks: "storage space full drive cleanup", env: "path variables alias shell zsh bash export", drivers: "nvidia firmware gpu graphics card",
+    hardware: "devices specs system information lspci usb pci", sharing: "airdrop airplay cast chromecast localsend miracast send files remote login ssh remote desktop vnc screen sharing",
+    software: "install uninstall apps store programs startup autostart default", security: "firewall antivirus usb encryption secure boot apparmor",
+    screenshot: "screenshot screen shot print screen prtsc snip capture grab record recording recorder video screencast screen share sharing colour color picker ocr text clipboard",
+    fonts: "typeface font text size", displays: "monitor resolution screen scale refresh night light", network: "internet ethernet vpn wifi wi-fi wireless wlan hidden ssid router dns address trust trusted",
+    bluetooth: "pair pairing headphones earbuds keyboard mouse speaker battery wireless", sound: "audio volume speakers microphone mic headphones output input balance test",
+    appearance: "theme dark colours colors look accent dock motion effects top bar panel status icons activity meters cpu gpu memory swap", wallpaper: "background picture desktop image photo", updates: "upgrade rollback restore reset recovery rescue repair version", users: "account password login", desktop: "dock hot corners corner icons desktop magnify hide autohide", notifications: "alerts banners do not disturb dnd quiet focus", language: "locale region formats date time clock 24-hour timezone time zone ntp currency", accessibility: "a11y zoom magnifier contrast invert colours colors pointer cursor big text size motion transparency",
+    power: "battery sleep suspend", input: "keyboard mouse touchpad shortcuts", backup: "backup restore restic time machine snapshot copy drive encrypted", printers: "printer print scanner scan cups ipp airprint toner ink queue paper", privacy: "camera microphone mic location permissions webcam history recent files telemetry tracking", certificates: "certificate smime s/mime encrypt sign signature p12 pfx pem csr authority ca trust key",
+    about: "version computer name licence license",
+    netmonitor: "traffic bandwidth connections internet data usage sites countries map firewall block blocklist trackers ads malware phishing quiet"
+}
+
+function byId(id) {
+    for (var i = 0; i < items.length; ++i) if (items[i].id === id) return items[i]
+    return null
+}
+
+// Each word typed must begin a word of the item; case, hyphens and
+// apostrophes don't matter ("wifi" finds Wi-Fi).
+function words(text) {
+    return text.toLowerCase().replace(/[-'’]/g, "").split(/[^a-z0-9]+/).filter(function (w) { return w.length > 0 })
+}
+function matches(it, query) {
+    var want = words(query)
+    if (!want.length) return true
+    var have = words(it.label + " " + it.desc + " " + (it.long || "") + " " + (it.plan || []).join(" ") + " " + (keywords[it.id] || ""))
+    return want.every(function (w) { return have.some(function (h) { return h.indexOf(w) === 0 }) })
+}
+function grouped(query) {
+    var out = []
+    for (var g = 0; g < groups.length; ++g) {
+        var list = items.filter(function (it) { return it.group === groups[g] && matches(it, query || "") })
+        if (list.length) out.push({ label: groups[g], items: list })
+    }
+    return out
+}
+
+// Colour mixing for the themed tiles
+function mix(a, b, amount) {
+    function p(h) { return [1, 3, 5].map(function (i) { return parseInt(h.slice(i, i + 2), 16) }) }
+    var x = p(a), y = p(b)
+    return "#" + x.map(function (v, i) { return ("0" + Math.round(v + (y[i] - v) * amount).toString(16)).slice(-2) }).join("")
+}
