@@ -28,7 +28,6 @@ class MailApp : public QObject
     Q_OBJECT
     QML_NAMED_ELEMENT(Mail)
     QML_SINGLETON
-    Q_CLASSINFO("D-Bus Interface", "org.ferrix.Mail")
     Q_PROPERTY(QVariantList boxes READ boxes NOTIFY boxesChanged)
     Q_PROPERTY(QString box READ box WRITE setBox NOTIFY boxChanged)
     Q_PROPERTY(QString boxTitle READ boxTitle NOTIFY boxChanged)
@@ -106,6 +105,24 @@ class MailApp : public QObject
     Q_INVOKABLE QString saveDraft(const QVariantMap &draft);
     Q_INVOKABLE void discardDraft(const QString &id);
 
+    // ---- a message another app started ("Send by email", the Email portal) ----
+    /**
+     * The files of a message an app started (~/.local/share/ferrix/mail/from-apps/<id>) are
+     * removed once it's sent or thrown away; a draft keeps them.
+     */
+    Q_INVOKABLE void forgetFromApp(const QString &requestId);
+    /**
+     * "Make them smaller for mail": copies of the pictures among these attachments, 1600
+     * pixels across at most, as JPEG; the rest as they are.
+     * {files: [fileInfo…], before, after (bytes), beforeText, afterText, pictures}
+     */
+    Q_INVOKABLE QVariantMap smallerPictures(const QVariantList &attachments, const QString &requestId) const;
+    Q_INVOKABLE bool isPicture(const QString &path) const;
+
+    // ---- printing the open message ----
+    /** The open message as a PDF for Ferrix's print sheet ({paper, landscape}): its path, or "". */
+    Q_INVOKABLE QString printPdf(const QVariantMap &options) const;
+
     // ---- accounts ----
     /** {oauth: configured, passwords: accepted, note} for google, microsoft, other. */
     Q_INVOKABLE QVariantMap providerInfo(const QString &provider) const;
@@ -119,8 +136,8 @@ class MailApp : public QObject
     Q_INVOKABLE void removeAccount(const QString &id);
 
   public slots:
-    /** From a second start (D-Bus): a mailto: link opens a new message here. */
-    Q_SCRIPTABLE void handleArguments(const QStringList &args);
+    /** From a second start (its instance socket): a mailto: link opens a new message here. */
+    void handleArguments(const QStringList &args);
 
   signals:
     void boxesChanged();
@@ -194,6 +211,8 @@ class MailApp : public QObject
     void showCurrent();
     void loadDrafts();
     QString draftsDir() const;
+    QString fromAppsDir() const;
+    QVariantMap fromAppDraft(const QString &requestId) const;
 
     void finishSignIn(const QVariantMap &settings, const mail::Tokens &tokens);
     void saveAccountsNow();

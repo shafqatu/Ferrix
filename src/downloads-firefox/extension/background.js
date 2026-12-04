@@ -10,17 +10,18 @@
 //  - Only a download whose size is known (now, or within 3 seconds) and bigger
 //    than Downloads' own limit (20 MB unless the person changed it) is handed
 //    over, and only while handing over is on in Downloads.
-//  - Handing over: Firefox's copy is stopped and taken off its list, then
-//    Downloads gets the address, the file name, the site's cookies for it and
-//    any checksum shown on the page. If that fails, Firefox starts the same
-//    download again, so nothing is lost.
+//  - Handing over: Downloads gets the address, the file name, the site's
+//    cookies for it and any checksum shown on the page while Firefox's copy
+//    carries on. Only once Downloads has taken it is Firefox's copy stopped
+//    (once) and taken off its list. If Downloads is slow to start, says no or
+//    fails, nothing was stopped: Firefox just finishes its own copy.
 //  - A download this add-on started itself ("Keep in Firefox", or a restart
 //    after a failure) is never handed over.
 "use strict";
 
 const HOST = "org.ferrix.downloads";
 const PROTOCOL = 1;
-const CALL_MS = 30 * 1000;           // the bridge waits up to 25 s for Downloads to start
+const CALL_MS = 110 * 1000;          // the bridge waits up to 100 s for Downloads to start (a slow computer)
 const RETRY_MS = 10 * 1000;          // after the bridge couldn't start
 const SIZE_WAIT_MS = 3000;           // an unknown size is waited for this long
 const SIZE_POLL_MS = 250;
@@ -374,14 +375,8 @@ async function handOver(item, size, s) {
   const page = await pageOf(item);
   const name = fileName(item);
   const finalUrl = sendable(item.finalUrl) && item.finalUrl !== item.url ? item.finalUrl : "";
-  // Stop Firefox's copy first: Downloads starts again from the first byte.
-  try {
-    await browser.downloads.cancel(item.id);
-  } catch (e) {
-    return;   // it finished or went away meanwhile: Firefox keeps it
-  }
-  browser.downloads.erase({ id: item.id }).catch(() => {});
   const again = { url: item.url, filename: name, storeId: item.cookieStoreId };
+  let r;
   try {
     const names = [...new Set([name, lastSegment(item.url), lastSegment(finalUrl)].filter(Boolean))];
     const [cookies, checksum] = await Promise.all([
@@ -396,13 +391,22 @@ async function handOver(item, size, s) {
     const ua = typeof navigator === "object" && typeof navigator.userAgent === "string" ? navigator.userAgent : "";
     if (ua && ua.length <= 1024 && /^[\x20-\x7e]+$/.test(ua)) request.userAgent = ua;
     if (checksum) request.checksum = checksum;
-    const r = await bridge("handOver", request);
-    if (r.status !== "accepted" || typeof r.download !== "string" || !r.download) throw new BridgeError("declined");
-    announce({ download: r.download, again, name, size, from: hostOf(item.url), limit: s.minBytes, page });
+    // Firefox's copy carries on meanwhile: if this fails, it simply finishes
+    r = await bridge("handOver", request);
   } catch (e) {
-    // The bridge is missing, Downloads said no or failed: Firefox fetches it after all.
-    restart(again);
+    return;   // the bridge is missing, Downloads was too slow to start or failed: Firefox keeps its copy
   }
+  if (r.status !== "accepted" || typeof r.download !== "string" || !r.download) return;   // Downloads said no
+  // Downloads has it: Firefox's copy stops, once, and leaves its list
+  try {
+    await browser.downloads.cancel(item.id);
+  } catch (e) {
+    // It finished (or stopped) in Firefox meanwhile: Firefox has it, Downloads lets go
+    bridge("takeBack", { download: r.download }).catch(() => {});
+    return;
+  }
+  browser.downloads.erase({ id: item.id }).catch(() => {});
+  announce({ download: r.download, again, name, size, from: hostOf(item.url), limit: s.minBytes, page });
 }
 
 /** Start the same download in Firefox again, and never hand that one over. */

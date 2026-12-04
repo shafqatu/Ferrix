@@ -1,15 +1,23 @@
 import QtQuick
 import QtQuick.Shapes
 import Ferrix.Ui
+import Ferrix.Installer
 
 // The package's window: the app beside Applications, with an arrow between
-// them. Dragging the app onto Applications (or Install…) goes on to the
-// question; opening the package installs nothing.
+// them that says where it goes (the Debian apps box, or the Fedora box).
+// Dragging the app onto Applications (or Install…) goes on to the question;
+// opening the package installs nothing. A single-file app offers both ways:
+// open it once, or keep it in Apps.
 FocusScope {
     id: view
     required property var info
+    property var box: ({})
     signal askRequested()
     signal closeRequested()
+    signal onceRequested()
+    readonly property bool single: info.kind === "appimage"
+    readonly property bool boxed: info.kind === "deb" || info.kind === "rpm" || single
+    readonly property var boxHue: Look.hue(box.hue || "#BE123C")
     readonly property var t: Theme.t
     readonly property var c: Theme.c
     readonly property string name: info.name || ""
@@ -31,7 +39,7 @@ FocusScope {
             width: parent.width; height: 140
             Row {
                 anchors.centerIn: parent
-                spacing: 34
+                spacing: 8
                 // The app
                 Column {
                     spacing: 8
@@ -70,8 +78,32 @@ FocusScope {
                         font.family: view.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
                     }
                 }
-                // The arrow
+                // The arrow, and where it goes
+                Item {
+                    width: 168; height: 88
+                    Rectangle {
+                        visible: view.boxed
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 60
+                        width: pillRow.implicitWidth + 12; height: 20
+                        radius: view.c.square ? 0 : 10
+                        color: view.boxHue.bg
+                        border.width: 1; border.color: view.boxHue.border
+                        Row {
+                            id: pillRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            BoxTag { anchors.verticalCenter: parent.verticalCenter; size: 13; letter: view.box.letter || "D"; hue: view.box.hue || "#BE123C" }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("Into the %1").arg(view.box.title || qsTr("Debian apps box"))
+                                color: view.boxHue.ink
+                                font.family: view.t.font; font.pixelSize: Theme.fs(10.5); font.weight: Font.DemiBold
+                            }
+                        }
+                    }
                 Shape {
+                    x: 39
                     y: 44 - 12
                     width: 90; height: 24
                     ShapePath {
@@ -84,6 +116,7 @@ FocusScope {
                         joinStyle: ShapePath.RoundJoin
                         PathSvg { path: "M4 12h78 M72 4l10 8l-10 8" }
                     }
+                }
                 }
                 // Applications
                 Column {
@@ -135,7 +168,8 @@ FocusScope {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
-            text: qsTr("Drag %1 to Applications to install it.").arg(view.name)
+            text: view.single ? qsTr("%1 runs in the %2, with the same walls.").arg(view.name).arg(view.box.title || qsTr("Debian apps box"))
+                              : qsTr("Drag %1 to Applications to install it.").arg(view.name)
             color: view.c.text
             font.family: view.t.font; font.pixelSize: Theme.fs(14)
         }
@@ -143,19 +177,98 @@ FocusScope {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
-            text: [view.info.version ? qsTr("Version %1").arg(view.info.version) : "", view.info.sizeText || "",
-                   qsTr("not from Ferrix’s app collection")].filter(s => s !== "").join(" · ")
+            text: (view.single ? [view.name + (view.info.version ? " " + view.info.version : ""), qsTr("single-file app"), view.info.sizeText || ""]
+                               : [view.info.version ? qsTr("Version %1").arg(view.info.version) : "", view.info.sizeText || ""])
+                  .concat([qsTr("not from Ferrix Store")]).filter(s => s !== "").join(" · ")
             color: view.c.muted
             font.family: view.t.font; font.pixelSize: Theme.fs(12)
         }
-        Item { width: 1; height: 14 }
+        // Where it came from (Downloads' and browsers' marks)
+        Item { width: 1; height: 2 }
+        OriginLine { centered: true }
+        Item { width: 1; height: 10 }
+        // Where it goes, in plain words
+        Rectangle {
+            visible: view.boxed && !view.single
+            width: parent.width
+            height: whereCol.implicitHeight + 20
+            radius: view.c.square ? 0 : 8
+            color: view.boxHue.bg
+            border.width: 1; border.color: view.boxHue.border
+            BoxTag { x: 12; y: 11; size: 20; letter: view.box.letter || "D"; hue: view.box.hue || "#BE123C" }
+            Column {
+                id: whereCol
+                x: 42; y: 10
+                width: parent.width - 54
+                spacing: 2
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: qsTr("It goes into the %1").arg(view.box.title || qsTr("Debian apps box"))
+                    color: view.boxHue.ink
+                    font.family: view.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: view.info.kind === "rpm"
+                          ? qsTr("Another Linux, %1, walled from Ferrix’s system. Apps in it see your visible folders, never hidden settings or other apps’ data.").arg(view.box.os || "Fedora")
+                          : qsTr("Another %1, walled from Ferrix’s system. Apps in it see your visible folders, never hidden settings or other apps’ data.").arg(view.box.os || "Debian 13")
+                    color: view.c.mono ? "#000000" : view.boxHue.text
+                    font.family: view.t.font; font.pixelSize: Theme.fs(12)
+                }
+            }
+        }
+        // A single-file app: once, or kept
+        Row {
+            visible: view.single
+            width: parent.width
+            spacing: 10
+            Repeater {
+                model: [{ key: "once", d: Look.icons.arrow, title: qsTr("Open once"),
+                          text: qsTr("Runs it from Downloads now. Nothing is kept in Apps.") },
+                        { key: "keep", d: Look.icons.apps, title: qsTr("Keep in Apps"),
+                          text: qsTr("Puts it in Applications, search and the dock, with the %1 badge. Only for you; an administrator’s password is asked.").arg(view.box.letter || "D") }]
+                delegate: Rectangle {
+                    id: way
+                    required property var modelData
+                    readonly property bool on: modelData.key === "keep"
+                    width: (parent.width - 10) / 2
+                    height: Math.max(78, wayCol.implicitHeight + 20)
+                    radius: view.c.square ? 0 : 9
+                    color: on ? Look.accentSoft : view.c.card
+                    border.width: on ? 1.5 : 1; border.color: on ? Look.ring : view.c.cardBorder
+                    PathIcon { x: 11; y: 12; size: 15; lineWidth: 2.2; path: way.modelData.d; color: way.on ? Look.accent : view.c.muted }
+                    Column {
+                        id: wayCol
+                        x: 33; y: 10
+                        width: parent.width - 43
+                        spacing: 3
+                        Text { text: way.modelData.title; color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: way.modelData.text; color: view.c.muted; font.family: view.t.font; font.pixelSize: Theme.fs(11.5) }
+                    }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: way.on ? view.askRequested() : view.onceRequested() }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData.title
+                }
+            }
+        }
+        Text {
+            visible: Installer.error !== ""
+            width: parent.width
+            topPadding: 6
+            wrapMode: Text.Wrap
+            text: Installer.error
+            color: view.c.bad
+            font.family: view.t.font; font.pixelSize: Theme.fs(12)
+        }
+        Item { width: 1; height: 12 }
         Item {
             width: parent.width; height: 30
             Row {
                 anchors.right: parent.right
                 spacing: 8
                 PushButton { text: qsTr("Close"); onClicked: view.closeRequested() }
-                PushButton { text: qsTr("Install…"); primary: true; onClicked: view.askRequested() }
+                PushButton { visible: view.single; text: qsTr("Open once"); enabled: view.info.checked === true; onClicked: view.onceRequested() }
+                PushButton { text: view.single ? qsTr("Keep in Apps") : qsTr("Install…"); primary: true; onClicked: view.askRequested() }
             }
         }
     }

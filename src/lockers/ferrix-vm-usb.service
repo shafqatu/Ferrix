@@ -1,0 +1,23 @@
+# Lockers' USB helper: opens a USB device for a virtual machine after the
+# person at the computer pressed Give (see src/lockers/vmusb.cpp). Started
+# by D-Bus when asked; it quits after a minute idle.
+[Unit]
+Description=Ferrix: USB devices for virtual machines
+Documentation=file:///usr/share/doc/ferrix/design.md
+
+[Service]
+Type=dbus
+BusName=org.ferrix.VmUsb
+ExecStart=/usr/libexec/ferrix/ferrix-vm-usb
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=

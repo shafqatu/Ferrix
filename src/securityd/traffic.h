@@ -30,6 +30,9 @@ public:
     QJsonObject view(const QString &range, uint caller, const QSet<QString> &waiting) const;
     void load();
     void save();
+    // Bytes each app moved since the last call: app key → {name, bytes}
+    // (data used on metered networks, per app)
+    QHash<QString, QPair<QString, qint64>> takeMoved() { auto m = m_moved; m_moved.clear(); return m; }
     void clear(uint uid);
 
 private:
@@ -60,6 +63,7 @@ private:
     QHash<QString, Flow> m_flows;
     QHash<QString, QPair<double, double>> m_rates;   // app key → down, up (bytes a second)
     QHash<QString, qint64> m_active;                 // app key → last time it moved data
+    QHash<QString, QPair<QString, qint64>> m_moved;  // app key → name, bytes since takeMoved()
     qint64 m_lastPoll = 0;
     bool m_dirty = false;
 };

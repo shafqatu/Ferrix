@@ -136,11 +136,13 @@ Item {
             Image {
                 anchors.fill: parent
                 visible: look.kind === "image"
-                source: look.kind === "image" ? look.fileUrl : ""
+                // HEIC, raw, PSD and the other rarer kinds come from Ferrix Pictures'
+                // walled reader (image://thumb), never read inside Files
+                source: look.kind !== "image" ? "" : look.info.walled ? "image://thumb/" + look.info.mtime + "/" + encodeURIComponent(look.info.path) : look.fileUrl
                 asynchronous: true
                 autoTransform: true
                 fillMode: Image.PreserveAspectFit
-                sourceSize.width: 2400; sourceSize.height: 2400
+                sourceSize.width: look.info.walled ? 1600 : 2400; sourceSize.height: look.info.walled ? 1600 : 2400
                 smooth: true; mipmap: true
             }
 

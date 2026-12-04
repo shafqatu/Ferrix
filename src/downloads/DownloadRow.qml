@@ -4,7 +4,9 @@ import Ferrix.Downloads
 
 // One download in the list: its tile, name and tag, the bar of pieces, the
 // line under it, speed and time left, and one button (pause, resume, start
-// now, show in Files, or what happened).
+// now, show in Files, or what happened). Another app's download (an app in
+// a Linux box, or a store app, does it itself) has that app's icon on the
+// file's corner, its name as the tag, and its home where the time left goes.
 Item {
     id: row
     required property string id
@@ -21,6 +23,11 @@ Item {
     required property string barTone
     required property string action
     required property string actionLabel
+    required property bool watched
+    required property string appName
+    required property string appIcon
+    required property string appBadge
+    required property string appHue
     property bool selected: false
     property var toneColor: function (t) { return Theme.c.text }
     signal clicked()
@@ -52,6 +59,23 @@ Item {
         x: 10
         anchors.verticalCenter: parent.verticalCenter
         kind: row.kind
+    }
+    // Another app's download: that app, on the file's corner
+    Rectangle {
+        visible: row.watched
+        x: tile.x + tile.width - 15; y: tile.y + tile.height - 15
+        width: 23; height: 23
+        radius: row.t.appRadius === 0 ? 0 : 7
+        color: row.t.popSolid
+        AppIcon {
+            anchors.centerIn: parent
+            size: 19
+            radius: row.t.appRadius === 0 ? 0 : 5
+            appId: row.appName
+            icon: row.appIcon
+        }
+        Accessible.role: Accessible.Graphic
+        Accessible.name: qsTr("Downloaded by %1").arg(row.appName)
     }
     Column {
         anchors.left: tile.right; anchors.leftMargin: 12

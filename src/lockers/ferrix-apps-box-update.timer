@@ -1,0 +1,11 @@
+[Unit]
+Description=Update the apps in your apps boxes every day
+
+[Timer]
+OnCalendar=daily
+# A day missed (the computer was off) runs soon after login
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

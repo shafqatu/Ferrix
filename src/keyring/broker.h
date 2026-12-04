@@ -81,6 +81,17 @@ class Broker : public QObject
 
     void cancelFor(const QString &busName);
 
+    // ---- for the passkey sheets (passkeys.cpp), which ask the login password in cards of their own
+    Prompter &prompter() { return m_prompter; }
+    /**
+     * The login password typed in such a card: it opens the passwords'
+     * secrets and gives this program its five minutes, exactly as the re-ask
+     * does. Returns {} when it worked, or {"error": "…"} to show in the card.
+     */
+    QJsonObject acceptPassword(const Caller &caller, SecureBytes password);
+    /** "Alex Morgan" (the account's full name, else its user name), for "Your login password (Alex Morgan)". */
+    static QString personName();
+
   public slots:
     /** End every program's grace and wipe the passwords key (screen locked, suspend, "Lock"). */
     void endGrace();

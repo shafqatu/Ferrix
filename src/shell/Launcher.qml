@@ -4,7 +4,11 @@ import Ferrix.Ui
 import Ferrix.Shell
 
 // The launcher: search, then a grid of apps. Super opens and closes it;
-// typing filters; Enter starts the selected app; Esc closes.
+// typing filters; Enter starts the selected app; Esc closes. When what's
+// typed reads like a question and the built-in assistant is on, "Ask Ferrix"
+// comes first (canvas board AIDesktop "Ask Ferrix"): Tab or a click hands
+// the words to Ask Ferrix; Enter still opens the top app. Searching apps
+// never involves the assistant.
 Window {
     id: win
     color: "transparent"
@@ -41,7 +45,7 @@ Window {
     onOpenChanged: {
         if (!open && contentH > height) height = contentH
         updateInput()
-        if (open) { query = ""; selected = 0; search.text = ""; Qt.callLater(() => search.forceActiveFocus()); shownAt = Date.now(); repaint.kick() }
+        if (open) { query = ""; selected = 0; search.text = ""; flick.contentY = 0; Qt.callLater(() => search.forceActiveFocus()); shownAt = Date.now(); repaint.kick() }
     }
     onWidthChanged: updateInput()
     onHeightChanged: updateInput()
@@ -50,7 +54,8 @@ Window {
     readonly property var results: {
         const q = query.trim().toLowerCase()
         const all = Shell.apps
-        if (q === "") return all
+        // Web apps (Control Panel › Web Apps, Make App) come after the other apps
+        if (q === "") return all.filter(a => !win.isSite(a)).concat(all.filter(a => win.isSite(a)))
         const starts = [], contains = []
         for (const a of all) {
             const name = a.name.toLowerCase()
@@ -60,6 +65,33 @@ Window {
         return starts.concat(contains)
     }
     onResultsChanged: selected = 0
+    function isSite(a) { return a.id.startsWith("org.ferrix.Site.") }
+
+    // Ask Ferrix: only while the assistant is on and has a model
+    readonly property bool askShown: Ai.present && Ai.on && !["nomodel", "broken", "off"].includes(Ai.status.state || "off")
+                                     && AiShell.looksLikeQuestion(query)
+    readonly property string aiModel: {
+        for (const m of (Ai.status.models || [])) if (m.id === Ai.status.model) return m.name
+        return ""
+    }
+    // Pictures (ferrix-shell's FERRIX_SHELL_PICTURE_TYPE): words in the search field
+    function typeText(text) { search.text = text }
+    function askFerrix() {
+        if (!askShown) return
+        AiShell.ask(query)
+    }
+
+    // Rows of the grid; more than fit between the top bar and the dock scroll
+    // (wheel, arrow keys). 28: the launcher's top margin; 150: the search field
+    // and the card's edges; 90: the dock
+    readonly property int rowH: 56 + 8 + 20 + 24 + 4
+    readonly property int rows: Math.ceil(results.length / 6)
+    readonly property int maxRows: Math.max(2, Math.floor(((screen ? screen.height : 900) - 28 - 150 - 90) / rowH))
+    onSelectedChanged: {
+        const top = Math.floor(selected / 6) * rowH
+        if (top < flick.contentY) flick.contentY = top
+        else if (top + rowH > flick.contentY + flick.height) flick.contentY = top + rowH - flick.height
+    }
 
     property string menuApp: ""
     function openAppMenu(appId, x, y) {
@@ -68,7 +100,7 @@ Window {
         const running = Shell.windows.some(w => w.app === appId)
         const list = [{ id: "open", label: running ? qsTr("New window") : qsTr("Open") },
                       { id: "pin", label: pinned ? qsTr("Remove from dock") : qsTr("Keep in dock") }]
-        if (!appId.startsWith("org.ferrix.")) list.push({ separator: true }, { id: "uninstall", label: qsTr("Uninstall…") })
+        if (!appId.startsWith("org.ferrix.") || appId.startsWith("org.ferrix.Site.")) list.push({ separator: true }, { id: "uninstall", label: appId.startsWith("org.ferrix.Site.") ? qsTr("Remove…") : qsTr("Uninstall…") })
         appMenu.openAt(x, y, list)
     }
 
@@ -115,8 +147,10 @@ Window {
                     clip: true
                     onTextChanged: win.query = text
                     Keys.onEscapePressed: Shell.closePanels()
-                    Keys.onReturnPressed: win.start(win.selected)
-                    Keys.onEnterPressed: win.start(win.selected)
+                    // Enter opens the top app; with no app found, a question goes to Ask Ferrix
+                    Keys.onReturnPressed: win.results.length === 0 && win.askShown ? win.askFerrix() : win.start(win.selected)
+                    Keys.onEnterPressed: win.results.length === 0 && win.askShown ? win.askFerrix() : win.start(win.selected)
+                    Keys.onTabPressed: (ev) => { if (win.askShown) { win.askFerrix(); ev.accepted = true } }
                     Keys.onRightPressed: win.selected = Math.min(win.results.length - 1, win.selected + 1)
                     Keys.onLeftPressed: win.selected = Math.max(0, win.selected - 1)
                     Keys.onDownPressed: win.selected = Math.min(win.results.length - 1, win.selected + 6)
@@ -131,21 +165,103 @@ Window {
             }
         }
 
-        Item { width: 1; height: 16 }
+        // Ask Ferrix, first when the words read like a question
+        Item { visible: win.askShown; width: 1; height: 10 }
+        Rectangle {
+            id: askRow
+            visible: win.askShown
+            width: parent.width
+            height: 54
+            radius: win.t.popRadius > 0 ? 8 : 0
+            color: askMouse.containsMouse ? Qt.tint(AiLook.soft, Qt.alpha(AiLook.hue, AiLook.mono ? 0 : 0.05)) : AiLook.soft
+            border.width: AiLook.mono ? 2 : 1
+            border.color: AiLook.line
+            Rectangle {
+                x: 12; anchors.verticalCenter: parent.verticalCenter
+                width: 34; height: 34
+                radius: win.t.popRadius > 0 ? 8 : 0
+                color: AiLook.mid
+                PathIcon { anchors.centerIn: parent; size: 19; lineWidth: 1.9; color: AiLook.mono ? win.t.popSolid : "#FFFFFF"; path: AiLook.sparkle }
+            }
+            Column {
+                x: 58; anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 58 - tabKey.width - 24
+                spacing: 1
+                Text {
+                    width: parent.width; elide: Text.ElideRight
+                    text: qsTr("Ask Ferrix: “%1”").arg(win.query.trim())
+                    color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold
+                }
+                Text {
+                    width: parent.width; elide: Text.ElideRight
+                    text: win.aiModel !== "" ? qsTr("Answered here on this computer, by %1 · nothing leaves it").arg(win.aiModel)
+                                             : qsTr("Answered here on this computer · nothing leaves it")
+                    color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11.5)
+                }
+            }
+            Rectangle {
+                id: tabKey
+                anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                width: tabText.implicitWidth + 14; height: 22
+                radius: win.t.popRadius > 0 ? 5 : 0
+                color: "transparent"
+                border.width: 1; border.color: AiLook.divider
+                Text { id: tabText; anchors.centerIn: parent; text: qsTr("Tab"); color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11) }
+            }
+            MouseArea {
+                id: askMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Ask Ferrix: %1").arg(win.query.trim())
+                onClicked: win.askFerrix()
+            }
+        }
+
+        // (nothing between Ask Ferrix and its hints when no app matches)
+        readonly property bool askOnly: win.askShown && win.results.length === 0
+        Item { visible: !content.askOnly; width: 1; height: 16 }
         Text {
+            visible: !content.askOnly
             x: 4
             text: win.query.trim() === "" ? "All apps" : (win.results.length === 0 ? "" : "Results")
             color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium
         }
-        Item { width: 1; height: 6 }
+        Item { visible: !content.askOnly; width: 1; height: 6 }
 
+        Flickable {
+            id: flick
+            width: parent.width
+            // (a row less when Ask Ferrix comes first, so the card doesn't outgrow its surface)
+            height: Math.min(win.rows, win.maxRows - (win.askShown ? 1 : 0)) * win.rowH - (win.rows > 0 ? 4 : 0)
+            contentHeight: grid.height
+            clip: true
+            interactive: false      // a press drags an app (onto the dock's Trash), not the list
+            boundsBehavior: Flickable.StopAtBounds
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: (ev) => {
+                    const step = ev.pixelDelta.y !== 0 ? ev.pixelDelta.y : ev.angleDelta.y / 120 * win.rowH / 2
+                    flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY - step))
+                }
+            }
+            // Where the list is, when it doesn't all fit
+            Rectangle {
+                parent: flick
+                visible: flick.contentHeight > flick.height + 1
+                x: flick.width - 3; width: 3; radius: 1.5
+                y: flick.height * flick.contentY / flick.contentHeight
+                height: flick.height * flick.height / flick.contentHeight
+                color: win.t.muted; opacity: 0.5
+            }
         Grid {
             id: grid
-            width: parent.width
+            width: flick.width
             columns: 6
             columnSpacing: 4; rowSpacing: 4
             Repeater {
-                model: win.results.slice(0, 24)
+                model: win.results
                 delegate: Item {
                     id: cell
                     required property var modelData
@@ -161,7 +277,7 @@ Window {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 12
                         spacing: 8
-                        AppTile { id: cellTile; appId: cell.modelData.id; icon: cell.modelData.icon; size: 56; anchors.horizontalCenter: parent.horizontalCenter }
+                        AppTile { id: cellTile; appId: cell.modelData.id; icon: cell.modelData.icon; badge: cell.modelData.boxLetter || ""; badgeColor: cell.modelData.boxHue || "#64748B"; size: 56; anchors.horizontalCenter: parent.horizontalCenter }
                         Text {
                             width: cell.width - 8
                             horizontalAlignment: Text.AlignHCenter
@@ -191,12 +307,37 @@ Window {
                 }
             }
         }
+        }
         Text {
-            visible: win.results.length === 0
+            visible: win.results.length === 0 && !win.askShown
             width: parent.width; height: 70
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
             text: "No apps match “" + win.query + "”"
             color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(13)
+        }
+        // What Enter and Tab do, while Ask Ferrix shows
+        Item { visible: win.askShown; width: 1; height: 8 }
+        Rectangle { visible: win.askShown; width: parent.width; height: 1; color: AiLook.divider }
+        Item {
+            visible: win.askShown
+            width: parent.width; height: 26
+            Row {
+                x: 4; anchors.verticalCenter: parent.verticalCenter
+                spacing: 14
+                Text {
+                    textFormat: Text.StyledText
+                    text: win.results.length > 0 ? qsTr("<b>Enter</b> opens %1").arg(win.results[win.selected] ? win.results[win.selected].name : "") : qsTr("<b>Enter</b> asks Ferrix")
+                    color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11)
+                }
+                Text { textFormat: Text.StyledText; text: qsTr("<b>Tab</b> asks Ferrix"); color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11) }
+            }
+            Text {
+                anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Ask Ferrix comes first only when the words read like a question")
+                color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11)
+                elide: Text.ElideLeft
+                width: Math.min(implicitWidth, parent.width - 260)
+            }
         }
     }
     ContextMenu {

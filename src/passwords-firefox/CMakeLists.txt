@@ -48,6 +48,8 @@ set(FERRIX_XPI_FILES
     forms.js
     panels.js
     content.js
+    passkeys.js
+    passkeys-page.js
     icons/passwords.svg
 )
 list(TRANSFORM FERRIX_XPI_FILES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/extension/" OUTPUT_VARIABLE FERRIX_XPI_SOURCES)

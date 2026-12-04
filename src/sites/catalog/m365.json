@@ -1,0 +1,33 @@
+{
+  "id": "m365",
+  "name": "Microsoft 365",
+  "category": "work",
+  "order": 8,
+  "start": "https://www.microsoft365.com/",
+  "stays": [
+    "microsoft365.com",
+    "*.microsoft365.com",
+    "office.com",
+    "*.office.com",
+    "*.sharepoint.com",
+    "*.officeapps.live.com",
+    "*.online.office.com",
+    "office.live.com",
+    "onedrive.live.com",
+    "*.cloud.microsoft"
+  ],
+  "signIn": [
+    "login.microsoftonline.com",
+    "login.microsoft.com",
+    "*.microsoftonline.com",
+    "login.live.com",
+    "account.live.com",
+    "*.msauth.net",
+    "*.msftauth.net",
+    "*.cloud.microsoft"
+  ],
+  "needs": [
+    "files"
+  ],
+  "caption": "Word, Excel and PowerPoint online"
+}

@@ -179,7 +179,7 @@ void ActivityMonitor::sample()
 
 PrivacyMonitor::PrivacyMonitor(QObject *parent) : QObject(parent)
 {
-    m_values = {{"camera", false}, {"mic", false}, {"cameraBy", QStringList()}, {"micBy", QStringList()}};
+    m_values = {{"camera", false}, {"mic", false}, {"sound", false}, {"cameraBy", QStringList()}, {"micBy", QStringList()}, {"soundBy", QStringList()}};
     m_timer.setInterval(3000);
     connect(&m_timer, &QTimer::timeout, this, &PrivacyMonitor::sample);
     m_timer.start();
@@ -227,6 +227,7 @@ void PrivacyMonitor::finish(const QStringList &cameraProcs, const QByteArray &pw
 {
     QStringList cams;
     QStringList mics;
+    QStringList sounds;
     // PipeWire itself holds the camera for apps that use it through PipeWire;
     // those show up as video capture streams below.
     for (const QString &c : cameraProcs)
@@ -258,6 +259,13 @@ void PrivacyMonitor::finish(const QStringList &cameraProcs, const QByteArray &pw
         const QList<int> from = feeds.values(node);
         return from.isEmpty() || std::any_of(from.cbegin(), from.cend(), [&](int n) { return !appPictures.contains(n); });
     };
+    // Recording what the computer plays: a capture stream fed by a speaker's
+    // monitor (Ferrix Recorder's "computer sound", a call app recording both
+    // sides). Not a microphone, but just as private, so it gets its own words.
+    auto fromSpeakers = [&](int node) {
+        const QList<int> from = feeds.values(node);
+        return std::any_of(from.cbegin(), from.cend(), [&](int n) { return classOf.value(n).startsWith("Audio/Sink"); });
+    };
     auto fromMicrophone = [&](int node) {
         const QList<int> from = feeds.values(node);
         return from.isEmpty() || std::any_of(from.cbegin(), from.cend(), [&](int n) {
@@ -277,9 +285,11 @@ void PrivacyMonitor::finish(const QStringList &cameraProcs, const QByteArray &pw
         if (who.isEmpty()) continue;   // PipeWire's own nodes, not an app
         const int id = o.value("id").toInt();
         if (cls == "Stream/Input/Audio" && fromMicrophone(id) && !mics.contains(who)) mics << who;
+        if (cls == "Stream/Input/Audio" && fromSpeakers(id) && !sounds.contains(who)) sounds << who;
         if (cls == "Stream/Input/Video" && fromCamera(id) && !cams.contains(who)) cams << who;
     }
     if (cams.isEmpty() && cameraProcs.contains("pipewire")) cams << QString();   // in use, by whom unknown
-    const QVariantMap next{{"camera", !cams.isEmpty()}, {"mic", !mics.isEmpty()}, {"cameraBy", cams}, {"micBy", mics}};
+    const QVariantMap next{{"camera", !cams.isEmpty()}, {"mic", !mics.isEmpty()}, {"sound", !sounds.isEmpty()},
+                           {"cameraBy", cams}, {"micBy", mics}, {"soundBy", sounds}};
     if (next != m_values) { m_values = next; emit changed(); }
 }

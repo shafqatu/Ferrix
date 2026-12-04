@@ -198,4 +198,44 @@ QString write(const Board &board, const Options &o, const QString &path)
     }
     return QObject::tr("Unknown format");
 }
+
+QString writePrint(const Board &board, const Options &o, const QString &path, const QPageLayout &paper)
+{
+    QList<QPair<QRectF, QSet<int>>> pages;
+    if (!board.slides().isEmpty()) {
+        for (int f : board.slides()) {
+            QSet<int> only;
+            for (int id : board.ids()) if (id != f) only.insert(id);
+            pages << qMakePair(board.find(f)->box, only);
+        }
+    } else {
+        Options whole = o;
+        whole.what = QStringLiteral("board");
+        pages << qMakePair(area(board, whole), onlyFor(board, whole));
+    }
+    QPdfWriter pdf(path);
+    pdf.setResolution(300);
+    pdf.setTitle(board.name());
+    pdf.setCreator(QStringLiteral("Ferrix Whiteboard"));
+    pdf.setPageLayout(paper);
+    QPainter p;
+    if (!p.begin(&pdf)) return QObject::tr("The pages couldn't be made.");
+    // Paper is white: the board printed as on light paper, whatever the screen shows
+    Options light = o;
+    light.dark = false;
+    light.transparent = true;
+    const QRectF room(0, 0, pdf.width(), pdf.height());   // inside the margins
+    for (int i = 0; i < pages.size(); ++i) {
+        if (i > 0) pdf.newPage();
+        const QRectF a = pages[i].first;
+        if (!(a.width() > 0 && a.height() > 0)) continue;
+        const qreal scale = qMin(room.width() / a.width(), room.height() / a.height());
+        p.save();
+        p.translate((room.width() - a.width() * scale) / 2, (room.height() - a.height() * scale) / 2);
+        draw(p, board, light, a, scale, pages[i].second, false);
+        p.restore();
+    }
+    p.end();
+    return QFile::exists(path) ? QString() : QObject::tr("The pages couldn't be made.");
+}
 }

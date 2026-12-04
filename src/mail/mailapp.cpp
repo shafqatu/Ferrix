@@ -1,8 +1,10 @@
 #include "mailapp.h"
 #include "certstore.h"
 #include "oauth.h"
+#include "askopener.h"
 #include "opener.h"
 #include "partimages.h"
+#include "printservice.h"
 #include "rowsmodel.h"
 #include "secrets.h"
 #include "sysfacts.h"
@@ -12,6 +14,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QImageReader>
+#include <QPainter>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -210,7 +214,11 @@ void MailApp::setOptions(const QStringList &args)
             if (!next.startsWith("-") && !next.isEmpty()) ++i;
         } else if (a == "--settings") m_startup["settings"] = true;
         else if (a == "--send" && !m_demoDir.isEmpty()) m_startup["send"] = true;   // demo only: send what --compose wrote
-        else if (a.startsWith("mailto:", Qt::CaseInsensitive)) m_startup["mailto"] = a;
+        else if (a.startsWith("mailto:", Qt::CaseInsensitive)) {
+            m_startup["mailto"] = a;
+            // Started for another app's message: only its New message shows (Main.qml)
+            if (QUrlQuery(QUrl(a)).hasQueryItem("x-ferrix-compose")) m_startup["fromApp"] = true;
+        }
     }
 }
 
@@ -1164,7 +1172,9 @@ void MailApp::openAttachment(int index)
         emit toast(tr("Couldn't open “%1”.").arg(p.name));
         return;
     }
-    const QString problem = ferrix::openDocument(path);   // refuses programs
+    // In its default app, started by ferrix-open, which refuses programs (Mail's
+    // profile lets it run that and nothing else)
+    const QString problem = ferrix::askOpener({QStringLiteral("file"), path});
     if (!problem.isEmpty()) emit toast(problem);
 }
 
@@ -1274,6 +1284,19 @@ QVariantMap MailApp::draftFor(const QString &mode, const QString &key) const
     QStringList to, cc;
     QString subject, text;
     QVariantList attachments;
+    if (mode == "mailto" && QUrlQuery(QUrl(key)).hasQueryItem("x-ferrix-compose")) {
+        // A message another app started: what it asked for, read from Mail's own folder
+        QVariantMap fromApp = fromAppDraft(QUrlQuery(QUrl(key)).queryItemValue("x-ferrix-compose"));
+        if (!fromApp.isEmpty()) {
+            fromApp["id"] = QString();
+            fromApp["mode"] = mode;
+            fromApp["account"] = accountId;
+            const QVariantMap id = identityFor(accountId);
+            fromApp["sign"] = id.value("canSign").toBool();
+            fromApp["encrypt"] = false;   // the app's files go as the app made them unless the person asks
+            return fromApp;
+        }
+    }
     if (mode == "mailto") {
         const QUrl u(key);
         for (const mime::Address &a : mime::parseAddresses(QUrl::fromPercentEncoding(u.path(QUrl::FullyEncoded).toUtf8()))) to << a.full();
@@ -1538,6 +1561,148 @@ void MailApp::send(const QVariantMap &draft)
 QString MailApp::draftsDir() const
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/ferrix/mail/drafts";
+}
+
+QString MailApp::fromAppsDir() const
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/ferrix/mail/from-apps";
+}
+
+QVariantMap MailApp::fromAppDraft(const QString &requestId) const
+{
+    // Only a note the Email portal wrote, in Mail's own folder; read once
+    static const QRegularExpression idForm("^[a-z2-7]{26}$");
+    if (!idForm.match(requestId).hasMatch()) return {};
+    const QString dir = fromAppsDir() + "/" + requestId;
+    const QString notePath = dir + "/request.json";
+    const QJsonObject o = QJsonDocument::fromJson(readFile(notePath, 4 * 1024 * 1024)).object();
+    if (o.value("version").toInt() != 1) return {};
+    QFile::remove(notePath);
+    const auto list = [&](const char *key) {
+        QStringList out;
+        for (const QJsonValue &v : o.value(QLatin1String(key)).toArray())
+            if (const QString s = v.toString().simplified().left(320); !s.isEmpty() && out.size() < 50) out << s;
+        return out;
+    };
+    // Files only from this message's own folder (the portal copied them there)
+    const QString filesDir = QFileInfo(dir + "/files").canonicalFilePath();
+    QVariantList attachments;
+    for (const QJsonValue &v : o.value("attachments").toArray()) {
+        const QFileInfo fi(v.toString());
+        if (filesDir.isEmpty() || !fi.isFile() || QFileInfo(fi.canonicalFilePath()).path() != filesDir) continue;
+        attachments << fileInfo(fi.canonicalFilePath());
+    }
+    const QJsonObject app = o.value("app").toObject();
+    const QString appName = app.value("name").toString().simplified().left(80);
+    QVariantMap d;
+    d["to"] = list("to");
+    d["cc"] = list("cc");
+    d["bcc"] = list("bcc");
+    d["appBcc"] = list("bcc");            // shown, always, with Remove (Compose.qml)
+    d["subject"] = o.value("subject").toString().simplified().left(998);
+    d["text"] = o.value("body").toString().left(1 << 20);
+    d["attachments"] = attachments;
+    d["fromApp"] = QVariantMap{{"id", app.value("id").toString().left(200)}, {"name", appName.isEmpty() ? tr("An app") : appName},
+                               {"icon", app.value("icon").toString().left(200)}};
+    d["fromAppRequest"] = requestId;
+    QStringList skipped;
+    for (const QJsonValue &v : o.value("skipped").toArray()) skipped << v.toString().left(120);
+    d["skipped"] = skipped;
+    return d;
+}
+
+void MailApp::forgetFromApp(const QString &requestId)
+{
+    static const QRegularExpression idForm("^[a-z2-7]{26}$");
+    if (!idForm.match(requestId).hasMatch()) return;
+    // Kept while a draft still has its files
+    for (const QVariantMap &d : std::as_const(m_drafts))
+        if (d.value("fromAppRequest").toString() == requestId) return;
+    QDir(fromAppsDir() + "/" + requestId).removeRecursively();
+}
+
+bool MailApp::isPicture(const QString &path) const
+{
+    const QString type = QMimeDatabase().mimeTypeForFile(path).name();
+    return type == "image/jpeg" || type == "image/png" || type == "image/webp" || type == "image/heif" || type == "image/heic"
+           || type == "image/avif" || type == "image/bmp" || type == "image/tiff";
+}
+
+QVariantMap MailApp::smallerPictures(const QVariantList &attachments, const QString &requestId) const
+{
+    static const QRegularExpression idForm("^[a-z2-7]{26}$");
+    QString dir;
+    if (idForm.match(requestId).hasMatch()) dir = fromAppsDir() + "/" + requestId + "/smaller";
+    else dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/ferrix-mail/smaller";
+    privateDir(QFileInfo(dir).path());
+    privateDir(dir);
+    QVariantList files;
+    qint64 before = 0, after = 0;
+    int pictures = 0;
+    for (const QVariant &v : attachments) {
+        const QString path = v.toMap().value("path").toString();
+        const qint64 size = QFileInfo(path).size();
+        before += size;
+        if (!isPicture(path)) {
+            files << fileInfo(path);
+            after += size;
+            continue;
+        }
+        // Read already made smaller where the kind allows it (JPEG), then to 1600 pixels across
+        QImageReader reader(path);
+        reader.setAutoTransform(true);
+        const QSize full = reader.size();
+        if (full.isValid() && qMax(full.width(), full.height()) > 1600) reader.setScaledSize(full.scaled(1600, 1600, Qt::KeepAspectRatio));
+        reader.setAllocationLimit(512);
+        QImage img = reader.read();
+        if (img.isNull()) {
+            files << fileInfo(path);
+            after += size;
+            continue;
+        }
+        if (qMax(img.width(), img.height()) > 1600) img = img.scaled(1600, 1600, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        if (img.hasAlphaChannel()) {
+            QImage flat(img.size(), QImage::Format_RGB32);
+            flat.fill(Qt::white);
+            QPainter p(&flat);
+            p.drawImage(0, 0, img);
+            p.end();
+            img = flat;
+        }
+        const QString out = uniquePath(dir, safeFileName(QFileInfo(path).completeBaseName() + ".jpg"));
+        if (!img.save(out, "JPEG", 85) || QFileInfo(out).size() >= size) {
+            QFile::remove(out);
+            files << fileInfo(path);
+            after += size;
+            continue;
+        }
+        ++pictures;
+        files << fileInfo(out);
+        after += QFileInfo(out).size();
+    }
+    return {{"files", files}, {"before", before}, {"after", after}, {"pictures", pictures},
+            {"beforeText", ferrix::humanSize(before)}, {"afterText", ferrix::humanSize(after)}};
+}
+
+QString MailApp::printPdf(const QVariantMap &options) const
+{
+    if (m_current.isEmpty() || m_currentRaw.isEmpty()) return {};
+    const mime::Envelope &env = m_currentEnvelope;
+    // The text as text (an HTML message as its words): nothing in it runs or loads while printing
+    const QString text = m_currentBody.plain.isEmpty() ? mime::htmlToPlain(m_currentBody.html) : m_currentBody.plain;
+    QStringList heading{env.subject.isEmpty() ? tr("(no subject)") : env.subject,
+                        tr("From: %1").arg(env.from.full())};
+    QStringList to;
+    for (const mime::Address &a : env.to) to << a.full();
+    if (!to.isEmpty()) heading << tr("To: %1").arg(to.join(", "));
+    QStringList cc;
+    for (const mime::Address &a : env.cc) cc << a.full();
+    if (!cc.isEmpty()) heading << tr("Cc: %1").arg(cc.join(", "));
+    if (env.date.isValid()) heading << tr("Date: %1").arg(kUk.toString(env.date.toLocalTime(), "d MMMM yyyy, HH:mm"));
+    QStringList names;
+    for (const mime::Part &p : m_currentAttachments) names << p.name;
+    if (!names.isEmpty()) heading << tr("Attached: %1").arg(names.join(", "));
+    return PrintService::textPdf(text, options, env.subject, heading, false);
 }
 
 void MailApp::loadDrafts()

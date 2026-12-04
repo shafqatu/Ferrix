@@ -28,6 +28,8 @@ class SharingStatus : public QObject
     // The network this computer is on, as the service knows it: {id, name, trusted}
     // (Network › details, "Trust this network")
     Q_PROPERTY(QVariantMap network READ network NOTIFY changed)
+    // Nearby Share's choice of who may send (its own settings file): off | known | everyone
+    Q_PROPERTY(QString nearbyMode READ nearbyMode NOTIFY changed)
 
 public:
     explicit SharingStatus(QObject *parent = nullptr);
@@ -40,6 +42,11 @@ public:
     QString error() const { return m_error; }
     bool busy() const { return m_busy; }
     QVariantMap network() const { return m_network; }
+    QString nearbyMode() const { return m_nearbyMode; }
+    // Nearby Share's window, on its "Who can send" page
+    Q_INVOKABLE void openNearby();
+    // Cast: the shell's Cast panel (what to show, which TV)
+    Q_INVOKABLE void openCast();
 
     Q_INVOKABLE void refresh();
     // which: login | desktop; choices as the service takes them
@@ -67,6 +74,7 @@ private:
     void readKeys();
     QString keysFile() const;
     QVariantMap m_remote, m_network;
+    QString m_nearbyMode = QStringLiteral("known");
     QVariantList m_keys;
     bool m_strict = false, m_busy = false;
     QString m_error;

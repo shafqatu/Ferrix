@@ -57,7 +57,14 @@ signals:
     void sessionStarted();
 
 private:
-    void send(const QJsonObject &msg);
+    // What each request was, so its reply is read as the answer to it:
+    // greetd answers every request once, in the order sent.
+    enum class Req { Create, Answer, Start, Cancel };
+    struct Pending { Req kind; bool dropped; };
+
+    bool ensureConnected();
+    void send(const QJsonObject &msg, Req kind);
+    void sendCancel();
     void readIncoming();
     void handle(const QJsonObject &reply);
     void setState(const QString &s, const QString &m = {}, const QString &p = {});
@@ -67,6 +74,7 @@ private:
 
     QLocalSocket m_socket;
     QByteArray m_buffer;
+    QList<Pending> m_pending;
     QVariantList m_users;
     QString m_state = "idle", m_message, m_prompt, m_secret, m_user;
     bool m_sessionCreated = false;

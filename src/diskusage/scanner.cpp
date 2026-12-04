@@ -139,8 +139,9 @@ void DiskScanner::loadDrives()
     QFile f("/proc/self/mountinfo");
     QStringList mounts{"/"};
     if (f.open(QIODevice::ReadOnly))
-        while (!f.atEnd()) {
-            const QStringList p = QString::fromUtf8(f.readLine()).split(' ');
+        // readAll, not atEnd(): /proc files report size 0 (QFile::atEnd() is true at once)
+        for (const QByteArray &row : f.readAll().split('\n')) {
+            const QStringList p = QString::fromUtf8(row).split(' ');
             if (p.size() < 10) continue;
             const QString at = p.at(4);
             const int dash = p.indexOf("-");

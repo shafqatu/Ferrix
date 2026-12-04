@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrix Store
+GenericName=App Store
+Comment=Apps from Flathub, each in its own walls
+Keywords=store;apps;install;flatpak;flathub;software;programs;update;
+Exec=ferrix-store %U
+Icon=system-software-install
+Terminal=false
+StartupNotify=true
+DBusActivatable=false
+Categories=System;PackageManager;
+MimeType=x-scheme-handler/appstream;

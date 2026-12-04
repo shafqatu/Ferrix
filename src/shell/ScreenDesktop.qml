@@ -1,0 +1,63 @@
+import QtQuick
+import QtQuick.Window
+import Ferrix.Ui
+import Ferrix.Shell
+
+// One screen's desktop: its wallpaper, on the background layer. The main
+// screen's also has the desktop's icons and carries the top bar, the dock,
+// the launcher, the panels and the dialogs (MainParts.qml). A layer-shell
+// window can't move to another screen, so when the main screen changes
+// those are made again on the new one.
+Window {
+    id: root
+    required property var target          // the QScreen this desktop is on
+    readonly property bool main: target !== null && target.name === Shell.mainScreen
+    screen: target
+    visible: false
+    color: "transparent"
+    flags: Qt.FramelessWindowHint
+    // At the screen's own place: Qt moves a window to whichever screen its
+    // position is on whenever its size is set, and 0,0 is the first screen
+    x: target ? target.virtualX : 0
+    y: target ? target.virtualY : 0
+    width: target ? target.width : 1
+    height: target ? target.height : 1
+    Component.onCompleted: {
+        Shell.prepareWindow(root)
+        Layer.setup(root, Layer.Background, Layer.AnchorTop | Layer.AnchorBottom | Layer.AnchorLeft | Layer.AnchorRight,
+                    -1, Layer.KeyboardOnDemand, "ferrix-background")
+        visible = true
+    }
+
+    Wallpaper { anchors.fill: parent; opacity: root.width > 1 && root.height > 1 ? 1 : 0 }   // see Popup.qml
+    // Wayfire 0.9 shows a new lock screen only where something on the output
+    // changes next, so the lock command asks for one full repaint once the
+    // lock is in place ("ferrix-shell --repaint"; see /etc/xdg/swayidle/config).
+    Repainter { id: repaint }
+    Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
+    // A click on the desktop takes focus from any open panel, which closes it,
+    // and clears the icons' selection; a right click opens the desktop menu.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        onPressed: (e) => {
+            Shell.closePanels()
+            const desk = icons.item
+            if (!desk) return
+            desk.clear()
+            desk.forceActiveFocus()
+            if (e.button === Qt.RightButton) desk.desktopMenu(e.x, e.y)
+        }
+    }
+    Loader {
+        id: icons
+        anchors.fill: parent
+        active: root.main
+        sourceComponent: DesktopIcons { opacity: root.width > 1 && root.height > 1 ? 1 : 0 }
+    }
+
+    Instantiator {
+        active: root.main
+        delegate: MainParts { host: root }
+    }
+}

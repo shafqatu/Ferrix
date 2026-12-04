@@ -70,7 +70,9 @@ QByteArray serialize(const QList<Download *> &list)
             {"sumAlgo", d->sumAlgo}, {"sumExpected", d->sumExpected}, {"sumSource", d->sumSource},
             {"sumResult", d->sumResult}, {"sumActual", d->sumActual}, {"sumLookupDone", d->sumLookupDone},
             {"added", time(d->added)}, {"started", time(d->started)}, {"finished", time(d->finished)},
-            {"startNow", d->startNow}, {"startedOver", d->startedOver}, {"hostLimit", d->hostLimit}});
+            {"startNow", d->startNow}, {"startedOver", d->startedOver}, {"hostLimit", d->hostLimit},
+            {"watched", d->watched}, {"watchKey", d->watchKey}, {"appName", d->appName}, {"appIcon", d->appIcon},
+            {"appHome", d->appHome}, {"appBadge", d->appBadge}, {"appHue", d->appHue}, {"appKind", d->appKind}});
     }
     return QJsonDocument(QJsonObject{{"version", 1}, {"downloads", items}}).toJson(QJsonDocument::Compact);
 }
@@ -124,8 +126,17 @@ QList<Download *> load()
         d->startNow = o.value("startNow").toBool();
         d->startedOver = o.value("startedOver").toBool();
         d->hostLimit = o.value("hostLimit").toInt();
+        d->watched = o.value("watched").toBool();
+        d->watchKey = o.value("watchKey").toString();
+        d->appName = o.value("appName").toString();
+        d->appIcon = o.value("appIcon").toString();
+        d->appHome = o.value("appHome").toString();
+        d->appBadge = o.value("appBadge").toString();
+        d->appHue = o.value("appHue").toString();
+        d->appKind = o.value("appKind").toString();
         const bool expired = d->state == Download::Done && d->finished.isValid() && d->finished < old;
-        if (d->id.isEmpty() || !d->url.isValid() || d->folder.isEmpty() || expired) {
+        // Another app's download may come from a site it didn't name: no address
+        if (d->id.isEmpty() || (!d->url.isValid() && !d->watched) || d->folder.isEmpty() || expired) {
             delete d;
             continue;
         }
@@ -151,6 +162,7 @@ bool anyWork()
     if (!f.open(QIODevice::ReadOnly) || f.size() > (64 << 20)) return false;
     const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
     for (const QJsonValue &v : root.value("downloads").toArray()) {
+        if (v.toObject().value("watched").toBool()) continue;   // other apps' downloads are theirs to carry on
         const QString s = v.toObject().value("state").toString();
         if (s == QLatin1String("queued") || s == QLatin1String("active") || s == QLatin1String("checking")) return true;
     }

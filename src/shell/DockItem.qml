@@ -39,6 +39,8 @@ Item {
         id: tile
         appId: item.app.id || ""
         icon: item.app.icon || ""
+        badge: item.app.boxLetter || ""
+        badgeColor: item.app.boxHue || "#64748B"
         size: item.tileSize
         Behavior on size { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
         x: item.edge === "left" ? item.inset + item.hop

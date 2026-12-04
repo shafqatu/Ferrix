@@ -1,5 +1,5 @@
 #include "oauth.h"
-#include "opener.h"
+#include "askopener.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -77,9 +77,9 @@ bool openInBrowser(const QString &url)
 {
     const QUrl u(url);
     if (!u.isValid() || (u.scheme() != "https" && u.scheme() != "http")) return false;
-    if (ferrix::launchApp("firefox-esr", {url})) return true;
-    const QString id = ferrix::defaultAppForType("x-scheme-handler/https");
-    return !id.isEmpty() && ferrix::launchApp(id, {url});
+    // The person's web browser, started by ferrix-open (Mail's profile lets it
+    // run that and nothing else)
+    return ferrix::askOpener({QStringLiteral("url"), url}).isEmpty();
 }
 
 OAuthFlow::OAuthFlow(const OAuthClient &client, const QString &email, QObject *parent)

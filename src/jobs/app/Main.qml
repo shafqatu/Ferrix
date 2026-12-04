@@ -1,0 +1,264 @@
+import QtQuick
+import QtQuick.Window
+import Ferrix.Ui
+import Ferrix.App
+import Ferrix.Jobs
+
+// Ferrix Jobs, as on the design's boards: the sidebar (the next 24 hours, the
+// week, your jobs, system jobs, what needs a look, Run while logged out) and
+// the page on the right, floating as panels on the theme's backdrop like USB
+// Maker.
+Window {
+    id: win
+    width: 1240; height: 820
+    minimumWidth: 1040; minimumHeight: 680
+    visible: true
+    color: "transparent"
+    flags: Qt.Window | Qt.FramelessWindowHint
+    title: qsTr("Ferrix Jobs")
+
+    Binding { target: Theme; property: "name"; value: Appearance.theme }
+    Binding { target: Theme; property: "night"; value: Appearance.dark }
+    Binding { target: Theme; property: "level"; value: Appearance.level }
+    Binding {
+        target: Theme; property: "wallpaper"
+        value: {
+            const v = (Appearance.wallpapers || {})[Appearance.theme] ?? Theme.defaultWallpaper(Appearance.theme)
+            return v === "pattern" ? "" : v
+        }
+    }
+    Binding { target: Theme; property: "accentOverride"; value: Appearance.accent }
+    Binding { target: Theme; property: "reduceMotion"; value: Appearance.reduceMotion }
+    Binding { target: Theme; property: "uiFont"; value: Appearance.uiFont }
+    Binding { target: Theme; property: "monoFont"; value: Appearance.monoFont }
+    Binding { target: Theme; property: "textScale"; value: Theme.scaleFor(Appearance.textSize) }
+
+    readonly property var t: Theme.t
+    readonly property bool maximized: visibility === Window.Maximized || visibility === Window.FullScreen
+    readonly property real radius: maximized ? 0 : t.appRadius
+    property alias menu: menu
+
+    // Where we are: next, week, yours, system, failed, paused, job (jobKey), edit (editKey, newAs)
+    property string page: "next"
+    property string jobKey: ""
+    property string editKey: ""
+    property string newAs: "yours"
+    property string editTab: "when"
+    property var trail: []
+    property string pendingDelete: ""
+    readonly property string sideCurrent: {
+        if (page === "job" || page === "edit") {
+            // From the key itself: a job saved a moment ago isn't in the list yet
+            const key = page === "job" ? jobKey : editKey
+            if (key.startsWith("s:") || key.startsWith("own:")) return "system"
+            if (key.startsWith("u:") || key.startsWith("hand:")) return "yours"
+            if (page === "edit" && !editKey) return newAs === "system" ? "system" : "yours"
+            return trail.length ? trail[trail.length - 1].side : "yours"
+        }
+        return page
+    }
+
+    function go(p) { trail = []; page = p }
+    function push() { const t = trail.slice(); t.push({ page: page, jobKey: jobKey, editKey: editKey, side: sideCurrent }); trail = t }
+    function openJob(key) { if (!key) return; if (page !== "job" || jobKey !== key) push(); jobKey = key; page = "job" }
+    function editJob(key) { push(); editKey = key; editTab = "when"; page = "edit" }
+    function newJob(as) { push(); editKey = ""; newAs = as || "yours"; editTab = "when"; page = "edit" }
+    function back() {
+        if (trail.length === 0) { go("next"); return }
+        const t = trail.slice()
+        const last = t.pop()
+        trail = t
+        jobKey = last.jobKey; editKey = last.editKey; page = last.page
+    }
+    function showPage(p) {
+        if (!p) return
+        if (p === "new") newJob("yours")
+        else if (p === "new-system") newJob("system")
+        else if (p === "import") { go("yours"); importSheet.open("") }
+        else if (["next", "week", "yours", "system", "failed", "paused"].includes(p)) go(p)
+    }
+    function bringForward() {
+        if (!visible) visible = true
+        if (visibility === Window.Minimized) showNormal()
+        raise(); requestActivate()
+    }
+    function openImport(withText) { importSheet.open(withText || "") }
+    function askDelete(key) {
+        const j = Jobs.job(key)
+        if (!j || !j.key) return
+        pendingDelete = key
+        confirm.ask(qsTr("Delete “%1”?").arg(j.name),
+                    (j.kind === "system" ? qsTr("It’s a system job, so the administrator’s password is needed.") + "\n\n" : "")
+                    + qsTr("It won’t run again; its schedule and settings go.") + "\n" + qsTr("Its log stays in Console until it’s 30 days old.") + "\n" + qsTr("Nothing it did is undone.")
+                    + (j.kind === "yours" ? "\n" + qsTr("It’s your own job, so no password is needed.") : ""),
+                    qsTr("Delete"), () => { Jobs.remove(key) }, { alt: j.paused || j.kind === "own" ? "" : qsTr("Pause instead"), onAlt: () => Jobs.pause(key, true), cancel: qsTr("Cancel") })
+    }
+    Connections { target: confirm; function onClosed() { win.pendingDelete = "" } }
+
+    // Messages at the bottom
+    property string message: ""
+    function toast(text) { if (!text) return; message = text; toastTimer.restart() }
+    Timer { id: toastTimer; interval: 6000; onTriggered: win.message = "" }
+
+    Connections {
+        target: Jobs
+        function onDone(kind, ok, text, key) {
+            if (!ok) { if (text) win.toast(text); return }
+            const j = Jobs.job(key)
+            const name = (j && j.name) || ""
+            if (kind === "save") {
+                // Back from the editor to the job's page
+                if (win.page === "edit") { const t = win.trail.slice(); t.pop(); win.trail = t }
+                win.page = "job"; win.jobKey = key
+                win.toast(qsTr("Saved."))
+            } else if (kind === "delete") {
+                if (win.page === "job" && win.jobKey === key) win.back()
+                win.toast(qsTr("“%1” was deleted.").arg(name || qsTr("The job")))
+            } else if (kind === "run") win.toast(qsTr("“%1” is running.").arg(name))
+            else if (kind === "stop") win.toast(qsTr("Stopped."))
+            else if (kind === "pause") win.toast(qsTr("“%1” is paused. Resume it any time.").arg(name))
+            else if (kind === "resume") win.toast(qsTr("“%1” runs again on its schedule.").arg(name))
+            else if (kind === "imported") { win.go("yours"); win.toast(text) }
+        }
+    }
+
+    Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
+    Shortcut { sequence: "Ctrl+N"; onActivated: win.newJob("yours") }
+    Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: Jobs.refresh() }
+    Shortcut { sequences: ["Alt+Left"]; enabled: win.page === "job" || win.page === "edit"; onActivated: win.back() }
+
+    Item {
+        id: frame
+        anchors.fill: parent
+        focus: true
+        readonly property real gap: win.t.panelGap
+        Keys.onEscapePressed: if (win.page === "job" || win.page === "edit") win.back()
+
+        WindowBackdrop { anchors.fill: parent; radius: win.radius }
+
+        TitleBar {
+            id: titleBar
+            width: parent.width
+            title: win.title
+            clear: true
+            active: win.active
+            maximized: win.maximized
+            radius: win.radius
+            onCloseClicked: win.close()
+            onMinimizeClicked: WindowControl.minimize(win)
+            onMaximizeClicked: WindowControl.toggleMaximize(win)
+            onDragStarted: WindowControl.startMove(win)
+        }
+
+        Panel {
+            id: sidePanel
+            kind: "side"
+            x: frame.gap; y: titleBar.height + (win.t.titleClear ? 0 : frame.gap)
+            width: 236
+            height: frame.height - y - frame.gap
+            Sidebar {
+                anchors.fill: parent
+                current: win.sideCurrent
+                onPicked: (p) => win.go(p)
+                onNewJob: win.newJob(win.sideCurrent === "system" ? "system" : "yours")
+            }
+        }
+
+        Panel {
+            id: contentPanel
+            anchors.left: sidePanel.right; anchors.leftMargin: frame.gap
+            anchors.right: parent.right; anchors.rightMargin: frame.gap
+            y: sidePanel.y; height: sidePanel.height
+
+            Text {
+                anchors.centerIn: parent
+                visible: !Jobs.loaded
+                text: qsTr("Reading your jobs…")
+                color: Theme.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(14)
+            }
+            Loader {
+                anchors.fill: parent
+                active: Jobs.loaded
+                sourceComponent: ({ next: nextPage, week: weekPage, job: jobPage, edit: editPage })[win.page] || listPage
+            }
+            Component { id: nextPage; NextPage {} }
+            Component { id: weekPage; WeekPage {} }
+            Component { id: listPage; ListPage { mode: ["yours", "system", "failed", "paused"].includes(win.page) ? win.page : "yours" } }
+            Component { id: jobPage; JobPage { key: win.jobKey } }
+            Component { id: editPage; EditPage { key: win.editKey; startAs: win.newAs; tab: win.editTab; onKindChanged: if (!key) win.newAs = kind } }
+        }
+
+        Glass {
+            kind: "menu"
+            visible: win.message !== ""
+            z: 60
+            anchors.horizontalCenter: contentPanel.horizontalCenter
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 30
+            width: Math.min(messageText.implicitWidth + 32, contentPanel.width - 40)
+            height: messageText.implicitHeight + 18
+            Text {
+                id: messageText
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, contentPanel.width - 72)
+                wrapMode: Text.Wrap
+                text: win.message
+                color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13)
+            }
+            MouseArea { anchors.fill: parent; onClicked: win.message = "" }
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: win.message
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: win.t.appDrawsOutline && !win.maximized
+            radius: win.radius
+            color: "transparent"
+            border.width: 1
+            border.color: win.t.winOutline
+        }
+
+        ImportSheet { id: importSheet; anchors.fill: parent; z: 75 }
+        ContextMenu { id: menu; z: 90 }
+        ConfirmDialog { id: confirm; z: 80 }
+    }
+
+    // Pictures of each state, with the sample (ferrix-jobs --demo WHAT)
+    function demo(what) {
+        const [kind, a, b] = String(what).split(":")
+        if (kind === "page") showPage(a)
+        else if (kind === "job") openJob(a + (b ? ":" + b : ""))
+        else if (kind === "edit") {
+            if (a === "new") { newJob("yours"); demoTimer.fill = ["every weekday at 9:00", "words", "Weekly sales report", "python3 ~/bin/report.py --week", "when", "box", "debian-apps"] }
+            else if (a === "cron") { newJob("yours"); demoTimer.fill = ["0 9 1 * 1", "cron", "Send the invoices", "~/bin/invoices.sh --send", "when", "ferrix", ""] }
+            else if (a === "system") { newJob("system"); demoTimer.fill = ["every day at 1:30", "words", "Night backup to the USB drive", "~/bin/usb-backup.sh", "when", "system", ""] }
+            else { editJob(a + ":" + b); if (what.endsWith(":wrong")) demoTimer.fill = [undefined, "", undefined, undefined, "wrong"] }
+            demoTimer.start()
+        } else if (kind === "import") { go("yours"); importSheet.open("MAILTO=alex@example.com\n# m h dom mon dow command\n*/10 * * * * ~/bin/check-site.sh\n0 8 * * 1-5 ~/bin/standup-note.sh\n@reboot ~/bin/start-sync.sh\n30 2 * * 0 /usr/local/bin/backup.sh\n15 3 * * * ~/bin/rotate.sh > /dev/null 2>&1\n0 4 * * 1 sudo apt-get update\n") }
+        else if (kind === "delete") { go("yours"); askDelete(a + ":" + b) }
+    }
+    // For the sample's pictures of the editor: fill in a state
+    Timer {
+        id: demoTimer
+        property var fill: []
+        interval: 150
+        onTriggered: {
+            const p = win.findEdit(frame)
+            if (!p || !fill.length) return
+            const [typed, mode, name, command, tab, where, target] = fill
+            if (name !== undefined) p.name = name
+            if (command !== undefined) p.command = command
+            if (mode) p.mode = mode
+            if (typed !== undefined) p.typed = typed
+            if (tab) p.tab = tab
+            if (where) { p.where = where; p.target = target || ""; p.kind = where === "system" ? "system" : "yours" }
+            if (where === "system") p.wake = true
+        }
+    }
+    function findEdit(item) {
+        if (!item) return null
+        if (item.toString().indexOf("EditPage") === 0) return item
+        for (let i = 0; i < item.children.length; i++) { const f = findEdit(item.children[i]); if (f) return f }
+        return null
+    }
+}

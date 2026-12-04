@@ -1,4 +1,5 @@
 #include "thumbnails.h"
+#include "pdfpreview.h"
 
 #include <QCache>
 #include <QCryptographicHash>
@@ -8,6 +9,7 @@
 #include <QImageReader>
 #include <QMimeDatabase>
 #include <QMutex>
+#include <QProcess>
 #include <QRunnable>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -15,9 +17,6 @@
 #include <QUrl>
 #include <atomic>
 #include <memory>
-#ifdef FERRIX_HAVE_POPPLER
-#include <poppler-qt6.h>
-#endif
 
 namespace
 {
@@ -57,8 +56,56 @@ QString bucketDir(int edge)
     return cacheRoot() + (edge <= 256 ? "/large" : "/x-large");
 }
 
+// The everyday kinds Files reads itself. Everything rarer (HEIC, AVIF, JPEG XL,
+// camera raw, PSD, TIFF, EXR …) is read by Ferrix Pictures' walled reader
+// (`ferrix-pictures --thumbnail`, behind its AppArmor profile: no network, no
+// secrets), so a booby-trapped picture never runs code inside Files.
+bool readsItself(const QString &path)
+{
+    static QMimeDatabase mimes;
+    static const QStringList everyday{"image/jpeg", "image/png", "image/gif", "image/bmp", "image/webp", "image/x-icon", "image/vnd.microsoft.icon"};
+    return everyday.contains(mimes.mimeTypeForFile(path).name());
+}
+
+QImage walledPicture(const QString &path, int edge)
+{
+    const QString reader = QStandardPaths::findExecutable(QStringLiteral("ferrix-pictures"));
+    if (reader.isEmpty()) return {};          // no walled reader: no preview, rather than reading it here
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/ferrix-files-previews";
+    QDir().mkpath(dir);
+    const QString out = dir + '/' + QString::fromLatin1(QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Md5).toHex()) + '-' + QString::number(edge) + ".png";
+    QProcess p;
+    p.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    p.start(reader, {QStringLiteral("--thumbnail"), path, out, QString::number(edge)});
+    QImage image;
+    if (p.waitForFinished(20000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0) image.load(out, "PNG");
+    else p.kill();
+    QFile::remove(out);
+    return image;
+}
+
+// A picture from inside a video, by Ferrix Video's own thumbnailer (behind its
+// AppArmor walls, like the pictures above)
+QImage videoFrame(const QString &path, int edge)
+{
+    const QString player = QStandardPaths::findExecutable(QStringLiteral("ferrix-video"));
+    if (player.isEmpty()) return {};
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/ferrix-files-previews";
+    QDir().mkpath(dir);
+    const QString out = dir + '/' + QString::fromLatin1(QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Md5).toHex()) + "-v" + QString::number(edge) + ".png";
+    QProcess p;
+    p.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    p.start(player, {QStringLiteral("--thumbnail"), path, out, QStringLiteral("--width"), QString::number(edge)});
+    QImage image;
+    if (p.waitForFinished(20000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0) image.load(out, "PNG");
+    else p.kill();
+    QFile::remove(out);
+    return image;
+}
+
 QImage readPicture(const QString &path, int edge)
 {
+    if (!readsItself(path)) return walledPicture(path, edge);
     QImageReader reader(path);
     reader.setAutoTransform(true);
     reader.setAllocationLimit(512);   // MB
@@ -73,31 +120,13 @@ QImage readPicture(const QString &path, int edge)
     return image;
 }
 
-#ifdef FERRIX_HAVE_POPPLER
-QImage readPdf(const QString &path, int edge)
+// A PDF's first page, from Ferrix's safe reader: Files parses no PDF itself
+QImage make(const QString &path, int edge, const std::atomic_bool *cancelled)
 {
-    // Poppler's complaints about damaged files aren't for the terminal
-    static const bool quiet = [] { Poppler::setDebugErrorFunction([](const QString &, const QVariant &) {}, QVariant()); return true; }();
-    Q_UNUSED(quiet);
-    std::unique_ptr<Poppler::Document> doc = Poppler::Document::load(path);
-    if (!doc || doc->isLocked() || doc->numPages() < 1) return {};
-    doc->setRenderHint(Poppler::Document::Antialiasing);
-    doc->setRenderHint(Poppler::Document::TextAntialiasing);
-    std::unique_ptr<Poppler::Page> page = doc->page(0);
-    if (!page) return {};
-    const QSizeF points = page->pageSizeF();
-    if (points.isEmpty()) return {};
-    const double dpi = 72.0 * edge / std::max(points.width(), points.height());
-    return page->renderToImage(dpi, dpi);
-}
-#endif
-
-QImage make(const QString &path, int edge)
-{
-#ifdef FERRIX_HAVE_POPPLER
     static QMimeDatabase mimes;
-    if (mimes.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name() == QLatin1String("application/pdf")) return readPdf(path, edge);
-#endif
+    if (mimes.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name() == QLatin1String("application/pdf"))
+        return pdfpreview::page(path, 0, edge, false, cancelled);
+    if (mimes.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name().startsWith(QLatin1String("video/"))) return videoFrame(path, edge);
     return readPicture(path, edge);
 }
 
@@ -163,7 +192,7 @@ class Maker : public QObject, public QRunnable
             const bool cacheable = edge <= 512 && !info.absoluteFilePath().startsWith(cacheRoot() + "/");
             if (cacheable) image = fromDisk(file, mtime);
             if (image.isNull() && !m_cancelled->load()) {
-                image = make(m_path, edge);
+                image = make(m_path, edge, m_cancelled.get());
                 if (!image.isNull() && cacheable) toDisk(image, file, uri, mtime, info.size());
             }
             if (!image.isNull()) {

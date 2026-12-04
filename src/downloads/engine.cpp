@@ -50,6 +50,30 @@ void setAttr(const QString &path, const char *name, const QString &value)
     const QByteArray v = value.toUtf8();
     ::setxattr(QFile::encodeName(path).constData(), name, v.constData(), size_t(v.size()), 0);
 }
+
+QString readAttr(const QString &path, const char *name)
+{
+    char buf[8192];
+    const ssize_t n = ::getxattr(QFile::encodeName(path).constData(), name, buf, sizeof buf);
+    return n > 0 ? QString::fromUtf8(buf, int(n)) : QString();
+}
+
+// What browsers call a file while it's still coming: shown without it
+QString withoutPartial(const QString &name)
+{
+    for (const QLatin1String ext : {QLatin1String(".crdownload"), QLatin1String(".part"), QLatin1String(".partial"),
+                                    QLatin1String(".download"), QLatin1String(".opdownload")})
+        if (name.size() > ext.size() && name.endsWith(ext, Qt::CaseInsensitive)) return name.left(name.size() - ext.size());
+    return name;
+}
+
+// Where another app's file says it came from (browsers write the
+// freedesktop.org attributes themselves): web addresses only
+QUrl originOf(const QString &path, const char *attr)
+{
+    const QUrl u(readAttr(path, attr));
+    return u.isValid() && (u.scheme() == QLatin1String("https") || u.scheme() == QLatin1String("http")) && !u.host().isEmpty() ? u : QUrl();
+}
 }
 
 // ---- Download -------------------------------------------------------------------------------
@@ -136,6 +160,17 @@ void Engine::load()
     m_loading = true;
     m_list = store::load();
     for (Download *d : std::as_const(m_list)) {
+        // Another app's download being written when Downloads stopped (the
+        // session ended): that app carries on or not; Downloads can't know
+        if (d->watched) {
+            if (d->state == Download::Active) {
+                d->state = Download::Failed;
+                d->error = tr("%1 hadn’t finished it when the session ended.").arg(d->appName);
+            } else if (d->state == Download::Checking) {
+                d->settleAt = QDateTime::currentMSecsSinceEpoch();
+            }
+            continue;
+        }
         // Connections don't survive a restart; the redirect target is found again
         if (d->state == Download::Active || d->state == Download::Checking) d->state = Download::Queued;
         d->finalUrl.clear();
@@ -192,7 +227,7 @@ QString Engine::add(const NewDownload &n)
 
 QString Engine::waitReason(const Download *d) const
 {
-    if (!d->hasWork()) return {};
+    if (!d->hasWork() || d->watched) return {};   // another app's: it goes at that app's pace
     if (m_conditions->metered() && m_settings->pauseOnMetered() && !m_anyway && !d->anyway) return QStringLiteral("metered");
     if (m_conditions->batteryLow()) return QStringLiteral("battery");
     if (m_conditions->outsideHours() && !d->startNow) return QStringLiteral("schedule");
@@ -206,7 +241,7 @@ void Engine::schedule()
     bool moved = false;
     int running = 0;
     for (Download *d : std::as_const(m_list)) {
-        if (d->state != Download::Active) continue;
+        if (d->state != Download::Active || d->watched) continue;
         const QString why = waitReason(d);
         if (!why.isEmpty()) {
             suspend(d);
@@ -218,13 +253,13 @@ void Engine::schedule()
     }
     for (Download *d : std::as_const(m_list)) {
         if (running >= m_settings->maxFiles()) break;
-        if (d->state != Download::Queued || waitReason(d) != QLatin1String("slot")) continue;
+        if (d->state != Download::Queued || d->watched || waitReason(d) != QLatin1String("slot")) continue;
         startDownload(d);
         ++running;
         moved = true;
     }
     for (Download *d : std::as_const(m_list))
-        if (d->state == Download::Active) ensureWorkers(d);
+        if (d->state == Download::Active && !d->watched) ensureWorkers(d);
     if (moved) {
         save(true);
         emit changed();
@@ -726,7 +761,17 @@ void Engine::finish(Download *d)
 
 void Engine::place(Download *d, const QString &result)
 {
-    const QString final = dl::uniquePath(d->folder, d->name);
+    QString final = dl::uniquePath(d->folder, d->name);
+    // Firefox reserves a download's name with an empty file. When it hands the
+    // download over and stops its own copy, that empty file can stay behind:
+    // it's taken over, rather than this one becoming "name (2)"
+    const QString wanted = d->folder + u'/' + d->name;
+    if (final != wanted && d->via == QLatin1String("firefox")) {
+        struct stat st{};
+        if (::lstat(QFile::encodeName(wanted).constData(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size == 0 && st.st_uid == ::getuid()
+            && d->added.isValid() && qint64(st.st_mtime) >= d->added.toSecsSinceEpoch() - 300)
+            final = wanted;
+    }
     if (::rename(QFile::encodeName(d->partPath()).constData(), QFile::encodeName(final).constData()) != 0) {
         fail(d, tr("Downloads couldn't put the file in %1.").arg(QFileInfo(d->folder).fileName()));
         return;
@@ -933,12 +978,206 @@ void Engine::inspect(const QStringList &urls)
     }
 }
 
+// ---- Other apps' downloads ------------------------------------------------------------------
+//
+// An app in a Linux box, or a store app, saves a big file into Downloads
+// (the security service's notes, otherapps.cpp). The app does the transfer:
+// Downloads only shows it, then checks its checksum the way it checks its
+// own (beside the file's address: name.sha256, SHA256SUMS…) and locks it if
+// it doesn't match.
+
+Download *Engine::findByFile(const QString &path) const
+{
+    if (path.isEmpty()) return nullptr;
+    for (Download *d : m_list)
+        if (d->finalPath == path) return d;
+    return nullptr;
+}
+
+void Engine::otherApp(const OtherApp &o)
+{
+    if (o.key.isEmpty() || !o.path.startsWith(u'/')) return;
+    Download *d = nullptr;
+    // The one being written; else a finished one for the same file (written again)
+    for (Download *x : std::as_const(m_list))
+        if (x->watched && x->watchKey == o.key && (x->state == Download::Active || x->state == Download::Checking)) d = x;
+    if (!d)
+        for (Download *x : std::as_const(m_list))
+            if (x->watched && x->watchKey == o.key && x->finalPath == o.path) d = x;
+    const QFileInfo file(o.path);
+    if (o.event == QLatin1String("gone")) {
+        // The app stopped it, or it was deleted, before it was done: nothing to show.
+        // A finished one stays listed, as Downloads' own do when their file goes.
+        if (d && (d->state == Download::Active || d->state == Download::Checking)) {
+            m_list.removeOne(d);
+            delete d;
+            save(true);
+            emit changed();
+        }
+        return;
+    }
+    if (o.event == QLatin1String("moved")) {
+        if (!d) return;
+        d->finalPath = o.path;
+        d->folder = file.absolutePath();
+        d->name = withoutPartial(file.fileName());
+        if (d->state == Download::Checking) d->settleAt = nowMs() + 1500;   // once the renames are over
+        markDirty(d);
+        emit changed();
+        return;
+    }
+    if (o.event != QLatin1String("start") && o.event != QLatin1String("done")) return;
+    if (!d) {
+        d = new Download;
+        d->id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        d->watched = true;
+        d->watchKey = o.key;
+        d->added = d->started = QDateTime::currentDateTime();
+        d->probed = true;
+        m_list.append(d);
+    }
+    d->appName = o.appName.isEmpty() ? tr("An app") : o.appName;
+    d->appIcon = o.appIcon;
+    d->appHome = o.appHome;
+    d->appBadge = o.appBadge;
+    d->appHue = o.appHue;
+    d->appKind = o.appKind;
+    d->via = d->appName;
+    d->finalPath = o.path;
+    d->folder = file.absolutePath();
+    d->name = withoutPartial(file.fileName());
+    d->nameFixed = true;
+    if (d->url.isEmpty()) d->url = originOf(o.path, "user.xdg.origin.url");
+    if (d->page.isEmpty()) d->page = originOf(o.path, "user.xdg.referrer.url").toString();
+    d->error.clear();
+    if (o.event == QLatin1String("start")) {
+        if (d->state != Download::Active) {
+            d->state = Download::Active;
+            d->size = -1;
+            d->pieces = {Piece{0, -1, qMax<qint64>(0, o.size), nullptr, 0, 0}};
+            d->sampleDone = d->doneBytes();
+        }
+    } else {
+        // Written: looked at in a moment (browsers rename it when they're done)
+        d->state = Download::Checking;
+        d->settleAt = nowMs() + 1500;
+        d->size = o.size;
+        d->pieces = {Piece{0, qMax<qint64>(0, o.size), qMax<qint64>(0, o.size), nullptr, 0, 0}};
+        d->sumResult.clear();
+        d->sumActual.clear();
+        if (d->sumSource != QLatin1String("you")) {
+            d->sumExpected.clear();
+            d->sumAlgo.clear();
+            d->sumSource.clear();
+            d->sumLookupDone = false;
+        }
+    }
+    save(true);
+    emit changed();
+}
+
+// A written file of another app's: its size, where it says it came from, and its checksum
+void Engine::checkOther(Download *d)
+{
+    struct stat st{};
+    if (::stat(QFile::encodeName(d->finalPath).constData(), &st) != 0 || !S_ISREG(st.st_mode)) {
+        m_list.removeOne(d);   // gone again before it could be looked at
+        delete d;
+        save(true);
+        emit changed();
+        return;
+    }
+    d->size = st.st_size;
+    d->pieces = {Piece{0, d->size, d->size, nullptr, 0, 0}};
+    d->speed = 0;
+    // Browsers mark a file once it has its final name
+    if (const QUrl u = originOf(d->finalPath, "user.xdg.origin.url"); u.isValid()) d->url = u;
+    if (const QUrl u = originOf(d->finalPath, "user.xdg.referrer.url"); u.isValid()) d->page = u.toString();
+    const QString id = d->id;
+    auto compare = [this](Download *dd, const QString &hex) {
+        if (hex.isEmpty()) {
+            markOther(dd, QString());   // couldn't be read back: listed, not checked
+            return;
+        }
+        dd->sumActual = hex;
+        markOther(dd, hex == dd->sumExpected ? QStringLiteral("match") : QStringLiteral("mismatch"));
+    };
+    if (!d->sumExpected.isEmpty()) {
+        hashThen(d, compare);
+        return;
+    }
+    if (!m_settings->checksums() || !d->url.isValid()) {
+        d->sumLookupDone = true;
+        markOther(d, QString());
+        return;
+    }
+    // The checksum files beside the file's own address, and nothing else
+    findChecksum(d->url, {d->name}, {}, [this, id, compare](const QString &algo, const QString &hex, const QString &source) {
+        Download *dd = find(id);
+        if (!dd || dd->state != Download::Checking) return;
+        dd->sumLookupDone = true;
+        if (hex.isEmpty()) {
+            markOther(dd, QString());
+            return;
+        }
+        dd->sumAlgo = algo;
+        dd->sumExpected = hex;
+        dd->sumSource = source;
+        emit changed();
+        hashThen(dd, compare);
+    });
+}
+
+void Engine::hashThen(Download *d, const std::function<void(Download *, const QString &)> &then)
+{
+    const QString path = d->finalPath, id = d->id;
+    const auto algo = d->sumAlgo == QLatin1String("sha512") ? QCryptographicHash::Sha512 : QCryptographicHash::Sha256;
+    auto *watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, id, then] {
+        const QString hex = watcher->result();
+        watcher->deleteLater();
+        if (Download *dd = find(id); dd && dd->state == Download::Checking) then(dd, hex);
+    });
+    watcher->setFuture(QtConcurrent::run([path, algo]() -> QString {
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) return {};
+        QCryptographicHash hash(algo);
+        if (!hash.addData(&f)) return {};
+        return QString::fromLatin1(hash.result().toHex());
+    }));
+}
+
+void Engine::markOther(Download *d, const QString &result)
+{
+    const QString path = d->finalPath;
+    // Where it came from, for Files and the Installer, as Downloads marks its own
+    setAttr(path, "user.ferrix.downloaded", QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+    setAttr(path, "user.ferrix.via", d->appName);
+    if (!result.isEmpty()) setAttr(path, "user.ferrix.checksum", d->sumAlgo + u' ' + result);
+    bool locked = false;
+    if (result == QLatin1String("mismatch")) {
+        // Not the file the site described: locked until the person decides
+        // (only a file of the person's own; a box app writes as the person)
+        struct stat st{};
+        locked = ::stat(QFile::encodeName(path).constData(), &st) == 0 && st.st_uid == ::getuid()
+                 && ::chmod(QFile::encodeName(path).constData(), 0) == 0;
+        if (!locked) d->error = tr("It couldn’t be locked: it isn’t yours.");
+    }
+    d->sumResult = result;
+    d->finished = QDateTime::currentDateTime();
+    d->state = result == QLatin1String("mismatch") ? Download::Mismatch : Download::Done;
+    save(true);
+    emit changed();
+    if (d->state == Download::Mismatch) emit mismatch(d->id);
+    else emit finishedOne(d->id);
+}
+
 // ---- Asked for by the person ----------------------------------------------------------------
 
 void Engine::pause(const QString &id)
 {
     Download *d = find(id);
-    if (!d || !d->hasWork()) return;
+    if (!d || !d->hasWork() || d->watched) return;
     suspend(d);
     d->state = Download::Paused;
     save(true);
@@ -949,7 +1188,7 @@ void Engine::pause(const QString &id)
 void Engine::resume(const QString &id)
 {
     Download *d = find(id);
-    if (!d || (d->state != Download::Paused && d->state != Download::Failed)) return;
+    if (!d || d->watched || (d->state != Download::Paused && d->state != Download::Failed)) return;
     d->state = Download::Queued;
     d->failures = 0;
     d->error.clear();
@@ -962,7 +1201,7 @@ void Engine::resume(const QString &id)
 void Engine::pauseAll()
 {
     for (Download *d : std::as_const(m_list))
-        if (d->hasWork()) {
+        if (d->hasWork() && !d->watched) {
             suspend(d);
             d->state = Download::Paused;
         }
@@ -982,7 +1221,7 @@ void Engine::resumeAll()
 void Engine::startNow(const QString &id)
 {
     Download *d = find(id);
-    if (!d) return;
+    if (!d || d->watched) return;
     d->startNow = true;
     if (d->state == Download::Paused) d->state = Download::Queued;
     // It goes ahead of the others waiting for a turn
@@ -1004,7 +1243,7 @@ void Engine::downloadAnyway()
 void Engine::retry(const QString &id)
 {
     Download *d = find(id);
-    if (!d) return;
+    if (!d || d->watched) return;   // another app's: downloaded again in that app
     if (d->state == Download::Mismatch && !d->finalPath.isEmpty()) {
         const QByteArray f = QFile::encodeName(d->finalPath);
         ::chmod(f.constData(), 0600);
@@ -1031,7 +1270,7 @@ void Engine::remove(const QString &id, bool deleteFile)
     if (!d) return;
     suspend(d);
     closePart(d);
-    if (d->state != Download::Done && d->state != Download::Mismatch) QFile::remove(d->partPath());
+    if (d->state != Download::Done && d->state != Download::Mismatch && !d->watched) QFile::remove(d->partPath());
     if (deleteFile && !d->finalPath.isEmpty()) {
         ::chmod(QFile::encodeName(d->finalPath).constData(), 0600);
         QFile::remove(d->finalPath);
@@ -1134,7 +1373,7 @@ qint64 Engine::bytesLeft() const
 {
     qint64 n = 0;
     for (const Download *d : m_list)
-        if ((d->hasWork() || d->state == Download::Paused) && d->size > 0) n += qMax<qint64>(0, d->size - d->doneBytes());
+        if ((d->hasWork() || d->state == Download::Paused) && d->size > 0 && !d->watched) n += qMax<qint64>(0, d->size - d->doneBytes());
     return n;
 }
 
@@ -1195,6 +1434,21 @@ QList<double> Engine::regions(const Download *d, int n) const
 
 void Engine::tick()
 {
+    // Other apps' downloads: how far they've got, and a written one's check
+    const qint64 now = nowMs();
+    QStringList settled;
+    for (Download *d : std::as_const(m_list)) {
+        if (!d->watched) continue;
+        if (d->state == Download::Active) {
+            struct stat st{};
+            if (::stat(QFile::encodeName(d->finalPath).constData(), &st) == 0 && !d->pieces.isEmpty()) d->pieces.first().done = st.st_size;
+        } else if (d->state == Download::Checking && d->settleAt && now >= d->settleAt) {
+            d->settleAt = 0;
+            settled << d->id;
+        }
+    }
+    for (const QString &id : std::as_const(settled))   // after the loop: one may leave the list
+        if (Download *d = find(id)) checkOther(d);
     bool moving = false;
     double total = 0;
     for (Download *d : std::as_const(m_list)) {

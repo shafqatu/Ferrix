@@ -617,6 +617,14 @@ function screenDone(k) {
     <span style="display:flex;flex-direction:column;gap:5px;min-width:0;"><span style="font-weight:600;font-size:13.5px;">${head}</span><span style="font-size:12.5px;line-height:1.55;color:${c.muted};">${body}</span></span>`, 'display:flex;gap:12px;align-items:flex-start;padding:15px 15px 16px;');
   const winNote = S.info.computer === 'Windows'
     ? `<span style="font-size:12px;line-height:1.5;color:${c.muted};flex-shrink:0;">If Windows offers to format the stick, choose <strong style="font-weight:600;color:${c.text};">Cancel</strong>: it can’t read Ferrix’s partitions, and formatting would erase them.</span>` : '';
+  // Secure Boot: the stick carries Ferrix's key, and the PC's blue screen asks
+  // once to trust it ("Show me how": the pictured guide, screenSecureBoot)
+  const secureBoot = card(k, `<span aria-hidden="true" style="width:24px;height:24px;flex-shrink:0;border-radius:${c.dotR};background:${c.tileBg};border:${c.tileBorder};color:${c.tileInk};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">1</span>
+    <span style="display:flex;flex-direction:column;gap:5px;min-width:0;flex:1;">
+      <span style="font-weight:600;font-size:13.5px;">If this PC uses Secure Boot</span>
+      <span style="font-size:12.5px;line-height:1.55;color:${c.muted};">Its blue screen asks once to trust Ferrix’s key, which is on the stick.</span>
+      <span style="display:flex;align-items:center;gap:10px;margin-top:4px;">${button(k, 'Show me how', 'sbGuide', 'secondary', { small: true })}<span style="width:62px;flex-shrink:0;">${mokScreen(k, { tiny: true })}</span></span>
+    </span>`, 'display:flex;gap:12px;align-items:flex-start;padding:15px 15px 16px;', 'If this PC uses Secure Boot');
   return `
     <div style="display:flex;align-items:center;gap:16px;flex-shrink:0;">
       <span aria-hidden="true" style="position:relative;flex-shrink:0;">${k.mark.metal ? mark(k, 60) : mark(k, 56)}
@@ -629,9 +637,9 @@ function screenDone(k) {
     </div>
     <span style="font-size:12px;font-weight:600;color:${c.muted};flex-shrink:0;margin-top:6px;">Start a PC from it</span>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;flex-shrink:0;margin-top:-6px;">
-      ${step(1, 'Turn Secure Boot off', 'In the PC’s firmware settings. Ferrix isn’t signed yet.')}
+      ${secureBoot}
       ${step(2, 'Open the boot menu', `Plug the stick in and, as the PC starts, press ${kbd(k, 'F12')} Dell, Lenovo · ${kbd(k, 'F11')} MSI · ${kbd(k, 'F8')} ASUS · ${kbd(k, 'F9')} or ${kbd(k, 'Esc')} HP`)}
-      ${step(3, 'Choose the stick’s UEFI entry', 'Ferrix’s start menu shows for 4 seconds, then Ferrix starts.')}
+      ${step(3, 'Choose the stick’s UEFI entry', 'Ferrix’s start menu shows for a few seconds (Repair Ferrix is in it too), then Ferrix starts.')}
       ${step(4, 'No login screen?', 'Some NVIDIA cards need it: restart and choose <strong style="font-weight:600;">Ferrix (safe graphics)</strong>.')}
     </div>
     ${winNote}
@@ -641,6 +649,75 @@ function screenDone(k) {
       <span style="flex:1"></span>
       <span style="font-family:${c.monoFont};font-size:11px;-webkit-user-select:text;user-select:text;" title="${esc(s.sha256 || '')}">SHA-256 ${esc(sha(s.sha256))}</span>
     </div>`;
+}
+
+// ---------------------------------------------------------------- Secure Boot
+// The PC's own blue key screen (shim's MokManager), drawn small as it really
+// looks: grey writing and lines on the firmware's blue, a thin frame around
+// the screen, the title at the top, the menu centred in a thin box and the
+// chosen line as a black bar that runs past the box (colours measured on
+// QEMU's firmware, 3 Dec 2026). Not in the look's style: it's the PC's screen,
+// not Ferrix's. Mono keeps to one ink on one paper, like the rest of that look.
+// m: { title, items: [[label, chosen]], center, foot, lines (the "Select Key"
+// screen's three lines of text), fs (font size), tiny (no words: a thumbnail) }
+function mokScreen(k, m) {
+  const mono = k.c.mono;
+  const bg = mono ? '#000000' : '#000098', ink = mono ? '#FFFFFF' : '#989898';
+  const selBg = mono ? '#FFFFFF' : '#000000', selInk = mono ? '#000000' : '#989898';
+  const box = (inner, top) =>
+    `<span style="position:absolute;left:50%;top:${top}%;transform:translate(-50%,-50%);box-sizing:border-box;border:1px solid ${ink};padding:${m.tiny ? '2px 0' : '3px 0'};text-align:center;">${inner}</span>`;
+  if (m.tiny) {
+    // A menu line: a short grey stroke, on a black bar when it's the chosen one
+    const bar = (w, sel) => `<span style="display:block;margin:0 ${sel ? -2 : 0}px;padding:1.5px 0;background:${sel ? selBg : 'transparent'};"><span style="display:block;width:${w}px;height:1.5px;margin:0 auto;background:${sel ? selInk : ink};"></span></span>`;
+    return `<span aria-hidden="true" style="position:relative;display:block;width:100%;aspect-ratio:2/1;background:${bg};overflow:hidden;">
+      <span style="position:absolute;inset:2px;border:1px solid ${ink};"></span>
+      <span style="position:absolute;left:35%;right:35%;top:5px;height:1.5px;background:${ink};"></span>
+      ${box(`<span style="display:block;width:28px;">${bar(16, false)}${bar(20, true)}${bar(18, false)}</span>`, 58)}
+    </span>`;
+  }
+  const items = (m.items || []).map(([label, sel]) =>
+    `<span style="display:block;margin:0 -3px;padding:0 9px;white-space:nowrap;line-height:1.5;${sel ? `background:${selBg};color:${selInk};` : ''}">${esc(label)}</span>`).join('');
+  const lines = m.lines
+    ? `<span style="position:absolute;left:0;right:0;top:15px;display:flex;flex-direction:column;align-items:center;gap:2.5px;">${[0.56, 0.68, 0.6].map((w) => `<span style="width:${w * 100}%;height:1.5px;background:${ink};opacity:0.8;"></span>`).join('')}</span>`
+    : '';
+  return `<span aria-hidden="true" style="position:relative;display:block;width:100%;aspect-ratio:5/2;background:${bg};color:${ink};font-family:${k.c.monoFont};font-size:${m.fs || 7.5}px;line-height:1.3;overflow:hidden;">
+    <span style="position:absolute;inset:3px;border:1px solid ${ink};"></span>
+    <span style="position:absolute;left:0;right:0;top:6px;text-align:center;white-space:nowrap;">${esc(m.title)}</span>
+    ${lines}
+    ${m.center ? `<span style="position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;white-space:nowrap;">${esc(m.center)}</span>` : ''}
+    ${items ? box(items, m.lines ? 67 : 54) : ''}
+    ${m.foot ? `<span style="position:absolute;left:7px;bottom:6px;white-space:nowrap;">${esc(m.foot)}</span>` : ''}
+  </span>`;
+}
+
+// "If this PC uses Secure Boot": the six screens the first start shows on a
+// PC that doesn't know Ferrix's key yet, in order, and the other way (turning
+// Secure Boot off). Opened from the Done screen.
+const MOK_STEPS = [
+  ['Press a key within 10 seconds', { title: 'Shim UEFI key management', center: 'Press any key to perform MOK management', foot: 'Booting in 10 seconds', fs: 6.9 }],
+  ['Choose Enroll key from disk', { title: 'Perform MOK management', items: [['Continue boot'], ['Enroll key from disk', true], ['Enroll hash from disk']] }],
+  ['Choose the stick, then ferrix-mok.der', { title: 'Select Key', lines: true, items: [['EFI/'], ['ferrix-mok.der', true], ['loader/']] }],
+  ['Choose Continue', { title: '[Enroll MOK]', items: [['View key 0'], ['Continue', true]] }],
+  ['Choose Yes', { title: 'Enroll the key(s)?', items: [['No'], ['Yes', true]] }],
+  ['Choose Reboot', { title: 'Perform MOK management', items: [['Reboot', true], ['Enroll key from disk'], ['Enroll hash from disk']] }]
+];
+function screenSecureBoot(k) {
+  const { c } = k;
+  const shots = MOK_STEPS.map(([caption, m], i) => '<li style="display:contents">' + card(k, `${mokScreen(k, m)}
+    <span style="display:flex;gap:9px;align-items:flex-start;padding:6px 10px 7px;">
+      <span aria-hidden="true" style="width:20px;height:20px;flex-shrink:0;box-sizing:border-box;border-radius:${c.dotR};background:${c.tileBg};border:${c.tileBorder};color:${c.tileInk};display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;">${i + 1}</span>
+      <span style="font-size:12px;font-weight:600;line-height:1.3;padding-top:2px;min-width:0;">${esc(caption)}</span>
+    </span>`, 'overflow:hidden;display:flex;flex-direction:column;', `Step ${i + 1}: ${caption}`) + '</li>').join('');
+  return `
+    <div style="display:flex;flex-direction:column;gap:5px;flex-shrink:0;">
+      <h2 style="font-size:20px;line-height:1.2;font-weight:600;letter-spacing:${c.mono ? 0 : '-0.012em'};">If this PC uses Secure Boot</h2>
+      <p style="margin:0;color:${c.muted};font-size:12.5px;line-height:1.5;">A PC with Secure Boot on starts only what it trusts. The first time this stick starts on one, its blue key screen asks once to trust Ferrix’s key, which is on the stick (<span style="font-family:${c.monoFont};font-size:12px;color:${c.text};">ferrix-mok.der</span>).</p>
+    </div>
+    <ol aria-label="On the blue screen" style="margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;flex-shrink:0;">${shots}</ol>
+    <p style="margin:-6px 0 0;font-size:11.5px;line-height:1.5;color:${c.muted};flex-shrink:0;">Use the arrow keys and Enter: the mouse doesn’t work there. Then the stick starts Ferrix; each PC asks only once. <span style="color:${c.text};">Missed the 10 seconds?</span> Restart with the stick in: the blue screen comes back.</p>
+    ${card(k, `${svg(ICON.power, 16, c.muted, 2, 'style="flex-shrink:0;margin-top:1px"')}
+      <span style="font-size:11.5px;line-height:1.5;color:${c.muted};"><span style="font-weight:600;color:${c.text};">Or turn Secure Boot off</span> in the PC’s firmware settings (often a key like F2, F10, F12 or Del as it starts). Ferrix starts without the key, and once Ferrix is installed you can turn Secure Boot on again: the installer gets the PC ready for it.</span>`,
+      'display:flex;gap:10px;align-items:flex-start;padding:8px 12px;flex-shrink:0;margin-top:-6px;', 'Or turn Secure Boot off')}`;
 }
 
 const PROBLEM_TITLES = {
@@ -706,6 +783,7 @@ function footer(k) {
     Writing: [[button(k, 'Stop', 'askStop')], []],
     Verifying: [[button(k, 'Skip the check', 'askStop', 'text')], []],
     Done: [[button(k, 'Make another stick', 'another')], [button(k, 'Done', 'quit', 'primary')]],
+    'Secure Boot': [[button(k, 'Back', 'toDone')], [button(k, 'Done', 'quit', 'primary')]],
     Problem: [[button(k, 'Choose another stick', 'toStick')], [button(k, 'Try again', 'retry', 'primary')]]
   }[S.step] || [[], []];
   return `<div style="display:flex;align-items:center;gap:8px;flex-shrink:0;padding:14px 0 16px;border-top:1px solid ${k.c.line};">${f[0].join('')}<span style="flex-grow:1"></span>${f[1].join('')}</div>`;
@@ -716,14 +794,14 @@ function railWriteText() {
   if (S.step === 'Permission') return 'Waiting for permission';
   if (S.step === 'Writing') return S.stage === 'preparing' ? 'Getting the stick ready' : `Writing · ${progressNumbers().pct}%`;
   if (S.step === 'Verifying') return S.stage === 'ejecting' ? 'Ejecting' : `Checking · ${progressNumbers().pct}%`;
-  if (S.step === 'Done') return S.summary && S.summary.verified ? 'Written and checked' : 'Written';
+  if (S.step === 'Done' || S.step === 'Secure Boot') return S.summary && S.summary.verified ? 'Written and checked' : 'Written';
   if (S.step === 'Problem') return 'Didn’t finish';
   return 'Erase, write and check';
 }
 
 function rail(k) {
   const { c } = k;
-  const phase = { Image: 1, 'Image ready': 1, 'No stick': 2, Stick: 2, Confirm: 3, Permission: 3, Writing: 3, Verifying: 3, Problem: 3, Done: 4 }[S.step] || 1;
+  const phase = { Image: 1, 'Image ready': 1, 'No stick': 2, Stick: 2, Confirm: 3, Permission: 3, Writing: 3, Verifying: 3, Problem: 3, Done: 4, 'Secure Boot': 4 }[S.step] || 1;
   const d = chosen();
   const steps = [
     ['Image', S.image && phase > 1 || S.step === 'Image ready' ? `${S.image.fileName} · ${fmtSize(S.image.size)}` : 'Choose a Ferrix image'],
@@ -796,7 +874,7 @@ function render() {
   const right = S.info.computer === 'Windows';
   const body = {
     Image: screenImage, 'Image ready': screenReady, 'No stick': screenNoStick, Stick: screenStick, Confirm: screenConfirm,
-    Permission: screenPermission, Writing: screenProgress, Verifying: screenProgress, Done: screenDone, Problem: screenProblem
+    Permission: screenPermission, Writing: screenProgress, Verifying: screenProgress, Done: screenDone, 'Secure Boot': screenSecureBoot, Problem: screenProblem
   }[S.step](k);
   const focused = document.activeElement && document.activeElement.id;
   const stripes = c.stripes && c.stripes !== 'transparent'
@@ -1020,6 +1098,8 @@ const ACT = {
     S.typed = '';
     go(chosen() ? 'Confirm' : 'Stick');
   },
+  sbGuide: () => go('Secure Boot'),
+  toDone: () => go('Done'),
   quit: () => api.win.close(),
   close: () => {
     if (S.writing) return ACT.askStop();

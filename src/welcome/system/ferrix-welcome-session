@@ -1,0 +1,50 @@
+#!/bin/sh
+# Welcome, the first start (src/welcome), under cage as the ferrix-welcome
+# user: greetd's greeter while nobody has an account here (see
+# ferrix-greetd-start). Welcome makes the account and logs the person in
+# through greetd itself. Should they log out before the computer restarts,
+# greetd runs this again; someone has an account by then, so greetd starts
+# over (polkit rule 50-ferrix-welcome.rules allows that, and only that) and
+# ferrix-greetd-start runs the usual login screen, as _greetd. Should that
+# fail, the login screen runs here, as this user.
+if getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { found = 1 } END { exit !found }'; then
+    if systemctl --no-block --no-ask-password restart greetd.service 2>/dev/null; then
+        # greetd ends this greeter on its way down; nothing to show meanwhile
+        sleep 10
+        exit 0
+    fi
+    exec ferrix-greeter-session
+fi
+
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=Ferrix
+export QT_QPA_PLATFORM=wayland
+export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+export XCURSOR_THEME=Adwaita XCURSOR_SIZE=24
+# As for the login screen (ferrix-greeter-session): software rendering where
+# there's no usable GPU, a longer wait for frame callbacks, and llvmpipe
+# finishing each frame before it goes on screen
+export WLR_RENDERER_ALLOW_SOFTWARE=1
+export WLR_NO_HARDWARE_CURSORS=1
+export QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=3000
+ferrix-gpu-accelerated || export LP_NUM_THREADS=0
+# pkexec refuses a SHELL that isn't in /etc/shells, and ferrix-welcome's is nologin
+unset SHELL
+
+# The keyboard Welcome types with: the one chosen in Welcome, which asks to
+# start again with it (so the password is typed on the keyboard it will be
+# typed on later), else the computer's (/etc/default/keyboard), else US.
+state="${XDG_RUNTIME_DIR:-/tmp}/ferrix-welcome"
+while :; do
+    layout= variant=
+    if [ -r "$state/keyboard" ]; then
+        read -r layout variant < "$state/keyboard"
+    elif [ -r /etc/default/keyboard ]; then
+        layout=$(sed -n 's/^XKBLAYOUT="\{0,1\}\([^",]*\).*/\1/p' /etc/default/keyboard)
+        variant=$(sed -n 's/^XKBVARIANT="\{0,1\}\([^",]*\).*/\1/p' /etc/default/keyboard)
+    fi
+    rm -f "$state/restart"
+    XKB_DEFAULT_LAYOUT="${layout:-us}" XKB_DEFAULT_VARIANT="$variant" \
+        cage -s -d -- ferrix-welcome >>"${XDG_RUNTIME_DIR:-/tmp}/ferrix-welcome.log" 2>&1
+    [ -e "$state/restart" ] || break
+done

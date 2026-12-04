@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrix PDF
+GenericName=PDF Editor
+Comment=Read, mark up, sign, scan and reshape PDFs; read Markdown, and folders of both as one document
+Keywords=pdf;markdown;annotate;highlight;sign;form;redact;merge;combine;pages;reader;
+Exec=ferrix-pdf %F
+Icon=application-pdf
+Terminal=false
+StartupNotify=true
+Categories=Office;Viewer;Graphics;
+MimeType=application/pdf;text/markdown;text/x-markdown;inode/directory;

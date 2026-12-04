@@ -130,6 +130,8 @@ class FolderModel : public QAbstractListModel
     Q_INVOKABLE QVariantMap itemAt(int row) const;
     /** Where a downloaded file came from (Downloads' marks), or "". */
     Q_INVOKABLE QString originOf(const QString &path) const;
+    /** True for a file received with Nearby Share (its origin reads "From a device", not a site). */
+    Q_INVOKABLE bool receivedNearby(const QString &path) const;
     /** What a selection adds up to: { bytes, files, folders }. */
     Q_INVOKABLE QVariantMap measure(const QStringList &paths) const;
     /** The first row (from @from, wrapping) whose name starts with @prefix, or -1: type to select. */

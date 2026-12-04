@@ -6,6 +6,7 @@
 //   ferrix-keyring-prompt --fd 3          as the daemon starts it
 //   ferrix-keyring-prompt --demo reask    a sample card (snapshots: FERRIX_SNAPSHOT=…)
 //     kinds: unlock create reask access oldpassword export import reset; add ":error"
+//            passkey-save passkey-signin passkey-signin-grace passkey-other passkey-exists
 #include "ferrixapp.h"
 #include "fullframes.h"
 #include "promptcontroller.h"

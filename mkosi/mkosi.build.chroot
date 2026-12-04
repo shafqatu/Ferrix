@@ -5,11 +5,20 @@ set -eu
 
 BUILD="${BUILDDIR:-/tmp/ferrix-build}/ferrix"
 mkdir -p "$BUILD"
+# --- kernel test ---
+# FERRIX_DEBUG_INFO=0 (set by test profiles such as kernel-backports): the
+# same programs (same -O2), compiled without debugging information, which
+# keeps the build folder a few GB smaller. Unset, nothing changes.
+set --
+if [ "${FERRIX_DEBUG_INFO:-1}" = 0 ]; then
+    set -- "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -DNDEBUG" "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -DNDEBUG"
+fi
+# --- end kernel test ---
 cmake -G Ninja -S "$SRCDIR/ferrix" -B "$BUILD" \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -DFERRIX_VERSION="${IMAGE_VERSION:-0.0.1}" \
-    -DFERRIX_BRANDING_DIR="$SRCDIR/branding"
+    -DFERRIX_BRANDING_DIR="$SRCDIR/branding" "$@"
 # One compile per 2 GB of free memory: QML compiled to C++ is large, and an
 # image for the other architecture compiles under emulation, which needs more
 JOBS=$(awk '/MemAvailable/ { j = int($2 / 2000000); print (j < 1 ? 1 : j) }' /proc/meminfo)
@@ -43,12 +52,14 @@ install -m 0644 "$SRCDIR/branding/wallpapers/CREDITS.md" "$WALLS/CREDITS.md"
 
 # Ferrix's illustrated icons, one set per theme (branding/icons, generated
 # from the design canvas's icon component), rendered here to PNG: Qt's SVG
-# support lacks the filters and patterns the drawings use.
+# support lacks the filters and patterns the drawings use. 256 pixels, so a
+# 64-point icon stays sharp at 300% and a desktop icon at 200% (FxIcon.qml
+# loads each at the screen's own pixel size).
 for dir in "$SRCDIR/branding/icons/"*/; do
     theme="$(basename "$dir")"
     mkdir -p "$DESTDIR/usr/share/ferrix/icons/$theme"
     for svg in "$dir"*.svg; do
-        rsvg-convert -w 128 -h 128 "$svg" -o "$DESTDIR/usr/share/ferrix/icons/$theme/$(basename "$svg" .svg).png"
+        rsvg-convert -w 256 -h 256 "$svg" -o "$DESTDIR/usr/share/ferrix/icons/$theme/$(basename "$svg" .svg).png"
     done
 done
 

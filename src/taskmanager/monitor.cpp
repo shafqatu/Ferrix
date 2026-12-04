@@ -72,8 +72,9 @@ QString rootDisk()
     QFile mounts("/proc/self/mountinfo");
     QString source;
     if (mounts.open(QIODevice::ReadOnly))
-        while (!mounts.atEnd()) {
-            const QStringList f = QString::fromUtf8(mounts.readLine()).split(' ');
+        // readAll, not atEnd(): /proc files report size 0 (QFile::atEnd() is true at once)
+        for (const QByteArray &row : mounts.readAll().split('\n')) {
+            const QStringList f = QString::fromUtf8(row).split(' ');
             if (f.size() < 10 || f.at(4) != "/") continue;
             const int dash = f.indexOf("-");
             if (dash > 0 && dash + 2 < f.size()) source = f.at(dash + 2);

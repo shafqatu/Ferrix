@@ -2,7 +2,7 @@
 // and measurements. Its settings and list live in a folder of their own.
 //
 //   ferrix-downloads-fetch URL [--connections N] [--to DIR] [--checksum SUM]
-//                              [--limit MBps] [--stop-after SECONDS] [--home DIR]
+//                              [--limit MBps] [--stop-after SECONDS] [--home DIR] [--via NAME]
 //
 // --connections 1 fetches on one connection (what a single-connection
 // download does); the default is Downloads' automatic 8. --stop-after quits
@@ -31,7 +31,7 @@ int main(int argc, char *argv[])
 
     QCoreApplication app(argc, argv);
     QStringList args = app.arguments().mid(1);
-    QString url, to = home + QStringLiteral("/files"), checksum;
+    QString url, to = home + QStringLiteral("/files"), checksum, via = QStringLiteral("test");
     int connections = 0;
     double limit = 0, stopAfter = 0;
     for (int i = 0; i < args.size(); ++i) {
@@ -43,6 +43,7 @@ int main(int argc, char *argv[])
         else if (a == QLatin1String("--limit")) limit = next().toDouble();
         else if (a == QLatin1String("--stop-after")) stopAfter = next().toDouble();
         else if (a == QLatin1String("--home")) next();
+        else if (a == QLatin1String("--via")) via = next();   // "firefox": as handed over by Firefox
         else url = a;
     }
     DownloadSettings settings;
@@ -71,7 +72,7 @@ int main(int argc, char *argv[])
         n.url = QUrl(url);
         n.folder = to;
         n.checksum = checksum;
-        n.via = QStringLiteral("test");
+        n.via = via;
         id = engine.add(n);
     }
     QElapsedTimer clock;

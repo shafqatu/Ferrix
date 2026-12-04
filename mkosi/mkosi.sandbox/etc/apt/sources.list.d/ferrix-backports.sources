@@ -1,0 +1,8 @@
+# Debian 13's backports, for packages Debian 13 itself doesn't have (the
+# built-in AI's ggml). apt gives backports priority 100, so nothing else is
+# ever taken from here instead of Debian 13's own.
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie-backports
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg

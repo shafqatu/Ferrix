@@ -469,21 +469,20 @@ start({ byExtensionId: "downloads@ferrix", totalBytes: 900 * MB });
 await idle();
 check(!did("cancel") && !bridgeLog.length, "private, blob:, data:, file: and our own downloads: nothing happens", { calls, bridgeLog });
 
-// ---- a failed hand-over restarts the download in Firefox -----------------------------------------------------------
+// ---- a failed hand-over: Firefox's copy was never stopped, so it simply finishes -----------------------------------
 for (const [what, setup] of [
   ["Downloads says no", () => { answers.handOver = { status: "declined" }; }],
   ["Downloads fails", () => { answers.handOver = { ok: false, error: "failed" }; }],
+  ["Downloads too slow to start", () => { answers.handOver = { ok: false, error: "unavailable" }; }],
   ["the bridge goes away", () => { disconnectOn = "handOver"; }]
 ]) {
   reset();
   setup();
   id = start({ url: "https://cdn.example.org/files/beta-1.0.iso", filename: "/home/alex/Downloads/beta-1.0.iso", cookieStoreId: "firefox-container-2" });
   await idle();
-  const restarted = calls.filter((c) => c[0] === "download");
-  check(did("cancel", id) && restarted.length === 1, what + ": restarted in Firefox", calls);
-  check(restarted[0] && restarted[0][1].url === "https://cdn.example.org/files/beta-1.0.iso" && restarted[0][1].filename === "beta-1.0.iso"
-        && restarted[0][1].cookieStoreId === "firefox-container-2", what + ": same address, name and container", restarted[0]);
-  check(calls.filter((c) => c[0] === "cancel").length === 1, what + ": the restarted one isn't handed over again", calls);
+  check(sent("handOver").length === 1, what + ": asked once", bridgeLog.map((m) => m.type));
+  check(!did("cancel") && !did("erase") && !calls.some((c) => c[0] === "download"),
+        what + ": Firefox's copy carries on (not stopped, nothing started again)", calls);
   check(!calls.some((c) => c[0] === "sendMessage"), what + ": no panel");
   answers.handOver = { status: "accepted", download: "dl-1" };
   await sleep(5);
@@ -496,7 +495,8 @@ browser.downloads.cancel = async (cid) => { calls.push(["cancel", cid]); throw n
 id = start();
 await idle();
 browser.downloads.cancel = realCancel;
-check(!sent("handOver").length && !calls.some((c) => c[0] === "download"), "it finished meanwhile: Firefox keeps it, nothing restarted", calls);
+check(sent("handOver").length === 1 && sent("takeBack").length === 1 && sent("takeBack")[0].download === "dl-1"
+      && !calls.some((c) => c[0] === "download" || c[0] === "erase"), "it finished in Firefox meanwhile: Downloads lets go, nothing restarted", { calls, bridgeLog });
 
 // ---- which page --------------------------------------------------------------------------------------------------
 reset();

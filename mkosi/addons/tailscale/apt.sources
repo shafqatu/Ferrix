@@ -1,0 +1,7 @@
+# Tailscale's own package repository (scripts/build-addon.sh adds this
+# add-on's apt.sources to the Debian ones; @ADD@ is this folder)
+Types: deb
+URIs: https://pkgs.tailscale.com/stable/debian
+Suites: trixie
+Components: main
+Signed-By: @ADD@/tailscale-archive-keyring.gpg

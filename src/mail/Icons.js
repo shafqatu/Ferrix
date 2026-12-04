@@ -26,6 +26,8 @@ var up = "M12 19V5 M6 11l6-6 6 6"
 var unread = "M3 6h18v12H3z M3 6l9 7 9-7"
 var download = "M12 4v11 M7 10l5 5 5-5 M5 20h14"
 var home = "M4 11l8-7 8 7 M6 9v11h12V9"
+var printer = "M6 9V3h12v6 M4 9h16v8h-2 M6 17H4V9 M7 14h10v7H7z"
+var info = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 11v6 M12 7.5h.01"
 
 function forUse(use) {
     switch (use) {

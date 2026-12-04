@@ -172,6 +172,8 @@ class FileOps : public QObject
     Q_INVOKABLE QString installPackage(const QString &path);
     /** Start an installed app by its desktop id; "" or why not. */
     Q_INVOKABLE QString openApp(const QString &appId);
+    /** Nearby Share with these files ready to send (its window picks the device). "" or why not. */
+    Q_INVOKABLE QString sendNearby(const QStringList &paths);
     /** Ask the shell to uninstall an app (its dialog asks first); "" or why not. */
     Q_INVOKABLE QString uninstallApp(const QString &appId);
 
@@ -237,6 +239,7 @@ class FileOps : public QObject
     QString moveToTrashQuiet(const QStringList &paths);   // (not itself undoable)
     void watchPins();
     QFileSystemWatcher m_pinWatch;
+    bool m_pinsWired = false;   // its signals are connected (once)
     QList<UndoStep> m_undo;
     /** Run a long job (one at a time) with its panel */
     void runJob(const QString &kind, const QString &title, const QString &doneText, std::function<JobResult(JobState *)> work,

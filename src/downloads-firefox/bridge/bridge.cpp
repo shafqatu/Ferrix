@@ -4,6 +4,8 @@
 #include <QDBusConnectionInterface>
 #include <QDBusMetaType>
 #include <QDBusPendingCallWatcher>
+#include <QDateTime>
+#include <QTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -175,8 +177,9 @@ bool wholeOf(const QVariant &v, qint64 &out)
 }
 }
 
-Bridge::Bridge(Framing &io, ferrix::passwords::LookWatcher &look, int timeoutMs, QObject *parent)
-    : QObject(parent), m_io(io), m_look(look), m_timeoutMs(timeoutMs), m_bus(QDBusConnection::sessionBus())
+Bridge::Bridge(Framing &io, ferrix::passwords::LookWatcher &look, int timeoutMs, int startWaitMs, QObject *parent)
+    : QObject(parent), m_io(io), m_look(look), m_timeoutMs(timeoutMs), m_startWaitMs(qMax(startWaitMs, timeoutMs)),
+      m_bus(QDBusConnection::sessionBus())
 {
     qDBusRegisterMetaType<QList<QVariantMap>>();   // the cookies: aa{sv}
 }
@@ -276,30 +279,72 @@ void Bridge::handle(QByteArray &json)
 }
 
 // ---- Downloads ------------------------------------------------------------------------------------------
-void Bridge::call(qint64 id, const QString &method, const QVariantList &args, std::function<void(const QDBusMessage &)> then)
+void Bridge::call(qint64 id, const QString &method, std::function<QVariantList(qint64 deadline)> args,
+                  std::function<void(const QDBusMessage &)> then)
 {
     if (!m_bus.isConnected()) {
         fail(id, QStringLiteral("unavailable"));
         return;
     }
+    attempt(id, method, std::make_shared<std::function<QVariantList(qint64)>>(std::move(args)),
+            std::make_shared<std::function<void(const QDBusMessage &)>>(std::move(then)), QDateTime::currentMSecsSinceEpoch() + m_startWaitMs);
+}
+
+void Bridge::attempt(qint64 id, const QString &method, const std::shared_ptr<std::function<QVariantList(qint64)>> &args,
+                     const std::shared_ptr<std::function<void(const QDBusMessage &)>> &then, qint64 until)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const int timeout = int(qMin<qint64>(m_timeoutMs, qMax<qint64>(1000, until - now)));
     QDBusMessage message = QDBusMessage::createMethodCall(kService, kPath, kInterface, method);
-    message.setArguments(args);
+    // Downloads must answer by then; a call it gets later is one the bridge gave up on
+    message.setArguments((*args)(now + timeout - qMin(2000, timeout / 4)));
     // Auto-start stays on: D-Bus activation starts Downloads if it isn't running.
-    auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(message, m_timeoutMs), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, id, then = std::move(then), watcher] {
+    auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(message, timeout), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, id, method, args, then, until, watcher] {
         watcher->deleteLater();
         const QDBusMessage reply = watcher->reply();
-        if (reply.type() != QDBusMessage::ReplyMessage) {
-            fail(id, codeOf(reply.errorName()));
+        if (reply.type() == QDBusMessage::ReplyMessage) {
+            (*then)(reply);
             return;
         }
-        then(reply);
+        // Not answered in time: Downloads may still be starting (D-Bus gives up on
+        // starting a program after about 25 s; systemd carries on)
+        static const QStringList late{"org.freedesktop.DBus.Error.NoReply", "org.freedesktop.DBus.Error.Timeout",
+                                      "org.freedesktop.DBus.Error.TimedOut"};
+        if (late.contains(reply.errorName()) && QDateTime::currentMSecsSinceEpoch() + 1000 < until) {
+            waitForDownloads(id, method, args, then, until);
+            return;
+        }
+        fail(id, codeOf(reply.errorName()));
+    });
+}
+
+// Until Downloads is on the bus (then the call is made again), or the wait is over
+void Bridge::waitForDownloads(qint64 id, const QString &method, const std::shared_ptr<std::function<QVariantList(qint64)>> &args,
+                              const std::shared_ptr<std::function<void(const QDBusMessage &)>> &then, qint64 until)
+{
+    if (QDateTime::currentMSecsSinceEpoch() + 1000 >= until || !m_bus.isConnected()) {
+        fail(id, QStringLiteral("unavailable"));
+        return;
+    }
+    QDBusMessage has = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"), QStringLiteral("/org/freedesktop/DBus"),
+                                                      QStringLiteral("org.freedesktop.DBus"), QStringLiteral("NameHasOwner"));
+    has.setArguments({kService});
+    auto *watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(has, 2000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, id, method, args, then, until, watcher] {
+        watcher->deleteLater();
+        const QDBusMessage reply = watcher->reply();
+        if (reply.type() == QDBusMessage::ReplyMessage && reply.arguments().value(0).toBool()) {
+            attempt(id, method, args, then, until);
+            return;
+        }
+        QTimer::singleShot(500, this, [this, id, method, args, then, until] { waitForDownloads(id, method, args, then, until); });
     });
 }
 
 void Bridge::settings(qint64 id)
 {
-    call(id, QStringLiteral("FirefoxSettings"), {}, [this, id](const QDBusMessage &reply) {
+    call(id, QStringLiteral("FirefoxSettings"), [](qint64) { return QVariantList(); }, [this, id](const QDBusMessage &reply) {
         if (reply.signature() != QLatin1String("a{sv}")) {
             fail(id, QStringLiteral("failed"));
             return;
@@ -333,7 +378,7 @@ void Bridge::handOver(qint64 id, const QJsonObject &request)
                                    {"expires", qlonglong(c.value("expires").toDouble())}});
     }
     const QString checksum = request.value("checksum").toString();
-    const QVariantMap item{
+    QVariantMap item{
         {"url", request.value("url").toString()},
         {"finalUrl", request.value("finalUrl").toString()},
         {"filename", request.value("filename").toString()},
@@ -346,7 +391,13 @@ void Bridge::handOver(qint64 id, const QJsonObject &request)
         {"checksum", checksum},
         {"checksumSource", checksum.isEmpty() ? QString() : QStringLiteral("page")},
     };
-    call(id, QStringLiteral("HandOver"), {item}, [this, id](const QDBusMessage &reply) {
+    // Each attempt says when it must be answered by: Downloads declines one
+    // it gets later (the bridge gave up, and Firefox kept its own copy)
+    auto args = [item](qint64 deadline) mutable {
+        item.insert(QStringLiteral("deadline"), deadline);
+        return QVariantList{item};
+    };
+    call(id, QStringLiteral("HandOver"), args, [this, id](const QDBusMessage &reply) {
         const QVariantList a = reply.arguments();
         if (reply.signature() != QLatin1String("ss") || a.size() != 2) {
             fail(id, QStringLiteral("failed"));
@@ -361,7 +412,7 @@ void Bridge::handOver(qint64 id, const QJsonObject &request)
 
 void Bridge::takeBack(qint64 id, const QString &download)
 {
-    call(id, QStringLiteral("TakeBack"), {download}, [this, id](const QDBusMessage &reply) {
+    call(id, QStringLiteral("TakeBack"), [download](qint64) { return QVariantList{download}; }, [this, id](const QDBusMessage &reply) {
         if (reply.signature() != QLatin1String("b")) {
             fail(id, QStringLiteral("failed"));
             return;
@@ -372,6 +423,6 @@ void Bridge::takeBack(qint64 id, const QString &download)
 
 void Bridge::show(qint64 id)
 {
-    call(id, QStringLiteral("Show"), {}, [this, id](const QDBusMessage &) { ok(id); });
+    call(id, QStringLiteral("Show"), [](qint64) { return QVariantList(); }, [this, id](const QDBusMessage &) { ok(id); });
 }
 }

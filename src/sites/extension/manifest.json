@@ -1,0 +1,29 @@
+{
+  "manifest_version": 2,
+  "name": "Ferrix Make App",
+  "version": "1.0.1",
+  "description": "Makes the site you are on an app of its own, with its own window and sign-in (Ferrix Web Apps). Nothing leaves this computer.",
+  "author": "Ferrix",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "webapps@ferrix",
+      "strict_min_version": "128.0"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "activeTab",
+    "tabs"
+  ],
+  "page_action": {
+    "default_title": "Make this site an app",
+    "default_icon": "icons/webapps.svg",
+    "default_popup": "popup.html",
+    "show_matches": ["https://*/*"],
+    "pinned": true
+  },
+  "icons": {
+    "48": "icons/webapps.svg",
+    "96": "icons/webapps.svg"
+  }
+}

@@ -11,6 +11,11 @@ import Ferrix.Shell
 // The surface never takes the keyboard, so typing in a window can't answer a
 // question by accident: answers are clicks. Like the other surfaces it stays
 // mapped at full size; only the cards take pointer input.
+//
+// An app going online can be explained by the built-in assistant
+// (SecurityExplain.qml, canvas board AIDesktop "Explain this request"), when
+// it's on and allowed to: the explanation streams into the card, and the
+// question's timer stops while the person reads.
 Window {
     id: win
     color: "transparent"
@@ -23,6 +28,10 @@ Window {
     // Notifications' banners show under the questions (Notifications, notifications.h)
     // (not while the clock's panel is open: they're listed there)
     readonly property var banners: Shell.openPanel === "clock" ? [] : Notifications.banners
+    // Nearby Share's cards: files waiting for an answer, what's coming in, a message (NearbyCard.qml)
+    readonly property var nearbyCards: Nearby.cards
+    // Printing: the pages on their way to the printer, with Stop (PrintCard.qml)
+    readonly property var printCards: PrintJobs.cards
     readonly property bool square: t.popRadius === 0
 
     Component.onCompleted: {
@@ -32,11 +41,17 @@ Window {
         visible = true
     }
     function updateInput() {
-        if (list.length === 0 && banners.length === 0) Layer.setInputRect(win, 0, 0, 1, 1)
+        if (list.length === 0 && banners.length === 0 && nearbyCards.length === 0 && printCards.length === 0) Layer.setInputRect(win, 0, 0, 1, 1)
         else Layer.setInputRect(win, Math.round(cards.x), Math.round(cards.y), Math.ceil(cards.width), Math.ceil(cards.height))
     }
-    onListChanged: { Qt.callLater(updateInput); repaint.kick() }
+    onListChanged: {
+        Qt.callLater(updateInput); repaint.kick()
+        // An explained question that was answered (or timed out) takes its explanation along
+        if (SecurityExplain.questionId !== "" && !list.some(q => q.id === SecurityExplain.questionId)) SecurityExplain.forget()
+    }
     onBannersChanged: { Qt.callLater(updateInput); repaint.kick() }
+    onNearbyCardsChanged: { Qt.callLater(updateInput); repaint.kick() }
+    onPrintCardsChanged: { Qt.callLater(updateInput); repaint.kick() }
 
     Repainter { id: repaint }
     Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
@@ -45,6 +60,8 @@ Window {
     property real now: Date.now() / 1000
     Timer { interval: 1000; repeat: true; running: win.list.length > 0; onTriggered: win.now = Date.now() / 1000 }
 
+    // Pictures (ferrix-shell's FERRIX_SHELL_PICTURE_EXPLAIN)
+    function explainQuestion(id) { for (const q of list) if (q.id === id) SecurityExplain.explain(q) }
     function site(q) { return q.host || q.ip || "" }
     function appName(q) { return q.app ? q.app.name : (q.name || "") }
     function dateWords(secs) {
@@ -110,10 +127,13 @@ Window {
         }
         if (q.kind === "in") {
             const net = q.network ? q.network.name : qsTr("this network")
-            return [
+            const ins = [
                 { k: qsTr("From"), v: qsTr("Devices on %1, the network you’re on now").arg(net) },
                 { k: qsTr("Opens"), v: qsTr("One way in for %1 only (port %2). Everything else stays blocked.").arg(appName(q)).arg(q.port) }
             ]
+            // Containers' ports are held by Podman's helper: say whose it is
+            if (q.app && q.app.kind === "container") ins.unshift({ k: qsTr("What"), v: q.app.origin })
+            return ins
         }
         const out = []
         if (q.app.kind === "program") out.push({ k: qsTr("Program"), v: q.app.name + (q.app.file ? " · " + q.app.file : "") })
@@ -150,6 +170,10 @@ Window {
                     property string network: "this"
                     property bool remember: true
                     readonly property real secondsLeft: q.deadline ? Math.max(0, q.deadline - win.now) : -1
+                    // Explain this request: app-going-online questions only
+                    readonly property bool goingOnline: !usb && !screen && !changed && !incoming
+                    readonly property bool explaining: SecurityExplain.questionId !== "" && SecurityExplain.questionId === q.id
+                    readonly property bool held: q.held === true
 
                     width: cards.width
                     height: body.implicitHeight + 36
@@ -172,7 +196,7 @@ Window {
                             Rectangle {
                                 width: 46; height: 46
                                 radius: win.square ? 0 : 11
-                                readonly property bool hasApp: !card.usb && !card.screen && card.q.app && card.q.app.kind === "app"
+                                readonly property bool hasApp: !card.usb && !card.screen && card.q.app && (card.q.app.kind === "app" || card.q.app.kind === "container" || card.q.app.kind === "flatpak")
                                 color: hasApp ? "transparent" : Qt.alpha(win.t.text, 0.07)
                                 border.width: win.square && !hasApp ? 1 : 0
                                 border.color: win.t.popBorder
@@ -182,7 +206,8 @@ Window {
                                     anchors.fill: parent
                                     visible: parent.hasApp
                                     size: 46
-                                    appId: parent.hasApp ? card.q.app.key.replace(/^app:/, "") : ""
+                                    // Containers show Lockers' icon; store apps (flatpak:ID) their own
+                                    appId: parent.hasApp ? (card.q.app.kind === "container" ? "org.ferrix.Lockers" : card.q.app.key.replace(/^(app|flatpak):/, "")) : ""
                                     icon: parent.hasApp ? (card.q.app.icon || "") : ""
                                 }
                                 PathIcon {
@@ -199,13 +224,30 @@ Window {
                                 }
                             }
                             Column {
-                                width: parent.width - 58
+                                width: parent.width - 58 - (heldChip.visible ? heldChip.width + 12 : 0)
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 2
                                 Text { width: parent.width; text: win.title(card.q); color: win.t.text; wrapMode: Text.Wrap
                                        font.family: win.t.font; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold }
                                 Text { width: parent.width; text: win.sub(card.q); color: win.t.muted; wrapMode: Text.Wrap
                                        font.family: win.t.font; font.pixelSize: Theme.fs(12) }
+                            }
+                            // The service held the timer while the person reads the explanation
+                            Rectangle {
+                                id: heldChip
+                                visible: card.held
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: heldRow.implicitWidth + 16; height: 22
+                                radius: win.square ? 0 : 11
+                                color: Qt.alpha(win.t.text, win.t.style === "mono" ? 0 : 0.07)
+                                border.width: win.t.style === "mono" ? 1 : 0; border.color: win.t.text
+                                Row {
+                                    id: heldRow
+                                    anchors.centerIn: parent
+                                    spacing: 5
+                                    PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; lineWidth: 2.6; color: win.t.muted; path: "M8 5v14 M16 5v14" }
+                                    Text { text: qsTr("Timer stopped"); color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
+                                }
                             }
                         }
 
@@ -219,6 +261,81 @@ Window {
                                 Text { width: 70; text: modelData.k; color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12.5) }
                                 Text { width: parent.width - 80; text: modelData.v; color: win.t.text; wrapMode: Text.Wrap; lineHeight: 1.1
                                        font.family: win.t.font; font.pixelSize: Theme.fs(12.5) }
+                            }
+                        }
+
+                        // Explain this request: the assistant's guess at what it is
+                        Item {
+                            visible: card.goingOnline && !card.explaining && SecurityExplain.available
+                            width: parent.width; height: 22
+                            Row {
+                                id: explainLink
+                                x: 80
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+                                PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 14; lineWidth: 2; color: AiLook.ink; path: AiLook.sparkle }
+                                Text { text: qsTr("Explain this request"); color: AiLook.ink; font.family: win.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+                                       font.underline: explainMouse.containsMouse }
+                            }
+                            MouseArea {
+                                id: explainMouse
+                                x: explainLink.x - 4; width: explainLink.width + 8; height: parent.height
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                Accessible.role: Accessible.Link
+                                Accessible.name: qsTr("Explain this request")
+                                onClicked: SecurityExplain.explain(card.q)
+                            }
+                        }
+                        Rectangle {
+                            visible: card.explaining
+                            width: parent.width
+                            height: exCol.implicitHeight + 22
+                            radius: win.square ? 0 : 8
+                            color: AiLook.soft
+                            border.width: 1
+                            border.color: AiLook.line
+                            readonly property var parts: SecurityExplain.parts(SecurityExplain.text)
+                            Column {
+                                id: exCol
+                                x: 12; y: 11
+                                width: parent.width - 24
+                                spacing: 8
+                                Row {
+                                    spacing: 7
+                                    PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 14; lineWidth: 2; color: AiLook.ink; path: AiLook.sparkle }
+                                    Text { text: qsTr("What this probably is"); color: AiLook.ink; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Bold }
+                                }
+                                Text {
+                                    visible: text !== ""
+                                    width: parent.width
+                                    wrapMode: Text.Wrap
+                                    textFormat: Text.StyledText
+                                    text: SecurityExplain.error !== "" ? SecurityExplain.error
+                                        : SecurityExplain.text === "" ? qsTr("Thinking…") : parent.parent.parts.what
+                                    color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12.5); lineHeight: 1.12
+                                }
+                                Text {
+                                    visible: text !== "" && SecurityExplain.error === ""
+                                    width: parent.width
+                                    wrapMode: Text.Wrap
+                                    textFormat: Text.StyledText
+                                    text: parent.parent.parts.choices
+                                    color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12.5); lineHeight: 1.12
+                                }
+                                Rectangle { width: parent.width; height: 1; color: AiLook.line; opacity: 0.6 }
+                                Row {
+                                    width: parent.width
+                                    spacing: 7
+                                    PathIcon { y: 1; size: 13; lineWidth: 2; color: win.t.muted; path: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 11v5 M12 7.5h.01" }
+                                    Text {
+                                        width: parent.width - 20
+                                        wrapMode: Text.Wrap
+                                        text: qsTr("A guess from what Ferrix gave it: the app’s name, where it came from, the address and the port. It can’t look anything up.")
+                                              + (SecurityExplain.done && SecurityExplain.modelName !== "" ? " " + SecurityExplain.modelName + " · " + (SecurityExplain.ms / 1000).toFixed(1) + " s" : "")
+                                        color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11)
+                                    }
+                                }
                             }
                         }
 
@@ -257,7 +374,8 @@ Window {
                             Segmented {
                                 itemHeight: 26; fontSize: 12
                                 options: [{ label: qsTr("This time"), value: "once" },
-                                          { label: card.q.app && card.q.app.kind !== "program" ? qsTr("Until %1 quits").arg(win.appName(card.q)) : qsTr("Until it quits"), value: "quit" },
+                                          { label: card.q.app && card.q.app.kind === "container" ? qsTr("Until %1 stops").arg(win.appName(card.q))
+                                                 : card.q.app && card.q.app.kind !== "program" ? qsTr("Until %1 quits").arg(win.appName(card.q)) : qsTr("Until it quits"), value: "quit" },
                                           { label: qsTr("Always"), value: "always" }]
                                 current: card.duration
                                 onPicked: (v) => card.duration = v
@@ -305,10 +423,11 @@ Window {
                                     text: card.screen ? (card.secondsLeft >= 0 ? qsTr("No answer in %1 s means no").arg(Math.ceil(card.secondsLeft)) : "")
                                         : card.usb ? qsTr("It stays blocked until you answer")
                                         : card.incoming ? qsTr("It stays closed until you answer")
+                                        : card.held ? qsTr("Timer stopped: take your time")
                                         : card.secondsLeft >= 0 ? qsTr("No answer in %1 s: offline this time").arg(Math.ceil(card.secondsLeft)) : ""
                                 }
                                 Rectangle {
-                                    visible: !card.usb && !card.incoming && card.secondsLeft >= 0
+                                    visible: !card.usb && !card.incoming && card.secondsLeft >= 0 && !card.held
                                     width: parent.width; height: 3; radius: win.square ? 0 : 2
                                     color: Qt.alpha(win.t.text, 0.12)
                                     Rectangle { height: 3; radius: parent.radius; color: win.t.muted; width: parent.width * Math.min(1, card.secondsLeft / (card.screen ? 30 : 24)) }
@@ -354,6 +473,26 @@ Window {
                     anchors.centerIn: parent
                     text: qsTr("%n more question(s) after these", "", win.list.length - 3)
                     color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                }
+            }
+
+            // Nearby Share: at most three cards, the newest first
+            Repeater {
+                model: win.nearbyCards.slice(0, 3)
+                delegate: NearbyCard {
+                    required property var modelData
+                    width: cards.width
+                    item: modelData
+                }
+            }
+
+            // Printing: at most two jobs, the newest first
+            Repeater {
+                model: win.printCards.slice(0, 2)
+                delegate: PrintCard {
+                    required property var modelData
+                    width: cards.width
+                    job: modelData
                 }
             }
 

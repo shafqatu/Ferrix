@@ -31,6 +31,12 @@ class InputSettings : public QObject
     Q_PROPERTY(bool typingOff READ typingOff NOTIFY changed)
     Q_PROPERTY(double touchSpeed READ touchSpeed NOTIFY changed)
     Q_PROPERTY(bool twoFingerRightClick READ twoFingerRightClick NOTIFY changed)
+    // The keyboard at start-up (unlocking the disk) and on the login screen: the system's,
+    // localed's X11 layout ("us"), its name, and setting it (an administrator's password)
+    Q_PROPERTY(QString startupLayout READ startupLayout NOTIFY changed)
+    Q_PROPERTY(QString startupLayoutName READ startupLayoutName NOTIFY changed)
+    Q_PROPERTY(bool startupBusy READ startupBusy NOTIFY changed)
+    Q_PROPERTY(QString startupError READ startupError NOTIFY changed)
     // [{title, items: [{id, what, keys: [labels], also, binding, editable, changed}]}]
     Q_PROPERTY(QVariantList shortcutGroups READ shortcutGroups NOTIFY changed)
     Q_PROPERTY(bool anyShortcutChanged READ anyShortcutChanged NOTIFY changed)
@@ -55,6 +61,10 @@ public:
     bool twoFingerRightClick() const { return value("input/click_method") != QLatin1String("button-areas"); }
     QVariantList shortcutGroups() const;
     bool anyShortcutChanged() const;
+    QString startupLayout() const { return m_startupLayout; }
+    QString startupLayoutName() const;
+    bool startupBusy() const { return m_startupBusy; }
+    QString startupError() const { return m_startupError; }
 
     // Simple settings by name: repeatDelay, repeatRate, numLock, mouseSpeed,
     // mouseNatural, leftHanded, cursorSize, tapToClick, touchNatural,
@@ -62,6 +72,8 @@ public:
     Q_INVOKABLE void set(const QString &name, const QVariant &value);
     Q_INVOKABLE void addLayout(const QString &code);
     Q_INVOKABLE void removeLayout(const QString &code);
+    /** This layout at start-up and on the login screen too (ferrix-settings-helper keyboard) */
+    Q_INVOKABLE void useAtStartup(const QString &code);
 
     // Shortcuts. A key press while waiting for new keys, as Wayfire writes
     // them ("<super> KEY_T"), or "" for a modifier on its own.
@@ -85,7 +97,10 @@ private:
     QString shortcutValue(const QString &id) const;
     static QString normalized(const QString &binding);
 
+    void readStartupLayout();
     QJsonObject m_options, m_shortcuts;
     bool m_touchpad = false;
+    QString m_startupLayout, m_startupVariant, m_startupError;
+    bool m_startupBusy = false;
     QFileSystemWatcher m_watch;
 };

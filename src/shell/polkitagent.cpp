@@ -87,6 +87,8 @@ struct AdminAgent::Pending
 AdminAgent::AdminAgent(QObject *parent) : QObject(parent)
 {
     s_instance = this;
+    // Pictures without a session (main.cpp's FERRIX_SHELL_PICTURE): nothing to answer
+    if (qEnvironmentVariableIsSet("FERRIX_SHELL_PICTURE")) return;
     GError *error = nullptr;
     PolkitSubject *subject = nullptr;
     const QByteArray sessionId = qgetenv("XDG_SESSION_ID");

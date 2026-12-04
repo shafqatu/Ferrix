@@ -47,6 +47,8 @@ class Keyring : public QObject
     static inline const QString kValue = QStringLiteral("value");
     static inline const QString kNotes = QStringLiteral("notes");
     static inline const QString kOtp = QStringLiteral("otp");
+    // A passkey's private key (PKCS#8 DER): only passkey items have this field.
+    static inline const QString kPasskey = QStringLiteral("passkey");
 
     explicit Keyring(const QString &dir, QObject *parent = nullptr);
     ~Keyring() override;
@@ -104,6 +106,16 @@ class Keyring : public QObject
     bool purge(const QString &iid);
     /** Delete what has been in Recently deleted for 30 days. */
     int purgeExpired();
+    /**
+     * A new passkey (kind "passkey"). meta: title, sites, username and the
+     * "passkey" object (rpId, credentialId, userHandle…, see FORMAT.md);
+     * the private key goes into the "passkey" secret field. Like saving a
+     * login, it needs only the meta key: the key is sealed to the public key.
+     */
+    QString addPasskey(QJsonObject meta, const SecureBytes &privateKey);
+    /** After a sign-in: when it was used (the signature counter is always 0, so none is kept). */
+    bool passkeyUsed(const QString &iid);
+    static bool isPasskey(const Item &item) { return item.meta.value("kind").toString() == QLatin1String("passkey"); }
     /** A keyed fingerprint of a password, to tell same from changed without decrypting. */
     QString passwordCheck(const QString &password) const;
     /** The settings kept in the passwords index (e.g. "neverSave": [hosts]). */

@@ -38,24 +38,50 @@ Item {
                 }
             }
         }
+        // The month, Monday first, with each row's ISO week number in front
+        // (the same number the top bar shows as "W49")
         Grid {
-            columns: 7; columnSpacing: 2; rowSpacing: 2
+            id: calGrid
+            columns: 8; columnSpacing: 2; rowSpacing: 2
+            readonly property var days: Shell.calendarDays(panel.shown.getFullYear(), panel.shown.getMonth() + 1)
             Repeater {
-                model: ["M", "T", "W", "T", "F", "S", "S"]
-                delegate: Text { required property var modelData; width: 40; horizontalAlignment: Text.AlignHCenter; text: modelData; color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11) }
+                model: [qsTr("Wk"), "M", "T", "W", "T", "F", "S", "S"]
+                delegate: Text {
+                    required property var modelData
+                    required property int index
+                    width: index === 0 ? 28 : 37; horizontalAlignment: Text.AlignHCenter; text: modelData
+                    color: panel.t.muted; opacity: index === 0 ? 0.7 : 1
+                    font.family: panel.t.font; font.pixelSize: Theme.fs(index === 0 ? 10 : 11)
+                }
             }
             Repeater {
-                model: Shell.calendarDays(panel.shown.getFullYear(), panel.shown.getMonth() + 1)
+                model: {
+                    const out = []
+                    const days = calGrid.days
+                    for (let i = 0; i < days.length; ++i) {
+                        if (i % 7 === 0) out.push({ isWeek: true, week: days[i].week, now: days.slice(i, i + 7).some((d) => d.today) })
+                        out.push(days[i])
+                    }
+                    return out
+                }
                 delegate: Rectangle {
                     required property var modelData
-                    width: 40; height: 30; radius: panel.t.popRadius > 0 ? 6 : 0
-                    color: modelData.today ? panel.t.accent : "transparent"
+                    readonly property bool isWeek: modelData.isWeek === true
+                    readonly property bool thisWeek: isWeek && modelData.now === true
+                    width: isWeek ? 28 : 37; height: 30; radius: panel.t.popRadius > 0 ? 6 : 0
+                    color: !isWeek && modelData.today ? panel.t.accent : "transparent"
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: isWeek ? qsTr("Week %1").arg(modelData.week) : String(modelData.day)
                     Text {
                         anchors.centerIn: parent
-                        text: modelData.day
-                        color: modelData.today ? panel.t.onAccent : (modelData.inMonth ? panel.t.text : panel.t.muted)
-                        opacity: modelData.inMonth ? 1 : 0.5
-                        font.family: panel.t.font; font.pixelSize: Theme.fs(13); font.weight: modelData.today ? Font.DemiBold : Font.Normal
+                        text: parent.isWeek ? modelData.week : modelData.day
+                        color: parent.isWeek ? (parent.thisWeek ? panel.t.accent : panel.t.muted)
+                             : modelData.today ? panel.t.onAccent : (modelData.inMonth ? panel.t.text : panel.t.muted)
+                        opacity: parent.isWeek ? (parent.thisWeek ? 1 : 0.7) : (modelData.inMonth ? 1 : 0.5)
+                        font.family: panel.t.font
+                        font.pixelSize: Theme.fs(parent.isWeek ? 10.5 : 13)
+                        font.weight: !parent.isWeek && modelData.today || parent.thisWeek ? Font.DemiBold : Font.Normal
+                        font.underline: parent.thisWeek && panel.t.style === "mono"   // Mono has no colour to mark it with
                     }
                 }
             }

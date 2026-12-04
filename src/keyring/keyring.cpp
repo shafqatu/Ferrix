@@ -439,6 +439,8 @@ bool Keyring::setItemMeta(const QString &cid, const QString &iid, const QJsonObj
     Collection *c = m_cols.value(cid);
     Item *it = c ? c->item(iid) : nullptr;
     if (!it || !c->isMetaOpen()) return false;
+    // A passkey's details are what the site checks against: only the keyring changes them.
+    if (cid == kPasswords && isPasskey(*it)) return false;
     it->meta = meta;
     it->meta.insert("modified", now());
     if (!c->sealMeta(*it) || !save(c)) return false;
@@ -451,6 +453,7 @@ bool Keyring::setItemSecret(const QString &cid, const QString &iid, const QByteA
     Collection *c = m_cols.value(cid);
     Item *it = c ? c->item(iid) : nullptr;
     if (!it || !c->isMetaOpen()) return false;
+    if (cid == kPasswords && isPasskey(*it)) return false;
     it->secrets.insert(kValue, c->sealSecret(iid, kValue, secret));
     it->meta.insert("modified", now());
     if (cid == kPasswords) {
@@ -594,7 +597,7 @@ bool Keyring::updateEntry(const QString &iid, EntryChanges ch)
 {
     Collection *c = m_cols.value(kPasswords);
     Item *it = c ? c->item(iid) : nullptr;
-    if (!it || !c->isMetaOpen()) { ch.wipe(); return false; }
+    if (!it || !c->isMetaOpen() || isPasskey(*it)) { ch.wipe(); return false; }
     Item copy = *it;
     const bool ok = applyEntry(c, copy, ch, false);
     ch.wipe();
@@ -658,6 +661,58 @@ int Keyring::purgeExpired()
     return int(gone.size());
 }
 
+// ---- passkeys -----------------------------------------------------------------------------------------
+QString Keyring::addPasskey(QJsonObject meta, const SecureBytes &privateKey)
+{
+    Collection *c = m_cols.value(kPasswords);
+    if (!c || !c->isMetaOpen()) { m_error = QStringLiteral("the keyring is locked"); return {}; }
+    if (privateKey.isEmpty() || !meta.value("passkey").isObject()) { m_error = QStringLiteral("not a passkey"); return {}; }
+    Item it;
+    do it.id = crypto::randomId(8); while (c->item(it.id));
+    const qint64 t = now();
+    meta.insert("kind", "passkey");
+    if (!meta.contains("created")) meta.insert("created", t);
+    meta.insert("modified", t);
+    if (!meta.contains("lastUsed")) meta.insert("lastUsed", 0);
+    meta.insert("deleted", 0);
+    for (const char *k : {"hasPassword", "hasNotes", "hasCode", "weak"}) meta.insert(QLatin1String(k), false);
+    meta.insert("strength", 0);
+    if (meta.value("title").toString().isEmpty()) meta.insert("title", meta.value("sites").toArray().at(0).toString(tr("Untitled")));
+    meta.insert("label", meta.value("title").toString());
+    meta.insert("contentType", "application/octet-stream");
+    meta.insert("attributes", entryAttributes(meta));
+    it.meta = meta;
+    // The three fields every entry has (the file shouldn't tell them apart by those), and the key.
+    for (const QString &f : {kValue, kNotes, kOtp}) it.secrets.insert(f, c->sealSecret(it.id, f, QByteArray()));
+    QByteArray der = privateKey.toByteArray();
+    it.secrets.insert(kPasskey, c->sealSecret(it.id, kPasskey, der));
+    wipe(der);
+    if (!c->sealMeta(it)) { m_error = QStringLiteral("not a usable entry"); return {}; }
+    c->items.append(it);
+    c->modified = t;
+    if (!save(c)) {
+        c->items.removeLast();
+        return {};
+    }
+    emit itemCreated(kPasswords, it.id);
+    return it.id;
+}
+
+bool Keyring::passkeyUsed(const QString &iid)
+{
+    Collection *c = m_cols.value(kPasswords);
+    Item *it = c ? c->item(iid) : nullptr;
+    if (!it || !c->isMetaOpen() || !isPasskey(*it)) return false;
+    QJsonObject pk = it->meta.value("passkey").toObject();
+    // Counters are always 0 (as synced passkeys' are): one kept by an older version, or an import, goes.
+    pk.remove("signCount");
+    it->meta.insert("passkey", pk);
+    it->meta.insert("lastUsed", now());
+    if (!c->sealMeta(*it) || !save(c)) return false;
+    emit itemChanged(kPasswords, iid);
+    return true;
+}
+
 QJsonObject Keyring::passwordsSettings() const
 {
     const Collection *c = m_cols.value(kPasswords);
@@ -679,7 +734,14 @@ QByteArray Keyring::fingerprint(const Collection *c, const Item &item) const
     // (kind, sites, username and the three secrets, not the title); for app
     // secrets the attributes and the value.
     QByteArray d;
-    if (c->id == kPasswords) {
+    if (c->id == kPasswords && isPasskey(item)) {
+        // A passkey is its credential: the site, the id the site knows it by, and the key.
+        const QJsonObject pk = item.meta.value("passkey").toObject();
+        SecureBytes key;
+        c->readSecret(item, kPasskey, &key);
+        d = "passkey\n" + pk.value("rpId").toString().toUtf8() + "\n" + pk.value("credentialId").toString().toUtf8() + "\n"
+            + crypto::sha256(key.toByteArray()).toHex() + "\n";
+    } else if (c->id == kPasswords) {
         QStringList sites;
         for (const QJsonValue &v : item.meta.value("sites").toArray()) sites.append(v.toString());
         sites.sort();

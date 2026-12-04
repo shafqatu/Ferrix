@@ -18,6 +18,7 @@
 #include <QProcess>
 #include <QSaveFile>
 #include <QSet>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QSysInfo>
 
@@ -25,6 +26,11 @@
 #include <map>
 #include <mutex>
 #include <set>
+
+#ifdef FERRIX_HAVE_ARCHIVE
+#include <archive.h>
+#include <archive_entry.h>
+#endif
 
 namespace ferrix
 {
@@ -80,7 +86,10 @@ PackageInfo fromDisk(const QString &key)
 {
     QFile f(cacheRoot() + u'/' + key + QStringLiteral("/info.json"));
     if (!f.open(QIODevice::ReadOnly) || f.size() > 512 * 1024) return {};
-    PackageInfo info = PackageInfo::fromJson(QJsonDocument::fromJson(f.readAll()).object());
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    // Read by an older Ferrix, which didn't look for what a package adds to the system
+    if (o.value(QStringLiteral("format")).toInt() < 2) return {};
+    PackageInfo info = PackageInfo::fromJson(o);
     if (!info.iconPath.isEmpty()) {
         // Stored as a name inside the entry's folder
         const QString icon = cacheRoot() + u'/' + key + u'/' + QFileInfo(info.iconPath).fileName();
@@ -276,13 +285,116 @@ QMap<QString, QString> controlFields(const QByteArray &out)
     return fields;
 }
 
+// ---- what a package would add to the system itself ----------------------------------
+// Things a sealed /usr can't take and a Linux box can't hold: drivers for
+// the kernel, services the system runs as administrator, setuid helpers,
+// sign-in modules, printer and scanner drivers. Seen from the package's
+// file list (path and mode) and its install scripts; nothing is run.
+struct Needs
+{
+    QStringList codes, details;
+    void add(const QString &code, const QString &detail)
+    {
+        if (!codes.contains(code)) codes << code;
+        if (details.size() < 6 && !detail.isEmpty() && !details.contains(detail)) details << detail;
+    }
+};
+
+bool startsWithAny(const QString &p, std::initializer_list<const char *> prefixes)
+{
+    for (const char *x : prefixes)
+        if (p.startsWith(QLatin1String(x))) return true;
+    return false;
+}
+
+// path: inside the package, without a leading "/" or "./"
+void notePath(Needs &n, const QString &path, quint32 mode, bool regular)
+{
+    const QString p = path;
+    const QString file = p.section(u'/', -1);
+    if (startsWithAny(p, {"lib/modules/", "usr/lib/modules/"}) && p.contains(QLatin1String(".ko"))) n.add(QStringLiteral("kernel"), u'/' + p);
+    if (p.startsWith(QLatin1String("usr/src/")) && file == QLatin1String("dkms.conf")) n.add(QStringLiteral("kernel"), u'/' + p);
+    if (startsWithAny(p, {"etc/modprobe.d/", "lib/modprobe.d/", "usr/lib/modprobe.d/", "etc/modules-load.d/", "usr/lib/modules-load.d/"})
+        && regular)
+        n.add(QStringLiteral("kernel"), u'/' + p);
+    if (p.startsWith(QLatin1String("boot/")) && regular) n.add(QStringLiteral("kernel"), u'/' + p);
+    if (startsWithAny(p, {"lib/firmware/", "usr/lib/firmware/"}) && regular) n.add(QStringLiteral("firmware"), u'/' + p);
+    if (startsWithAny(p, {"lib/systemd/system/", "usr/lib/systemd/system/", "etc/systemd/system/"}) && !p.endsWith(u'/')
+        && (file.endsWith(QLatin1String(".service")) || file.endsWith(QLatin1String(".socket")) || file.endsWith(QLatin1String(".timer"))
+            || file.endsWith(QLatin1String(".path"))))
+        n.add(QStringLiteral("service"), u'/' + p);
+    if (startsWithAny(p, {"etc/init.d/", "etc/rc.d/init.d/"}) && regular) n.add(QStringLiteral("init"), u'/' + p);
+    if ((p.contains(QLatin1String("/security/pam_")) && file.endsWith(QLatin1String(".so")))
+        || (startsWithAny(p, {"lib/", "usr/lib/", "lib64/", "usr/lib64/"}) && file.startsWith(QLatin1String("libnss_"))))
+        n.add(QStringLiteral("pam"), u'/' + p);
+    if (startsWithAny(p, {"usr/lib/cups/filter/", "usr/lib/cups/backend/", "usr/lib/cups/driver/", "usr/share/ppd/", "usr/share/cups/model/",
+                          "usr/share/cups/drv/"})
+        && !p.endsWith(u'/'))
+        n.add(QStringLiteral("printer"), u'/' + p);
+    if ((p.contains(QLatin1String("/sane/libsane-")) || p.startsWith(QLatin1String("etc/sane.d/"))) && regular)
+        n.add(QStringLiteral("scanner"), u'/' + p);
+    // setuid/setgid: helpers that run with the administrator's rights. A
+    // browser's own sandbox helper (chrome-sandbox) is left alone: in a box
+    // it isn't needed, the box gives it user namespaces
+    if (regular && (mode & 06000) && file != QLatin1String("chrome-sandbox")) n.add(QStringLiteral("setuid"), u'/' + p);
+}
+
+// Install scripts that change the computer itself (not just the package's own files)
+void noteScript(Needs &n, const QString &name, const QByteArray &text)
+{
+    static const QList<QPair<QRegularExpression, QString>> rules{
+        {QRegularExpression(QStringLiteral("\\b(modprobe|insmod|rmmod|depmod)\\b")), QStringLiteral("kernel")},
+        {QRegularExpression(QStringLiteral("\\bdkms\\s+(add|build|install|autoinstall)\\b")), QStringLiteral("kernel")},
+        {QRegularExpression(QStringLiteral("\\b(update-initramfs|dracut|mkinitrd|mokutil|update-grub|grub2?-mkconfig)\\b")), QStringLiteral("kernel")},
+        {QRegularExpression(QStringLiteral("\\bsysctl\\s+-w\\b")), QStringLiteral("script")},
+        {QRegularExpression(QStringLiteral("\\bsetcap\\b")), QStringLiteral("setuid")}};
+    int lineNo = 0;
+    for (const QByteArray &raw : text.split('\n')) {
+        ++lineNo;
+        const QString line = QString::fromUtf8(raw).trimmed();
+        if (line.isEmpty() || line.startsWith(u'#')) continue;
+        for (const auto &[re, code] : rules)
+            if (re.match(line).hasMatch()) n.add(code, name + u':' + QString::number(lineNo) + u' ' + line.left(80));
+    }
+}
+
+// What kind of thing it is, for "the other way"
+QString needsWhatFor(const PackageInfo &info, const QStringList &codes)
+{
+    const QString words = (info.package + u' ' + info.name + u' ' + info.summary + u' ' + info.section).toLower();
+    auto has = [&](const char *w) { return QRegularExpression(QStringLiteral("\\b%1").arg(QLatin1String(w))).match(words).hasMatch(); };
+    if (has("vpn") || has("wireguard") || has("openvpn") || has("ipsec")) return QStringLiteral("vpn");
+    if (codes.contains(QStringLiteral("printer")) || has("printer") || has("printing")) return QStringLiteral("printer");
+    if (codes.contains(QStringLiteral("scanner")) || has("scanner")) return QStringLiteral("scanner");
+    if (has("nvidia") || has("amdgpu") || has("graphics driver") || has("gpu driver")) return QStringLiteral("graphics");
+    if (has("virtualbox") || has("vmware") || has("qemu") || has("libvirt") || has("hypervisor") || has("virtual machine")) return QStringLiteral("virt");
+    if (has("docker") || has("container")) return QStringLiteral("containers");
+    if (codes.contains(QStringLiteral("kernel")) || codes.contains(QStringLiteral("firmware"))) return QStringLiteral("drivers");
+    if (codes.contains(QStringLiteral("service")) || codes.contains(QStringLiteral("init"))) return QStringLiteral("server");
+    return QStringLiteral("system");
+}
+
+QString metainfoId(const QByteArray &xml)
+{
+    static const QRegularExpression re(QStringLiteral("<id(?:\\s[^>]*)?>\\s*([^<\\s]+)\\s*</id>"));
+    const auto m = re.match(QString::fromUtf8(xml.left(64 * 1024)));
+    return m.hasMatch() ? m.captured(1) : QString();
+}
+
+bool isMetainfoPath(const QString &name)
+{
+    return (name.startsWith(QStringLiteral("usr/share/metainfo/")) || name.startsWith(QStringLiteral("usr/share/appdata/")))
+        && name.endsWith(QStringLiteral(".xml")) && name.count(u'/') == 3;
+}
+
 void readDeb(PackageInfo &info, QByteArray &iconBytes, QString &iconExt)
 {
     const Ran f = run(QStringLiteral("dpkg-deb"),
                       {QStringLiteral("-f"), info.path, QStringLiteral("Package"), QStringLiteral("Version"),
                        QStringLiteral("Architecture"), QStringLiteral("Installed-Size"), QStringLiteral("Depends"),
                        QStringLiteral("Pre-Depends"), QStringLiteral("Essential"), QStringLiteral("Protected"),
-                       QStringLiteral("Conflicts"), QStringLiteral("Breaks"), QStringLiteral("Replaces"), QStringLiteral("Provides")});
+                       QStringLiteral("Conflicts"), QStringLiteral("Breaks"), QStringLiteral("Replaces"), QStringLiteral("Provides"),
+                       QStringLiteral("Homepage"), QStringLiteral("Description"), QStringLiteral("Section")});
     if (f.status != 0) return;
     const QMap<QString, QString> c = controlFields(f.out);
     info.package = c.value(QStringLiteral("Package"));
@@ -298,8 +410,13 @@ void readDeb(PackageInfo &info, QByteArray &iconBytes, QString &iconExt)
     info.provides = c.value(QStringLiteral("Provides"));
     info.essential = c.value(QStringLiteral("Essential")) == QStringLiteral("yes");
     info.protectedPackage = c.value(QStringLiteral("Protected")) == QStringLiteral("yes");
+    info.homepage = c.value(QStringLiteral("Homepage"));
+    info.summary = c.value(QStringLiteral("Description")).left(160);
+    info.section = c.value(QStringLiteral("Section"));
     info.name = info.package;
     info.complete = true;
+    Needs needs;
+    QMap<QString, QByteArray> metainfos;
 
     // One pass through the files: app entries and the icons they may use.
     // Only regular files are read, into memory; nothing is written out but
@@ -350,8 +467,10 @@ void readDeb(PackageInfo &info, QByteArray &iconBytes, QString &iconExt)
         if (!longName.isEmpty()) { name = longName; longName.clear(); }
         name = normalized(name);
         const bool regular = type == '0' || type == '\0' || type == '7';
+        notePath(needs, name, quint32(tarNumber(d + 100, 8)), regular);
         bool keep = false;
         if (regular && isDesktopPath(name) && size <= kMaxDesktopBytes && desktops.size() < 64) keep = true;
+        if (regular && isMetainfoPath(name) && size <= kMaxDesktopBytes && metainfos.size() < 16) keep = true;
         if (regular && (isIconCandidate(name) || name == wantedIcon) && size <= kMaxIconBytes && collected + size <= kMaxCollected) keep = true;
         if (!keep) {
             if (!in.skip(padded)) break;
@@ -359,7 +478,9 @@ void readDeb(PackageInfo &info, QByteArray &iconBytes, QString &iconExt)
         }
         const QByteArray data = in.read(padded).left(size);
         if (data.size() != size) break;
-        if (isDesktopPath(name)) {
+        if (isMetainfoPath(name)) {
+            metainfos.insert(name, data);
+        } else if (isDesktopPath(name)) {
             desktops.insert(name, data);
             if (wantedIcon.isEmpty()) {
                 const QString icon = desktopEntry(data).value(QStringLiteral("Icon"));
@@ -372,6 +493,26 @@ void readDeb(PackageInfo &info, QByteArray &iconBytes, QString &iconExt)
     }
     p.kill();
     p.waitForFinished(2000);
+
+    for (const QByteArray &xml : std::as_const(metainfos)) {
+        const QString id = metainfoId(xml);
+        if (!id.isEmpty() && !info.metainfoIds.contains(id)) info.metainfoIds << id;
+    }
+    for (auto it = desktops.cbegin(); it != desktops.cend(); ++it) {
+        const QHash<QString, QString> kv = desktopEntry(it.value());
+        if (kv.value(QStringLiteral("NoDisplay")) == QStringLiteral("true")) continue;
+        QString id = it.key().mid(QStringLiteral("usr/share/applications/").size());
+        id.chop(8);
+        info.desktopIds << id.replace(u'/', u'-');
+    }
+    // Its install scripts (they would run inside the box as its administrator)
+    for (const char *script : {"preinst", "postinst", "prerm", "postrm", "config"}) {
+        const Ran s = run(QStringLiteral("dpkg-deb"), {QStringLiteral("--info"), info.path, QLatin1String(script)});
+        if (s.status == 0 && s.out.size() < 1024 * 1024) noteScript(needs, QLatin1String(script), s.out);
+    }
+    info.needs = needs.codes;
+    info.needsDetails = needs.details;
+    if (!needs.codes.isEmpty()) info.needsWhat = needsWhatFor(info, needs.codes);
 
     // The first app entry people would see
     for (auto it = desktops.cbegin(); it != desktops.cend(); ++it) {
@@ -419,53 +560,195 @@ void readOther(PackageInfo &info)
     info.hasApp = info.kind == QStringLiteral("appimage");
 }
 
-// ---- checks ----------------------------------------------------------------------------
-QSet<QString> basePackages()
+// ---- reading an RPM package -----------------------------------------------------------
+// Its header, by hand (Ferrix has no rpm tools): the lead (96 bytes), the
+// signature header (padded to 8 bytes), then the main header. Each header:
+// magic 8e ad e8 01, 4 reserved bytes, the entry count and the data size
+// (big-endian), the entries (tag, type, offset, count), then the data.
+struct RpmHeader
 {
-    QSet<QString> out;
-    QString path = qEnvironmentVariable("FERRIX_BASE_PACKAGES");   // for tests
-    if (path.isEmpty()) path = QStringLiteral("/usr/share/ferrix/base-packages");
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return out;
-    for (const QString &line : QString::fromUtf8(f.readAll()).split(u'\n'))
-        if (!line.trimmed().isEmpty()) out << line.trimmed().section(u':', 0, 0);
-    return out;
-}
+    QHash<quint32, QPair<quint32, QByteArray>> tags;   // tag -> (type, bytes from its offset to the end of the data)
+    QHash<quint32, quint32> counts;
 
-struct Installed
-{
-    std::map<std::string, std::string> version;                                   // package -> version
-    std::map<std::string, std::vector<std::pair<std::string, std::string>>> provided; // name -> (package, version)
+    QString string(quint32 tag) const
+    {
+        const auto it = tags.constFind(tag);
+        if (it == tags.cend()) return {};
+        const QByteArray &b = it->second;
+        return QString::fromUtf8(b.constData(), qstrnlen(b.constData(), b.size()));
+    }
+    QStringList strings(quint32 tag) const
+    {
+        QStringList out;
+        const auto it = tags.constFind(tag);
+        if (it == tags.cend()) return out;
+        const QByteArray &b = it->second;
+        int pos = 0;
+        for (quint32 i = 0; i < counts.value(tag) && pos < b.size() && out.size() < 200000; ++i) {
+            const int end = b.indexOf('\0', pos);
+            if (end < 0) break;
+            out << QString::fromUtf8(b.constData() + pos, end - pos);
+            pos = end + 1;
+        }
+        return out;
+    }
+    QList<quint32> numbers(quint32 tag) const
+    {
+        QList<quint32> out;
+        const auto it = tags.constFind(tag);
+        if (it == tags.cend()) return out;
+        const QByteArray &b = it->second;
+        const int width = it->first == 3 ? 2 : it->first == 4 ? 4 : 0;
+        if (!width) return out;
+        for (quint32 i = 0; i < counts.value(tag) && int((i + 1) * width) <= b.size(); ++i) {
+            const uchar *p = reinterpret_cast<const uchar *>(b.constData()) + i * width;
+            out << (width == 2 ? quint32((p[0] << 8) | p[1]) : quint32((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]));
+        }
+        return out;
+    }
 };
 
-Installed installedPackages()
+quint32 be32(const uchar *p) { return quint32((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]); }
+
+// Reads one header at the file's position; false when it isn't one
+bool readRpmHeader(QFile &f, RpmHeader *out)
 {
-    Installed out;
-    const Ran r = run(QStringLiteral("dpkg-query"),
-                      {QStringLiteral("-W"), QStringLiteral("-f"), QStringLiteral("${db:Status-Abbrev}\t${Package}\t${Version}\t${Provides}\n")});
-    for (const QByteArray &raw : r.out.split('\n')) {
-        const QList<QByteArray> f = raw.split('\t');
-        if (f.size() < 4 || !f.at(0).startsWith("ii")) continue;
-        const std::string name = f.at(1).toStdString(), version = f.at(2).toStdString();
-        out.version[name] = version;
-        out.provided[name].push_back({name, version});
-        for (const auto &clause : deb::parseRelations(f.at(3).toStdString()))
-            for (const deb::Relation &rel : clause) out.provided[rel.name].push_back({name, rel.version});
+    const QByteArray head = f.read(16);
+    if (head.size() != 16 || !head.startsWith("\x8e\xad\xe8\x01")) return false;
+    const uchar *h = reinterpret_cast<const uchar *>(head.constData());
+    const quint32 count = be32(h + 8), dataSize = be32(h + 12);
+    if (count > 100000 || dataSize > 64u * 1024 * 1024) return false;
+    const QByteArray index = f.read(qint64(count) * 16);
+    const QByteArray data = f.read(dataSize);
+    if (index.size() != int(count * 16) || data.size() != int(dataSize)) return false;
+    if (!out) return true;
+    for (quint32 i = 0; i < count; ++i) {
+        const uchar *e = reinterpret_cast<const uchar *>(index.constData()) + i * 16;
+        const quint32 tag = be32(e), type = be32(e + 4), offset = be32(e + 8), n = be32(e + 12);
+        if (offset >= dataSize) continue;
+        out->tags.insert(tag, {type, data.mid(offset)});
+        out->counts.insert(tag, n);
     }
-    return out;
+    return true;
 }
 
-bool met(const deb::Relation &rel, const Installed &sys)
+void readRpm(PackageInfo &info, QByteArray &iconBytes, QString &iconExt)
 {
-    const auto it = sys.provided.find(rel.name);
-    if (it == sys.provided.end()) return false;
-    for (const auto &[pkg, version] : it->second) {
-        if (rel.op.empty()) return true;
-        if (!version.empty() && deb::satisfies(version, rel.op, rel.version)) return true;
+    QFile f(info.path);
+    if (!f.open(QIODevice::ReadOnly) || f.read(96).size() != 96) return;
+    RpmHeader sig, h;
+    const qint64 sigStart = f.pos();
+    if (!readRpmHeader(f, &sig)) return;
+    const qint64 sigLen = f.pos() - sigStart;
+    if (sigLen % 8) f.seek(f.pos() + (8 - sigLen % 8));
+    if (!readRpmHeader(f, &h)) return;
+    enum : quint32 { Name = 1000, Version = 1001, Release = 1002, Summary = 1004, Size = 1009, Group = 1016, Url = 1020, Arch = 1022,
+                     PreIn = 1023, PostIn = 1024, PreUn = 1025, PostUn = 1026, OldFileNames = 1027, FileModes = 1030,
+                     RequireName = 1049, DirIndexes = 1116, BaseNames = 1117, DirNames = 1118, PreTrans = 1151, PostTrans = 1152,
+                     LongSize = 5009 };
+    info.package = h.string(Name);
+    if (info.package.isEmpty()) return;
+    info.version = h.string(Version);
+    const QString release = h.string(Release);
+    info.arch = h.string(Arch);
+    info.summary = h.string(Summary).left(160);
+    info.section = h.string(Group);
+    info.homepage = h.string(Url);
+    const QList<quint32> size = h.numbers(Size);
+    info.installedBytes = size.isEmpty() ? 0 : qint64(size.first());
+    info.depends = h.strings(RequireName).join(QStringLiteral(", "));
+    info.name = info.package;
+    info.complete = true;
+    Q_UNUSED(release)
+    Q_UNUSED(LongSize)
+
+    // Its files and their modes
+    QStringList files = h.strings(OldFileNames);
+    if (files.isEmpty()) {
+        const QStringList base = h.strings(BaseNames), dirs = h.strings(DirNames);
+        const QList<quint32> at = h.numbers(DirIndexes);
+        for (int i = 0; i < base.size() && i < at.size(); ++i)
+            if (int(at.at(i)) < dirs.size()) files << dirs.at(int(at.at(i))) + base.at(i);
     }
-    return false;
+    const QList<quint32> modes = h.numbers(FileModes);
+    Needs needs;
+    for (int i = 0; i < files.size(); ++i) {
+        const quint32 mode = i < modes.size() ? modes.at(i) : 0;
+        const bool regular = (mode & 0170000) == 0100000;
+        notePath(needs, normalized(files.at(i)), mode, regular);
+    }
+    for (const auto &[tag, name] : {QPair<quint32, const char *>{PreIn, "%pre"}, {PostIn, "%post"}, {PreUn, "%preun"},
+                                    {PostUn, "%postun"}, {PreTrans, "%pretrans"}, {PostTrans, "%posttrans"}})
+        noteScript(needs, QLatin1String(name), h.string(tag).toUtf8());
+    for (const QString &req : h.strings(RequireName))
+        if (req == QLatin1String("dkms") || req.startsWith(QLatin1String("kmod(")) || req.startsWith(QLatin1String("kernel-devel")))
+            needs.add(QStringLiteral("kernel"), QStringLiteral("needs ") + req);
+    info.needs = needs.codes;
+    info.needsDetails = needs.details;
+    if (!needs.codes.isEmpty()) info.needsWhat = needsWhatFor(info, needs.codes);
+
+#ifdef FERRIX_HAVE_ARCHIVE
+    // The app's entry and icon from the payload (a cpio archive, compressed;
+    // libarchive's rpm filter skips the headers)
+    archive *a = archive_read_new();
+    archive_read_support_filter_all(a);
+    archive_read_support_format_cpio(a);
+    archive_read_support_format_empty(a);
+    QMap<QString, QByteArray> desktops, icons;
+    qint64 collected = 0;
+    if (archive_read_open_filename(a, QFile::encodeName(info.path).constData(), 1 << 16) == ARCHIVE_OK) {
+        QElapsedTimer timer;
+        timer.start();
+        archive_entry *e = nullptr;
+        while (archive_read_next_header(a, &e) == ARCHIVE_OK && !timer.hasExpired(kReadLimitMs)) {
+            const QString name = normalized(QString::fromUtf8(archive_entry_pathname(e)));
+            const qint64 sz = archive_entry_size(e);
+            const bool regular = archive_entry_filetype(e) == AE_IFREG;
+            const bool wanted = regular
+                             && ((isDesktopPath(name) && sz <= kMaxDesktopBytes && desktops.size() < 64)
+                                 || ((isIconCandidate(name) || isMetainfoPath(name)) && sz <= kMaxIconBytes && collected + sz <= kMaxCollected));
+            if (!wanted) { archive_read_data_skip(a); continue; }
+            QByteArray data(int(sz), Qt::Uninitialized);
+            if (archive_read_data(a, data.data(), size_t(sz)) != sz) break;
+            if (isDesktopPath(name)) desktops.insert(name, data);
+            else if (isMetainfoPath(name)) { const QString id = metainfoId(data); if (!id.isEmpty()) info.metainfoIds << id; }
+            else { icons.insert(name, data); collected += sz; }
+        }
+    }
+    archive_read_free(a);
+    for (auto it = desktops.cbegin(); it != desktops.cend(); ++it) {
+        const QHash<QString, QString> kv = desktopEntry(it.value());
+        if (kv.value(QStringLiteral("Type"), QStringLiteral("Application")) != QStringLiteral("Application")) continue;
+        if (kv.value(QStringLiteral("NoDisplay")) == QStringLiteral("true") || kv.value(QStringLiteral("Hidden")) == QStringLiteral("true")) continue;
+        const QString name = localized(kv, QStringLiteral("Name"));
+        if (name.isEmpty()) continue;
+        QString id = it.key().mid(QStringLiteral("usr/share/applications/").size());
+        id.chop(8);
+        info.desktopIds << id.replace(u'/', u'-');
+        if (info.hasApp) continue;
+        info.name = name;
+        info.hasApp = true;
+        info.appId = info.desktopIds.last();
+        for (const QString &candidate : iconPaths(kv.value(QStringLiteral("Icon")))) {
+            if (!icons.contains(candidate)) continue;
+            iconBytes = icons.value(candidate);
+            iconExt = candidate.endsWith(QStringLiteral(".svg")) ? QStringLiteral("svg") : QStringLiteral("png");
+            break;
+        }
+    }
+#else
+    Q_UNUSED(iconBytes)
+    Q_UNUSED(iconExt)
+#endif
+    if (!info.hasApp) {
+        // No entry read: the package's own name, as people would write it
+        QString version;
+        const QString guessed = guessAppName(info.package, &version);
+        if (!guessed.isEmpty()) info.name = guessed;
+    }
 }
 
+// ---- checks ----------------------------------------------------------------------------
 QString hostArch()
 {
     static const QString arch = [] {
@@ -473,12 +756,6 @@ QString hostArch()
         return QString::fromUtf8(r.out).trimmed();
     }();
     return arch;
-}
-
-QStringList foreignArches()
-{
-    const Ran r = run(QStringLiteral("dpkg"), {QStringLiteral("--print-foreign-architectures")});
-    return QString::fromUtf8(r.out).split(u'\n', Qt::SkipEmptyParts);
 }
 
 QString computerKind(const QString &arch)
@@ -518,76 +795,89 @@ QString hostElfArch()
     return cpu;
 }
 
+// Why a package that needs the system itself can't go in, in plain words
+QString needsSentence(const QStringList &c)
+{
+    QStringList parts;
+    if (c.contains(QStringLiteral("kernel"))) parts << tr("its own driver for the system’s core");
+    if (c.contains(QStringLiteral("firmware"))) parts << tr("firmware for the computer’s devices");
+    if (c.contains(QStringLiteral("printer"))) parts << tr("a printer driver");
+    if (c.contains(QStringLiteral("scanner"))) parts << tr("a scanner driver");
+    if (c.contains(QStringLiteral("service")) || c.contains(QStringLiteral("init"))) parts << tr("a service that runs as the administrator");
+    if (c.contains(QStringLiteral("setuid"))) parts << tr("a helper that runs with the administrator’s rights");
+    if (c.contains(QStringLiteral("pam"))) parts << tr("a piece of how people sign in");
+    if (c.contains(QStringLiteral("script"))) parts << tr("setup steps that change the system itself");
+    if (parts.isEmpty()) return {};
+    QString joined = parts.first();
+    for (int i = 1; i < parts.size(); ++i) joined += (i == parts.size() - 1 ? tr(", and ") : QStringLiteral(", ")) + parts.at(i);
+    return tr("It adds %1.").arg(joined);
+}
+
+void refuseForSystem(PackageInfo &info)
+{
+    const bool driver = info.needs.contains(QStringLiteral("kernel")) || info.needs.contains(QStringLiteral("firmware"))
+                     || info.needs.contains(QStringLiteral("printer")) || info.needs.contains(QStringLiteral("scanner"));
+    info.reason = needsSentence(info.needs) + u' '
+                + (driver ? tr("Ferrix’s system is sealed, so nothing can be added to it, and a Linux box can’t hold a driver.")
+                          : tr("Ferrix’s system is sealed, so nothing can be added to it, and inside a Linux box it wouldn’t reach the rest of the computer."));
+    info.details = info.needsDetails.join(QStringLiteral(", "));
+}
+
+// A Debian package goes into the person's Debian apps box (Debian 13, like
+// Ferrix, for this computer's chip); apt there fetches what it needs
 void checkDeb(PackageInfo &info)
 {
-    info.forEveryone = true;
+    info.box = QStringLiteral("debian");
+    info.forMe = true;
     if (!info.complete) {
         info.reason = tr("This software package is damaged, so it can’t be installed.");
         return;
     }
     const QString name = info.name;
     const QString host = hostArch();
-    if (info.arch != QStringLiteral("all") && !host.isEmpty() && info.arch != host && !foreignArches().contains(info.arch)) {
+    if (info.arch != QStringLiteral("all") && !host.isEmpty() && info.arch != host) {
         info.reason = tr("%1 is made for %2, so it can’t run on this computer.").arg(name, computerKind(info.arch));
         info.details = tr("made for %1; this computer is %2").arg(info.arch, host);
         return;
     }
-    const QSet<QString> base = basePackages();
-    if (base.isEmpty()) {
-        info.reason = tr("Ferrix’s list of its own software is missing, so nothing can be installed for everyone.");
-        return;
-    }
-    if (base.contains(info.package)) {
-        info.reason = tr("%1 is part of Ferrix already, so a package can’t replace it.").arg(name);
-        return;
-    }
     if (info.essential || info.protectedPackage) {
-        info.reason = tr("%1 would change Ferrix itself, so it can’t be installed.").arg(name);
+        info.reason = tr("%1 would replace part of Debian itself, so it can’t be installed.").arg(name);
         return;
     }
-    const Installed sys = installedPackages();
-    QStringList touched;
-    for (const QString &field : {info.conflicts, info.breaks, info.replaces})
-        for (const auto &clause : deb::parseRelations(field.toStdString()))
-            for (const deb::Relation &rel : clause) {
-                const QString n = QString::fromStdString(rel.name);
-                if (base.contains(n) && sys.version.count(rel.name)) touched << n;
-            }
-    touched.removeDuplicates();
-    if (!touched.isEmpty()) {
-        info.reason = tr("%1 would replace part of Ferrix, so it can’t be installed.").arg(name);
-        info.details = tr("it replaces %1").arg(touched.join(QStringLiteral(", ")));
+    if (!info.needs.isEmpty()) {
+        refuseForSystem(info);
         return;
-    }
-    for (const QString &field : {info.preDepends, info.depends})
-        for (const auto &clause : deb::parseRelations(field.toStdString())) {
-            bool ok = false;
-            for (const deb::Relation &rel : clause) ok = ok || met(rel, sys);
-            if (ok) continue;
-            QStringList alts;
-            for (const deb::Relation &rel : clause) alts << QString::fromStdString(rel.text());
-            info.missingDeps << alts.join(QStringLiteral(" or "));
-        }
-    if (!info.missingDeps.isEmpty()) {
-        info.reason = tr("%1 needs other software that Ferrix can’t fetch yet, so it can’t be installed.").arg(name);
-        info.details = tr("needs %1").arg(info.missingDeps.join(QStringLiteral(", ")));
-        return;
-    }
-    const auto installed = sys.version.find(info.package.toStdString());
-    if (installed != sys.version.end()) {
-        info.installedVersion = QString::fromStdString(installed->second);
-        const QString shown = info.installedVersion.section(u':', -1).section(u'-', 0, 0);
-        const int c = deb::compareVersions(info.installedVersion.toStdString(),
-                                           info.version.toStdString());
-        if (c == 0) info.note = tr("This version is already installed; installing it again repairs it.");
-        else if (c < 0) info.note = tr("%1 %2 is installed; this updates it.").arg(name, shown);
-        else info.note = tr("A newer %1 (%2) is installed; this replaces it with an older one.").arg(name, shown);
     }
     info.canInstall = true;
 }
 
+// An RPM package goes into the person's Fedora box
+void checkRpm(PackageInfo &info)
+{
+    info.box = QStringLiteral("fedora");
+    info.forMe = true;
+    if (!info.complete) {
+        info.reason = tr("This software package is damaged, so it can’t be installed.");
+        return;
+    }
+    const QString host = hostElfArch() == QStringLiteral("amd64") ? QStringLiteral("x86_64")
+                       : hostElfArch() == QStringLiteral("arm64") ? QStringLiteral("aarch64") : hostElfArch();
+    if (info.arch != QStringLiteral("noarch") && !info.arch.isEmpty() && info.arch != host) {
+        info.reason = tr("%1 is made for %2, so it can’t run on this computer.").arg(info.name, computerKind(info.arch));
+        info.details = tr("made for %1; this computer is %2").arg(info.arch, host);
+        return;
+    }
+    if (!info.needs.isEmpty()) {
+        refuseForSystem(info);
+        return;
+    }
+    info.canInstall = true;
+}
+
+// A single-file app runs inside the Debian apps box too, with the same walls
 void checkAppImage(PackageInfo &info)
 {
+    info.box = QStringLiteral("debian");
     info.forMe = true;
     const QString made = elfArch(info.path), host = hostElfArch();
     if (made != host) {
@@ -595,8 +885,6 @@ void checkAppImage(PackageInfo &info)
         info.details = tr("made for %1; this computer is %2").arg(made, host);
         return;
     }
-    if (QFileInfo::exists(userAppsFolder() + u'/' + info.name + QStringLiteral(".AppImage")))
-        info.note = tr("%1 is already in Applications; installing it again replaces it.").arg(info.name);
     info.canInstall = true;
 }
 }   // namespace
@@ -637,7 +925,12 @@ QVariantMap PackageInfo::toMap() const
             {QStringLiteral("canInstall"), canInstall}, {QStringLiteral("forMe"), forMe},
             {QStringLiteral("forEveryone"), forEveryone}, {QStringLiteral("reason"), reason},
             {QStringLiteral("details"), details}, {QStringLiteral("note"), note},
-            {QStringLiteral("installedVersion"), installedVersion}, {QStringLiteral("missingDeps"), missingDeps}};
+            {QStringLiteral("installedVersion"), installedVersion}, {QStringLiteral("missingDeps"), missingDeps},
+            {QStringLiteral("arch"), arch}, {QStringLiteral("homepage"), homepage}, {QStringLiteral("summary"), summary},
+            {QStringLiteral("desktopIds"), desktopIds}, {QStringLiteral("metainfoIds"), metainfoIds},
+            {QStringLiteral("needs"), needs}, {QStringLiteral("needsWhat"), needsWhat}, {QStringLiteral("needsDetails"), needsDetails},
+            {QStringLiteral("box"), box}, {QStringLiteral("installedSize"), installedBytes},
+            {QStringLiteral("installedSizeText"), installedBytes > 0 ? packageSizeText(installedBytes) : QString()}};
 }
 
 QJsonObject PackageInfo::toJson() const
@@ -655,7 +948,12 @@ QJsonObject PackageInfo::toJson() const
             {QStringLiteral("forMe"), forMe}, {QStringLiteral("forEveryone"), forEveryone},
             {QStringLiteral("reason"), reason}, {QStringLiteral("details"), details}, {QStringLiteral("note"), note},
             {QStringLiteral("installedVersion"), installedVersion},
-            {QStringLiteral("missingDeps"), QJsonArray::fromStringList(missingDeps)}, {QStringLiteral("sha256"), sha256}};
+            {QStringLiteral("missingDeps"), QJsonArray::fromStringList(missingDeps)}, {QStringLiteral("sha256"), sha256},
+            {QStringLiteral("format"), 2}, {QStringLiteral("homepage"), homepage}, {QStringLiteral("summary"), summary},
+            {QStringLiteral("section"), section}, {QStringLiteral("desktopIds"), QJsonArray::fromStringList(desktopIds)},
+            {QStringLiteral("metainfoIds"), QJsonArray::fromStringList(metainfoIds)}, {QStringLiteral("needs"), QJsonArray::fromStringList(needs)},
+            {QStringLiteral("needsWhat"), needsWhat}, {QStringLiteral("needsDetails"), QJsonArray::fromStringList(needsDetails)},
+            {QStringLiteral("box"), box}};
 }
 
 PackageInfo PackageInfo::fromJson(const QJsonObject &o)
@@ -679,6 +977,19 @@ PackageInfo PackageInfo::fromJson(const QJsonObject &o)
     i.provides = o.value(QStringLiteral("provides")).toString();
     i.essential = o.value(QStringLiteral("essential")).toBool();
     i.protectedPackage = o.value(QStringLiteral("protected")).toBool();
+    i.homepage = o.value(QStringLiteral("homepage")).toString();
+    i.summary = o.value(QStringLiteral("summary")).toString();
+    i.section = o.value(QStringLiteral("section")).toString();
+    auto list = [&](const char *key) {
+        QStringList out;
+        for (const auto &v : o.value(QLatin1String(key)).toArray()) out << v.toString();
+        return out;
+    };
+    i.desktopIds = list("desktopIds");
+    i.metainfoIds = list("metainfoIds");
+    i.needs = list("needs");
+    i.needsWhat = o.value(QStringLiteral("needsWhat")).toString();
+    i.needsDetails = list("needsDetails");
     return i;
 }
 
@@ -731,7 +1042,14 @@ PackageInfo readPackageInfo(const QString &path)
     info.kind = packageKind(path);
     QByteArray icon;
     QString iconExt;
-    if (info.kind == QStringLiteral("deb")) {
+    if (info.kind == QStringLiteral("rpm")) {
+        readRpm(info, icon, iconExt);
+        if (!info.complete) {
+            QString version;
+            info.name = guessAppName(fi.fileName(), &version);
+            info.version = version;
+        }
+    } else if (info.kind == QStringLiteral("deb")) {
         readDeb(info, icon, iconExt);
         if (!info.complete) {   // unreadable: fall back to the file's name
             QString version;
@@ -745,7 +1063,7 @@ PackageInfo readPackageInfo(const QString &path)
         return info;
     }
     // Only finished reads are kept, so a package still downloading is read again later
-    if (info.kind != QStringLiteral("deb") || info.complete) {
+    if ((info.kind != QStringLiteral("deb") && info.kind != QStringLiteral("rpm")) || info.complete) {
         toDisk(key, info, icon, iconExt);
         QMutexLocker lock(&s_lock);
         s_memory.insert(key, info);
@@ -759,6 +1077,8 @@ PackageInfo checkPackage(const QString &path)
     info.checked = true;
     if (info.kind == QStringLiteral("deb")) {
         checkDeb(info);
+    } else if (info.kind == QStringLiteral("rpm")) {
+        checkRpm(info);
     } else if (info.kind == QStringLiteral("appimage")) {
         checkAppImage(info);
     } else if (info.kind == QStringLiteral("flatpak") && !QStandardPaths::findExecutable(QStringLiteral("flatpak")).isEmpty()) {
@@ -769,7 +1089,7 @@ PackageInfo checkPackage(const QString &path)
     } else {
         info.reason = tr("This file isn’t a software package.");
     }
-    if (info.kind == QStringLiteral("deb") && info.canInstall) {
+    if (info.kind != QStringLiteral("flatpak") && info.canInstall) {
         QFile f(path);
         QCryptographicHash hash(QCryptographicHash::Sha256);
         if (f.open(QIODevice::ReadOnly) && hash.addData(&f)) info.sha256 = QString::fromLatin1(hash.result().toHex());

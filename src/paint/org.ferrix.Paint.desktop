@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Paint
+GenericName=Painting
+Comment=Paint in layers, with brushes, selections, adjustments and filters
+Keywords=paint;draw;brush;picture;layers;sketch;ora;openraster;
+Exec=ferrix-paint %F
+Icon=applications-graphics
+Terminal=false
+StartupNotify=true
+Categories=Graphics;2DGraphics;RasterGraphics;
+MimeType=image/openraster;image/png;image/jpeg;image/webp;

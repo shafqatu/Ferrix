@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# Checks a release build before anything of it leaves the build VM
+# (scripts/build.sh … --release / --release-test runs it, as root, in the VM;
+# docs/design.md, "Release builds, keys and publishing"). Fails the build when
+# anything isn't as a release must be:
+#   - the start file (UKI) is signed with the release Secure Boot key and not
+#     the development one; its PCR key is the release one, its command line
+#     pins this /usr (usrhash=), its SBAT line carries the project address;
+#   - /usr's verity signature is the release key's, over that same root hash;
+#   - /usr holds the release public keys only (MOK certificate, verity.d,
+#     the chip's PCR key, the update keyring, the ML-DSA key), the update
+#     address in updates.conf and every transfer file, no dev account, no
+#     serial auto-login, no "development" in os-release or /etc/issue, and
+#     says it's a release (build-kind);
+#   - the ESP has the release MOK certificate;
+#   - no copy of any release private key anywhere in /usr, the ESP, the
+#     initrd or the update files.
+# Usage: release-check.sh OUTPUTDIR VERSION ARCH PUBDIR KEYDIR URL PROJECT KIND DEVDIR
+#   PUBDIR: keys/release (or keys/release-test); KEYDIR: the tmpfs with the
+#   private keys (only read for the leak check); DEVDIR: the sealed profile
+#   folder with the development certificate.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "release-check.sh runs as root (in the build VM)" >&2; exit 1; }
+OUT=$1 V=$2 ARCH=$3 PUB=$4 KEYS=$5 URL=$6 PROJECT=$7 KIND=$8 DEVDIR=$9
+export LC_ALL=C
+fail=0
+bad() { echo "  RELEASE CHECK FAILED: $*" >&2; fail=1; }
+ok() { echo "  ok: $*"; }
+
+T=$(mktemp -d /run/ferrix-release-check.XXXXXX)
+LOOP=""
+cleanup() {
+    for m in "$T/usr" "$T/esp"; do mountpoint -q "$m" 2> /dev/null && umount "$m"; done
+    [ -n "$LOOP" ] && losetup -d "$LOOP" 2> /dev/null
+    rm -rf "$T"
+}
+trap cleanup EXIT
+
+UKI="$OUT/ferrix_$V.efi"
+IMG="$OUT/ferrix_$V.raw"
+shopt -s nullglob
+usrf=("$OUT/ferrix_$V.usr-$ARCH".*.raw)
+verf=("$OUT/ferrix_$V.usr-$ARCH-verity".*.raw)
+sigf=("$OUT/ferrix_$V.usr-$ARCH-verity-sig".*.raw)
+shopt -u nullglob
+[ -f "$UKI" ] && [ -f "$IMG" ] && [ ${#usrf[@]} = 1 ] && [ ${#verf[@]} = 1 ] && [ ${#sigf[@]} = 1 ] \
+    || { echo "release-check: the build's files for $V aren't all in $OUT" >&2; exit 1; }
+echo "Release check of Ferrix $V ($ARCH, $KIND):"
+
+CRT="$PUB/ferrix-secureboot.crt"
+DEVCRT="$DEVDIR/mkosi.crt"
+crtfpr=$(openssl x509 -in "$CRT" -noout -fingerprint -sha256 | sed 's/.*=//; s/://g' | tr 'A-F' 'a-f')
+
+# --- The start file
+if sbverify --cert "$CRT" "$UKI" > /dev/null 2>&1; then ok "UKI signed with the release Secure Boot key"; else bad "the UKI isn't signed with the release key"; fi
+if [ -f "$DEVCRT" ] && sbverify --cert "$DEVCRT" "$UKI" > /dev/null 2>&1; then bad "the UKI verifies with the DEVELOPMENT key"; fi
+python3 -I - "$UKI" "$T" <<'PY'
+import pefile, sys
+pe = pefile.PE(sys.argv[1])
+for s in pe.sections:
+    name = s.Name.rstrip(b"\0").decode()
+    if name in (".pcrpkey", ".pcrsig", ".cmdline", ".sbat", ".osrel", ".initrd"):
+        open(sys.argv[2] + "/sec" + name, "wb").write(s.get_data()[:s.Misc_VirtualSize])
+PY
+roothash=$(tr -d '\0' < "$T/sec.cmdline" | tr ' ' '\n' | sed -n 's/^usrhash=//p')
+[ -n "$roothash" ] && ok "UKI pins /usr: usrhash=${roothash:0:16}…" || bad "the UKI has no usrhash="
+if [ -f "$T/sec.pcrpkey" ] && cmp -s <(tr -d '\0' < "$T/sec.pcrpkey") "$PUB/tpm2-pcr-public-key.pem"; then ok "UKI's PCR key is the release one"; else bad "the UKI's .pcrpkey isn't the release PCR key"; fi
+if [ -s "$T/sec.pcrsig" ] && tr -d '\0' < "$T/sec.pcrsig" | grep -q '"sha256"'; then ok "UKI has a signed PCR 11 policy (.pcrsig)"; else bad "the UKI has no .pcrsig"; fi
+if tr -d '\0' < "$T/sec.sbat" | grep -q "^ferrix,.*,$V,$PROJECT\$"; then ok "SBAT line: $(tr -d '\0' < "$T/sec.sbat" | grep '^ferrix,')"; else bad "no Ferrix SBAT line with $PROJECT ($(tr -d '\0' < "$T/sec.sbat" | grep '^ferrix,' || true))"; fi
+if tr -d '\0' < "$T/sec.osrel" | grep -qi 'development\|(test'; then bad "the UKI's os-release says development: $(tr -d '\0' < "$T/sec.osrel" | grep PRETTY)"; else ok "UKI os-release: $(tr -d '\0' < "$T/sec.osrel" | sed -n 's/^PRETTY_NAME=//p')"; fi
+
+# --- /usr's verity signature
+json=$(tr -d '\0' < "${sigf[0]}")
+sigroot=$(printf '%s' "$json" | sed -n 's/.*"rootHash" *: *"\([0-9a-f]*\)".*/\1/p')
+sigfpr=$(printf '%s' "$json" | sed -n 's/.*"certificateFingerprint" *: *"\([0-9a-f]*\)".*/\1/p')
+printf '%s' "$sigroot" > "$T/roothash"
+printf '%s' "$json" | sed -n 's/.*"signature" *: *"\([A-Za-z0-9+\/=]*\)".*/\1/p' | base64 -d > "$T/rootsig" 2> /dev/null || true
+[ "$sigroot" = "$roothash" ] && ok "verity signature is over the UKI's root hash" || bad "verity signature's root hash ($sigroot) isn't the UKI's ($roothash)"
+[ "$sigfpr" = "$crtfpr" ] && ok "verity signature's certificate is the release one" || bad "verity signature names certificate $sigfpr, not the release one"
+if openssl smime -verify -binary -inform DER -in "$T/rootsig" -content "$T/roothash" -nointern -certfile "$CRT" -CAfile "$CRT" -purpose any -out /dev/null > /dev/null 2>&1; then
+    ok "verity signature verifies with the release certificate"
+else bad "the verity signature doesn't verify with the release certificate"; fi
+
+# --- What /usr holds
+mkdir -p "$T/usr" "$T/esp"
+mount -o ro,loop -t erofs "${usrf[0]}" "$T/usr"
+U="$T/usr"
+same() { cmp -s "$1" "$2" && ok "$3" || bad "$3: $1 isn't $2"; }
+same "$U/share/ferrix/secureboot/ferrix-mok.der" "$PUB/ferrix-mok.der" "MOK certificate is the release one"
+same "$U/lib/verity.d/ferrix.crt" "$CRT" "verity.d certificate is the release one"
+same "$U/lib/systemd/tpm2-pcr-public-key.pem" "$PUB/tpm2-pcr-public-key.pem" "chip PCR public key is the release one"
+same "$U/lib/systemd/import-pubring.gpg" "$PUB/import-pubring.gpg" "update keyring is the release one"
+same "$U/lib/ferrix/mldsa.d/ferrix.pem" "$PUB/ferrix-mldsa.pem" "ML-DSA key is the release one"
+n=$(find "$U/lib/verity.d" "$U/lib/ferrix/mldsa.d" -type f | wc -l)
+[ "$n" = 2 ] && ok "no other verity.d or mldsa.d key" || bad "other keys in verity.d/mldsa.d: $(find "$U/lib/verity.d" "$U/lib/ferrix/mldsa.d" -type f | tr '\n' ' ')"
+[ "$(cat "$U/lib/ferrix/build-kind" 2> /dev/null)" = "$KIND" ] && ok "build-kind: $KIND" || bad "build-kind is '$(cat "$U/lib/ferrix/build-kind" 2> /dev/null)', not $KIND"
+grep -qxF "BaseURL=$URL" "$U/lib/ferrix/updates.conf" && ok "updates.conf: BaseURL=$URL" || bad "updates.conf: $(grep BaseURL "$U/lib/ferrix/updates.conf")"
+# The channel's address as the image works it out: BaseURL/CHANNEL/, or
+# BaseURL with {channel} filled in (a GitHub release per arch and channel)
+ch=$(sed -n 's/^Channel=//p' "$U/lib/ferrix/updates.conf")
+case "$URL" in *'{channel}'*) chanurl=$(printf '%s' "$URL" | sed "s|{channel}|$ch|g"); chanurl="${chanurl%/}/" ;; *) chanurl="${URL%/}/$ch/" ;; esac
+for t in "$U"/lib/sysupdate.d/*.transfer "$U"/lib/sysupdate.addon-*.d/*.transfer; do
+    p=$(sed -n 's/^Path=//p' "$t" | head -n 1)
+    [ "$p" = "$chanurl" ] || bad "$(basename "$(dirname "$t")")/$(basename "$t"): Path=$p, not $chanurl"
+done
+grep -rl '@URL@' "$U"/lib/sysupdate.d "$U"/lib/sysupdate.addon-*.d > /dev/null 2>&1 && bad "a transfer file still says @URL@" || ok "every transfer file points at $chanurl"
+F="$U/share/factory"
+grep -q '^dev:' "$F/etc/passwd" && bad "the dev account is in /etc/passwd" || ok "no dev account"
+[ ! -e "$F/home/dev" ] && [ ! -e "$U/lib/tmpfiles.d/ferrix-dev-home.conf" ] && ok "no dev home folder" || bad "the dev home folder is there"
+[ ! -e "$F/etc/systemd/system/serial-getty@.service.d/autologin.conf" ] && ok "no serial auto-login" || bad "the serial auto-login is there"
+grep -qi 'development\|(test' "$U/lib/os-release" && bad "os-release: $(grep PRETTY "$U/lib/os-release")" || ok "os-release: $(sed -n 's/^PRETTY_NAME=//p' "$U/lib/os-release")"
+grep -qx "VERSION_ID=$V" "$U/lib/os-release" && ok "VERSION_ID=$V" || bad "VERSION_ID isn't $V"
+grep -qi 'development' "$F/etc/issue" && bad "/etc/issue: $(head -n 1 "$F/etc/issue")" || ok "/etc/issue: $(head -n 1 "$F/etc/issue")"
+for stub in "$U"/lib/systemd/boot/efi/linux*.efi.stub; do
+    grep -a -q "ferrix,1,Ferrix,ferrix-uki,$V,$PROJECT" "$stub" && ok "stub's SBAT line has $PROJECT" || bad "$(basename "$stub")'s SBAT line"
+done
+
+# --- The ESP
+LOOP=$(losetup -r -P --show -f "$IMG")
+udevadm settle 2> /dev/null || true
+mount -o ro -t vfat "${LOOP}p1" "$T/esp"
+same "$T/esp/ferrix-mok.der" "$PUB/ferrix-mok.der" "the stick's ESP has the release MOK certificate"
+same "$T/esp/EFI/Linux/ferrix_$V.efi" "$UKI" "the ESP's start file is this UKI"
+
+# --- No copy of a private key: a line from the middle of each one, and its
+# DER bytes, looked for in /usr, the ESP, the initrd and the update files
+: > "$T/pat"
+for k in secureboot.key pcr-initrd.key mldsa.key updates-signing.asc; do
+    [ -f "$KEYS/$k" ] || { bad "no $k in $KEYS to look for"; continue; }
+    sed -n '3p' "$KEYS/$k" >> "$T/pat"
+done
+sed -i '/^$/d' "$T/pat"
+[ "$(wc -l < "$T/pat")" -ge 4 ] || bad "couldn't take lines from the private keys"
+if zstd -dc < "$T/sec.initrd" > "$T/initrd.cpio" 2> /dev/null || xz -dc < "$T/sec.initrd" > "$T/initrd.cpio" 2> /dev/null; then :; else cp "$T/sec.initrd" "$T/initrd.cpio"; fi
+hits=$(grep -r -l -a -F -f "$T/pat" "$U" "$T/esp" "$T/initrd.cpio" "${verf[0]}" "${sigf[0]}" "$UKI" 2> /dev/null | head -n 5 || true)
+[ -z "$hits" ] && ok "no private key text in /usr, the ESP, the initrd or the start file" || bad "private key text found in: $hits"
+n=0
+for k in secureboot.key pcr-initrd.key mldsa.key; do
+    openssl pkey -in "$KEYS/$k" -outform DER 2> /dev/null | head -c 600 | tail -c 48 > "$T/der.$n"
+    n=$((n + 1))
+done
+python3 -I - "$T" "$U" "$T/esp" "$T/initrd.cpio" "$UKI" <<'PY' || bad "a private key's bytes are in the image"
+import glob, os, sys
+needles = [open(f, "rb").read() for f in sorted(glob.glob(sys.argv[1] + "/der.*"))]
+needles = [n for n in needles if len(n) >= 32]
+if len(needles) < 3:
+    sys.exit("  couldn't read the keys' bytes")
+longest = max(len(n) for n in needles)
+for top in sys.argv[2:]:
+    paths = [top] if os.path.isfile(top) else (os.path.join(d, f) for d, _, fs in os.walk(top) for f in fs)
+    for p in paths:
+        if os.path.islink(p) or not os.path.isfile(p):
+            continue
+        try:
+            with open(p, "rb") as f:
+                prev = b""
+                while True:
+                    chunk = f.read(1 << 22)
+                    if not chunk:
+                        break
+                    buf = prev + chunk
+                    if any(n in buf for n in needles):
+                        print("  found in " + p)
+                        sys.exit(1)
+                    prev = chunk[-longest:]
+        except OSError:
+            pass
+PY
+[ $fail = 0 ] && ok "no private key bytes either"
+
+if [ $fail != 0 ]; then
+    echo "Release check of $V FAILED: nothing is copied out." >&2
+    exit 1
+fi
+echo "Release check of $V passed."

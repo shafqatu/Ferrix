@@ -10,6 +10,11 @@ export XCURSOR_THEME=Adwaita XCURSOR_SIZE=24
 # still used when present.
 export WLR_RENDERER_ALLOW_SOFTWARE=1
 export WLR_NO_HARDWARE_CURSORS=1
+# The keyboard chosen in Welcome or Control Panel (/etc/default/keyboard), so
+# the password types as it will in the desktop. The values are read, not run.
+kb() { sed -n "s/^$1=[\"']\{0,1\}\([A-Za-z0-9_,:()+-]*\)[\"']\{0,1\}$/\1/p" /etc/default/keyboard 2>/dev/null | head -n 1; }
+XKB_DEFAULT_LAYOUT=$(kb XKBLAYOUT); XKB_DEFAULT_VARIANT=$(kb XKBVARIANT); XKB_DEFAULT_OPTIONS=$(kb XKBOPTIONS)
+export XKB_DEFAULT_LAYOUT="${XKB_DEFAULT_LAYOUT:-us}" XKB_DEFAULT_VARIANT XKB_DEFAULT_OPTIONS
 # Qt stops drawing a window whose frame callback is late (100 ms by default)
 # and treats it as hidden; on slow machines that leaves panels half drawn.
 # Wait longer before deciding a window is hidden.

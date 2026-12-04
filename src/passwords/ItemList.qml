@@ -20,15 +20,16 @@ Item {
     property alias view: rowsView
 
     readonly property string group: Passwords.group
-    readonly property string title: ({ all: qsTr("All passwords"), codes: qsTr("Codes"), notes: qsTr("Notes"), wifi: qsTr("Wi-Fi"),
-                                       security: qsTr("Security"), deleted: qsTr("Recently deleted") })[group] || ""
+    readonly property string title: ({ all: qsTr("All passwords"), passkeys: qsTr("Passkeys"), codes: qsTr("Codes"), notes: qsTr("Notes"),
+                                       wifi: qsTr("Wi-Fi"), security: qsTr("Security"), deleted: qsTr("Recently deleted") })[group] || ""
     readonly property string note: ({
         codes: qsTr("Verification codes for two-step sign-in, made on this computer. Add one by pasting the setup key or the link a website shows."),
         security: qsTr("Checked on this computer only: passwords that are weak, easy to guess, or used on more than one website. Nothing is ever sent anywhere."),
         deleted: qsTr("Deleted passwords stay here for 30 days, then they are removed for good."),
         wifi: qsTr("Wi-Fi passwords arrive with Ferrix’s network settings, which aren’t ready yet. Until then this list stays empty: Passwords doesn’t read your networks.")
     })[group] || ""
-    readonly property bool canAdd: group !== "deleted" && group !== "wifi"
+    // Passkeys are made on the site, in Firefox: nothing to add here.
+    readonly property bool canAdd: group !== "deleted" && group !== "wifi" && group !== "passkeys"
 
     function move(step) {
         const rows = Passwords.rows
@@ -103,7 +104,7 @@ Item {
     ListView {
         id: rowsView
         anchors.top: noteText.visible ? noteText.bottom : header.bottom
-        anchors.bottom: parent.bottom
+        anchors.bottom: footNote.visible ? footNote.top : parent.bottom
         width: parent.width
         clip: true
         topMargin: 6; bottomMargin: 6
@@ -139,15 +140,33 @@ Item {
                 border.color: list.t.cText
             }
             SiteTile {
+                id: rowTile
                 x: 18; anchors.verticalCenter: parent.verticalCenter
                 size: 32
                 letter: row.modelData.letter
                 tint: row.modelData.color
             }
+            // A passkey: the key on the tile's corner
+            Rectangle {
+                visible: row.modelData.kind === "passkey"
+                x: rowTile.x + rowTile.width - 12; y: rowTile.y + rowTile.height - 12
+                width: 16; height: 16
+                radius: list.c.square ? 0 : 8
+                color: list.c.mono ? "#FFFFFF" : "#4F46E5"
+                border.width: list.c.mono ? 1 : 1.5
+                border.color: list.c.mono ? "#000000" : (list.t.dark ? "#1F1F23" : "#FFFFFF")
+                PathIcon {
+                    anchors.centerIn: parent
+                    size: 10; lineWidth: 2.4
+                    path: Icons.passkey
+                    color: list.c.mono ? "#000000" : "#FFFFFF"
+                }
+            }
             Column {
                 x: 60
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - x - 18 - (codeText.visible ? codeText.width + 10 : 0) - (warnIcon.visible ? 26 : 0)
+                       - (whenText.visible ? whenText.width + 10 : 0)
                 spacing: 1
                 Text {
                     width: parent.width
@@ -176,6 +195,16 @@ Item {
                 font.family: list.t.monoFont; font.pixelSize: Theme.fs(14); font.weight: Font.Medium
                 Accessible.name: qsTr("Code %1").arg(text)
             }
+            Text {
+                id: whenText
+                visible: (row.modelData.when || "") !== ""
+                anchors.right: parent.right; anchors.rightMargin: 18
+                anchors.verticalCenter: parent.verticalCenter
+                text: row.modelData.when || ""
+                color: row.on ? list.selInk : list.c.muted
+                opacity: row.on ? 0.85 : 1
+                font.family: list.t.font; font.pixelSize: Theme.fs(11.5)
+            }
             PathIcon {
                 id: warnIcon
                 visible: row.modelData.warn
@@ -195,6 +224,20 @@ Item {
             }
         }
     }
+    // Passkeys: where they come from
+    Text {
+        id: footNote
+        visible: list.group === "passkeys"
+        anchors.bottom: parent.bottom
+        width: parent.width
+        leftPadding: 16; rightPadding: 16; topPadding: 10; bottomPadding: 12
+        wrapMode: Text.Wrap
+        text: qsTr("Passkeys are made on the site, in Firefox. There’s nothing to type here.")
+        color: list.c.muted
+        font.family: list.t.font; font.pixelSize: Theme.fs(12)
+        lineHeight: 1.15
+        Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: list.c.divider }
+    }
     ScrollBar {
         flickable: rowsView
         anchors.right: parent.right; anchors.rightMargin: 2
@@ -212,7 +255,7 @@ Item {
             wrapMode: Text.Wrap
             horizontalAlignment: Text.AlignHCenter
             text: Passwords.search !== "" ? qsTr("Nothing matches “%1”.").arg(Passwords.search)
-                  : ({ all: qsTr("No passwords yet"), codes: qsTr("No verification codes yet"), notes: qsTr("No notes yet"),
+                  : ({ all: qsTr("No passwords yet"), passkeys: qsTr("No passkeys yet"), codes: qsTr("No verification codes yet"), notes: qsTr("No notes yet"),
                        wifi: qsTr("No Wi-Fi passwords yet"), security: qsTr("Nothing to fix"), deleted: qsTr("Nothing deleted") })[list.group] || ""
             color: list.c.text
             font.family: list.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
@@ -223,6 +266,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             text: Passwords.search !== "" ? qsTr("Search looks at titles, websites and user names in this group.")
                   : ({ all: qsTr("Add one with +, or bring yours over with Import…"),
+                       passkeys: qsTr("When a website offers a passkey in Firefox, Ferrix asks whether to save it here."),
                        codes: qsTr("Edit a password and paste the setup key its website shows when you turn on two-step sign-in."),
                        notes: qsTr("Keep anything private here: it’s encrypted with your login password."),
                        security: qsTr("None of your passwords is weak or used on more than one website."),

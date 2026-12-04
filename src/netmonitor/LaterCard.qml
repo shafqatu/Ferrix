@@ -69,7 +69,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 size: 26
                 letter: item.model.letter; icon: item.model.icon; hasIcon: item.model.hasIcon
-                appId: (item.model.key || "").replace(/^app:/, "")
+                appId: /^(container|project|containers):/.test(item.model.appKey || item.model.key || "") ? "org.ferrix.Lockers" : (item.model.key || "").replace(/^app:/, "")
                 light: item.model.light; dark: item.model.dark
             }
             Column {

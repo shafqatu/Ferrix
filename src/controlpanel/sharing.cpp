@@ -1,4 +1,7 @@
 #include "sharing.h"
+#include "passwordwait.h"
+
+#include "opener.h"
 
 #include <QClipboard>
 #include <QDateTime>
@@ -9,6 +12,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSaveFile>
 
@@ -74,10 +78,31 @@ bool SharingStatus::admin() const
     return false;
 }
 
+void SharingStatus::openNearby()
+{
+    ferrix::launchApp(QStringLiteral("org.ferrix.Nearby"), {QStringLiteral("--page"), QStringLiteral("who")});
+}
+
+void SharingStatus::openCast()
+{
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.Shell"), QStringLiteral("/org/ferrix/Shell"),
+                                                    QStringLiteral("org.ferrix.Shell"), QStringLiteral("TogglePanel"));
+    m << QStringLiteral("cast");
+    QDBusConnection::sessionBus().asyncCall(m);
+}
+
 void SharingStatus::refresh()
 {
     m_remote = callJson(QStringLiteral("Remote")).toMap();
     m_network = callJson(QStringLiteral("Network")).toMap();
+    {
+        // Nearby Share's choice, from its own settings (its window changes it)
+        QFile f(QDir::homePath() + QStringLiteral("/.config/ferrix/nearby.json"));
+        const QJsonObject o = f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+        const QString mode = o.value(QLatin1String("mode")).toString();
+        const bool ended = mode == QLatin1String("everyone") && o.value(QLatin1String("everyoneUntil")).toInteger() <= QDateTime::currentSecsSinceEpoch();
+        m_nearbyMode = mode == QLatin1String("off") || (mode == QLatin1String("everyone") && !ended) ? mode : QStringLiteral("known");
+    }
     m_strict = callJson(QStringLiteral("Status")).toMap().value(QStringLiteral("level")).toString() == QLatin1String("strict");
     readKeys();
     emit changed();
@@ -91,7 +116,8 @@ void SharingStatus::call(const QString &method, const QVariantList &args, bool i
     m_busy = true;
     m_error.clear();
     emit changed();
-    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 5 * 60 * 1000), this);
+    // A password may take a while (passwordwait.h: the service gives up first)
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, FerrixPassword::kCallerWaitMs), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
         w->deleteLater();
         const QDBusMessage r = w->reply();

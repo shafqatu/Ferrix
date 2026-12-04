@@ -2,8 +2,8 @@
 <!DOCTYPE policyconfig PUBLIC
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
-<!-- What Ferrix's software tools may do as root, each only after an
-     administrator types their password (the shell's polkit agent asks). -->
+<!-- What Ferrix's software tools may do, each only after an administrator
+     types their password (the shell's polkit agent asks). -->
 <policyconfig>
   <vendor>Ferrix</vendor>
   <action id="org.ferrix.software.remove">
@@ -18,16 +18,18 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/ferrix/ferrix-software-helper</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">remove</annotate>
   </action>
-  <action id="org.ferrix.software.install">
-    <description>Install an app for everyone</description>
-    <message>An administrator’s password is needed to install an app for everyone on this computer.</message>
+  <!-- Installing a package into the person's own Debian apps box or Fedora
+       box (src/lockers/appsbox.cpp checks it with pkcheck before anything
+       changes). The box is the person's own and walled, but who made the
+       package can't be checked, so an administrator decides. -->
+  <action id="org.ferrix.software.box">
+    <description>Install an app into your apps box</description>
+    <message>An administrator’s password is needed to install an app that Ferrix can’t check.</message>
     <icon_name>system-software-install</icon_name>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>
       <allow_active>auth_admin</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/ferrix/ferrix-software-helper</annotate>
-    <annotate key="org.freedesktop.policykit.exec.argv1">install</annotate>
   </action>
 </policyconfig>

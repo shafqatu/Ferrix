@@ -1,0 +1,17 @@
+{
+  "id": "netflix",
+  "name": "Netflix",
+  "category": "watch",
+  "order": 0,
+  "start": "https://www.netflix.com/",
+  "stays": [
+    "netflix.com",
+    "*.netflix.com"
+  ],
+  "signIn": [],
+  "needs": [
+    "protectedVideo",
+    "autoplay"
+  ],
+  "caption": ""
+}

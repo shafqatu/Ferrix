@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Paint">
+    <defs>
+      <linearGradient id="ti-Gel-paint-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#e7dcfc"/>
+        <stop offset="1" stop-color="#cbb0f8"/>
+      </linearGradient>
+      <linearGradient id="bl-Gel-paint-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#c4a6f7"/>
+        <stop offset="1" stop-color="#894eef"/>
+      </linearGradient>
+      <radialGradient id="br-Gel-paint-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#c4a6f7"/>
+        <stop offset="0.55" stop-color="#894eef"/>
+        <stop offset="1" stop-color="#5d2cb2"/>
+      </radialGradient>
+      <radialGradient id="ar-Gel-paint-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#faca79"/>
+        <stop offset="1" stop-color="#dd8e0a"/>
+      </radialGradient>
+      <linearGradient id="pa-Gel-paint-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Gel-paint-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Gel-paint-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.85"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Gel-paint-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#442082"/>
+        <rect x="1" y="1" width="1" height="1" fill="#442082"/>
+      </pattern>
+      <pattern id="dg-Gel-paint-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Gel-paint-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="2.5" stdDeviation="1.8" flood-color="#000000" flood-opacity="0.35"/>
+      </filter>
+    </defs>
+
+    <g filter="none">
+      </g>
+    <g transform="translate(2 1) scale(0.94)" filter="url(#sh-Gel-paint-128)" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 12h36a4 4 0 0 1 4 4v32a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V16a4 4 0 0 1 4-4z" fill="url(#pa-Gel-paint-128)" stroke="#9CA3AF" stroke-width="1.2" opacity="1"/>
+      <path d="M10 44c4-9 9-13 14-10s8 5 12-3c2 7-1 13-7 15s-11 0-14-2-4 1-5 0z" fill="url(#br-Gel-paint-128)" stroke="#4a238e" stroke-width="1.2" opacity="1"/>
+      <path d="M13.4 22.6a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0-6.8 0z M23.6 18.4a2.1 2.1 0 1 0 4.2 0a2.1 2.1 0 1 0-4.2 0z" fill="url(#ar-Gel-paint-128)" stroke="#935f07" stroke-width="1.2" opacity="1"/>
+      <path d="M57.6 3.4a3 3 0 0 1 3 4.2L46 27l-5.6-5.6L54 4.6a3 3 0 0 1 3.6-1.2z" fill="url(#dk-Gel-paint-128)" stroke="#0F172A" stroke-width="1" opacity="1"/>
+      <path d="M39 20l7 7-3.4 3.4-7-7z" fill="url(#bl-Gel-paint-128)" stroke="#5729a6" stroke-width="1.2" opacity="1"/>
+      <path d="M34.6 24.4l7 7c-1.4 6.4-6.6 10.6-14.6 10.6 0-7.6 2.4-14 7.6-17.6z" fill="url(#ar-Gel-paint-128)" stroke="#935f07" stroke-width="1.2" opacity="1"/>
+      <path d="M9 14h28v5H9z" fill="url(#gl-Gel-paint-128)"/>
+    </g>
+  </svg>

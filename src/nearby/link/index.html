@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- Nearby Share: the page a phone without LocalSend opens from the code Nearby
+     Share shows, to download the files shared with it. Served by ferrix-nearby
+     (linkdoor.cpp), which fills in __BASE__ (/l/<token>) and __NAME__. Everything
+     it fetches is locked with the key in the code's # part (never sent); no inline
+     script or style: the Content-Security-Policy allows neither. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="format-detection" content="telephone=no">
+<title>Nearby Share</title>
+<link rel="icon" href="__BASE__/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="__BASE__/page.css">
+<script src="__BASE__/nacl-fast.min.js" defer></script>
+<script src="__BASE__/page.js" defer></script>
+</head>
+<body data-base="__BASE__">
+<main class="page">
+  <header class="head">
+    <img class="mark" src="__BASE__/mark.svg" alt="" width="44" height="44">
+    <div class="who">
+      <h1>__NAME__</h1>
+      <p class="sub" id="sub">is sharing files with you</p>
+    </div>
+  </header>
+  <section id="problem" class="card problem" role="alert" hidden>
+    <h2 id="problem-title"></h2>
+    <p id="problem-text"></p>
+  </section>
+  <ul id="files" class="files"></ul>
+  <p class="foot">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>
+    <span>Locked on the computer, opened here with the key from the code.</span>
+  </p>
+</main>
+</body>
+</html>

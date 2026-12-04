@@ -1,0 +1,38 @@
+import QtQuick
+import QtQuick.Window
+import Ferrix.Ui
+import Ferrix.Shell
+
+// What only the main screen has, each a layer-shell window of its own on the
+// host's screen: the top bar, the dock, the launcher, the top bar's panels,
+// the security questions and the dialogs. Each also takes the host's place
+// on the screen (see ScreenDesktop.qml).
+Item {
+    id: parts
+    required property Window host
+
+    TopBar { id: bar; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(bar) }
+    Dock { id: dock; overlay: overlay; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(dock) }
+    Launcher { id: launcher; overlay: overlay; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(launcher) }
+
+    Popup { id: p1; name: "quick";    edge: "right"; margin: 6;   screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p1); QuickSettings {} }
+    Popup { id: p2; name: "look";     edge: "right"; margin: 6;   screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p2); LookPanel {} }
+    Popup { id: p3; name: "clock";    edge: "right"; margin: 6;   screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p3); ClockPanel {} }
+    Popup { id: p4; name: "security"; edge: "right"; margin: 60;  screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p4); SecurityPanel {} }
+    Popup { id: p5; name: "more";     edge: "right"; margin: 120; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p5); MorePanel {} }
+    Popup { id: p6; name: "power";    edge: "right"; margin: 6;   screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p6); PowerMenu {} }
+    Popup { id: p7; name: "screenshared"; edge: "right"; margin: 240; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p7); ScreenSharedPanel {} }
+    Popup { id: p8; name: "capture";  edge: "right"; margin: 240; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p8); CapturePanel {} }
+    // Cast: the panel (Quick settings, the top bar) and the rose light's card
+    Popup { id: p10; name: "cast";    edge: "right"; margin: 6;   screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p10); CastPanel {} }
+    Popup { id: p11; name: "casting"; edge: "right"; margin: 240; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p11); CastingPanel {} }
+    // Now playing: the card under the top bar's capsule (NowPlayingPanel.qml)
+    Popup { id: p12; name: "media";   edge: "right"; margin: 240; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p12); NowPlayingPanel {} }
+    // The built-in assistant: its light's panel (AiPanel.qml)
+    Popup { id: p13; name: "ai";      edge: "right"; margin: 6;   screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p13); AiPanel {} }
+    Popup { id: p9; name: "appmenu";  edge: "left";  margin: 72;  screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p9); AppMenu {} }
+    // Security questions (apps going online, USB devices), top right; they never take the keyboard
+    SecurityPrompts { id: prompts; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(prompts) }
+    // Dialogs (uninstall, administrator's password) and the app menus, above everything
+    Overlay { id: overlay; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(overlay) }
+}

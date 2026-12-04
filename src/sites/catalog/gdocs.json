@@ -1,0 +1,19 @@
+{
+  "id": "gdocs",
+  "name": "Google Docs",
+  "category": "work",
+  "order": 10,
+  "start": "https://docs.google.com/",
+  "stays": [
+    "docs.google.com",
+    "drive.google.com"
+  ],
+  "signIn": [
+    "accounts.google.com",
+    "accounts.youtube.com"
+  ],
+  "needs": [
+    "files"
+  ],
+  "caption": ""
+}

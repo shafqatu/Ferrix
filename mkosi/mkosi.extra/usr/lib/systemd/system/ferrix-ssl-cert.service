@@ -1,0 +1,17 @@
+# This computer's own self-signed TLS key and certificate (Debian's "snakeoil",
+# used by CUPS). The image ships none (mkosi.postinst.chroot removes the one
+# made while the image was built, which every computer would otherwise share),
+# so it is made here once, at the first start, before anything uses it.
+[Unit]
+Description=Make this computer's own self-signed TLS key
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target cups.socket cups.service
+ConditionPathExists=!/etc/ssl/private/ssl-cert-snakeoil.key
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/make-ssl-cert generate-default-snakeoil
+
+[Install]
+WantedBy=sysinit.target

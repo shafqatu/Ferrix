@@ -3,7 +3,8 @@ import Ferrix.Ui
 
 // Asks before something that can't be undone (deleting for good, closing
 // without saving). Options: { danger (default true), alt, onAlt } adds a third
-// button on the left, as in "Don't Save / Cancel / Save".
+// button on the left, as in "Don't Save / Cancel / Save"; cancel names the
+// button that says no ("Not now"), Cancel by default.
 Item {
     id: dialog
     anchors.fill: parent
@@ -16,6 +17,7 @@ Item {
     property bool danger: true
     property string altText: ""
     property var altCallback: null
+    property string cancelText: ""
     signal closed()
     readonly property var t: Theme.t
 
@@ -24,6 +26,7 @@ Item {
         title = titleText; body = bodyText; action = actionText; onAccept = accept
         danger = o.danger !== false
         altText = o.alt || ""; altCallback = o.onAlt || null
+        cancelText = o.cancel || ""
         visible = true
         card.forceActiveFocus()
     }
@@ -63,7 +66,7 @@ Item {
                     id: buttons
                     anchors.right: parent.right
                     spacing: 8
-                    FButton { text: qsTr("Cancel"); onClicked: dialog.close() }
+                    FButton { text: dialog.cancelText !== "" ? dialog.cancelText : qsTr("Cancel"); onClicked: dialog.close() }
                     FButton {
                         id: confirm
                         text: dialog.action; danger: dialog.danger; primary: !dialog.danger

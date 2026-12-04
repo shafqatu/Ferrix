@@ -3,6 +3,7 @@ import QtQuick.Window
 import Ferrix.Ui
 import Ferrix.App
 import Ferrix.Whiteboard
+import Ferrix.Print
 import "WbIcons.js" as Icons
 
 // Ferrix Whiteboard (canvas boards Whiteboard and WhiteboardMore): the title
@@ -33,7 +34,7 @@ Window {
     readonly property Board board: WhiteboardApp.board
     readonly property bool maximized: visibility === Window.Maximized || visibility === Window.FullScreen
     readonly property real radius: maximized ? 0 : t.appRadius
-    readonly property bool sheetOpen: newSheet.visible || openSheet.visible || exportSheet.visible || picker.visible || question.visible
+    readonly property bool sheetOpen: newSheet.visible || openSheet.visible || exportSheet.visible || picker.visible || question.visible || printOverlay.visible
                                       || mermaidSheet.visible || mermaidFiles.visible
     property bool detectOpen: false
     property bool framesOpen: false
@@ -139,6 +140,7 @@ Window {
         case "rename": renaming = true; nameField.text = board.name; nameField.input.forceActiveFocus(); nameField.input.selectAll(); break
         case "showInFiles": WhiteboardApp.showInFiles(board.path || WhiteboardApp.boardsFolder); break
         case "export": exportSheet.open(); break
+        case "print": printOverlay.open({ title: board.name, remakes: true, landscape: true }); break
         case "present": present(); break
         case "frames": framesOpen = !framesOpen; break
         case "grid": canvas.grid = !canvas.grid; break
@@ -171,6 +173,7 @@ Window {
         { id: "grid", label: qsTr("Dot Grid"), checked: canvas.grid },
         { separator: true },
         { id: "export", label: qsTr("Export…"), shortcut: "Ctrl+E" },
+        { id: "print", label: qsTr("Print…"), shortcut: "Ctrl+P" },
         { id: "present", label: qsTr("Present"), shortcut: "F5" }
     ]
     function contextEntries(onSelection) {
@@ -203,6 +206,7 @@ Window {
     Key { sequence: "Ctrl+N"; onActivated: win.run("new") }
     Key { sequence: StandardKey.Open; onActivated: win.run("open") }
     Key { sequence: "Ctrl+E"; onActivated: win.run("export") }
+    Key { sequence: StandardKey.Print; onActivated: win.run("print") }
     Key { sequence: "F5"; onActivated: win.run("present") }
     Key { sequence: StandardKey.Save; onActivated: { WhiteboardApp.saveNow(); win.toast(qsTr("Saved in %1").arg(board.path ? qsTr("Documents › Boards") : ""), "") } }
     Key { sequence: "Ctrl+W"; onActivated: win.close() }
@@ -718,6 +722,17 @@ Window {
             NewBoardSheet { id: newSheet; anchors.fill: parent; onClosed: canvas.forceActiveFocus(); onOpenBoardsRequested: openSheet.open() }
             OpenSheet { id: openSheet; anchors.fill: parent; onClosed: canvas.forceActiveFocus() }
             ExportSheet { id: exportSheet; anchors.fill: parent; canvas: canvas; onClosed: canvas.forceActiveFocus() }
+            // Print (Ctrl+P): Ferrix's one print sheet; frames one to a page, fitted to the paper
+            PrintOverlay {
+                id: printOverlay
+                anchors.fill: parent
+                onWantDocument: (o, forPrint) => printOverlay.deliver(WhiteboardApp.printPdf(o), forPrint)
+                onDone: (r) => {
+                    if (r.printed) win.toast(qsTr("Sent to %1").arg(r.printerLabel || r.printer), "")
+                    else if (r.saved) win.toast(qsTr("Saved as “%1”").arg(r.saved), r.saved)
+                    canvas.forceActiveFocus()
+                }
+            }
             PicturePicker { id: picker; anchors.fill: parent; canvas: canvas; onClosed: canvas.forceActiveFocus() }
         }
 

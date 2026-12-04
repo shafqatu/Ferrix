@@ -1,0 +1,14 @@
+:root { color-scheme: light dark; --bg: #FFFFFF; --text: #0F172A; --muted: #475569; --line: rgba(15,23,42,0.15); --accent: #2563EB; }
+@media (prefers-color-scheme: dark) { :root { --bg: #232326; --text: #F4F4F5; --muted: rgba(244,244,245,0.7); --line: rgba(255,255,255,0.2); --accent: #60A5FA; } }
+body { margin: 0; width: 320px; font: 13px/1.45 Inter, system-ui, sans-serif; background: var(--bg); color: var(--text); }
+main { padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
+h1 { margin: 0; font-size: 15px; font-weight: 700; }
+p { margin: 0; }
+.sub, .host { color: var(--muted); font-size: 12px; }
+label { font-weight: 600; font-size: 12px; margin-top: 4px; }
+input { height: 30px; box-sizing: border-box; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; }
+input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+button { height: 30px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+button.main { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
+button:disabled { opacity: 0.5; cursor: default; }

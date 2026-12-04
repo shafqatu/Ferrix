@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrix Workflows
+GenericName=Workflows
+Comment=Chains of actions drawn as diagrams: drop files on them, right-click, or let a folder, a drive or a time start them
+Keywords=workflow;automate;automation;batch;actions;resize;convert;rename;folder;diagram;
+Exec=ferrix-workflows %f
+Icon=org.ferrix.Workflows
+Terminal=false
+StartupNotify=true
+MimeType=application/x-ferrix-workflow;
+Categories=Utility;

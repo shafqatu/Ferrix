@@ -31,7 +31,8 @@ class CaptureMonitor : public QObject
     Q_OBJECT
     QML_NAMED_ELEMENT(Capture)
     QML_SINGLETON
-    // What captures the screen now: [{kind: recording|sharing|other, label, exe, pid, since, time}]
+    // What captures the screen now: [{kind: recording|sharing|casting|other, label, exe, pid, since, time}]
+    // (casting: Cast's mirror, which has its own light, CastLight.qml)
     // (time: "01:24", how long it has been going)
     Q_PROPERTY(QVariantList sessions READ sessions NOTIFY changed)
     Q_PROPERTY(bool recording READ recording NOTIFY changed)

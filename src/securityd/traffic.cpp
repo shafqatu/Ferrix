@@ -111,6 +111,9 @@ void Traffic::poll()
         }
         a.bytes += up + down;
         a.last = now;
+        auto &mv = m_moved[it->app];
+        mv.first = a.name;
+        mv.second += up + down;
         if (auto s = a.sites.find(it->site); s != a.sites.end()) s->bytes += up + down;
         m_active[it->app] = now;
         m_dirty = true;

@@ -4,7 +4,6 @@ find_package(Qt6 REQUIRED COMPONENTS Network)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(VMIME REQUIRED IMPORTED_TARGET vmime)
 pkg_check_modules(OPENSSL REQUIRED IMPORTED_TARGET openssl)
-pkg_check_modules(LIBSECRET REQUIRED IMPORTED_TARGET libsecret-1)
 
 # Mail without its window: accounts, secrets, certificates, S/MIME, MIME,
 # IMAP and SMTP. Shared by the app and its tests.
@@ -19,15 +18,17 @@ add_library(ferrix-mail-core STATIC
     ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
 )
 target_include_directories(ferrix-mail-core PUBLIC ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
+# No D-Bus: Mail's passwords go over the keyring's own socket (secrets_keyring.cpp)
 target_link_libraries(ferrix-mail-core PUBLIC
-    Qt6::Core Qt6::Gui Qt6::Network Qt6::DBus
-    PkgConfig::VMIME PkgConfig::OPENSSL PkgConfig::LIBSECRET
+    Qt6::Core Qt6::Gui Qt6::Network
+    PkgConfig::VMIME PkgConfig::OPENSSL
 )
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp")
 qt_add_executable(ferrix-mail
     main.cpp
     ${CMAKE_SOURCE_DIR}/common/ferrixapp.cpp ${CMAKE_SOURCE_DIR}/common/ferrixapp.h
+    ${CMAKE_SOURCE_DIR}/common/activation.cpp ${CMAKE_SOURCE_DIR}/common/activation.h ${CMAKE_SOURCE_DIR}/common/launchtoken.h
     ${CMAKE_SOURCE_DIR}/common/rowsmodel.cpp ${CMAKE_SOURCE_DIR}/common/rowsmodel.h
     ${CMAKE_SOURCE_DIR}/common/sysfacts.cpp ${CMAKE_SOURCE_DIR}/common/sysfacts.h
 )
@@ -45,6 +46,7 @@ qt_add_qml_module(ferrix-mail
         AccountSheet.qml
         AccountSettings.qml
         AttachPicker.qml
+        ComposeWindow.qml
         InfoSheet.qml
         IconButton.qml
         Icons.js
@@ -52,10 +54,14 @@ qt_add_qml_module(ferrix-mail
         mailapp.cpp mailapp.h
         partimages.cpp partimages.h
 )
+# Print: Ferrix's one print sheet (src/common/print); the message goes to it as text
+if(NOT TARGET ferrixprint)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/common/print ${CMAKE_BINARY_DIR}/common/print)
+endif()
 target_link_libraries(ferrix-mail PRIVATE
     ferrix-mail-core
     Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::Concurrent
-    ferrixuiplugin
+    ferrixuiplugin ferrixprint ferrixprintplugin
 )
 install(TARGETS ferrix-mail RUNTIME DESTINATION bin)
 install(FILES org.ferrix.Mail.desktop DESTINATION share/applications)

@@ -15,10 +15,14 @@ var info = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 11v5 M12 8h.01"
 var search = "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z M16 16l4.5 4.5"
 var plus = "M12 5v14 M5 12h14"
 var refresh = "M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7"
+// A passkey's key (as on the board): the site keeps a lock, the key stays here
+var passkey = "M8 14a4 4 0 1 1 3.5-6h9.5v3h-2v3h-3v-3h-4.5A4 4 0 0 1 8 14z M6.5 10h.01"
+var globe = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M3 12h18 M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z"
 
 // The groups in the sidebar: id, label, icon, tile colour (from the design)
 var groups = [
     { id: "all", label: "All", icon: key, color: "#2563EB" },
+    { id: "passkeys", label: "Passkeys", icon: passkey, color: "#4F46E5" },
     { id: "codes", label: "Codes", icon: code, color: "#0F766E" },
     { id: "notes", label: "Notes", icon: note, color: "#B45309" },
     { id: "wifi", label: "Wi-Fi", icon: wifi, color: "#0891B2" },

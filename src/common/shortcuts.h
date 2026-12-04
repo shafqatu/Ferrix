@@ -43,8 +43,18 @@ inline const QList<Entry> &all()
         {"screenshot-window-copy", "apps", "Window, copied without saving", "", "<ctrl> <alt> KEY_SYSRQ", "systemd-cat -t ferrix-screenshot ferrix-screenshot --window --copy", true},
         {"record", "apps", "Record the screen", "", "<super> <shift> KEY_R", "systemd-cat -t ferrix-screenshot ferrix-screenshot --record", true},
         {"colour", "apps", "Pick a colour from the screen", "", "<super> <shift> KEY_C", "systemd-cat -t ferrix-screenshot ferrix-screenshot --colour", true},
+        // Ask Ferrix about the selected text (the built-in assistant). Ask Ferrix
+        // reads the selection once its window has the keyboard (or what was
+        // copied, when nothing is selected): Wayland gives it to the window in front
+        {"ask", "apps", "Ask Ferrix about the selected text", "", "<super> <shift> KEY_SPACE", "ferrix-ask --selection", true},
         // Accessibility › Invert colours, at any time
         {"invert", "apps", "Invert colours", "", "<super> <ctrl> KEY_I", "ferrix-shell --invert", true},
+        // The keyboard's media keys, to the player in use over MPRIS (Ferrix Video,
+        // Firefox …): mkosi.extra/usr/bin/ferrix-media
+        {"media-play", "apps", "Play or pause", "", "KEY_PLAYPAUSE", "ferrix-media play-pause", true},
+        {"media-next", "apps", "Next track or video", "", "KEY_NEXTSONG", "ferrix-media next", true},
+        {"media-previous", "apps", "Previous track or video", "", "KEY_PREVIOUSSONG", "ferrix-media previous", true},
+        {"media-stop", "apps", "Stop playing", "", "KEY_STOPCD", "ferrix-media stop", true},
         {"close", "apps", "Close the window", "core/close_top_view", "", "", true},
         {"switcher", "switching", "Next window", "switcher/next_view", "", "", true},
         {"scale", "switching", "All windows side by side", "scale/toggle", "", "", true},
@@ -56,6 +66,8 @@ inline const QList<Entry> &all()
         {"minimize", "windows", "Minimize", "wm-actions/minimize", "", "", true},
         {"showdesktop", "windows", "Show the desktop", "wm-actions/toggle_showdesktop", "", "", true},
         {"fullscreen", "windows", "Full screen", "wm-actions/toggle_fullscreen", "", "", true},
+        // The shell's own, not Wayfire's toggle: the window menu shows which windows are pinned
+        {"pin-on-top", "windows", "Pin the window on top, or unpin it", "", "<super> <ctrl> KEY_T", "ferrix-shell --pin-on-top", true},
         {"half-left", "windows", "Left half", "grid/slot_l", "", "", true},
         {"half-right", "windows", "Right half", "grid/slot_r", "", "", true},
         {"fill", "windows", "Fill the screen", "grid/slot_c", "", "", true},

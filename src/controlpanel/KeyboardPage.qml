@@ -308,6 +308,39 @@ Column {
                                 : page.rows ? qsTr("Add another to switch between them with Alt+Shift.")
                                 : qsTr("Ferrix has no drawing of this layout’s letters yet; the keys type as the layout sets them.")
                         }
+                        // The keyboard before anyone logs in: the start-up screen (the
+                        // disk's PIN or password) and the login screen, for everyone
+                        Rectangle {
+                            width: parent.width
+                            height: startupCol.implicitHeight + 16
+                            radius: page.c.itemRadius
+                            color: page.c.mono ? page.c.bg : Paint.alpha(page.c.text, 0.04)
+                            border.width: 1; border.color: page.c.cardBorder
+                            Column {
+                                id: startupCol
+                                x: 10; y: 8
+                                width: parent.width - 20
+                                spacing: 3
+                                Text {
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: qsTr("At start-up and on the login screen: %1").arg(Input.startupLayoutName)
+                                    color: page.c.text
+                                    font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium
+                                }
+                                LinkText {
+                                    visible: page.firstCode !== Input.startupLayout
+                                    text: Input.startupBusy ? qsTr("Changing it…")
+                                          : qsTr("Use %1 there too…").arg(page.layouts.length ? page.layouts[0].name : page.firstCode)
+                                    onClicked: if (!Input.startupBusy) Input.useAtStartup(page.firstCode)
+                                }
+                                Small {
+                                    width: parent.width
+                                    visible: Input.startupError !== "" || page.firstCode !== Input.startupLayout
+                                    text: Input.startupError !== "" ? Input.startupError
+                                                                    : qsTr("For everyone on this computer: the PIN or password typed at start-up uses it. An administrator’s password is asked.")
+                                }
+                            }
+                        }
                         // Num Lock's light, as it starts
                         Row {
                             spacing: 7

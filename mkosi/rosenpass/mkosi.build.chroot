@@ -1,0 +1,56 @@
+#!/bin/bash
+# Builds Rosenpass (its source at $SRCDIR/rosenpass, unpacked and checked by
+# scripts/build-rosenpass.sh) and makes a Debian package of it:
+# rosenpass_<version>-0ferrix1_<arch>.deb with /usr/bin/rosenpass and its
+# licences, in $BUILDDIR/deb/. liboqs (Classic McEliece, Kyber) is built into the program by its
+# crate; libsodium is Debian's (libsodium23).
+set -euo pipefail
+SRC="$SRCDIR/rosenpass"
+export CARGO_HOME="$BUILDDIR/cargo-home"
+export CARGO_TARGET_DIR="$BUILDDIR/target"
+# Two jobs: the build VM shares its memory with other work
+export CARGO_BUILD_JOBS=2
+cd "$SRC"
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' rosenpass/Cargo.toml | head -n 1)
+rustc --version
+cargo --version
+cargo build --release --locked --package rosenpass --bin rosenpass
+
+ARCH=$(dpkg --print-architecture)
+PKG="$BUILDDIR/pkg"
+rm -rf "$PKG"
+# Its licences and what went into it (every crate and its version) in
+# /usr/share/licenses: Ferrix's images leave /usr/share/doc out
+L="$PKG/usr/share/licenses/rosenpass"
+mkdir -p "$PKG/DEBIAN" "$PKG/usr/bin" "$L"
+install -m 0755 "$CARGO_TARGET_DIR/release/rosenpass" "$PKG/usr/bin/rosenpass"
+strip --strip-unneeded "$PKG/usr/bin/rosenpass"
+install -m 0644 LICENSE-MIT LICENSE-APACHE "$L/"
+install -m 0644 Cargo.lock "$L/Cargo.lock"
+cat > "$L/README.Ferrix" <<TXT
+Rosenpass $VERSION, built by Ferrix from https://github.com/rosenpass/rosenpass
+(tag v$VERSION) with Debian 13's Rust and the crates its Cargo.lock names.
+Ferrix runs it as ferrix-rosenpass@<VPN>.service (src/securityd/rosenpass.cpp).
+TXT
+SIZE=$(du -k -s "$PKG/usr" | cut -f1)
+cat > "$PKG/DEBIAN/control" <<CTL
+Package: rosenpass
+Version: $VERSION-0ferrix1
+Architecture: $ARCH
+Maintainer: Ferrix developers <dev@ferrix.invalid>
+Section: net
+Priority: optional
+Installed-Size: $SIZE
+Depends: libc6 (>= 2.36), libgcc-s1, libsodium23
+Homepage: https://rosenpass.eu/
+Description: post-quantum keys for WireGuard
+ Rosenpass makes a new key with its peer about every two minutes, using
+ Classic McEliece and Kyber, for WireGuard to use as its pre-shared key.
+ Built by Ferrix from Rosenpass's own source (MIT or Apache-2.0).
+CTL
+# Into the build folder (mkosi 25.3 gives this script no output folder);
+# scripts/build-rosenpass.sh takes it from there
+mkdir -p "$BUILDDIR/deb"
+rm -f "$BUILDDIR/deb/"*.deb
+dpkg-deb --root-owner-group --build "$PKG" "$BUILDDIR/deb/rosenpass_${VERSION}-0ferrix1_${ARCH}.deb"
+ls -l "$BUILDDIR/deb"

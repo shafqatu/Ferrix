@@ -129,6 +129,8 @@ function frameOf(sender) {
     origin: url.origin,
     host,
     topHost,
+    topOrigin: isWeb(top) ? top.origin : "",
+    active: sender.tab.active === true,
     secure: url.protocol === "https:" || isLocal(host),
     // A sign-in form shown by another site's page (an unknown top counts as other).
     crossSite: sender.frameId !== 0 && !(topHost && sameSite(host, topHost))
@@ -142,6 +144,7 @@ function tabState(id) {
   if (!t) {
     t = {
       offered: new Map(),      // frameId → {origin, logins: Map(id → username), at}
+      passkeys: new Map(),     // frameId → {origin, ids: Set(credential id), at}: offered in the fill list
       candidates: new Map(),   // frameId → a typed sign-in, waiting for submit or navigation
       generated: [],           // [{origin, host, password, at}], newest first
       picked: null,            // {host, login, at}: put first in the next step's list
@@ -245,14 +248,92 @@ async function promote(c) {
   showSave(c.tabId, pending);
 }
 
+// ---- passkeys ---------------------------------------------------------------------------------------------
+// A frame may use passkeys when it is a secure page (https, or localhost) and
+// of the same site as the tab's page; anything else goes to Firefox's own
+// WebAuthn ("notHere"). The origin is always Firefox's record of the frame.
+function passkeyFrame(f, needsActive) {
+  if (!f.secure || f.crossSite) throw new BridgeError("notHere");
+  // A tab in the background doesn't get to put a sheet in front of the person.
+  if (needsActive && !f.active) throw new BridgeError("notFocused");
+}
+
+const B64 = /^[A-Za-z0-9_-]{1,2048}$/;
+function b64(v) { return typeof v === "string" && B64.test(v) ? v : undefined; }
+function b64List(v) {
+  return Array.isArray(v) ? v.slice(0, 64).filter((x) => typeof x === "string" && /^[A-Za-z0-9_-]{1,1400}$/.test(x)) : undefined;
+}
+
+/** The bridge request: the page's fields, checked again, and the site from Firefox. */
+function passkeyParams(m, f, kind) {
+  const r = m && m.request && typeof m.request === "object" ? m.request : null;
+  const picked = r && kind === "get" ? b64(r.picked) : undefined;
+  passkeyFrame(f, picked === undefined);
+  if (!r || !b64(r.challenge)) throw new BridgeError("badRequest");
+  const p = { origin: f.origin, challenge: r.challenge };
+  if (f.frameId !== 0 && f.topOrigin && f.topOrigin !== f.origin) {
+    p.crossOrigin = true;
+    p.topOrigin = f.topOrigin;
+  }
+  if (str(r.rpId, 253) !== null && r.rpId !== undefined) p.rpId = r.rpId;
+  if (/^[A-Za-z0-9]{8,64}$/.test(r.token || "")) p.token = r.token;
+  if (kind === "create") {
+    if (!b64(r.userId)) throw new BridgeError("badRequest");
+    p.userId = r.userId;
+    for (const k of ["rpName", "userName", "userDisplayName"]) if (str(r[k], 256) !== null) p[k] = r[k];
+    if (Array.isArray(r.algs)) p.algs = r.algs.filter(Number.isInteger).slice(0, 32);
+    const exclude = b64List(r.exclude);
+    if (exclude) p.exclude = exclude;
+  } else {
+    const allow = b64List(r.allow);
+    if (allow) p.allow = allow;
+    p.mediation = r.mediation === "conditional" ? "conditional" : "modal";
+    if (picked !== undefined) p.picked = picked;
+  }
+  return p;
+}
+
+/** What goes back to the page: the keyring's answer, checked (base64url strings and the algorithm). */
+function credentialOf(c, created) {
+  if (!c || typeof c !== "object") throw new BridgeError("failed");
+  const keys = created ? ["credentialId", "clientDataJSON", "attestationObject", "authenticatorData", "publicKey"]
+                       : ["credentialId", "clientDataJSON", "authenticatorData", "signature"];
+  const out = {};
+  for (const k of keys) {
+    if (typeof c[k] !== "string" || !/^[A-Za-z0-9_-]+$/.test(c[k])) throw new BridgeError("failed");
+    out[k] = c[k];
+  }
+  if (created) out.alg = Number.isInteger(c.alg) ? c.alg : -7;
+  else if (typeof c.userHandle === "string" && /^[A-Za-z0-9_-]*$/.test(c.userHandle)) out.userHandle = c.userHandle;
+  return out;
+}
+
+/** The passkeys this frame may show in its fill list (no secrets), remembered as offered. */
+async function passkeysFor(f, rpId) {
+  try {
+    passkeyFrame(f, false);
+    const r = await bridge("passkeys", rpId ? { origin: f.origin, rpId } : { origin: f.origin });
+    const list = (Array.isArray(r.passkeys) ? r.passkeys : []).filter((p) => p && b64(p.id)).slice(0, 20).map((p) => ({
+      id: p.id, username: str(p.username, 512) || str(p.displayName, 256) || "", title: str(p.title, 256) || "",
+      lastUsed: Number.isFinite(p.lastUsed) ? p.lastUsed : 0
+    }));
+    tabState(f.tabId).passkeys.set(f.frameId, { origin: f.origin, ids: new Set(list.map((p) => p.id)), at: Date.now() });
+    return list;
+  } catch (e) {
+    return [];
+  }
+}
+
 // ---- what content scripts may ask -------------------------------------------------------------------------
 const handlers = {
   async logins(m, f) {
+    // With a request as-you-type waiting in the page: its passkeys too, first in the list.
+    const keys = m.passkeys === true ? passkeysFor(f, str(m.rpId, 253) || "") : Promise.resolve([]);
     let r;
     try {
       r = await bridge("logins", { origin: f.origin });
     } catch (e) {
-      if (e.code === "locked") return { ok: true, locked: true, logins: [], ...common(f) };
+      if (e.code === "locked") return { ok: true, locked: true, logins: [], passkeys: await keys, ...common(f) };
       throw e;
     }
     const list = (Array.isArray(r.logins) ? r.logins : []).filter((l) => l && typeof l.id === "string").slice(0, 50).map((l) => ({
@@ -263,7 +344,30 @@ const handlers = {
     t.offered.set(f.frameId, { origin: f.origin, logins: new Map(list.map((l) => [l.id, l.username])), at: Date.now() });
     const p = t.picked;
     const preferred = p && Date.now() - p.at < OFFERED_MS && sameSite(p.host, f.host) && list.some((l) => l.id === p.login) ? p.login : null;
-    return { ok: true, logins: list, preferred, ...common(f) };
+    return { ok: true, logins: list, preferred, passkeys: await keys, ...common(f) };
+  },
+
+  // ---- passkeys (see passkeys.js and passkeys-page.js) ----
+  async passkeyCreate(m, f) {
+    const params = passkeyParams(m, f, "create");
+    const r = await bridge("passkeyCreate", params, true);
+    return { ok: true, credential: credentialOf(r.credential, true) };
+  },
+
+  async passkeyGet(m, f) {
+    const params = passkeyParams(m, f, "get");
+    if (params.picked !== undefined) {
+      // Only a passkey this frame showed in its fill list, for its own site, lately.
+      const o = tabState(f.tabId).passkeys.get(f.frameId);
+      if (!o || o.origin !== f.origin || Date.now() - o.at > OFFERED_MS || !o.ids.has(params.picked)) throw new BridgeError("notForSite");
+    }
+    const r = await bridge("passkeyGet", params, true);
+    return { ok: true, credential: credentialOf(r.credential, false) };
+  },
+
+  async passkeyCancel(m) {
+    if (typeof m.token === "string" && /^[A-Za-z0-9]{8,64}$/.test(m.token)) bridge("passkeyCancel", { token: m.token }).catch(() => {});
+    return { ok: true };
   },
 
   async fill(m, f) {
@@ -366,12 +470,18 @@ function navigated(d, newDocument) {
   if (d.frameId === 0) {
     for (const c of t.candidates.values()) promote(c);
     t.candidates.clear();
-    if (newDocument) t.offered.clear();
+    if (newDocument) {
+      t.offered.clear();
+      t.passkeys.clear();
+    }
   } else {
     const c = t.candidates.get(d.frameId);
     if (c) promote(c);
     t.candidates.delete(d.frameId);
-    if (newDocument) t.offered.delete(d.frameId);
+    if (newDocument) {
+      t.offered.delete(d.frameId);
+      t.passkeys.delete(d.frameId);
+    }
   }
 }
 browser.webNavigation.onCommitted.addListener((d) => {

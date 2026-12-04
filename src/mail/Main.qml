@@ -3,6 +3,7 @@ import QtQuick.Window
 import Ferrix.Ui
 import Ferrix.App
 import Ferrix.Mail
+import Ferrix.Print
 import "Icons.js" as Icons
 
 // Mail: mailboxes on the left, the messages in the middle, the open message
@@ -11,7 +12,8 @@ Window {
     id: win
     width: 1320; height: 860
     minimumWidth: 960; minimumHeight: 560
-    visible: true
+    // Started for another app's message ("Send by email"): only its New message shows
+    visible: !Mail.startup.fromApp
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
     title: qsTr("Mail")
@@ -51,6 +53,17 @@ Window {
 
     function compose(d) {
         if (!d) return
+        // Another app's message gets a window of its own, as the board draws it (ComposeWindow.qml)
+        if (d.fromApp) {
+            const w = composeWindow.createObject(null, { draft: d, mainWindow: win })
+            if (w) {
+                // Held here so it lives while open; let go when it closes
+                win.composers = win.composers.concat([w])
+                w.closing.connect(() => { win.composers = win.composers.filter((x) => x !== w) })
+                w.show(); w.raise(); w.requestActivate()
+            }
+            return
+        }
         if (win.draft && composer.dirty) composer.keepAsDraft(true)
         win.draft = d
         Qt.callLater(composer.focusFirst)
@@ -65,10 +78,18 @@ Window {
         else Mail.remove(key)
     }
 
+    Component { id: composeWindow; ComposeWindow {} }
+    property var composers: []
+    // Print the open message (Ctrl+P): Ferrix's one print sheet; the message as text
+    function printMessage() {
+        if (Mail.currentKey === "" || Mail.current.loading) return
+        printOverlay.open({ title: Mail.current.subject || qsTr("Message"), remakes: true })
+    }
+
     Connections {
         target: Mail
         function onToast(text) { win.toast(text) }
-        function onComposeRequested(d) { win.compose(d); win.raise(); win.requestActivate() }
+        function onComposeRequested(d) { win.compose(d); if (!d.fromApp) { win.raise(); win.requestActivate() } }
         function onActivateRequested() { win.raise(); win.requestActivate() }
         function onCurrentChanged() { win.certRevision++ }
     }
@@ -77,6 +98,7 @@ Window {
     Shortcut { sequence: "Ctrl+N"; onActivated: win.compose(Mail.draftFor("new", "")) }
     Shortcut { sequence: "Ctrl+F"; onActivated: searchInput.forceActiveFocus() }
     Shortcut { sequence: "F5"; onActivated: Mail.refresh() }
+    Shortcut { sequence: StandardKey.Print; enabled: !win.draft; onActivated: win.printMessage() }
     Shortcut { sequence: "Ctrl+R"; enabled: !win.draft && Mail.currentKey !== ""; onActivated: win.compose(Mail.draftFor("reply", Mail.currentKey)) }
     Shortcut { sequence: "Ctrl+Shift+R"; enabled: !win.draft && Mail.currentKey !== ""; onActivated: win.compose(Mail.draftFor("replyAll", Mail.currentKey)) }
 
@@ -90,7 +112,13 @@ Window {
         onTriggered: {
             const s = Mail.startup
             tries++
-            if (s.mailto) { win.compose(Mail.draftFor("mailto", s.mailto)); stop(); return }
+            if (s.mailto) {
+                const d = Mail.draftFor("mailto", s.mailto)
+                // An app's message whose note was already read: show Mail itself
+                if (s.fromApp && !d.fromApp) win.visible = true
+                win.compose(d)
+                stop(); return
+            }
             if (s.addAccount !== undefined) { win.addAccount(s.addAccount); stop(); return }
             if (s.settings && Mail.accounts.length) { accountSettings.openFor(Mail.accounts[0].id); stop(); return }
             if (s.compose) {
@@ -280,6 +308,12 @@ Window {
         AccountSettings { id: accountSettings; host: win }
         InfoSheet { id: infoSheet }
         AttachPicker { id: attachPicker; host: win }
+        PrintOverlay {
+            id: printOverlay
+            anchors.fill: parent
+            onWantDocument: (o, forPrint) => printOverlay.deliver(Mail.printPdf(o), forPrint)
+            onDone: (r) => { if (r.printed) win.toast(qsTr("Sent to %1").arg(r.printerLabel || r.printer)); else if (r.saved) win.toast(qsTr("Saved as “%1”").arg(r.saved)) }
+        }
 
         Glass {
             kind: "menu"

@@ -30,7 +30,7 @@ namespace ferrix::passwords
 namespace
 {
 // ---- what a request may hold --------------------------------------------------------------------
-enum class Kind { Origin, Login, Username, Password, Title, Length };
+enum class Kind { Origin, Login, Username, Password, Title, Length, RpId, B64, B64List, Algs, Bool, Mediation, Token };
 struct Field
 {
     const char *name;
@@ -57,6 +57,16 @@ const QHash<QString, QList<Field>> &requestTypes()
         {"generate", {{"maxLength", Kind::Length, false}}},
         {"unlock", {}},
         {"openPasswords", {}},
+        // Passkeys: binary values are base64url; the keyring checks the site again and builds what is signed.
+        {"passkeys", {origin, {"rpId", Kind::RpId, false}}},
+        {"passkeyCreate", {origin, {"crossOrigin", Kind::Bool, false}, {"topOrigin", Kind::Origin, false}, {"rpId", Kind::RpId, false},
+                           {"rpName", Kind::Title, false}, {"userId", Kind::B64, true}, {"userName", Kind::Title, false},
+                           {"userDisplayName", Kind::Title, false}, {"challenge", Kind::B64, true}, {"algs", Kind::Algs, false},
+                           {"exclude", Kind::B64List, false}, {"token", Kind::Token, false}}},
+        {"passkeyGet", {origin, {"crossOrigin", Kind::Bool, false}, {"topOrigin", Kind::Origin, false}, {"rpId", Kind::RpId, false},
+                        {"challenge", Kind::B64, true}, {"allow", Kind::B64List, false}, {"mediation", Kind::Mediation, false},
+                        {"picked", Kind::B64, false}, {"token", Kind::Token, false}}},
+        {"passkeyCancel", {{"token", Kind::Token, true}}},
     };
     return types;
 }
@@ -94,6 +104,32 @@ bool validField(const Field &f, const QJsonValue &v)
         const double d = v.toDouble();
         return std::floor(d) == d && d >= 4 && d <= 128;
     }
+    case Kind::RpId: return v.isString() && v.toString().size() <= 253 && !hasControl(v.toString(), false);
+    case Kind::B64: {
+        static const QRegularExpression b64(QStringLiteral("^[A-Za-z0-9_-]{1,2048}$"));
+        return v.isString() && b64.match(v.toString()).hasMatch();
+    }
+    case Kind::B64List: {
+        static const QRegularExpression b64(QStringLiteral("^[A-Za-z0-9_-]{1,1400}$"));
+        if (!v.isArray() || v.toArray().size() > 64) return false;
+        for (const QJsonValue &x : v.toArray())
+            if (!x.isString() || !b64.match(x.toString()).hasMatch()) return false;
+        return true;
+    }
+    case Kind::Algs: {
+        if (!v.isArray() || v.toArray().size() > 32) return false;
+        for (const QJsonValue &x : v.toArray()) {
+            const double d = x.toDouble(0.5);
+            if (!x.isDouble() || std::floor(d) != d || d < -65536 || d > 65536) return false;
+        }
+        return true;
+    }
+    case Kind::Bool: return v.isBool();
+    case Kind::Mediation: return v.isString() && QStringList{"modal", "conditional"}.contains(v.toString());
+    case Kind::Token: {
+        static const QRegularExpression token(QStringLiteral("^[A-Za-z0-9]{8,64}$"));
+        return v.isString() && token.match(v.toString()).hasMatch();
+    }
     }
     return false;
 }
@@ -113,6 +149,12 @@ QString codeOf(const Error &e)
     if (e.cancelled()) return QStringLiteral("cancelled");
     if (e.name.endsWith(".NotFound")) return QStringLiteral("notFound");
     if (e.name.endsWith(".InvalidArgs")) return QStringLiteral("invalid");
+    // Passkeys: why the keyring didn't sign, so the add-on can hand the request back to Firefox
+    if (e.name.endsWith(".BadSite")) return QStringLiteral("badSite");
+    if (e.name.endsWith(".NotSupported")) return QStringLiteral("notSupported");
+    if (e.name.endsWith(".Exists")) return QStringLiteral("exists");
+    if (e.name.endsWith(".UseBrowser")) return QStringLiteral("useBrowser");
+    if (e.name.endsWith(".UsePassword")) return QStringLiteral("usePassword");
     // No keyring on the bus, or it didn't answer.
     if (e.name.startsWith("org.freedesktop.DBus.Error.")) return QStringLiteral("unavailable");
     return QStringLiteral("failed");
@@ -289,6 +331,20 @@ void Bridge::handle(QByteArray &json)
     QString password = o.value("password").toString();
     const QString title = o.value("title").toString();
     const int maxLength = o.value("maxLength").toInt(0);
+    if (type.startsWith("passkey")) {
+        // Nothing secret in these: the request goes to the keyring as it came (checked above).
+        o.remove("v");
+        o.remove("id");
+        o.remove("type");
+        if (type == "passkeys") passkeys(id, origin, o.value("rpId").toString());
+        else if (type == "passkeyCreate") passkey(id, o, true);
+        else if (type == "passkeyGet") passkey(id, o, false);
+        else if (type == "passkeyCancel") {
+            m_keyring.passkeyCancel(o.value("token").toString());
+            ok(id);
+        }
+        return;
+    }
     o = QJsonObject();   // drop the parsed copy (with any password) as early as possible
 
     if (type == "hello") hello(id);
@@ -466,6 +522,41 @@ void Bridge::unlock(qint64 id)
             else ok(id, {{"allowed", allowed}});
             done();
         });
+    });
+}
+
+// ---- passkeys --------------------------------------------------------------------------------------
+void Bridge::passkeys(qint64 id, const QString &origin, const QString &rpId)
+{
+    m_keyring.passkeysFor(origin, rpId, [this, id](QList<PasskeyListing> list, Error e) {
+        if (!e.ok()) {
+            fail(id, codeOf(e));
+            return;
+        }
+        QJsonArray out;
+        for (const PasskeyListing &p : std::as_const(list)) {
+            if (out.size() >= 50) break;
+            out.append(QJsonObject{{"id", p.id},
+                                   {"username", p.username.left(512)},
+                                   {"title", p.title.left(256)},
+                                   {"displayName", p.displayName.left(256)},
+                                   {"lastUsed", p.lastUsed.isValid() ? p.lastUsed.toSecsSinceEpoch() : qint64(0)}});
+        }
+        ok(id, {{"passkeys", out}});
+    });
+}
+
+void Bridge::passkey(qint64 id, const QJsonObject &request, bool creating)
+{
+    // One sheet at a time, as for the password prompts: the keyring asks, the person answers.
+    prompting([this, id, request, creating](Done done) {
+        auto answer = [this, id, done](QJsonObject result, Error e) {
+            if (!e.ok()) fail(id, codeOf(e));
+            else ok(id, {{"credential", result}});
+            done();
+        };
+        if (creating) m_keyring.passkeyCreate(request, answer);
+        else m_keyring.passkeyGet(request, answer);
     });
 }
 

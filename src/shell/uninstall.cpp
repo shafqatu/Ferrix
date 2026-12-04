@@ -9,6 +9,9 @@
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
 #include <QProcess>
 #include <QRegularExpression>
@@ -24,6 +27,12 @@ namespace
 {
 const char *kHelper = "/usr/libexec/ferrix/ferrix-software-helper";
 const char *kAction = "org.ferrix.software.remove";
+// Apps in the Debian apps box and the Fedora box (src/lockers/appsbox.cpp)
+const char *kAppsBox = "/usr/libexec/ferrix/ferrix-apps-box";
+// Ferrix Store's own helper for apps installed for everyone (Stage A's
+// interface: polkit org.ferrix.store.admin, always the administrator)
+const char *kStoreAdmin = "/usr/libexec/ferrix-store-admin";
+const char *kStoreAction = "org.ferrix.store.admin";
 Uninstaller *s_instance = nullptr;
 
 QString run(const QString &program, const QStringList &args, int *status = nullptr)
@@ -104,10 +113,10 @@ QHash<QString, QString> desktopEntry(const QString &file)
     return kv;
 }
 
-// The app's own folders in the home folder: settings, data, caches
-QStringList dataFolders(const QVariantMap &app, const QString &package, const QString &kind)
+// The app's own folders in the home folder (or a box's home): settings, data, caches
+QStringList dataFolders(const QVariantMap &app, const QString &package, const QString &kind, const QString &homeIn = {})
 {
-    const QString home = QDir::homePath();
+    const QString home = homeIn.isEmpty() ? QDir::homePath() : homeIn;
     QStringList out;
     if (kind == "flatpak") {
         const QString d = home + "/.var/app/" + app.value("id").toString();
@@ -151,15 +160,76 @@ QVariantMap lookUp(const QVariantMap &app, const QString &from)
     const QString path = app.value("path").toString();
     const QString home = QDir::homePath();
     const QString id = app.value("id").toString();
+    if (id.startsWith("org.ferrix.Site.") && !path.isEmpty()) {
+        // A web app (Control Panel › Web Apps): ferrix-site turns it off; its
+        // sign-in can stay for next time, except for a site made with Make App
+        const QString site = id.mid(16);
+        info.insert("kind", "site");
+        info.insert("site", site);
+        info.insert("own", site.startsWith("own-"));
+        info.insert("kindText", QObject::tr("Web app"));
+        if (!site.startsWith("own-")) info.insert("dataFolders", QStringList{QStringLiteral("sign-in")});
+        return info;
+    }
     if (id.startsWith("org.ferrix.") || path.isEmpty()) {
         info.insert("kind", "builtin");
         return info;
     }
     QString kind, package;
+    const QHash<QString, QString> own = path.startsWith(home + "/") ? desktopEntry(path) : QHash<QString, QString>();
+    const QString box = own.value("X-Ferrix-Box");
+    if (!box.isEmpty() && (box == "debian-apps" || box == "fedora-apps")) {
+        // An app in the person's own apps box: no password (the box is
+        // theirs); its package and the parts only it needed go, and the box
+        // with its last app. Its settings live in the box's home.
+        kind = "box";
+        info.insert("box", box);
+        info.insert("boxTitle", box == "fedora-apps" ? QObject::tr("Fedora box") : QObject::tr("Debian apps box"));
+        info.insert("letter", own.value("X-Ferrix-Box-Letter"));
+        info.insert("hue", own.value("X-Ferrix-Box-Hue"));
+        info.insert("kindText", QObject::tr("From the %1").arg(info.value("boxTitle").toString()));
+        package = own.value("X-Ferrix-Box-Package");
+        info.insert("package", package);
+        QFile rec(home + "/.local/share/ferrix/boxes/" + box + "/apps.json");
+        if (rec.open(QIODevice::ReadOnly) && rec.size() < 4 * 1024 * 1024) {
+            const QJsonObject o = QJsonDocument::fromJson(rec.readAll()).object();
+            for (const auto &v : o.value("apps").toArray()) {
+                const QJsonObject a = v.toObject();
+                bool mine = !package.isEmpty() && a.value("package").toString() == package;
+                for (const auto &e : a.value("apps").toArray()) mine = mine || e.toObject().value("id").toString() == id;
+                if (!mine) continue;
+                const qint64 bytes = qint64(a.value("bytes").toDouble());
+                if (bytes > 0) { info.insert("sizeText", sizeText(bytes)); info.insert("freedText", sizeText(bytes)); }
+                info.insert("parts", a.value("parts").toArray().size());
+                info.insert("repo", a.value("repo").toString());
+                info.insert("version", a.value("version").toString());
+                info.insert("appImage", a.value("kind").toString() == "appimage");
+                info.insert("lastApp", o.value("apps").toArray().size() == 1);
+            }
+        }
+        const QString boxHome = home + "/Linux files/" + box;
+        QStringList data = dataFolders(app, package, "box", boxHome);
+        qint64 dataBytes = 0;
+        for (const QString &d : data) dataBytes += folderSize(d);
+        if (dataBytes == 0) data.clear();   // only empty folders: nothing worth asking about
+        info.insert("kind", kind);
+        info.insert("dataFolders", data);
+        info.insert("dataText", data.isEmpty() ? QString() : sizeText(dataBytes));
+        return info;
+    }
     if (path.contains("/flatpak/exports/")) {
         kind = "flatpak";
-        info.insert("system", !path.startsWith(home + "/"));
-        info.insert("kindText", QObject::tr("App"));
+        const bool system = !path.startsWith(home + "/");
+        info.insert("system", system);
+        // Installed for everyone from Ferrix Store, or by this person alone (flatpak --user: theirs, no password)
+        info.insert("kindText", system ? QObject::tr("From Ferrix Store") : QObject::tr("Just for you"));
+        // A store app is gone for every account, so an administrator decides
+        // (Ferrix Store's own helper; without it, Flatpak asks polkit itself)
+        if (system && QFileInfo(QString::fromLatin1(kStoreAdmin)).isExecutable()) {
+            info.insert("storeAdmin", true);
+            info.insert("admin", administrator());
+            info.insert("needsAdmin", true);
+        }
     } else if (path.startsWith(home + "/")) {
         kind = "local";
         const QHash<QString, QString> entry = desktopEntry(path);
@@ -222,9 +292,10 @@ QVariantMap lookUp(const QVariantMap &app, const QString &from)
         info.insert("needsAdmin", true);
     }
     info.insert("kind", kind);
-    const QStringList data = dataFolders(app, package, kind);
+    QStringList data = dataFolders(app, package, kind);
     qint64 dataBytes = 0;
     for (const QString &d : data) dataBytes += folderSize(d);
+    if (dataBytes == 0) data.clear();   // only empty folders: nothing worth asking about
     info.insert("dataFolders", data);
     info.insert("dataText", data.isEmpty() ? QString() : sizeText(dataBytes));
     return info;
@@ -282,7 +353,7 @@ void Uninstaller::confirm(const QString &password, bool deleteData)
         setState("ask", tr("Ferrix can’t ask for passwords in this session, so nothing was removed."));
         return;
     }
-    if (needsAdmin) agent->prepare(kAction, password);
+    if (needsAdmin) agent->prepare(m_info.value("storeAdmin").toBool() ? kStoreAction : kAction, password);
     setState("busy");
     runRemoval();
 }
@@ -290,6 +361,18 @@ void Uninstaller::confirm(const QString &password, bool deleteData)
 void Uninstaller::runRemoval()
 {
     const QString kind = m_info.value("kind").toString();
+    if (kind == "site") {
+        auto *p = new QProcess(this);
+        QStringList args{QStringLiteral("disable"), m_info.value("site").toString()};
+        if (m_deleteData) args << QStringLiteral("--sign-out");
+        connect(p, &QProcess::finished, this, [this, p](int code) {
+            p->deleteLater();
+            m_info.remove("dataFolders");   // ferrix-site did it (or kept it)
+            removed(code == 0, code == 0 ? QString() : tr("Couldn’t remove it."));
+        });
+        p->start(QStringLiteral("/usr/bin/ferrix-site"), args);
+        return;
+    }
     if (kind == "local") {
         const QString path = m_info.value("path").toString();
         if (!QFile::moveToTrash(path)) { removed(false, tr("Couldn’t move its entry to the Trash.")); return; }
@@ -317,12 +400,24 @@ void Uninstaller::runRemoval()
         m_process = nullptr;
         if (AdminAgent *a = AdminAgent::instance()) a->unprepare();
         if (m_state.isEmpty()) return;   // cancelled
+        // The apps box tool and the store's helper speak JSON lines; their last {"error": …} says why
+        QString said;
+        for (const QString &line : out.split('\n')) {
+            const QJsonObject o = QJsonDocument::fromJson(line.toUtf8()).object();
+            if (o.contains("error")) said = o.value("error").toString();
+            if (o.value("boxGone").toBool()) m_info.insert("boxGone", true);
+        }
         if (status == QProcess::NormalExit && code == 0) { removed(true, {}); return; }
+        if (!said.isEmpty() && code != 126 && code != 127) { removed(false, said); return; }
         if (code == 126) { removed(false, tr("Nothing was removed: the password wasn’t given.")); return; }
         if (code == 127) { removed(false, tr("Nothing was removed: the password couldn’t be checked.")); return; }
         removed(false, out.isEmpty() ? tr("Nothing was removed (error %1).").arg(code) : out.section('\n', -3));
     });
-    if (kind == "flatpak") {
+    if (kind == "box") {
+        m_process->start(QString::fromLatin1(kAppsBox), {"remove", m_info.value("appId").toString()});
+    } else if (kind == "flatpak" && m_info.value("storeAdmin").toBool()) {
+        m_process->start("pkexec", {QString::fromLatin1(kStoreAdmin), "remove", m_info.value("appId").toString()});
+    } else if (kind == "flatpak") {
         const bool system = m_info.value("system").toBool();
         m_process->start("flatpak", {"uninstall", "--noninteractive", system ? "--system" : "--user", m_info.value("appId").toString()});
     } else {
@@ -341,6 +436,8 @@ void Uninstaller::removed(bool ok, const QString &message)
     QStringList notes;
     const QString freed = m_info.value("freedText").toString();
     if (!freed.isEmpty()) notes << tr("%1 freed.").arg(freed);
+    if (m_info.value("boxGone").toBool())
+        notes << tr("It was the last app in the %1, so the box went with it; its home stays in Linux files.").arg(m_info.value("boxTitle").toString());
     if (!data.isEmpty()) {
         if (m_deleteData) {
             for (const QString &d : data) QFile::moveToTrash(d);

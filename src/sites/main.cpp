@@ -1,0 +1,380 @@
+// ferrix-site: web apps (Control Panel › Web Apps; Make App in Firefox).
+//
+//   ferrix-site list                      the apps, as JSON (Control Panel reads it)
+//   ferrix-site enable ID                 turn one on: profile, icon, video module, .desktop, dock
+//   ferrix-site disable ID [--sign-out]   turn it off; --sign-out also forgets its sign-in
+//   ferrix-site run ID [URL]              start it (the .desktop file's Exec)
+//   ferrix-site cmd ID back|forward|reload|open|home
+//                                         the top bar's menu, passed to the running app
+//   ferrix-site make URL NAME             an app of any https site (Make App)
+//   ferrix-site video [--check|--update]  Google's video module: ask, install or update
+//
+// Started by Firefox as /usr/libexec/ferrix/ferrix-webapps-bridge, it is the
+// native-messaging host of the Make App add-on (webapps@ferrix).
+//
+// enable, make and video print one JSON object per line while they work
+// ({"step": ...}) and end with {"ok": true|false, ...}.
+#include "../downloads-firefox/bridge/framing.h"
+#include "icon.h"
+#include "site.h"
+#include "widevine.h"
+
+#include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QSaveFile>
+#include <QTextStream>
+#include <QUrl>
+
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/resource.h>
+#include <unistd.h>
+
+using namespace ferrix::sites;
+
+namespace
+{
+constexpr const char *kFirefox = "/usr/lib/firefox-esr/firefox-esr";
+constexpr const char *kAddonId = "webapps@ferrix";
+
+void say(const QJsonObject &o)
+{
+    std::fputs(QJsonDocument(o).toJson(QJsonDocument::Compact).constData(), stdout);
+    std::fputc('\n', stdout);
+    std::fflush(stdout);
+}
+
+int done(bool ok, const QString &error = {}, const QJsonObject &more = {})
+{
+    QJsonObject o = more;
+    o.insert(QStringLiteral("ok"), ok);
+    if (!error.isEmpty()) o.insert(QStringLiteral("error"), error);
+    say(o);
+    return ok ? 0 : 1;
+}
+
+QJsonObject toJson(const Site &s)
+{
+    QJsonObject o{
+        {QStringLiteral("id"), s.id},
+        {QStringLiteral("appId"), s.appId()},
+        {QStringLiteral("name"), s.name},
+        {QStringLiteral("category"), s.category},
+        {QStringLiteral("caption"), s.caption},
+        {QStringLiteral("host"), QUrl(s.start).host()},
+        {QStringLiteral("protectedVideo"), s.needsProtectedVideo()},
+        {QStringLiteral("own"), s.own},
+        {QStringLiteral("on"), isOn(s)},
+        {QStringLiteral("letter"), s.name.left(1).toUpper()},
+    };
+    o.insert(QStringLiteral("icon"), QFileInfo::exists(iconPath(s)) ? iconPath(s) : QString());
+    QJsonArray needs;
+    for (const QString &n : s.needs) needs << n;
+    o.insert(QStringLiteral("needs"), needs);
+    return o;
+}
+
+void setPinned(const Site &s, bool on)
+{
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.Shell"), QStringLiteral("/org/ferrix/Shell"),
+                                                    QStringLiteral("org.ferrix.Shell"), QStringLiteral("SetPinned"));
+    m << s.appId() << on;
+    QDBusConnection::sessionBus().call(m, QDBus::Block, 3000);
+}
+
+// Every process of a running web app: its systemd units, and any Firefox started with its name elsewhere
+void stopRunning(const Site &s)
+{
+    QProcess::execute(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("stop"), QStringLiteral("app-ferrix-") + s.appId() + QStringLiteral("-*")});
+    const QByteArray needle = QByteArray("--name") + '\0' + s.appId().toUtf8() + '\0';
+    for (const QString &pid : QDir(QStringLiteral("/proc")).entryList(QDir::Dirs)) {
+        bool num = false;
+        const int p = pid.toInt(&num);
+        if (!num || p == ::getpid()) continue;
+        QFile cmd(QStringLiteral("/proc/%1/cmdline").arg(p));
+        if (!cmd.open(QIODevice::ReadOnly)) continue;
+        const QByteArray line = cmd.readAll() + '\0';
+        if (line.startsWith(kFirefox) && line.contains(needle) && QFileInfo(QStringLiteral("/proc/%1").arg(p)).ownerId() == ::getuid()) ::kill(p, SIGTERM);
+    }
+}
+
+bool anyProtectedOn()
+{
+    for (const Site &s : all())
+        if (s.needsProtectedVideo() && isOn(s)) return true;
+    return false;
+}
+
+int list()
+{
+    QJsonArray apps;
+    for (const Site &s : all()) apps << toJson(s);
+    bool known = false;
+    const bool available = widevine::knownAvailable(&known);
+    say(QJsonObject{{QStringLiteral("apps"), apps},
+                    {QStringLiteral("video"), QJsonObject{{QStringLiteral("available"), available},
+                                                          {QStringLiteral("known"), known},
+                                                          {QStringLiteral("installed"), widevine::installedVersion()}}}});
+    return 0;
+}
+
+bool getVideo(QString *error)
+{
+    say(QJsonObject{{QStringLiteral("step"), QStringLiteral("video-check")}});
+    const widevine::Offer offer = widevine::ask();
+    if (!offer.error.isEmpty() && widevine::installedVersion().isEmpty()) {
+        *error = QStringLiteral("Couldn't reach Mozilla's update service: ") + offer.error;
+        return false;
+    }
+    if (!offer.error.isEmpty()) return true;   // offline: keep the copy there is
+    if (!offer.offered) {
+        *error = QStringLiteral("not-available");
+        return false;
+    }
+    if (widevine::installedVersion() == offer.version) return true;
+    qint64 last = -1;
+    return widevine::install(offer, [&last, &offer](qint64 doneBytes, qint64) {
+        const qint64 mb = doneBytes / (1024 * 1024);
+        if (mb == last) return;
+        last = mb;
+        say(QJsonObject{{QStringLiteral("step"), QStringLiteral("video")}, {QStringLiteral("done"), doneBytes}, {QStringLiteral("total"), offer.size}});
+    }, error);
+}
+
+int enable(const Site &s, bool pin)
+{
+    if (!s.valid()) return done(false, QStringLiteral("No such web app"));
+    QDir().mkpath(appDir(s));
+    QFile::setPermissions(appDir(s), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    if (s.needsProtectedVideo()) {
+        QString error;
+        if (!getVideo(&error)) return done(false, error, QJsonObject{{QStringLiteral("id"), s.id}});
+    }
+    if (!QFileInfo::exists(iconPath(s))) {
+        say(QJsonObject{{QStringLiteral("step"), QStringLiteral("icon")}});
+        QString why;
+        if (!fetchIcon(QUrl(s.start), iconPath(s), &why)) writeLetterTile(s);   // none: a Ferrix letter tile
+    }
+    QString error;
+    if (!writeUserJs(s, widevine::gmpPath(), &error) || !writeDesktop(s, &error)) return done(false, error);
+    if (pin) setPinned(s, true);
+    return done(true, {}, toJson(s));
+}
+
+int disable(const Site &s, bool signOut)
+{
+    if (!s.valid()) return done(false, QStringLiteral("No such web app"));
+    stopRunning(s);
+    QFile::remove(desktopPath(s.id));
+    setPinned(s, false);
+    // An own site is removed whole; a listed one keeps its sign-in unless asked
+    if (signOut || s.own) QDir(appDir(s)).removeRecursively();
+    if (!anyProtectedOn()) widevine::remove();
+    return done(true, {}, QJsonObject{{QStringLiteral("id"), s.id}});
+}
+
+bool inOwnUnit(const Site &s)
+{
+    QFile f(QStringLiteral("/proc/self/cgroup"));
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    return f.readAll().contains(QByteArray("/app-ferrix-") + s.appId().toUtf8() + '-');
+}
+
+bool apparmorOn()
+{
+    QFile f(QStringLiteral("/sys/module/apparmor/parameters/enabled"));
+    return f.open(QIODevice::ReadOnly) && f.readAll().startsWith('Y');
+}
+
+// Firefox keeps its list of profiles (and crash reports) in $XDG_CONFIG_HOME/mozilla
+// or ~/.mozilla: the main Firefox's, which the wall keeps out of reach. Each web
+// app gets a config folder of its own, with links to the few shared settings
+// Firefox reads; the wall still decides what behind each link may be read.
+QString ownConfig(const Site &s)
+{
+    const QString dir = appDir(s) + QStringLiteral("/config");
+    QDir().mkpath(dir);
+    const QByteArray env = qgetenv("XDG_CONFIG_HOME");
+    const QString shared = env.startsWith('/') ? QString::fromLocal8Bit(env) : QDir::homePath() + QStringLiteral("/.config");
+    for (const char *name : {"ferrix", "gtk-3.0", "gtk-4.0", "dconf", "fontconfig", "user-dirs.dirs", "user-dirs.locale", "mimeapps.list", "ferrix-mimeapps.list"}) {
+        const QString link = dir + QLatin1Char('/') + QLatin1String(name), target = shared + QLatin1Char('/') + QLatin1String(name);
+        const QFileInfo li(link);
+        if (li.isSymLink() && li.symLinkTarget() == target) continue;
+        if (li.isSymLink() || li.isFile()) QFile::remove(link);
+        if (!li.isDir() || li.isSymLink()) QFile::link(target, link);
+    }
+    return dir;
+}
+
+int run(const Site &s, const QString &url)
+{
+    if (!s.valid()) {
+        std::fputs("ferrix-site: no such web app\n", stderr);
+        return 2;
+    }
+    // In a unit named after the app, as the shell starts apps, so the firewall
+    // and Network Monitor know it by its own name
+    if (!inOwnUnit(s)) {
+        const QString unit = QStringLiteral("app-ferrix-%1-%2").arg(s.appId()).arg(QString::number(::getpid() % 1000000).rightJustified(6, QLatin1Char('0')));
+        QStringList args{QStringLiteral("--user"), QStringLiteral("--quiet"), QStringLiteral("--collect"), QStringLiteral("--unit=") + unit,
+                         QStringLiteral("--slice=app.slice"), QStringLiteral("--property=ExitType=cgroup"), QStringLiteral("--"),
+                         QStringLiteral("/usr/bin/ferrix-site"), QStringLiteral("run"), s.id};
+        if (!url.isEmpty()) args << url;
+        return QProcess::execute(QStringLiteral("systemd-run"), args) == 0 ? 0 : 1;
+    }
+    QString error;
+    if (!writeUserJs(s, widevine::gmpPath(), &error)) {
+        std::fprintf(stderr, "ferrix-site: %s\n", qPrintable(error));
+        return 1;
+    }
+    QString start = s.start;
+    if (!url.isEmpty() && QUrl(url).scheme() == QLatin1String("https")) start = url;
+    ::setenv("FERRIX_SITE", s.id.toUtf8().constData(), 1);
+    ::setenv("FERRIX_SITE_FILE", s.file.toUtf8().constData(), 1);
+    ::setenv("XDG_CONFIG_HOME", ownConfig(s).toUtf8().constData(), 1);
+    // And its own cache: Firefox makes $XDG_CACHE_HOME/mozilla at start, and
+    // fails ("Profile Missing") when the wall refuses ~/.cache/mozilla
+    const QString cache = appDir(s) + QStringLiteral("/cache");
+    QDir().mkpath(cache);
+    ::setenv("XDG_CACHE_HOME", cache.toUtf8().constData(), 1);
+    if (s.needsProtectedVideo() && !widevine::gmpPath().isEmpty()) ::setenv("MOZ_GMP_PATH", widevine::gmpPath().toUtf8().constData(), 1);
+    else ::unsetenv("MOZ_GMP_PATH");
+    ::unsetenv("MOZ_APP_REMOTINGNAME");
+
+    const QByteArray name = s.appId().toUtf8(), profile = profileDir(s).toUtf8(), page = start.toUtf8(), wall = apparmorProfile(s).toUtf8();
+    if (apparmorOn()) {
+        // aa-exec refuses (and nothing starts) if the app's profile isn't loaded
+        const char *argv[] = {"/usr/bin/aa-exec", "-p", wall.constData(), "--", kFirefox, "--name", name.constData(), "--profile", profile.constData(), page.constData(), nullptr};
+        ::execv(argv[0], const_cast<char **>(argv));
+    } else {
+        const char *argv[] = {kFirefox, "--name", name.constData(), "--profile", profile.constData(), page.constData(), nullptr};
+        ::execv(argv[0], const_cast<char **>(argv));
+    }
+    std::perror("ferrix-site: couldn't start Firefox");
+    return 1;
+}
+
+int command(const Site &s, const QString &what)
+{
+    static const QStringList known{QStringLiteral("back"), QStringLiteral("forward"), QStringLiteral("reload"), QStringLiteral("open"), QStringLiteral("home")};
+    if (!s.valid() || !known.contains(what)) return 2;
+    QSaveFile f(profileDir(s) + QStringLiteral("/ferrix-site-cmd"));
+    if (!f.open(QIODevice::WriteOnly)) return 1;
+    f.write(what.toUtf8() + '\n');
+    return f.commit() ? 0 : 1;
+}
+
+int make(const QString &url, const QString &name)
+{
+    QString error;
+    const Site s = makeOwn(url, name, &error);
+    if (!s.valid()) return done(false, error);
+    return enable(s, false);
+}
+
+int video(const QString &how)
+{
+    if (how == QLatin1String("--check")) {
+        const widevine::Offer o = widevine::ask();
+        return done(o.error.isEmpty(), o.error, QJsonObject{{QStringLiteral("available"), o.offered}, {QStringLiteral("version"), o.version}});
+    }
+    if (how == QLatin1String("--update") && !anyProtectedOn()) return done(true);   // nothing needs it
+    QString error;
+    const bool ok = getVideo(&error);
+    return done(ok, error, QJsonObject{{QStringLiteral("installed"), widevine::installedVersion()}});
+}
+
+// ---- the Make App add-on's host -------------------------------------------------------------
+bool parentIsFirefox()
+{
+    const QString parent = QFileInfo(QStringLiteral("/proc/%1/exe").arg(::getppid())).symLinkTarget();
+    return parent == QLatin1String(kFirefox);
+}
+
+int nativeHost(int argc, char *argv[])
+{
+    if (::isatty(0) || ::isatty(1)) {
+        std::fputs("ferrix-webapps-bridge: Firefox starts this for the Make App add-on; it isn't run by hand.\n", stderr);
+        return 2;
+    }
+    if (argc < 3 || std::strcmp(argv[2], kAddonId) != 0 || !parentIsFirefox()) return 2;
+    std::signal(SIGPIPE, SIG_IGN);
+    const int flags = ::fcntl(0, F_GETFL);
+    if (flags < 0 || ::fcntl(0, F_SETFL, flags | O_NONBLOCK) < 0) return 1;
+    // A QGuiApplication (offscreen) because icons are decoded with QImage
+    ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
+    QGuiApplication app(argc, argv);
+    ferrix::downloads::Framing io(0, 1);
+    io.onClosed = [&app] { app.quit(); };
+    io.onMessage = [&io](QByteArray &json) {
+        const QJsonObject m = QJsonDocument::fromJson(json).object();
+        const QString type = m.value(QLatin1String("type")).toString();
+        const QUrl url(m.value(QLatin1String("url")).toString());
+        QJsonObject reply{{QStringLiteral("type"), type}};
+        if (type == QLatin1String("state")) {
+            // Is this site an app already?
+            QString appId;
+            for (const Site &s : all())
+                if (isOn(s) && (s.stays.contains(url.host().toLower()))) appId = s.id;
+            reply.insert(QStringLiteral("ok"), url.scheme() == QLatin1String("https"));
+            reply.insert(QStringLiteral("app"), appId);
+        } else if (type == QLatin1String("make")) {
+            QString error;
+            const Site s = makeOwn(url.toString(), m.value(QLatin1String("name")).toString(), &error);
+            if (s.valid()) {
+                if (!fetchIcon(url, iconPath(s), nullptr)) writeLetterTile(s);
+                if (!writeUserJs(s, QString(), &error) || !writeDesktop(s, &error)) QDir(appDir(s)).removeRecursively();
+            }
+            reply.insert(QStringLiteral("ok"), s.valid() && error.isEmpty());
+            if (s.valid() && error.isEmpty()) {
+                reply.insert(QStringLiteral("id"), s.id);
+                reply.insert(QStringLiteral("name"), s.name);
+            } else {
+                reply.insert(QStringLiteral("error"), error);
+            }
+        } else {
+            reply.insert(QStringLiteral("ok"), false);
+        }
+        io.send(QJsonDocument(reply).toJson(QJsonDocument::Compact));
+    };
+    return app.exec();
+}
+}
+
+int main(int argc, char *argv[])
+{
+    if (QFileInfo(QString::fromLocal8Bit(argv[0])).fileName() == QLatin1String("ferrix-webapps-bridge")) return nativeHost(argc, argv);
+    const struct rlimit none{0, 0};
+    ::setrlimit(RLIMIT_CORE, &none);
+    const QString cmd = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
+    const QString a = argc > 2 ? QString::fromLocal8Bit(argv[2]) : QString();
+    const QString b = argc > 3 ? QString::fromLocal8Bit(argv[3]) : QString();
+    if (cmd == QLatin1String("run")) {
+        QCoreApplication app(argc, argv);   // no event loop: it execs Firefox
+        return run(find(a), b);
+    }
+    // Icons are decoded with QImage, which wants a QGuiApplication; no screen is used
+    ::setenv("QT_QPA_PLATFORM", "offscreen", 1);
+    QGuiApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("ferrix-site"));
+    if (cmd == QLatin1String("list")) return list();
+    if (cmd == QLatin1String("enable")) return enable(find(a), !a.startsWith(QLatin1String("own-")));
+    if (cmd == QLatin1String("disable")) return disable(find(a), b == QLatin1String("--sign-out"));
+    if (cmd == QLatin1String("cmd")) return command(find(a), b);
+    if (cmd == QLatin1String("make")) return make(a, b);
+    if (cmd == QLatin1String("video")) return video(a);
+    std::fputs("usage: ferrix-site list | enable ID | disable ID [--sign-out] | run ID [URL] | cmd ID back|forward|reload|open|home\n"
+               "                   | make URL NAME | video [--check|--update]\n", stderr);
+    return 2;
+}

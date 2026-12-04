@@ -1,0 +1,644 @@
+// ferrix-store-helper and ferrix-store-admin: Ferrix Store's root helpers.
+// Flatpak's own system helper would ask polkit with Flatpak's actions (which
+// Debian lets the sudo group pass without a password, and Ferrix makes ask:
+// 10-ferrix-flatpak.rules). The store instead runs these through pkexec with
+// its own actions, and the helper checks the rule itself:
+//
+//   ferrix-store-helper (org.ferrix.store.install: the person at the computer, no password)
+//     install REF           a checked app: only from the remote "flathub", which
+//                           Flatpak itself limits to Flathub's verified subset
+//     update [APPID…]       apps and runtimes with updates (all when none named;
+//                           apps kept at a version are left alone unless named)
+//     goback APPID          the version before the last update, kept there
+//     release APPID         stop keeping APPID at a version, and update it
+//     refresh               the apps' list and AppStream data
+//     autoupdate on|off     updates by themselves (for everyone)
+//     auto                  the timer's run (root only, never through pkexec)
+//   ferrix-store-admin (org.ferrix.store.admin: the administrator's password, every time)
+//     install REF [REMOTE]  any app from flathub or flathub-community
+//     remove APPID          gone for every account, with runtimes nothing needs any more
+//     community on|off      the community apps' remote
+//     …and everything the helper does.
+//
+// Output: one JSON object per line on standard output, for the store:
+//   {"progress":N,"step":i,"steps":n,"ref":"…","status":"…"}   while working
+//   {"done":true}  or  {"error":"…","code":"…"}                at the end
+// Exit codes: 0 done, 1 failed, 2 refused (the rule), 3 wrong use.
+// State in /var/lib/ferrix-store (readable by all): settings.json, history.json,
+// held.json, status.json. One run at a time (/run/ferrix-store.lock).
+#include <flatpak.h>
+#include <gio/gio.h>
+
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QSet>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+
+namespace
+{
+#ifdef STORE_ADMIN
+constexpr bool kAdmin = true;
+#else
+constexpr bool kAdmin = false;
+#endif
+
+const QString kState = QStringLiteral("/var/lib/ferrix-store");
+const char *kChecked = "flathub";
+const char *kCommunity = "flathub-community";
+const char *kRepoFile = "/usr/share/ferrix/store/flathub.flatpakrepo";
+
+template <typename T> struct GFree
+{
+    void operator()(T *p) const { if (p) g_object_unref(p); }
+};
+template <typename T> using GPtr = std::unique_ptr<T, GFree<T>>;
+
+void say(const QJsonObject &o)
+{
+    const QByteArray line = QJsonDocument(o).toJson(QJsonDocument::Compact);
+    std::fwrite(line.constData(), 1, size_t(line.size()), stdout);
+    std::fputc('\n', stdout);
+    std::fflush(stdout);
+}
+
+int fail(const QString &why, const QString &code = QStringLiteral("failed"), int exit = 1)
+{
+    say({{"error", why}, {"code", code}});
+    return exit;
+}
+
+QString errText(GError *e) { return e ? QString::fromUtf8(e->message) : QStringLiteral("unknown error"); }
+
+QJsonObject readJson(const QString &name)
+{
+    QFile f(kState + QLatin1Char('/') + name);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(f.readAll()).object();
+}
+
+void writeJson(const QString &name, const QJsonObject &o)
+{
+    QDir().mkpath(kState);
+    ::chmod(QFile::encodeName(kState).constData(), 0755);
+    QSaveFile f(kState + QLatin1Char('/') + name);
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
+    f.commit();
+}
+
+bool validAppId(const QString &id)
+{
+    static const QRegularExpression re(QStringLiteral("^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z0-9_-]+){2,}$"));
+    return id.size() < 256 && re.match(id).hasMatch();
+}
+
+bool validRef(const QString &ref)
+{
+    static const QRegularExpression re(QStringLiteral("^app/[A-Za-z0-9_.-]+/[a-z0-9_]+/[A-Za-z0-9_.-]+$"));
+    return ref.size() < 300 && re.match(ref).hasMatch() && validAppId(ref.section(QLatin1Char('/'), 1, 1));
+}
+
+// ---- the transaction, with progress lines ------------------------------------
+
+struct Run
+{
+    int step = 0, steps = 1;
+    int lastSaid = -1;
+    QString current;
+    QString error;
+    QStringList allowedRemotes;      // empty: any
+    QString refusal;                 // set by "ready" when an operation breaks the rule
+    QList<QJsonObject> updatedApps;  // filled at "ready": what each app goes from
+};
+
+void onProgressChanged(FlatpakTransactionProgress *progress, gpointer data)
+{
+    auto *run = static_cast<Run *>(data);
+    const int p = flatpak_transaction_progress_get_progress(progress);
+    const int overall = int((run->step * 100.0 + p) / std::max(1, run->steps));
+    if (overall == run->lastSaid) return;
+    run->lastSaid = overall;
+    QJsonObject o{{"progress", overall}, {"step", run->step + 1}, {"steps", run->steps}, {"ref", run->current},
+                  {"bytes", double(flatpak_transaction_progress_get_bytes_transferred(progress))}};
+    if (const char *s = flatpak_transaction_progress_get_status(progress)) o.insert(QStringLiteral("status"), QString::fromUtf8(s));
+    say(o);
+}
+
+void onNewOperation(FlatpakTransaction *, FlatpakTransactionOperation *op, FlatpakTransactionProgress *progress, gpointer data)
+{
+    auto *run = static_cast<Run *>(data);
+    run->current = QString::fromUtf8(flatpak_transaction_operation_get_ref(op));
+    flatpak_transaction_progress_set_update_frequency(progress, 300);
+    g_signal_connect(progress, "changed", G_CALLBACK(onProgressChanged), data);
+    say({{"progress", int(run->step * 100.0 / std::max(1, run->steps))}, {"step", run->step + 1}, {"steps", run->steps},
+         {"ref", run->current}, {"status", QStringLiteral("starting")}});
+}
+
+void onOperationDone(FlatpakTransaction *, FlatpakTransactionOperation *, const char *, FlatpakTransactionResult, gpointer data)
+{
+    auto *run = static_cast<Run *>(data);
+    ++run->step;
+}
+
+gboolean onOperationError(FlatpakTransaction *, FlatpakTransactionOperation *op, GError *error, FlatpakTransactionErrorDetails, gpointer data)
+{
+    auto *run = static_cast<Run *>(data);
+    // An app that is already there, or already up to date, isn't a failure
+    if (g_error_matches(error, FLATPAK_ERROR, FLATPAK_ERROR_ALREADY_INSTALLED)) return TRUE;
+    run->error = QStringLiteral("%1: %2").arg(QString::fromUtf8(flatpak_transaction_operation_get_ref(op)), errText(error));
+    return FALSE;   // stop
+}
+
+// Never add another remote because a ref asked for it
+gboolean onAddNewRemote(FlatpakTransaction *, FlatpakTransactionRemoteReason, const char *, const char *, const char *, gpointer)
+{
+    return FALSE;
+}
+
+// Before anything downloads: every operation must come from an allowed remote
+gboolean onReady(FlatpakTransaction *transaction, gpointer data)
+{
+    auto *run = static_cast<Run *>(data);
+    GList *ops = flatpak_transaction_get_operations(transaction);
+    run->steps = std::max(1, int(g_list_length(ops)));
+    GPtr<FlatpakInstallation> inst(flatpak_transaction_get_installation(transaction));   // transfer full
+    for (GList *l = ops; l; l = l->next) {
+        auto *op = FLATPAK_TRANSACTION_OPERATION(l->data);
+        const FlatpakTransactionOperationType type = flatpak_transaction_operation_get_operation_type(op);
+        const QString remote = QString::fromUtf8(flatpak_transaction_operation_get_remote(op));
+        const QString ref = QString::fromUtf8(flatpak_transaction_operation_get_ref(op));
+        if (type != FLATPAK_TRANSACTION_OPERATION_UNINSTALL && !run->allowedRemotes.isEmpty() && !run->allowedRemotes.contains(remote)) {
+            run->refusal = QStringLiteral("%1 would come from %2, which needs the administrator").arg(ref, remote);
+        }
+        if (type == FLATPAK_TRANSACTION_OPERATION_UPDATE && ref.startsWith(QLatin1String("app/")) && inst) {
+            g_autoptr(GError) err = nullptr;
+            GPtr<FlatpakRef> parsed(flatpak_ref_parse(ref.toUtf8().constData(), &err));
+            if (!parsed) continue;
+            GPtr<FlatpakInstalledRef> have(flatpak_installation_get_installed_ref(inst.get(), FLATPAK_REF_KIND_APP, flatpak_ref_get_name(parsed.get()),
+                                                                                   flatpak_ref_get_arch(parsed.get()), flatpak_ref_get_branch(parsed.get()), nullptr, nullptr));
+            if (!have) continue;
+            const char *version = flatpak_installed_ref_get_appdata_version(have.get());
+            run->updatedApps.append({{"app", QString::fromUtf8(flatpak_ref_get_name(parsed.get()))}, {"ref", ref},
+                                     {"fromCommit", QString::fromUtf8(flatpak_ref_get_commit(FLATPAK_REF(have.get())))},
+                                     {"fromVersion", version ? QString::fromUtf8(version) : QString()},
+                                     {"toCommit", QString::fromUtf8(flatpak_transaction_operation_get_commit(op))},
+                                     {"bytes", double(flatpak_transaction_operation_get_download_size(op))}});
+        }
+    }
+    g_list_free_full(ops, g_object_unref);
+    if (!run->refusal.isEmpty()) return FALSE;
+    say({{"progress", 0}, {"step", 1}, {"steps", run->steps}, {"status", QStringLiteral("ready")}});
+    return TRUE;
+}
+
+FlatpakTransaction *newTransaction(FlatpakInstallation *inst, Run &run, GError **err)
+{
+    FlatpakTransaction *t = flatpak_transaction_new_for_installation(inst, nullptr, err);
+    if (!t) return nullptr;
+    flatpak_transaction_set_no_interaction(t, TRUE);
+    flatpak_transaction_add_default_dependency_sources(t);
+    g_signal_connect(t, "new-operation", G_CALLBACK(onNewOperation), &run);
+    g_signal_connect(t, "operation-done", G_CALLBACK(onOperationDone), &run);
+    g_signal_connect(t, "operation-error", G_CALLBACK(onOperationError), &run);
+    g_signal_connect(t, "add-new-remote", G_CALLBACK(onAddNewRemote), &run);
+    g_signal_connect(t, "ready", G_CALLBACK(onReady), &run);
+    return t;
+}
+
+int runTransaction(FlatpakTransaction *t, Run &run)
+{
+    g_autoptr(GError) err = nullptr;
+    if (flatpak_transaction_is_empty(t)) { say({{"done", true}, {"nothing", true}}); return 0; }
+    const gboolean ok = flatpak_transaction_run(t, nullptr, &err);
+    if (!run.refusal.isEmpty()) return fail(run.refusal, QStringLiteral("refused"), 2);
+    if (!ok) {
+        if (g_error_matches(err, FLATPAK_ERROR, FLATPAK_ERROR_ABORTED) && !run.error.isEmpty()) return fail(run.error);
+        if (g_error_matches(err, FLATPAK_ERROR, FLATPAK_ERROR_ALREADY_INSTALLED)) { say({{"done", true}}); return 0; }
+        return fail(run.error.isEmpty() ? errText(err) : run.error);
+    }
+    return 0;
+}
+
+// ---- the state files ----------------------------------------------------------
+
+QString arch() { return QString::fromUtf8(flatpak_get_default_arch()); }
+
+FlatpakInstalledRef *installedApp(FlatpakInstallation *inst, const QString &id)
+{
+    return flatpak_installation_get_current_installed_app(inst, id.toUtf8().constData(), nullptr, nullptr);
+}
+
+void recordUpdates(FlatpakInstallation *inst, const QList<QJsonObject> &apps, const QString &kind)
+{
+    if (apps.isEmpty()) return;
+    QJsonObject history = readJson(QStringLiteral("history.json"));
+    QJsonObject status = readJson(QStringLiteral("status.json"));
+    QJsonObject days = status.value(QStringLiteral("days")).toObject();
+    const QString today = QDate::currentDate().toString(Qt::ISODate);
+    for (QJsonObject e : apps) {
+        const QString id = e.value(QStringLiteral("app")).toString();
+        GPtr<FlatpakInstalledRef> now(installedApp(inst, id));
+        if (!now) continue;
+        const QString commit = QString::fromUtf8(flatpak_ref_get_commit(FLATPAK_REF(now.get())));
+        if (commit == e.value(QStringLiteral("fromCommit")).toString()) continue;   // didn't change
+        const char *v = flatpak_installed_ref_get_appdata_version(now.get());
+        e.insert(QStringLiteral("toCommit"), commit);
+        e.insert(QStringLiteral("toVersion"), v ? QString::fromUtf8(v) : QString());
+        e.insert(QStringLiteral("when"), double(QDateTime::currentSecsSinceEpoch()));
+        e.insert(QStringLiteral("kind"), kind);
+        QJsonArray list = history.value(id).toArray();
+        list.append(e);
+        while (list.size() > 10) list.removeFirst();
+        history.insert(id, list);
+        if (kind != QLatin1String("back")) days.insert(today, days.value(today).toInt() + 1);
+    }
+    // Keep five weeks of the day counts
+    const QString oldest = QDate::currentDate().addDays(-35).toString(Qt::ISODate);
+    for (const QString &d : days.keys())
+        if (d < oldest) days.remove(d);
+    status.insert(QStringLiteral("days"), days);
+    writeJson(QStringLiteral("history.json"), history);
+    writeJson(QStringLiteral("status.json"), status);
+}
+
+QJsonObject held() { return readJson(QStringLiteral("held.json")); }
+
+bool meteredNow(QString *name)
+{
+    QFile f(QStringLiteral("/run/ferrix-net/network.json"));
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    if (name) *name = o.value(QStringLiteral("name")).toString();
+    return o.value(QStringLiteral("metered")).toBool();
+}
+
+// ---- commands -------------------------------------------------------------------
+
+QStringList enabledRemotes(FlatpakInstallation *inst, bool enumerableOnly)
+{
+    QStringList out;
+    g_autoptr(GPtrArray) remotes = flatpak_installation_list_remotes(inst, nullptr, nullptr);
+    if (!remotes) return out;
+    for (guint i = 0; i < remotes->len; ++i) {
+        auto *r = FLATPAK_REMOTE(g_ptr_array_index(remotes, i));
+        if (flatpak_remote_get_disabled(r)) continue;
+        if (enumerableOnly && flatpak_remote_get_noenumerate(r)) continue;
+        const QString name = QString::fromUtf8(flatpak_remote_get_name(r));
+        if (name == QLatin1String(kChecked) || name == QLatin1String(kCommunity)) out << name;
+    }
+    return out;
+}
+
+int cmdRefresh(FlatpakInstallation *inst)
+{
+    const QStringList remotes = enabledRemotes(inst, true);
+    if (remotes.isEmpty()) return fail(QStringLiteral("Flathub isn’t set up yet (ferrix-flathub.service)"), QStringLiteral("noremote"));
+    int i = 0;
+    for (const QString &r : remotes) {
+        say({{"progress", i * 100 / int(remotes.size())}, {"status", QStringLiteral("refreshing %1").arg(r)}});
+        g_autoptr(GError) err = nullptr;
+        gboolean changed = FALSE;
+        if (!flatpak_installation_update_appstream_full_sync(inst, r.toUtf8().constData(), nullptr, nullptr, nullptr, &changed, nullptr, &err))
+            return fail(QStringLiteral("%1: %2").arg(r, errText(err)), QStringLiteral("network"));
+        g_clear_error(&err);
+        flatpak_installation_update_remote_sync(inst, r.toUtf8().constData(), nullptr, &err);   // the remote's own settings, best effort
+        ++i;
+    }
+    QJsonObject status = readJson(QStringLiteral("status.json"));
+    status.insert(QStringLiteral("lastRefresh"), double(QDateTime::currentSecsSinceEpoch()));
+    writeJson(QStringLiteral("status.json"), status);
+    // Others' appstream folders must be readable by the store running as anyone
+    say({{"done", true}});
+    return 0;
+}
+
+int cmdInstall(FlatpakInstallation *inst, const QString &ref, QString remote)
+{
+    if (!validRef(ref)) return fail(QStringLiteral("not an app: %1").arg(ref), QStringLiteral("usage"), 3);
+    if (remote.isEmpty()) remote = QString::fromLatin1(kChecked);
+    if (remote != QLatin1String(kChecked) && remote != QLatin1String(kCommunity))
+        return fail(QStringLiteral("Ferrix Store installs only from Flathub"), QStringLiteral("refused"), 2);
+    if (!kAdmin && remote != QLatin1String(kChecked))
+        return fail(QStringLiteral("Community apps need the administrator"), QStringLiteral("refused"), 2);
+    // The checked helper: the app must be in "flathub", which Flatpak limits to
+    // Flathub's verified subset; a community app simply isn't there
+    if (remote == QLatin1String(kChecked)) {
+        g_autoptr(GError) err = nullptr;
+        const QStringList parts = ref.split(QLatin1Char('/'));
+        GPtr<FlatpakRemoteRef> found(flatpak_installation_fetch_remote_ref_sync(inst, kChecked, FLATPAK_REF_KIND_APP, parts.value(1).toUtf8().constData(),
+                                                                                parts.value(2).toUtf8().constData(), parts.value(3).toUtf8().constData(), nullptr, &err));
+        if (!found) {
+            if (g_error_matches(err, FLATPAK_ERROR, FLATPAK_ERROR_REF_NOT_FOUND))
+                return fail(QStringLiteral("%1 isn’t from a checked publisher; community apps need the administrator").arg(parts.value(1)), QStringLiteral("refused"), 2);
+            return fail(errText(err), QStringLiteral("network"));
+        }
+    }
+    Run run;
+    if (!kAdmin) run.allowedRemotes = {QString::fromLatin1(kChecked)};
+    else run.allowedRemotes = {QString::fromLatin1(kChecked), QString::fromLatin1(kCommunity)};
+    g_autoptr(GError) err = nullptr;
+    GPtr<FlatpakTransaction> t(newTransaction(inst, run, &err));
+    if (!t) return fail(errText(err));
+    if (!flatpak_transaction_add_install(t.get(), remote.toUtf8().constData(), ref.toUtf8().constData(), nullptr, &err)) {
+        if (g_error_matches(err, FLATPAK_ERROR, FLATPAK_ERROR_ALREADY_INSTALLED)) { say({{"done", true}}); return 0; }
+        // Not in that remote: with "flathub" limited to the verified subset, a
+        // community app simply isn't there
+        return fail(remote == QLatin1String(kChecked) ? QStringLiteral("%1 isn’t a checked app").arg(ref) : errText(err),
+                    remote == QLatin1String(kChecked) ? QStringLiteral("refused") : QStringLiteral("failed"), remote == QLatin1String(kChecked) ? 2 : 1);
+    }
+    const int rc = runTransaction(t.get(), run);
+    if (rc != 0) return rc;
+    QJsonObject history = readJson(QStringLiteral("history.json"));
+    const QString id = ref.section(QLatin1Char('/'), 1, 1);
+    GPtr<FlatpakInstalledRef> now(installedApp(inst, id));
+    if (now) {
+        QJsonArray list = history.value(id).toArray();
+        const char *v = flatpak_installed_ref_get_appdata_version(now.get());
+        list.append(QJsonObject{{"kind", QStringLiteral("install")}, {"when", double(QDateTime::currentSecsSinceEpoch())},
+                                {"toCommit", QString::fromUtf8(flatpak_ref_get_commit(FLATPAK_REF(now.get())))},
+                                {"toVersion", v ? QString::fromUtf8(v) : QString()}, {"remote", remote}});
+        history.insert(id, list);
+        writeJson(QStringLiteral("history.json"), history);
+    }
+    say({{"done", true}});
+    return 0;
+}
+
+int cmdUpdate(FlatpakInstallation *inst, const QStringList &named, const QString &kind = QStringLiteral("update"))
+{
+    for (const QString &id : named)
+        if (!validAppId(id)) return fail(QStringLiteral("not an app: %1").arg(id), QStringLiteral("usage"), 3);
+    const QJsonObject keep = held();
+    g_autoptr(GError) err = nullptr;
+    say({{"progress", 0}, {"status", QStringLiteral("checking")}});
+    g_autoptr(GPtrArray) refs = flatpak_installation_list_installed_refs_for_update(inst, nullptr, &err);
+    if (!refs) return fail(errText(err), QStringLiteral("network"));
+    Run run;
+    // Updates come from wherever each app came from; the checked-only rule is
+    // about new apps. Nothing may come from a remote the store doesn't know.
+    run.allowedRemotes = {QString::fromLatin1(kChecked), QString::fromLatin1(kCommunity)};
+    GPtr<FlatpakTransaction> t(newTransaction(inst, run, &err));
+    if (!t) return fail(errText(err));
+    int added = 0;
+    for (guint i = 0; i < refs->len; ++i) {
+        auto *r = FLATPAK_INSTALLED_REF(g_ptr_array_index(refs, i));
+        const QString name = QString::fromUtf8(flatpak_ref_get_name(FLATPAK_REF(r)));
+        const bool app = flatpak_ref_get_kind(FLATPAK_REF(r)) == FLATPAK_REF_KIND_APP;
+        if (app && !named.isEmpty() && !named.contains(name)) continue;
+        if (!app && !named.isEmpty()) continue;            // runtimes come along as the apps need them
+        if (app && named.isEmpty() && keep.contains(name)) continue;   // kept at a version
+        g_autofree char *full = flatpak_ref_format_ref(FLATPAK_REF(r));
+        g_clear_error(&err);
+        if (flatpak_transaction_add_update(t.get(), full, nullptr, nullptr, &err)) ++added;
+    }
+    if (added == 0) { say({{"done", true}, {"nothing", true}}); return 0; }
+    const int rc = runTransaction(t.get(), run);
+    recordUpdates(inst, run.updatedApps, kind);
+    if (rc != 0) return rc;
+    say({{"done", true}, {"updated", int(run.updatedApps.size())}});
+    return 0;
+}
+
+int cmdGoBack(FlatpakInstallation *inst, const QString &id)
+{
+    if (!validAppId(id)) return fail(QStringLiteral("not an app: %1").arg(id), QStringLiteral("usage"), 3);
+    GPtr<FlatpakInstalledRef> now(installedApp(inst, id));
+    if (!now) return fail(QStringLiteral("%1 isn’t installed").arg(id));
+    const QString commit = QString::fromUtf8(flatpak_ref_get_commit(FLATPAK_REF(now.get())));
+    // The last update that led here
+    const QJsonArray list = readJson(QStringLiteral("history.json")).value(id).toArray();
+    QJsonObject last;
+    for (int i = int(list.size()) - 1; i >= 0; --i) {
+        const QJsonObject e = list.at(i).toObject();
+        if (e.value(QStringLiteral("toCommit")).toString() == commit && !e.value(QStringLiteral("fromCommit")).toString().isEmpty()) { last = e; break; }
+    }
+    if (last.isEmpty()) return fail(QStringLiteral("Ferrix has no version of %1 before this one").arg(id), QStringLiteral("nohistory"));
+    Run run;
+    run.allowedRemotes = {QString::fromUtf8(flatpak_installed_ref_get_origin(now.get()))};
+    g_autoptr(GError) err = nullptr;
+    GPtr<FlatpakTransaction> t(newTransaction(inst, run, &err));
+    if (!t) return fail(errText(err));
+    g_autofree char *full = flatpak_ref_format_ref(FLATPAK_REF(now.get()));
+    const QByteArray to = last.value(QStringLiteral("fromCommit")).toString().toUtf8();
+    if (!flatpak_transaction_add_update(t.get(), full, nullptr, to.constData(), &err)) return fail(errText(err));
+    const int rc = runTransaction(t.get(), run);
+    if (rc != 0) return rc;
+    recordUpdates(inst, {QJsonObject{{"app", id}, {"ref", QString::fromUtf8(full)}, {"fromCommit", commit},
+                                     {"fromVersion", last.value(QStringLiteral("toVersion")).toString()}}}, QStringLiteral("back"));
+    // Kept there until the person lets it update
+    QJsonObject keep = held();
+    keep.insert(id, QJsonObject{{"commit", last.value(QStringLiteral("fromCommit")).toString()},
+                                {"version", last.value(QStringLiteral("fromVersion")).toString()},
+                                {"skipped", last.value(QStringLiteral("toVersion")).toString()},
+                                {"when", double(QDateTime::currentSecsSinceEpoch())}});
+    writeJson(QStringLiteral("held.json"), keep);
+    say({{"done", true}});
+    return 0;
+}
+
+int cmdRelease(FlatpakInstallation *inst, const QString &id)
+{
+    if (!validAppId(id)) return fail(QStringLiteral("not an app: %1").arg(id), QStringLiteral("usage"), 3);
+    QJsonObject keep = held();
+    keep.remove(id);
+    writeJson(QStringLiteral("held.json"), keep);
+    return cmdUpdate(inst, {id});
+}
+
+int cmdRemove(FlatpakInstallation *inst, const QString &id)
+{
+    if (!kAdmin) return fail(QStringLiteral("Removing an app needs the administrator"), QStringLiteral("refused"), 2);
+    if (!validAppId(id)) return fail(QStringLiteral("not an app: %1").arg(id), QStringLiteral("usage"), 3);
+    g_autoptr(GError) err = nullptr;
+    g_autoptr(GPtrArray) apps = flatpak_installation_list_installed_refs_by_kind(inst, FLATPAK_REF_KIND_APP, nullptr, &err);
+    if (!apps) return fail(errText(err));
+    Run run;
+    GPtr<FlatpakTransaction> t(newTransaction(inst, run, &err));
+    if (!t) return fail(errText(err));
+    flatpak_transaction_set_include_unused_uninstall_ops(t.get(), TRUE);
+    flatpak_transaction_set_disable_related(t.get(), FALSE);
+    int found = 0;
+    for (guint i = 0; i < apps->len; ++i) {
+        auto *r = FLATPAK_INSTALLED_REF(g_ptr_array_index(apps, i));
+        if (QString::fromUtf8(flatpak_ref_get_name(FLATPAK_REF(r))) != id) continue;
+        g_autofree char *full = flatpak_ref_format_ref(FLATPAK_REF(r));
+        g_clear_error(&err);
+        if (flatpak_transaction_add_uninstall(t.get(), full, &err)) ++found;
+    }
+    if (found == 0) return fail(QStringLiteral("%1 isn’t installed").arg(id), QStringLiteral("notinstalled"));
+    const int rc = runTransaction(t.get(), run);
+    if (rc != 0) return rc;
+    QJsonObject keep = held();
+    keep.remove(id);
+    writeJson(QStringLiteral("held.json"), keep);
+    say({{"done", true}});
+    return 0;
+}
+
+int cmdCommunity(FlatpakInstallation *inst, bool on)
+{
+    if (!kAdmin) return fail(QStringLiteral("Community apps need the administrator"), QStringLiteral("refused"), 2);
+    auto flatpak = [](const QStringList &args) {
+        QProcess p;
+        p.setProcessChannelMode(QProcess::MergedChannels);
+        p.start(QStringLiteral("/usr/bin/flatpak"), args);
+        p.waitForFinished(120000);
+        return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0 ? QString() : QString::fromUtf8(p.readAll()).trimmed();
+    };
+    GPtr<FlatpakRemote> remote(flatpak_installation_get_remote_by_name(inst, kCommunity, nullptr, nullptr));
+    if (on) {
+        if (!remote) {
+            const QString e = flatpak([&] {
+                return QStringList{QStringLiteral("remote-add"), QStringLiteral("--system"), QStringLiteral("--if-not-exists"),
+                                   QStringLiteral("--prio=0"), QStringLiteral("--title=Flathub community apps"),
+                                   QString::fromLatin1(kCommunity), QString::fromLatin1(kRepoFile)};
+            }());
+            if (!e.isEmpty()) return fail(e);
+        }
+        const QString e = flatpak({QStringLiteral("remote-modify"), QStringLiteral("--system"), QStringLiteral("--enable"),
+                                   QStringLiteral("--enumerate"), QString::fromLatin1(kCommunity)});
+        if (!e.isEmpty()) return fail(e);
+        flatpak_installation_drop_caches(inst, nullptr, nullptr);
+        g_autoptr(GError) err = nullptr;
+        say({{"progress", 50}, {"status", QStringLiteral("refreshing %1").arg(QLatin1String(kCommunity))}});
+        if (!flatpak_installation_update_appstream_full_sync(inst, kCommunity, nullptr, nullptr, nullptr, nullptr, nullptr, &err))
+            say({{"warning", errText(err)}});
+    } else if (remote) {
+        // Community apps already here keep their updates; nothing new is listed
+        bool inUse = false;
+        g_autoptr(GPtrArray) apps = flatpak_installation_list_installed_refs(inst, nullptr, nullptr);
+        for (guint i = 0; apps && i < apps->len; ++i)
+            if (qstrcmp(flatpak_installed_ref_get_origin(FLATPAK_INSTALLED_REF(g_ptr_array_index(apps, i))), kCommunity) == 0) inUse = true;
+        const QString e = inUse ? flatpak({QStringLiteral("remote-modify"), QStringLiteral("--system"), QStringLiteral("--no-enumerate"), QString::fromLatin1(kCommunity)})
+                                : flatpak({QStringLiteral("remote-delete"), QStringLiteral("--system"), QStringLiteral("--force"), QString::fromLatin1(kCommunity)});
+        if (!e.isEmpty()) return fail(e);
+    }
+    say({{"done", true}});
+    return 0;
+}
+
+int cmdAutoUpdate(bool on)
+{
+    QJsonObject s = readJson(QStringLiteral("settings.json"));
+    s.insert(QStringLiteral("autoUpdate"), on);
+    writeJson(QStringLiteral("settings.json"), s);
+    say({{"done", true}});
+    return 0;
+}
+
+// The timer's run: refresh, then update unless switched off or on a metered network
+int cmdAuto(FlatpakInstallation *inst)
+{
+    QJsonObject status = readJson(QStringLiteral("status.json"));
+    status.insert(QStringLiteral("lastCheck"), double(QDateTime::currentSecsSinceEpoch()));
+    writeJson(QStringLiteral("status.json"), status);
+    cmdRefresh(inst);
+    const bool autoUpdate = readJson(QStringLiteral("settings.json")).value(QStringLiteral("autoUpdate")).toBool(true);
+    QString network;
+    const bool metered = meteredNow(&network);
+    if (!autoUpdate || metered) {
+        // Count what waits (the list is small; nothing is downloaded)
+        g_autoptr(GPtrArray) refs = flatpak_installation_list_installed_refs_for_update(inst, nullptr, nullptr);
+        const QJsonObject keep = held();
+        int count = 0;
+        double bytes = 0;
+        for (guint i = 0; refs && i < refs->len; ++i) {
+            auto *r = FLATPAK_INSTALLED_REF(g_ptr_array_index(refs, i));
+            if (flatpak_ref_get_kind(FLATPAK_REF(r)) == FLATPAK_REF_KIND_APP && keep.contains(QString::fromUtf8(flatpak_ref_get_name(FLATPAK_REF(r))))) continue;
+            ++count;
+            guint64 dl = 0;
+            g_autofree char *full = flatpak_ref_format_ref(FLATPAK_REF(r));
+            GPtr<FlatpakRemoteRef> rr(flatpak_installation_fetch_remote_ref_sync_full(inst, flatpak_installed_ref_get_origin(r), flatpak_ref_get_kind(FLATPAK_REF(r)),
+                                                                                       flatpak_ref_get_name(FLATPAK_REF(r)), flatpak_ref_get_arch(FLATPAK_REF(r)),
+                                                                                       flatpak_ref_get_branch(FLATPAK_REF(r)), FLATPAK_QUERY_FLAGS_ONLY_CACHED, nullptr, nullptr));
+            if (rr) dl = flatpak_remote_ref_get_download_size(rr.get());
+            bytes += double(dl);
+        }
+        status = readJson(QStringLiteral("status.json"));
+        status.insert(QStringLiteral("waiting"), QJsonObject{{"count", count}, {"bytes", bytes}, {"why", metered ? QStringLiteral("metered") : QStringLiteral("off")},
+                                                             {"network", network}, {"since", double(QDateTime::currentSecsSinceEpoch())}});
+        writeJson(QStringLiteral("status.json"), status);
+        say({{"done", true}, {"waiting", count}});
+        return 0;
+    }
+    const int rc = cmdUpdate(inst, {});
+    status = readJson(QStringLiteral("status.json"));
+    status.remove(QStringLiteral("waiting"));
+    writeJson(QStringLiteral("status.json"), status);
+    // Runtimes no app needs any more go too
+    g_autoptr(GPtrArray) unused = flatpak_installation_list_unused_refs(inst, nullptr, nullptr, nullptr);
+    if (unused && unused->len > 0) {
+        Run run;
+        GPtr<FlatpakTransaction> t(newTransaction(inst, run, nullptr));
+        for (guint i = 0; t && i < unused->len; ++i) {
+            g_autofree char *full = flatpak_ref_format_ref(FLATPAK_REF(g_ptr_array_index(unused, i)));
+            flatpak_transaction_add_uninstall(t.get(), full, nullptr);
+        }
+        if (t) runTransaction(t.get(), run);
+    }
+    return rc;
+}
+
+}   // namespace
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    const QStringList args = app.arguments().mid(1);
+    if (geteuid() != 0) return fail(QStringLiteral("run through pkexec"), QStringLiteral("usage"), 3);
+    const bool viaPkexec = qEnvironmentVariableIsSet("PKEXEC_UID");
+    if (args.isEmpty()) return fail(QStringLiteral("no command"), QStringLiteral("usage"), 3);
+    const QString cmd = args.first();
+    if (cmd == QLatin1String("auto") && viaPkexec) return fail(QStringLiteral("auto is the timer's"), QStringLiteral("usage"), 3);
+
+    // Flatpak's own child processes (bwrap for triggers, ldconfig) get a plain environment
+    ::umask(022);
+    qputenv("PATH", "/usr/sbin:/usr/bin:/sbin:/bin");
+    qunsetenv("FLATPAK_SYSTEM_DIR");
+    qunsetenv("FLATPAK_CONFIG_DIR");
+    qunsetenv("FLATPAK_USER_DIR");
+    qunsetenv("GIO_EXTRA_MODULES");
+    qunsetenv("LD_PRELOAD");
+
+    // One at a time: the timer and a person can't change the apps together
+    const int lock = ::open("/run/ferrix-store.lock", O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (lock >= 0 && ::flock(lock, LOCK_EX | LOCK_NB) != 0) {
+        say({{"status", QStringLiteral("waiting")}, {"progress", 0}});
+        ::flock(lock, LOCK_EX);
+    }
+
+    g_autoptr(GError) err = nullptr;
+    GPtr<FlatpakInstallation> inst(flatpak_installation_new_system(nullptr, &err));
+    if (!inst) return fail(errText(err));
+    flatpak_installation_set_no_interaction(inst.get(), TRUE);
+
+    const QString a1 = args.value(1), a2 = args.value(2);
+    if (cmd == QLatin1String("install") && args.size() >= 2) return cmdInstall(inst.get(), a1, kAdmin ? a2 : QString());
+    if (cmd == QLatin1String("update")) return cmdUpdate(inst.get(), args.mid(1));
+    if (cmd == QLatin1String("goback") && args.size() == 2) return cmdGoBack(inst.get(), a1);
+    if (cmd == QLatin1String("release") && args.size() == 2) return cmdRelease(inst.get(), a1);
+    if (cmd == QLatin1String("refresh")) return cmdRefresh(inst.get());
+    if (cmd == QLatin1String("autoupdate") && (a1 == QLatin1String("on") || a1 == QLatin1String("off"))) return cmdAutoUpdate(a1 == QLatin1String("on"));
+    if (cmd == QLatin1String("auto")) return cmdAuto(inst.get());
+    if (cmd == QLatin1String("remove") && args.size() == 2) return cmdRemove(inst.get(), a1);
+    if (cmd == QLatin1String("community") && (a1 == QLatin1String("on") || a1 == QLatin1String("off"))) return cmdCommunity(inst.get(), a1 == QLatin1String("on"));
+    return fail(QStringLiteral("unknown command: %1").arg(args.join(QLatin1Char(' '))), QStringLiteral("usage"), 3);
+}

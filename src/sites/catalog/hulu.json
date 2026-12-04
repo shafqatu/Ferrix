@@ -1,0 +1,22 @@
+{
+  "id": "hulu",
+  "name": "Hulu",
+  "category": "watch",
+  "order": 3,
+  "start": "https://www.hulu.com/",
+  "stays": [
+    "hulu.com",
+    "*.hulu.com"
+  ],
+  "signIn": [
+    "*.go.com",
+    "*.disney.com",
+    "*.disneyplus.com",
+    "*.bamgrid.com"
+  ],
+  "needs": [
+    "protectedVideo",
+    "autoplay"
+  ],
+  "caption": ""
+}

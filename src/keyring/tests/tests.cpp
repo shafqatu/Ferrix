@@ -5,7 +5,9 @@
 //   - the whole daemon on a private session bus: libsecret (DH and plain
 //     sessions, Mail's calls), app access, lock and unlock with a prompt, the
 //     passwords collection's re-ask and grace (2 s instead of 5 min), the
-//     Ferrix interface through the client library, the PAM hand-off pieces.
+//     Ferrix interface through the client library, the PAM hand-off pieces,
+//     and programs' own secrets over the control socket ('P', 'G', 'D': the
+//     caller named by the kernel, malformed and oversize requests, a stranger).
 //
 //   ninja ferrix-keyring ferrix-keyring-ss-client ferrix-keyring-tests
 //   dbus-run-session -- ./keyring/ferrix-keyring-tests
@@ -22,6 +24,7 @@
 #include "keyring.h"
 #include "keyringclient.h"
 #include "pam/handoff.h"
+#include "passkey.h"
 #include "secure.h"
 #include "sessioncrypto.h"
 #include "totp.h"
@@ -52,6 +55,7 @@
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 namespace keyring::crypto
@@ -112,6 +116,11 @@ static int fakePrompt(int fd)
             a.insert("action", "submit");
             if (w.value(1) != "-") a.insert("password", w.value(1));
             a.insert("passphrase", w.value(2));
+        } else if (cmd == "pick") {
+            // a passkey sheet: "pick ACCOUNT [PASSWORD]" ("-" for no account)
+            a.insert("action", "submit");
+            if (w.value(1) != "-") a.insert("account", w.value(1));
+            if (!w.value(2).isEmpty()) a.insert("password", w.value(2));
         } else if (cmd == "submit") a.insert("action", "submit");
         else a.insert("action", cmd);   // once, always, deny, reset, cancel
         const QByteArray data = QJsonDocument(a).toJson(QJsonDocument::Compact);
@@ -288,6 +297,90 @@ static void testDomains(const QString &tmp)
     CHECK_EQ(domains::registrableDomain("shop.example.co.uk"), QString("example.co.uk"));
     CHECK_EQ(domains::registrableDomain("me.github.io"), QString("me.github.io"));
     domains::setSuffixListPath({});
+}
+
+static void testPasskeyCrypto()
+{
+    using namespace keyring::passkey;
+    // Keys: sign, verify, and the COSE key a site stores
+    KeyPair kp;
+    CHECK(generate(&kp));
+    CHECK(!kp.privateKey.isEmpty() && kp.spki.size() == 91);
+    CHECK_EQ(kp.cose, coseFromSpki(kp.spki));
+    CHECK(kp.cose.startsWith(QByteArray::fromHex("a5010203262001215820")) && kp.cose.size() == 77);
+    const QByteArray data("authenticator data and the client data's hash");
+    const QByteArray sig = sign(kp.privateKey, data);
+    CHECK(!sig.isEmpty() && verify(kp.spki, data, sig));
+    CHECK(!verify(kp.spki, data + "x", sig));
+    KeyPair other;
+    CHECK(generate(&other) && !verify(other.spki, data, sig));
+    CHECK(sign(SecureBytes("not a key", 9), data).isEmpty());
+
+    // base64url, strictly
+    bool ok = false;
+    CHECK_EQ(fromB64url("AQID", &ok), QByteArray("\x01\x02\x03"));
+    CHECK(ok);
+    fromB64url("ab+c", &ok);
+    CHECK(!ok);
+    fromB64url("abc=", &ok);
+    CHECK(!ok);
+    CHECK_EQ(b64url(QByteArray::fromHex("fbff")), QString("-_8"));
+
+    // Which site may use which RP ID
+    QString rp, why;
+    CHECK(checkSite("https://fieldnote.example", "", &rp, &why) && rp == "fieldnote.example");
+    CHECK(checkSite("https://login.fieldnote.example:8443", "fieldnote.example", &rp, &why) && rp == "fieldnote.example");
+    CHECK(checkSite("https://login.fieldnote.example", "FieldNote.Example", &rp, &why) && rp == "fieldnote.example");
+    CHECK(!checkSite("https://fieldnote.example", "otherfield.example", &rp, &why));
+    CHECK(!checkSite("https://fieldnote.example", "example", &rp, &why));
+    CHECK(!checkSite("https://fieldnote.example.evil.example", "fieldnote.example", &rp, &why));
+    CHECK(!checkSite("https://shop.example.co.uk", "co.uk", &rp, &why));
+    CHECK(checkSite("https://shop.example.co.uk", "example.co.uk", &rp, &why));
+    CHECK(!checkSite("https://alex.github.io", "github.io", &rp, &why));
+    CHECK(!checkSite("http://fieldnote.example", "", &rp, &why));
+    CHECK(checkSite("http://localhost:8080", "", &rp, &why) && rp == "localhost");
+    CHECK(!checkSite("https://127.0.0.1", "", &rp, &why));
+    CHECK(!checkSite("https://[::1]", "", &rp, &why));
+    CHECK(!checkSite("https://fieldnote.example/path", "", &rp, &why));
+    CHECK(!checkSite("https://user@fieldnote.example", "", &rp, &why));
+    CHECK(sameSite("https://login.fieldnote.example", "https://fieldnote.example"));
+    CHECK(!sameSite("https://fieldnote.example", "https://otherfield.example"));
+
+    // What the site checks, byte for byte
+    CHECK_EQ(clientData("webauthn.get", QByteArray("\x01\x02\x03"), "https://fieldnote.example", false),
+             QByteArray("{\"type\":\"webauthn.get\",\"challenge\":\"AQID\",\"origin\":\"https://fieldnote.example\",\"crossOrigin\":false}"));
+    CHECK_EQ(clientData("webauthn.create", QByteArray("\x01"), "https://login.fieldnote.example", true, "https://fieldnote.example"),
+             QByteArray("{\"type\":\"webauthn.create\",\"challenge\":\"AQ\",\"origin\":\"https://login.fieldnote.example\",\"crossOrigin\":true,"
+                        "\"topOrigin\":\"https://fieldnote.example\"}"));
+    const QByteArray auth = authenticatorData("fieldnote.example", kUserPresent | kUserVerified, 258);
+    CHECK(auth.size() == 37 && auth.left(32) == crypto::sha256("fieldnote.example") && auth.at(32) == 0x05);
+    CHECK_EQ(auth.mid(33), QByteArray::fromHex("00000102"));
+    const QByteArray attested = attestedCredential(QByteArray(16, 'k'), kp.cose);
+    CHECK(attested.size() == 16 + 2 + 16 + 77 && attested.left(16) == QByteArray(16, '\0') && attested.mid(16, 2) == QByteArray::fromHex("0010"));
+    const QByteArray att = attestationNone(auth);
+    CHECK(att.startsWith(QByteArray::fromHex("a363666d74646e6f6e656761747453746d74a068617574684461746158")) && att.endsWith(auth));
+}
+
+static void testPasskeyStore(const QString &tmp)
+{
+    // The signature counter is always 0: a counter kept by an earlier version (or in an
+    // imported item) is dropped at the next sign-in, and new passkeys keep none.
+    crypto::KdfParams fast;
+    fast.t = 1, fast.m = 64, fast.p = 1;
+    crypto::overrideDefaultKdfForTests(&fast);
+    Keyring k(tmp + "/passkey-store");
+    k.load();
+    CHECK(k.create(sb("pw-pk")) == Keyring::Result::Created);
+    keyring::passkey::KeyPair kp;
+    CHECK(keyring::passkey::generate(&kp));
+    const QString id = k.addPasskey({{"title", "Fieldnote Roastery"}, {"sites", QJsonArray{"fieldnote.example"}}, {"username", "alex@example.com"},
+                                     {"passkey", QJsonObject{{"rpId", "fieldnote.example"}, {"credentialId", "Y3JlZA"}, {"signCount", 7}}}},
+                                    kp.privateKey);
+    CHECK(!id.isEmpty());
+    CHECK(k.passkeyUsed(id));
+    const Item *it = k.collection(Keyring::kPasswords)->item(id);
+    CHECK(it && !it->meta.value("passkey").toObject().contains("signCount") && it->meta.value("lastUsed").toInteger() > 0);
+    crypto::overrideDefaultKdfForTests(nullptr);
 }
 
 static void testCsv()
@@ -589,9 +682,11 @@ class Daemon
         writeAll(log, {});
     }
     ~Daemon() { stop(); }
+    QMap<QString, QString> extraEnvironment;
     QProcessEnvironment environment() const
     {
         QProcessEnvironment e = QProcessEnvironment::systemEnvironment();
+        for (auto it = extraEnvironment.cbegin(); it != extraEnvironment.cend(); ++it) e.insert(it.key(), it.value());
         e.insert("HOME", home);
         e.insert("XDG_RUNTIME_DIR", run);
         e.insert("FERRIX_KEYRING_TEST", "1");
@@ -1034,6 +1129,198 @@ static void testPasswords(const Env &env)
     fresh.stop();
 }
 
+// A passkey answer, checked as a site would check it
+static bool siteChecks(const QJsonObject &r, const QByteArray &spki, const QString &type, const QString &origin, const QByteArray &challenge,
+                       quint32 *counter)
+{
+    using namespace keyring::passkey;
+    const QByteArray client = fromB64url(r.value("clientDataJSON").toString());
+    const QByteArray auth = fromB64url(r.value("authenticatorData").toString());
+    const QJsonObject cd = QJsonDocument::fromJson(client).object();
+    if (cd.value("type").toString() != type || cd.value("origin").toString() != origin || cd.value("challenge").toString() != b64url(challenge))
+        return false;
+    if (auth.size() < 37 || auth.left(32) != crypto::sha256("fieldnote.example") || (auth.at(32) & 0x05) != 0x05) return false;
+    if (counter) *counter = (quint32(quint8(auth.at(33))) << 24) | (quint32(quint8(auth.at(34))) << 16) | (quint32(quint8(auth.at(35))) << 8) | quint8(auth.at(36));
+    if (type == "webauthn.create") return true;
+    return verify(spki, auth + crypto::sha256(client), fromB64url(r.value("signature").toString()));
+}
+
+static void testPasskeys(const Env &env)
+{
+    using namespace ferrix::keyring;
+    using keyring::passkey::b64url;
+    using keyring::passkey::fromB64url;
+    Daemon d(env, "pk", 6);
+    CHECK(d.start());
+    CHECK(d.handoff("unlock", "login-pw"));
+    CHECK(d.waitUnlocked());
+    Client c;
+    Error err;
+    QJsonObject result;
+    const QString origin = "https://fieldnote.example";
+    const QByteArray challenge = crypto::randomBytes(32), userId("alex-0001");
+    auto create = [&](const QJsonObject &extra) {
+        QJsonObject req{{"origin", origin}, {"rpName", "Fieldnote Roastery"}, {"userId", b64url(userId)}, {"userName", "alex@example.com"},
+                        {"userDisplayName", "Alex Morgan"}, {"challenge", b64url(challenge)}, {"algs", QJsonArray{-7, -257}}};
+        for (auto it = extra.begin(); it != extra.end(); ++it) req.insert(it.key(), it.value());
+        result = {};
+        CHECK(waitFor([&](auto done) { c.passkeyCreate(req, [&, done](QJsonObject r, Error e) { result = r; err = e; done(); }); }));
+    };
+    auto get = [&](const QJsonObject &extra) {
+        QJsonObject req{{"origin", origin}, {"challenge", b64url(challenge)}};
+        for (auto it = extra.begin(); it != extra.end(); ++it) req.insert(it.key(), it.value());
+        result = {};
+        CHECK(waitFor([&](auto done) { c.passkeyGet(req, [&, done](QJsonObject r, Error e) { result = r; err = e; done(); }); }));
+    };
+
+    // Saving asks for the login password in the Save sheet; cancelling saves nothing.
+    d.answer({"cancel"});
+    create({});
+    CHECK(err.cancelled());
+    CHECK_EQ(d.prompts().value(0).value("kind").toString(), QString("passkeySave"));
+    CHECK_EQ(d.prompts().value(0).value("title").toString(), QString("Save a passkey for fieldnote.example?"));
+    CHECK_EQ(d.prompts().value(0).value("fields").toArray(), QJsonArray{"password"});
+    d.answer({"password nope", "password login-pw"});
+    create({});
+    CHECK(err.ok());
+    CHECK(d.prompts().value(2).value("error").toString().contains("isn’t the password"));
+    const QString credId = result.value("credentialId").toString();
+    const QByteArray spki = fromB64url(result.value("publicKey").toString());
+    quint32 counter = 99;
+    CHECK(siteChecks(result, spki, "webauthn.create", origin, challenge, &counter) && counter == 0);
+    const QByteArray auth = fromB64url(result.value("authenticatorData").toString());
+    CHECK(auth.at(32) == char(0x45));                                    // UP, UV, AT; not backed up
+    CHECK(auth.mid(37, 16) == QByteArray(16, '\0'));                     // AAGUID: zero
+    CHECK(auth.mid(55, 16) == fromB64url(credId));                        // the credential id
+    CHECK(auth.mid(71) == keyring::passkey::coseFromSpki(spki));          // and its COSE key
+    CHECK(fromB64url(result.value("attestationObject").toString()).endsWith(auth));
+    CHECK_EQ(result.value("alg").toInt(), -7);
+
+    // Listed for its site only (no prompt), in the Passkeys group, not in All.
+    QList<PasskeyListing> list;
+    waitFor([&](auto done) { c.passkeysFor(origin, "", [&, done](QList<PasskeyListing> l, Error e) { list = l; err = e; done(); }); });
+    CHECK(err.ok() && list.size() == 1 && list.value(0).id == credId && list.value(0).username == "alex@example.com");
+    waitFor([&](auto done) { c.passkeysFor("https://otherfield.example", "fieldnote.example", [&, done](QList<PasskeyListing> l, Error e) { list = l; err = e; done(); }); });
+    CHECK(list.isEmpty() && err.name.endsWith("BadSite"));
+    Counts counts;
+    waitFor([&](auto done) { c.counts([&, done](Counts n, Error e) { counts = n; err = e; done(); }); });
+    CHECK(counts.passkeys == 1 && counts.all == 0);
+    QList<Entry> entries;
+    waitFor([&](auto done) { c.list(Group::Passkeys, {}, [&, done](QList<Entry> l, Error e) { entries = l; err = e; done(); }); });
+    CHECK(err.ok() && entries.size() == 1 && entries.value(0).kind == "passkey" && entries.value(0).rpId == "fieldnote.example");
+    const QString itemId = entries.value(0).id;
+    waitFor([&](auto done) { c.list(Group::All, {}, [&, done](QList<Entry> l, Error e) { entries = l; err = e; done(); }); });
+    CHECK(err.ok() && entries.isEmpty());
+    // No way to read it out, nor to edit it
+    Secrets secrets;
+    waitFor([&](auto done) { c.secrets(itemId, "show", [&, done](Secrets x, Error e) { secrets = x; err = e; done(); }); });
+    CHECK(!err.ok() && secrets.password.isEmpty());
+    waitFor([&](auto done) { c.update(itemId, {{"title", "x"}}, {}, [&, done](Error e) { err = e; done(); }); });
+    CHECK(!err.ok());
+
+    // Saving again within the five minutes still asks.
+    qsizetype before = d.prompts().size();
+    d.answer({"cancel"});
+    create({{"userId", b64url("sam-0002")}, {"userName", "orders@example.com"}});
+    CHECK(err.cancelled() && d.prompts().size() == before + 1);
+
+    // Signing in within the five minutes: the sheet without a password, then the signature.
+    before = d.prompts().size();
+    d.answer({"pick " + credId});
+    get({});
+    CHECK(err.ok());
+    CHECK_EQ(d.prompts().value(before).value("kind").toString(), QString("passkeySignin"));
+    CHECK(d.prompts().value(before).value("fields").toArray().isEmpty());
+    CHECK(siteChecks(result, spki, "webauthn.get", origin, challenge, &counter) && counter == 0);   // always 0
+    CHECK_EQ(fromB64url(result.value("userHandle").toString()), userId);
+    CHECK_EQ(result.value("credentialId").toString(), credId);
+    // Picked in the fill list within the five minutes: no sheet at all.
+    before = d.prompts().size();
+    get({{"mediation", "conditional"}, {"picked", credId}});
+    CHECK(err.ok() && d.prompts().size() == before);
+    CHECK(siteChecks(result, spki, "webauthn.get", origin, challenge, &counter) && counter == 0);
+    // The RP ID comes with the origin: another site can't ask for this one.
+    get({{"origin", "https://otherfield.example"}, {"rpId", "fieldnote.example"}});
+    CHECK(err.name.endsWith("BadSite") && d.prompts().size() == before);
+    get({{"origin", "https://fieldnote.example.evil.example"}, {"rpId", "fieldnote.example"}, {"mediation", "conditional"}, {"picked", credId}});
+    CHECK(err.name.endsWith("BadSite") && d.prompts().size() == before);
+    // Only the site's own credentials: a security key's id isn't here, so nothing shows.
+    get({{"allow", QJsonArray{b64url(QByteArray(16, 'z'))}}});
+    CHECK(err.name.endsWith("NotFound") && d.prompts().size() == before);
+    // A pick that isn't the site's: refused.
+    get({{"mediation", "conditional"}, {"picked", b64url(QByteArray(16, 'z'))}});
+    CHECK(err.name.endsWith("NotFound"));
+    // Other ways… › Use a security key: back to Firefox
+    d.answer({"other", "usekey"});
+    get({});
+    CHECK(err.name.endsWith("UseBrowser"));
+    CHECK_EQ(d.prompts().value(before + 1).value("kind").toString(), QString("passkeyOther"));
+    d.answer({"other", "back", "usepassword", "other", "usepassword"});
+    get({});
+    CHECK(err.name.endsWith("UsePassword"));
+    // A site that wants only RSA keys: not ours
+    create({{"algs", QJsonArray{-257}}});
+    CHECK(err.name.endsWith("NotSupported"));
+    // The site already has this computer's passkey for the account: said in a sheet, then InvalidState
+    before = d.prompts().size();
+    d.answer({"ok"});
+    create({{"exclude", QJsonArray{credId}}});
+    CHECK(err.name.endsWith("Exists") && d.prompts().value(before).value("kind").toString() == "passkeyExists");
+
+    // After the five minutes, a pick asks for the login password.
+    QThread::msleep(6600);
+    QCoreApplication::processEvents();
+    before = d.prompts().size();
+    d.answer({"pick " + credId + " login-pw"});
+    get({{"mediation", "conditional"}, {"picked", credId}});
+    CHECK(err.ok() && d.prompts().value(before).value("fields").toArray() == QJsonArray{"password"});
+    CHECK(siteChecks(result, spki, "webauthn.get", origin, challenge, &counter) && counter == 0);
+
+    // The locked export carries it; a fresh account imports it and signs in with the same key.
+    const QString file = env.tmp + "/pk/passkeys.ferrixpasswords";
+    int exported = 0;
+    d.answer({"password login-pw"});
+    waitFor([&](auto done) { c.exportTo(file, "correct-meadow-lantern-orbit", [&, done](int n, Error e) { exported = n; err = e; done(); }); });
+    CHECK(err.ok() && exported >= 1);
+    CHECK(!readAll(file).contains("fieldnote"));   // locked: no site, no user name in the clear
+    d.stop();
+
+    Daemon fresh(env, "pk2", 6);
+    CHECK(fresh.start());
+    CHECK(fresh.handoff("unlock", "login-pw2"));
+    CHECK(fresh.waitUnlocked());
+    Client c2;
+    ImportResult imported;
+    fresh.answer({"password login-pw2"});
+    waitFor([&](auto done) { c2.importFrom(file, "correct-meadow-lantern-orbit", [&, done](ImportResult r, Error e) { imported = r; err = e; done(); }); });
+    CHECK(err.ok() && imported.added >= 1);
+    waitFor([&](auto done) { c2.passkeysFor(origin, "", [&, done](QList<PasskeyListing> l, Error e) { list = l; err = e; done(); }); });
+    CHECK(err.ok() && list.size() == 1 && list.value(0).id == credId);
+    fresh.answer({"pick " + credId});
+    result = {};
+    waitFor([&](auto done) {
+        c2.passkeyGet({{"origin", origin}, {"challenge", b64url(challenge)}}, [&, done](QJsonObject r, Error e) { result = r; err = e; done(); });
+    });
+    CHECK(err.ok() && siteChecks(result, spki, "webauthn.get", origin, challenge, &counter) && counter == 0);
+    // Importing the same file again adds nothing.
+    fresh.answer({"password login-pw2"});
+    waitFor([&](auto done) { c2.importFrom(file, "correct-meadow-lantern-orbit", [&, done](ImportResult r, Error e) { imported = r; err = e; done(); }); });
+    CHECK(err.ok() && imported.added == 0);
+
+    // A new passkey for the same account replaces the old one (into Recently deleted).
+    fresh.answer({"password login-pw2"});
+    result = {};
+    waitFor([&](auto done) {
+        c2.passkeyCreate({{"origin", origin}, {"userId", b64url(userId)}, {"userName", "alex@example.com"}, {"challenge", b64url(challenge)}},
+                         [&, done](QJsonObject r, Error e) { result = r; err = e; done(); });
+    });
+    CHECK(err.ok() && result.value("credentialId").toString() != credId);
+    CHECK(fresh.prompts().last().value("note").toString().contains("replaces the passkey for alex@example.com"));
+    waitFor([&](auto done) { c2.passkeysFor(origin, "", [&, done](QList<PasskeyListing> l, Error e) { list = l; err = e; done(); }); });
+    CHECK(list.size() == 1 && list.value(0).id == result.value("credentialId").toString());
+    fresh.stop();
+}
+
 static void testLoginFlows(const Env &env)
 {
     // Autologin: no password at login; the first app to keep a secret sets it up.
@@ -1081,6 +1368,171 @@ static void testLoginFlows(const Env &env)
     }
 }
 
+// ==== programs' own secrets over the control socket ============================================
+// This test program asking (or a copy of it at another path: another program)
+static QPair<int, QString> socketClient(const Env &env, const QString &socket, const QStringList &args, const QString &program = {})
+{
+    QProcess p;
+    p.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    p.start(program.isEmpty() ? env.self : program, QStringList{"--socket-client", socket} + args);
+    p.waitForFinished(60000);
+    const QString out = QString::fromUtf8(p.readAllStandardOutput());
+    return {out.section('\n', 0, 0).toInt(), out.section('\n', 1)};
+}
+
+// A frame as written here, sent raw: the reply's code, or -1 when the daemon closed without one
+static int rawRequest(const QString &socket, const QByteArray &bytes, bool closeWriting = false)
+{
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    const QByteArray p = QFile::encodeName(socket);
+    std::memcpy(addr.sun_path, p.constData(), size_t(p.size()));
+    if (::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0) {
+        ::close(fd);
+        return -2;
+    }
+    ::send(fd, bytes.constData(), size_t(bytes.size()), MSG_NOSIGNAL);
+    if (closeWriting) ::shutdown(fd, SHUT_WR);
+    char head[5];
+    qsizetype got = 0;
+    for (int i = 0; i < 100 && got < 5; ++i) {
+        const ssize_t n = ::recv(fd, head + got, size_t(5 - got), 0);
+        if (n <= 0) break;
+        got += n;
+    }
+    ::close(fd);
+    return got == 5 ? uchar(head[0]) : -1;
+}
+
+static QByteArray frame(char op, const QList<QByteArray> &fields)
+{
+    QByteArray f("FKR1");
+    f.append(op);
+    f.append(char(fields.size()));
+    for (const QByteArray &field : fields) {
+        const quint32 n = quint32(field.size());
+        f.append(char(n >> 24)).append(char(n >> 16)).append(char(n >> 8)).append(char(n));
+        f.append(field);
+    }
+    return f;
+}
+
+static void testControlSecrets(const Env &env)
+{
+    Daemon d(env, "ctl");
+    CHECK(d.start());
+    CHECK(d.handoff("unlock", "login-pw"));
+    CHECK(d.waitUnlocked());
+    const QString socket = d.run + "/ferrix-keyring/control";
+    auto ask = [&](const QStringList &args, const QString &program = {}) { return socketClient(env, socket, args, program); };
+    const QString mine = R"({"xdg:schema":"org.ferrix.Mail","account":"acc1","key":"password"})";
+
+    // Its own item: stored, read back, replaced, found by fewer attributes, deleted. No prompts.
+    CHECK_EQ(ask({"P", mine, "Ferrix Mail: acc1 password", "pw-1"}).first, 0);
+    CHECK_EQ(ask({"G", mine}), qMakePair(0, QString("pw-1")));
+    CHECK_EQ(ask({"P", mine, "Ferrix Mail: acc1 password", "pw-2"}).first, 0);   // replaces
+    CHECK_EQ(ask({"G", mine}).second, QString("pw-2"));
+    CHECK_EQ(ask({"G", R"({"account":"acc1"})"}).second, QString("pw-2"));
+    CHECK_EQ(ask({"G", R"({"account":"nobody@example.com"})"}).first, 4);
+    CHECK_EQ(ask({"P", R"({"account":"acc1","key":"token"})", "token", "tok-1"}).first, 0);
+    CHECK_EQ(ask({"D", R"({"account":"acc1","key":"token"})"}), qMakePair(0, QString("1")));
+    CHECK_EQ(ask({"G", R"({"account":"acc1","key":"token"})"}).first, 4);
+    CHECK_EQ(ask({"D", R"({"account":"nobody@example.com"})"}).first, 4);
+    CHECK(d.prompts().isEmpty());
+
+    // Another program (this program at another path) is asked about, as on the bus.
+    const QString other = env.tmp + "/ctl/other-program";
+    QFile::copy(env.self, other);
+    d.answer({"deny"});
+    CHECK_EQ(ask({"G", mine}, other).first, 5);
+    CHECK_EQ(d.prompts().size(), qsizetype(1));
+    CHECK_EQ(d.prompts().value(0).value("kind").toString(), QString("access"));
+    CHECK(d.prompts().value(0).value("title").toString().contains("other-program"));
+    CHECK(d.prompts().value(0).value("detail").toString().contains("other-program"));
+    d.answer({"once"});
+    CHECK_EQ(ask({"G", mine}, other).second, QString("pw-2"));
+    d.answer({"deny"});
+    CHECK_EQ(ask({"G", mine}, other).first, 5);   // once was once
+    // It can't replace the item: it gets one of its own, and the owner still reads its own
+    CHECK_EQ(ask({"P", mine, "x", "theirs"}, other).first, 0);
+    CHECK_EQ(ask({"G", mine}, other).second, QString("theirs"));
+    CHECK_EQ(ask({"G", mine}).second, QString("pw-2"));
+    // Deleting: the owner's goes; the other program's is asked about (no) and stays
+    const qsizetype before = d.prompts().size();
+    d.answer({"deny"});
+    CHECK_EQ(ask({"D", R"({"account":"acc1"})"}), qMakePair(0, QString("1")));
+    CHECK_EQ(d.prompts().size(), before + 1);
+    CHECK_EQ(ask({"G", mine}, other).second, QString("theirs"));
+    // "Always" is kept by the program's path
+    d.answer({"always"});
+    CHECK_EQ(ask({"G", mine}).second, QString("theirs"));
+    const qsizetype after = d.prompts().size();
+    CHECK_EQ(ask({"G", mine}).second, QString("theirs"));
+    CHECK_EQ(d.prompts().size(), after);
+
+    // The same items as libsecret's: Mail's items from before are found
+    CHECK_EQ(d.client({"store", "me@example.com", "password", "bus-pass"}).first, 0);
+    d.answer({"once"});
+    CHECK_EQ(ask({"G", R"({"xdg:schema":"org.ferrix.Mail","account":"me@example.com","key":"password"})"}).second, QString("bus-pass"));
+    CHECK_EQ(d.prompts().value(d.prompts().size() - 1).value("kind").toString(), QString("access"));
+
+    // Locked: the unlock prompt first; cancelled, nothing
+    CHECK(d.client({"lock"}).second.startsWith("locked"));
+    CHECK(d.waitUnlocked(false));
+    d.answer({"cancel"});
+    CHECK_EQ(ask({"G", mine}, other).first, 5);
+    d.answer({"password login-pw"});
+    CHECK_EQ(ask({"G", mine}, other).second, QString("theirs"));
+    CHECK(d.waitUnlocked());
+
+    // Malformed: closed without an answer, or answered 3; the daemon goes on either way
+    const QByteArray attrs = mine.toUtf8();
+    CHECK_EQ(rawRequest(socket, "XKR1G\x01" + frame('G', {attrs}).mid(6)), -1);       // not our magic
+    CHECK_EQ(rawRequest(socket, frame('G', {})), 3);                                 // no attributes
+    CHECK_EQ(rawRequest(socket, frame('G', {attrs, "x"})), 3);                       // one field too many
+    CHECK_EQ(rawRequest(socket, frame('P', {attrs})), 3);                            // no label or secret
+    CHECK_EQ(rawRequest(socket, frame('D', {"not json"})), 3);
+    CHECK_EQ(rawRequest(socket, frame('G', {"[\"account\"]"})), 3);                 // not an object
+    CHECK_EQ(rawRequest(socket, frame('G', {"{}"})), 3);                             // would match everything
+    CHECK_EQ(rawRequest(socket, frame('G', {R"({"account":1})"})), 3);               // not a string
+    CHECK_EQ(rawRequest(socket, frame('G', {R"({"":"x"})"})), 3);                    // no name
+    CHECK_EQ(rawRequest(socket, frame('Z', {attrs})), 3);                            // no such op
+    CHECK_EQ(rawRequest(socket, frame('G', {attrs}).left(12), true), -1);            // cut short
+    CHECK_EQ(rawRequest(socket, frame('G', {attrs}) + "more"), -1);                  // something after it
+    // Oversize: a field or a frame past 16 KB is dropped; past the fields' own limits, 3
+    QByteArray huge = frame('G', {attrs});
+    huge[6] = char(0x00), huge[7] = char(0x01), huge[8] = char(0x00), huge[9] = char(0x00);   // claims 64 KB
+    CHECK_EQ(rawRequest(socket, huge, true), -1);
+    CHECK_EQ(rawRequest(socket, frame('P', {attrs, "label", QByteArray(17000, 'x')})), -1);
+    CHECK_EQ(rawRequest(socket, frame('P', {attrs, "label", QByteArray(9000, 'x')})), 3);   // secret past 8 KB
+    CHECK_EQ(rawRequest(socket, frame('P', {attrs, QByteArray(2000, 'l'), "s"})), 3);       // label past 1 KB
+    CHECK_EQ(rawRequest(socket, frame('G', {"{\"account\":\"" + QByteArray(1100, 'a') + "\"}"})), 3);   // value past 1 KB
+    QJsonObject many;
+    for (int i = 0; i < 33; ++i) many.insert(QStringLiteral("a%1").arg(i), "v");
+    CHECK_EQ(rawRequest(socket, frame('G', {QJsonDocument(many).toJson(QJsonDocument::Compact)})), 3);   // 33 attributes
+    many.remove("a32");
+    CHECK_EQ(rawRequest(socket, frame('G', {QJsonDocument(many).toJson(QJsonDocument::Compact)})), 4);   // 32: fine, no match
+    // Still answering, and the login password's ops as before
+    CHECK(d.controlStatus().value("unlocked").toBool());
+    CHECK_EQ(ask({"G", mine}, other).second, QString("theirs"));
+    CHECK(d.handoff("unlock", "login-pw"));
+    CHECK(d.waitUnlocked());
+    d.stop();
+
+    // Another user's program: the daemon answers only its own uid (a test
+    // build can name another uid, so this program is the stranger)
+    Daemon s(env, "ctl-uid");
+    s.extraEnvironment.insert("FERRIX_KEYRING_TEST_PEER_UID", QString::number(::getuid() + 1));
+    CHECK(s.start());
+    const QString strangerSocket = s.run + "/ferrix-keyring/control";
+    CHECK_EQ(rawRequest(strangerSocket, frame('S', {})), -1);
+    CHECK_EQ(rawRequest(strangerSocket, frame('G', {attrs})), -1);
+    CHECK_EQ(socketClient(env, strangerSocket, {"G", mine}).first, -1);
+    CHECK(!s.handoff("unlock", "login-pw", nullptr, 2000) || !s.controlStatus().value("unlocked").toBool());
+    s.stop();
+}
+
 static void testInterfaceFile()
 {
     // org.ferrix.Keyring.xml documents exactly what the daemon exports.
@@ -1123,10 +1575,28 @@ static void testInterfaceFile()
     }
 }
 
+// --socket-client SOCKET OP [FIELD…]: one control-socket request, as a program
+// keeping its own secrets would; prints the code, a line break and the text
+static int socketClientMain(int argc, char *argv[])
+{
+    hardenProcess();
+    ::prctl(PR_SET_DUMPABLE, 1, 0, 0, 0);   // the daemon names us by /proc/PID/exe
+    std::vector<SecureBytes> fields;
+    fields.reserve(size_t(argc));
+    for (int i = 4; i < argc; ++i) fields.emplace_back(argv[i], std::strlen(argv[i]));
+    QList<const SecureBytes *> list;
+    for (const SecureBytes &f : fields) list.append(&f);
+    QByteArray text;
+    const int code = controlRequest(QString::fromLocal8Bit(argv[2]), argv[3][0], list, 2000, 60000, &text);
+    std::printf("%d\n%s", code, text.constData());
+    return 0;
+}
+
 int main(int argc, char *argv[])
 {
     for (int i = 1; i + 1 < argc; ++i)
         if (std::strcmp(argv[i], "--fd") == 0) return fakePrompt(std::atoi(argv[i + 1]));
+    if (argc >= 4 && std::strcmp(argv[1], "--socket-client") == 0) return socketClientMain(argc, argv);
 
     QCoreApplication app(argc, argv);
     QTemporaryDir tmp;
@@ -1136,6 +1606,8 @@ int main(int argc, char *argv[])
     testGenerator();
     testDomains(tmp.path());
     testCsv();
+    testPasskeyCrypto();
+    testPasskeyStore(tmp.path());
     testStore(tmp.path());
     std::printf("in process: %d checks, %d failed\n", checks, failures);
 
@@ -1154,7 +1626,9 @@ int main(int argc, char *argv[])
     } else {
         testSecretService(env);
         testPasswords(env);
+        testPasskeys(env);
         testLoginFlows(env);
+        testControlSecrets(env);
         Daemon d(env, "xml");
         if (d.start()) testInterfaceFile();
         d.stop();

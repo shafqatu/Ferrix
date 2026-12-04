@@ -36,7 +36,7 @@ QString settingsFile()
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/ferrix/passwords.conf";
 }
 
-const QStringList kGroups{"all", "codes", "notes", "wifi", "security", "deleted"};
+const QStringList kGroups{"all", "passkeys", "codes", "notes", "wifi", "security", "deleted"};
 
 Group groupOf(const QString &name)
 {
@@ -44,6 +44,7 @@ Group groupOf(const QString &name)
     if (name == "notes") return Group::Notes;
     if (name == "security") return Group::Security;
     if (name == "deleted") return Group::Deleted;
+    if (name == "passkeys") return Group::Passkeys;
     return Group::All;
 }
 
@@ -110,7 +111,7 @@ PasswordsApp::PasswordsApp(QObject *parent) : QObject(parent), m_settings(settin
     if (kGroups.contains(saved)) m_group = saved;
     const QString view = s_start.value("view").toString();
     if (kGroups.contains(view)) m_group = view;
-    m_counts = {{"all", 0}, {"codes", 0}, {"notes", 0}, {"wifi", 0}, {"security", 0}, {"deleted", 0}};
+    m_counts = {{"all", 0}, {"passkeys", 0}, {"codes", 0}, {"notes", 0}, {"wifi", 0}, {"security", 0}, {"deleted", 0}};
 
     connect(&m_client, &Client::itemsChanged, this, [this] {
         if (m_unlocked) reloadList();
@@ -246,7 +247,7 @@ void PasswordsApp::reloadCounts()
     m_client.counts([this](Counts c, Error e) {
         if (!e.ok()) return;
         const QVariantMap counts{{"all", c.all}, {"logins", c.logins}, {"codes", c.codes}, {"notes", c.notes},
-                                 {"wifi", 0}, {"security", c.security}, {"deleted", c.deleted}};
+                                 {"wifi", 0}, {"security", c.security}, {"deleted", c.deleted}, {"passkeys", c.passkeys}};
         if (counts == m_counts) return;
         m_counts = counts;
         emit countsChanged();
@@ -366,11 +367,16 @@ QVariantMap PasswordsApp::rowOf(const Entry &e) const
         warn = true;
     } else if (e.kind == "note") {
         sub = tr("Secure note");
+    } else if (e.kind == "passkey") {
+        sub = !e.username.isEmpty() ? e.username : (!e.userDisplayName.isEmpty() ? e.userDisplayName : e.rpId);
     } else {
         sub = !e.username.isEmpty() ? e.username : (!e.sites.isEmpty() ? e.sites.first() : tr("No user name"));
     }
-    return {{"id", e.id}, {"title", e.title.isEmpty() ? tr("Untitled") : e.title}, {"sub", sub}, {"letter", letterOf(e.title)},
-            {"color", tileColor(e.title)}, {"warn", warn}, {"hasCode", e.hasCode}, {"kind", e.kind}};
+    QVariantMap row{{"id", e.id}, {"title", e.title.isEmpty() ? tr("Untitled") : e.title}, {"sub", sub}, {"letter", letterOf(e.title)},
+                    {"color", tileColor(e.title)}, {"warn", warn}, {"hasCode", e.hasCode}, {"kind", e.kind}};
+    // Passkeys: when they were last used, on the right (as on the board)
+    if (e.kind == "passkey" && m_group != "deleted") row.insert("when", e.lastUsed.isValid() ? usedText(e.lastUsed) : tr("Not used yet"));
+    return row;
 }
 
 void PasswordsApp::buildRows()
@@ -433,6 +439,71 @@ QString PasswordsApp::agoText(const QDateTime &t) const
     return tr("on %1").arg(whenText(t));
 }
 
+QString PasswordsApp::usedText(const QDateTime &t) const
+{
+    if (!t.isValid()) return {};
+    const qint64 days = t.toLocalTime().date().daysTo(QDate::currentDate());
+    if (days <= 0) return tr("Used today");
+    if (days == 1) return tr("Used yesterday");
+    return tr("Used %1").arg(QLocale().toString(t.toLocalTime().date(), QStringLiteral("d MMM")));
+}
+
+void PasswordsApp::buildPasskeyDetail(const Entry &e)
+{
+    // A passkey: what it is for and where it lives. There is no secret to show:
+    // the key never leaves the keyring, and the site keeps only the lock.
+    const bool deleted = e.deleted.isValid();
+    const QString site = !e.rpId.isEmpty() ? e.rpId : e.sites.value(0);
+    const QLocale locale;
+    auto day = [&](const QDateTime &t) {
+        const QDate d = t.toLocalTime().date();
+        const qint64 ago = d.daysTo(QDate::currentDate());
+        const QString time = locale.toString(t.toLocalTime().time(), QStringLiteral("HH:mm"));
+        if (ago == 0) return tr("Today, %1").arg(time);
+        if (ago == 1) return tr("Yesterday, %1").arg(time);
+        return locale.toString(d, QStringLiteral("d MMMM yyyy"));
+    };
+    QString made = locale.toString(e.created.toLocalTime().date(), QStringLiteral("d MMMM yyyy"));
+    if (!e.madeIn.isEmpty()) made = tr("%1, in %2").arg(made, e.madeIn);
+    QVariantList facts;
+    auto fact = [&facts](const QString &label, const QString &value, const QString &sub = QString()) {
+        facts << QVariantMap{{"label", label}, {"value", value}, {"sub", sub}};
+    };
+    fact(tr("Site"), site, tr("Signs in on its pages only, and on its own sub-sites"));
+    fact(tr("User name"), !e.username.isEmpty() ? e.username : (!e.userDisplayName.isEmpty() ? e.userDisplayName : tr("None")));
+    fact(tr("Made"), made);
+    fact(tr("Last used"), e.lastUsed.isValid() ? day(e.lastUsed) : tr("Not yet"));
+    fact(tr("Where it is"), tr("Only on this computer"), tr("It leaves only inside your locked export"));
+    fact(tr("Signing in asks"), tr("Your login password, then not again for 5 minutes"));
+    fact(tr("Kind"), tr("Passkey · P-256 key (ES256)"));
+
+    QVariantMap d{{"id", e.id}, {"kind", e.kind}, {"title", e.title.isEmpty() ? site : e.title}, {"letter", letterOf(e.title)},
+                  {"color", tileColor(e.title)}, {"username", e.username}, {"sites", QStringList{site}}, {"site", site},
+                  {"hasPassword", false}, {"hasCode", false}, {"hasNotes", false}, {"deleted", deleted}, {"facts", facts},
+                  {"chips", QStringList{tr("Only on this computer"), tr("Asks your login password")}}};
+    d.insert("line", deleted ? tr("Deleted %1 · removed for good on %2").arg(whenText(e.deleted), whenText(e.purgeAt))
+                             : (e.lastUsed.isValid() ? usedText(e.lastUsed) : tr("Not used yet")));
+    QVariantList buttons;
+    if (deleted) {
+        buttons << QVariantMap{{"id", "recover"}, {"label", tr("Recover")}, {"primary", true}}
+                << QVariantMap{{"id", "purge"}, {"label", tr("Delete now")}, {"primary", false}};
+    }
+    d.insert("buttons", buttons);
+    d.insert("deleteNote", tr("Deleting it here doesn’t take it off %1’s list: remove it there too.").arg(site));
+    d.insert("note", QVariantMap{{"tone", "info"},
+                                 {"title", deleted ? tr("Not used to sign in anymore") : tr("The key stays here")},
+                                 {"text", deleted ? tr("Recover puts it back. Delete now removes it from this computer at once; the site "
+                                                       "still lists it until you remove it there.")
+                                                  : tr("%1 keeps only the lock that fits it. Signing in shows Ferrix’s own sheet in "
+                                                       "Firefox, with your login password.").arg(site)},
+                                 {"actions", QVariantList{}}});
+    d.insert("foot", tr("Passkeys are made on the site, in Firefox. There’s nothing to type here."));
+    if (d != m_detail) {
+        m_detail = d;
+        emit detailChanged();
+    }
+}
+
 void PasswordsApp::buildDetail()
 {
     const Entry *e = entry(m_selectedId);
@@ -441,6 +512,10 @@ void PasswordsApp::buildDetail()
             m_detail.clear();
             emit detailChanged();
         }
+        return;
+    }
+    if (e->kind == "passkey") {
+        buildPasskeyDetail(*e);
         return;
     }
     const bool deleted = e->deleted.isValid();

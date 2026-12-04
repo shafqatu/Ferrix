@@ -36,7 +36,8 @@ Window {
         anchors.fill: parent
         source: "file:///usr/share/ferrix/login.png"
         fillMode: Image.PreserveAspectCrop
-        sourceSize.width: win.width; sourceSize.height: win.height
+        // Decoded at the screen's own pixels, so it stays sharp at 200%
+        sourceSize.width: Math.round(win.width * Screen.devicePixelRatio); sourceSize.height: Math.round(win.height * Screen.devicePixelRatio)
     }
     Rectangle { anchors.fill: parent; visible: win.highContrast; color: Qt.rgba(0, 0, 0, 0.45) }
 
@@ -244,7 +245,7 @@ Window {
             id: buildRow
             anchors.centerIn: parent; spacing: 8
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: Greeter.developmentBuild ? "#FBBF24" : "#4ADE80" }
-            Text { text: Greeter.developmentBuild ? Greeter.version + " · not verified, test account enabled" : Greeter.version; color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(12) }
+            Text { text: Greeter.developmentBuild ? Greeter.version + " · " + qsTr("test account enabled") : Greeter.version; color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(12) }
         }
     }
 

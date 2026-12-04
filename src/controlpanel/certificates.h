@@ -3,7 +3,7 @@
 // key, to sign and decrypt), other people's (to encrypt to them and check
 // what they sign), and the authorities this account trusts.
 //
-// The store is shared with Mail and PDFMason:
+// The store is shared with Mail and Ferrix PDF:
 //   ~/.local/share/ferrix/certificates/            (0700)
 //     yours/<id>/cert.pem      the certificate, optionally followed by its chain
 //     yours/<id>/key.pem       its private key, PKCS#8 PEM (0600)

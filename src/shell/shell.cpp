@@ -10,6 +10,10 @@
 #include "notifications.h"
 #include "installedpackages.h"
 #include "packagekind.h"
+#include "screens.h"
+#include "sunclock.h"
+#include "fullframes.h"
+#include <QScreen>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
@@ -77,6 +81,7 @@ const QList<PrefSpec> &prefSpecs()
         {"a11y.invert", false, {}},
         {"a11y.solid", false, {}},                               // reduce transparency
         {"clock.24h", true, {}},
+        {"clock.week", true, {}},                                // the ISO week number ("W49") beside the date
         {"region.languages", QString(), {}},                     // "en_GB:de_DE", in order; "" is the computer's
         {"region.formats", QString(), {}},                       // "en_GB.UTF-8"; "" is the computer's
         {"privacy.recent", true, {}},                            // remember files you open
@@ -126,6 +131,26 @@ ShellController::ShellController(QObject *parent)
 {
     s_instance = this;
     detectGpu();
+    // Screens plugged in or out: settle, then put each as it was kept
+    // Until wlr-randr has said more: the leftmost screen (screens.h's rule without the file)
+    {
+        QScreen *left = nullptr;
+        for (QScreen *sc : QGuiApplication::screens())
+            if (!left || sc->geometry().x() < left->geometry().x() || (sc->geometry().x() == left->geometry().x() && sc->geometry().y() < left->geometry().y())) left = sc;
+        if (left) m_mainScreen = left->name();
+    }
+    m_displaysTimer.setSingleShot(true);
+    m_displaysTimer.setInterval(800);
+    connect(&m_displaysTimer, &QTimer::timeout, this, &ShellController::applyDisplays);
+    connect(qApp, &QGuiApplication::screenAdded, this, [this] { m_displaysTimer.start(); });
+    connect(qApp, &QGuiApplication::screenRemoved, this, [this](QScreen *gone) {
+        // The main screen went: the bar moves at once, the rest follows
+        if (gone && gone->name() == m_mainScreen) {
+            for (QScreen *sc : QGuiApplication::screens())
+                if (sc != gone) { m_mainScreen = sc->name(); emit screensChanged(); break; }
+        }
+        m_displaysTimer.start();
+    });
     m_activity = new ActivityMonitor(this);
     m_privacy = new PrivacyMonitor(this);
     connect(m_activity, &ActivityMonitor::changed, this, &ShellController::activityChanged);
@@ -260,6 +285,12 @@ void ShellController::loadSettings()
     const QString size = o.value("textSize").toString("Default");
     m_textSize = QStringList{"Small", "Default", "Large", "Larger"}.contains(size) ? size : QStringLiteral("Default");
     m_nightLight = o.value("nightLight").toBool(false);
+    const QJsonObject night = o.value("night").toObject();
+    static const QRegularExpression hhmm("^([01]\\d|2[0-3]):[0-5]\\d$");
+    m_nightMode = night.value("mode").toString() == "hours" ? QStringLiteral("hours") : QStringLiteral("sun");
+    m_nightFrom = hhmm.match(night.value("from").toString()).hasMatch() ? night.value("from").toString() : QStringLiteral("19:30");
+    m_nightTo = hhmm.match(night.value("to").toString()).hasMatch() ? night.value("to").toString() : QStringLiteral("07:00");
+    m_nightTemp = qBound(3000, night.value("temperature").toInt(4000), 5500);
     m_wallpapers = o.value("wallpapers").toObject().toVariantMap();
     m_topBar = o.value("topBar").toObject().toVariantMap();
     normalizeTopBar();
@@ -297,6 +328,7 @@ void ShellController::saveSettings()
     QJsonObject o{{"theme", m_theme}, {"accent", m_accent}, {"effects", m_effects},
                   {"reduceMotion", m_reduceMotion}, {"dark", m_dark}, {"dock", m_dockPosition}, {"pinned", QJsonArray::fromStringList(m_pinned)},
                   {"uiFont", m_uiFont}, {"monoFont", m_monoFont}, {"textSize", m_textSize}, {"nightLight", m_nightLight},
+                  {"night", QJsonObject{{"mode", m_nightMode}, {"from", m_nightFrom}, {"to", m_nightTo}, {"temperature", m_nightTemp}}},
                   {"wallpapers", QJsonObject::fromVariantMap(m_wallpapers)},
                   {"slideshow", QJsonObject{{"interval", m_slideInterval}, {"source", m_slideSource}, {"last", double(m_slideLast)}}},
                   {"topBar", QJsonObject::fromVariantMap(m_topBar)}, {"prefs", QJsonObject::fromVariantMap(m_prefs)}};
@@ -368,8 +400,25 @@ void ShellController::setNightLight(bool on)
     m_nightLight = on; saveSettings(); emit settingsChanged(); applyNightLight();
 }
 
-// Night light: wlsunset warms the screen from sunset to sunrise (fixed times
-// until Language & Region knows where the computer is). It runs as the
+void ShellController::setNightLightOptions(const QString &mode, const QString &from, const QString &to, int temperature)
+{
+    static const QRegularExpression hhmm("^([01]\\d|2[0-3]):[0-5]\\d$");
+    const QString m = mode == "hours" ? QStringLiteral("hours") : QStringLiteral("sun");
+    const QString f = hhmm.match(from).hasMatch() ? from : m_nightFrom, t = hhmm.match(to).hasMatch() ? to : m_nightTo;
+    const int k = qBound(3000, temperature, 5500);
+    if (m == m_nightMode && f == m_nightFrom && t == m_nightTo && k == m_nightTemp) return;
+    m_nightMode = m; m_nightFrom = f; m_nightTo = t; m_nightTemp = k;
+    saveSettings(); emit settingsChanged();
+    // wlsunset takes its times when it starts
+    if (m_nightProcess && m_nightProcess->state() != QProcess::NotRunning) {
+        m_nightProcess->terminate();
+        if (!m_nightProcess->waitForFinished(1500)) m_nightProcess->kill();
+    }
+    applyNightLight();
+}
+
+// Night light: wlsunset warms the screen at night, from sunset to sunrise
+// where the time zone's city is, or between the hours chosen. It runs as the
 // shell's child, so it stops with the session.
 void ShellController::applyNightLight()
 {
@@ -389,7 +438,13 @@ void ShellController::applyNightLight()
             });
         }
         m_nightUnsupported = false;
-        m_nightProcess->start(exe, {"-S", "07:00", "-s", "19:30", "-d", "1800", "-t", "4000", "-T", "6500"});
+        QStringList args{"-t", QString::number(m_nightTemp), "-T", "6500"};
+        const ferrix::sunclock::Place place = ferrix::sunclock::place();
+        if (m_nightMode == "sun" && place.known)
+            args << "-l" << QString::number(place.latitude, 'f', 4) << "-L" << QString::number(place.longitude, 'f', 4);
+        else   // the hours chosen; also when the time zone's place isn't known (UTC)
+            args << "-S" << m_nightTo << "-s" << m_nightFrom << "-d" << "1800";
+        m_nightProcess->start(exe, args);
     } else if (!m_nightLight && running) {
         m_nightProcess->terminate();
         if (!m_nightProcess->waitForFinished(1500)) m_nightProcess->kill();
@@ -607,6 +662,15 @@ void ShellController::launchOrFocus(const QString &appId)
     launch(appId);
 }
 
+void ShellController::siteCommand(const QString &appId, const QString &what)
+{
+    static const QRegularExpression site(QStringLiteral("^org\\.ferrix\\.Site\\.([a-z0-9][a-z0-9-]{0,62})$"));
+    static const QStringList known{QStringLiteral("back"), QStringLiteral("forward"), QStringLiteral("reload"), QStringLiteral("open"), QStringLiteral("home")};
+    const QRegularExpressionMatch m = site.match(appId);
+    if (!m.hasMatch() || !known.contains(what)) return;
+    QProcess::startDetached(QStringLiteral("/usr/bin/ferrix-site"), {QStringLiteral("cmd"), m.captured(1), what});
+}
+
 void ShellController::focusWindow(int viewId)
 {
     m_ipc->call("wm-actions/set-minimized", {{"view_id", viewId}, {"state", false}});
@@ -618,6 +682,18 @@ void ShellController::minimizeWindow(int viewId, bool minimized)
 }
 void ShellController::closeWindow(int viewId) { m_ipc->call("window-rules/close-view", {{"id", viewId}}); }
 void ShellController::toggleMaximize(int viewId) { m_ipc->call("wm-actions/toggle_maximize", {{"view_id", viewId}}); }
+// Only the shell pins windows (the window menu and the shortcut both come
+// here), so it keeps the list itself
+void ShellController::toggleOnTop(int viewId)
+{
+    if (viewId <= 0) return;
+    const bool on = !m_onTop.contains(viewId);
+    m_ipc->call("wm-actions/set-always-on-top", {{"view_id", viewId}, {"state", on}}, [this, viewId, on](const QJsonObject &r) {
+        if (r.contains("error")) { qWarning() << "ferrix-shell: pin on top:" << r; return; }
+        if (on) m_onTop.insert(viewId); else m_onTop.remove(viewId);
+        refreshViews();
+    });
+}
 void ShellController::snapWindow(int viewId, const QString &slot)
 {
     const QString method = slot == "restore" ? "grid/restore" : "grid/slot_" + slot;
@@ -650,6 +726,7 @@ void ShellController::refreshViews()
         QVariantList list;
         QVariantMap focused;
         bool covered = false;
+        QSet<int> onTop;   // of those pinned, the ones still open
         for (const auto &v : views) {
             const QJsonObject o = v.toObject();
             if (o.value("role").toString() != "toplevel" || !o.value("mapped").toBool()) continue;
@@ -663,13 +740,18 @@ void ShellController::refreshViews()
                           {"icon", e ? e->icon : wlAppId},
                           {"minimized", o.value("minimized").toBool()}, {"focused", o.value("activated").toBool()},
                           {"fullscreen", o.value("fullscreen").toBool()},
+                          {"above", m_onTop.contains(o.value("id").toInt())},
                           {"x", geom.x()}, {"y", geom.y()}, {"width", geom.width()}, {"height", geom.height()}};
             if (o.value("activated").toBool()) focused = w;
-            if (!o.value("minimized").toBool() && m_dockRect.isValid() && geom.intersects(m_dockRect)) covered = true;
+            // Wayfire's positions are within each screen: only windows on the dock's (the main) screen can cover it
+            const QString onScreen = o.value("output-name").toString();
+            const bool sameScreen = onScreen.isEmpty() || m_mainScreen.isEmpty() || onScreen == m_mainScreen;
+            if (!o.value("minimized").toBool() && sameScreen && m_dockRect.isValid() && geom.intersects(m_dockRect)) covered = true;
             list << w;
+            if (m_onTop.contains(o.value("id").toInt())) onTop.insert(o.value("id").toInt());
             if (e && m_launching.remove(e->id)) emit launchingChanged();
         }
-        m_windows = list; m_focused = focused; m_dockCovered = covered;
+        m_windows = list; m_focused = focused; m_dockCovered = covered; m_onTop = onTop;
         emit windowsChanged();
     });
 }
@@ -818,12 +900,12 @@ void ShellController::updatePrivacy()
         return n;
     };
     QStringList names;
-    for (const QString &key : {"cameraBy", "micBy"})
+    for (const QString &key : {"cameraBy", "micBy", "soundBy"})
         for (const QString &who : v.value(key).toStringList()) {
             const QString n = nameFor(who);
             if (!n.isEmpty() && !names.contains(n)) names << n;
         }
-    const QVariantMap view{{"camera", v.value("camera")}, {"mic", v.value("mic")}, {"by", names.join(", ")}};
+    const QVariantMap view{{"camera", v.value("camera")}, {"mic", v.value("mic")}, {"sound", v.value("sound")}, {"by", names.join(", ")}};
     if (view != m_privacyView) { m_privacyView = view; emit privacyChanged(); }
     // Privacy › Microphone off: whatever starts listening hears silence
     if (v.value("mic").toBool() && !m_prefs.value("privacy.mic", true).toBool()) muteMicrophones(true, false);
@@ -831,6 +913,7 @@ void ShellController::updatePrivacy()
     QSet<QString> now;
     for (const QString &who : v.value("cameraBy").toStringList()) if (const QString n = nameFor(who); !n.isEmpty()) now << "camera|" + n;
     for (const QString &who : v.value("micBy").toStringList()) if (const QString n = nameFor(who); !n.isEmpty()) now << "mic|" + n;
+    for (const QString &who : v.value("soundBy").toStringList()) if (const QString n = nameFor(who); !n.isEmpty()) now << "sound|" + n;
     if (CaptureMonitor *c = CaptureMonitor::instance())
         for (const QVariant &sv : c->sessions()) {
             const QVariantMap s = sv.toMap();
@@ -840,23 +923,148 @@ void ShellController::updatePrivacy()
     logUse(now);
 }
 
-// Screens as Control Panel › Displays left them (~/.config/ferrix/displays.json)
+// Screens as Control Panel › Displays left them (~/.config/ferrix/displays.json,
+// see screens.h): each screen's resolution, size, rotation and place, the
+// main screen (the top bar and the dock) and mirroring. A screen nobody chose
+// a size for gets its Default. Wayfire keeps what wlr-randr sets
+// (use_external_output_configuration in wayfire.ini), so this runs at login,
+// when a screen is plugged in or out, and when Control Panel asks.
 void ShellController::applyDisplays()
 {
-    QFile f(QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/ferrix/displays.json");
-    if (!f.open(QIODevice::ReadOnly)) return;
-    const QJsonObject all = QJsonDocument::fromJson(f.read(64 * 1024)).object();
-    static const QRegularExpression modeRe("^\\d+x\\d+@[0-9.]+$");
-    for (auto it = all.begin(); it != all.end(); ++it) {
-        const QJsonObject o = it.value().toObject();
-        QStringList args{"--output", it.key()};
-        const QString mode = o.value("mode").toString();
-        if (modeRe.match(mode).hasMatch()) args << "--mode" << mode + "Hz";
-        const double scale = o.value("scale").toDouble(0);
-        if (scale >= 0.5 && scale <= 4) args << "--scale" << QString::number(scale, 'f', 2);
-        if (o.contains("x") && o.contains("y")) args << "--pos" << QString("%1,%2").arg(o.value("x").toInt()).arg(o.value("y").toInt());
-        if (args.size() > 2) QProcess::startDetached("wlr-randr", args);
+    if (m_displaysProc) { m_displaysAgain = true; return; }
+    const QString exe = QStandardPaths::findExecutable("wlr-randr");
+    if (exe.isEmpty() || qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")) return;
+    auto *p = new QProcess(this);
+    m_displaysProc = p;
+    connect(p, &QProcess::finished, this, [this, p, exe](int code, QProcess::ExitStatus) {
+        using namespace ferrix::screens;
+        const QList<Output> outputs = parse(p->readAllStandardOutput());
+        p->deleteLater();
+        m_displaysProc = nullptr;
+        if (code == 0 && !outputs.isEmpty()) {
+            const QJsonObject all = load();
+            const QString main = mainName(all, outputs);
+            QStringList others;
+            // (a screen showing another's picture may be listed as off)
+            for (const Output &o : outputs) if (o.name != main) others << o.name;
+            const bool mirror = all.value("mirror").toBool() && !others.isEmpty();
+            applyMirror(mirror, main, others);
+
+            QHash<QString, QStringList> args;   // screen → what changes
+            QStringList order;
+            struct Placed { QString name; int x, y, w, h; bool saved; int toX, toY; };
+            QList<Placed> places;
+            for (Output o : outputs) {
+                if (mirror && o.name != main) continue;
+                const QJsonObject want = savedFor(all, o);
+                QStringList &a = args[o.name];
+                order << o.name;
+                const bool force = m_unmirror.contains(o.name);
+                // Off (it was mirroring): on again, at its best resolution unless one was kept
+                if (!o.enabled || force) {
+                    a << "--on";
+                    if (!o.current.width && o.preferred.width) { a << "--mode" << o.preferred.id() + "Hz"; o.current = o.preferred; }
+                }
+                // Resolution and refresh rate: only one the screen offers
+                static const QRegularExpression modeRe("^(\\d+)x(\\d+)@([0-9.]+)$");
+                if (const auto m = modeRe.match(want.value("mode").toString()); m.hasMatch()) {
+                    const int w = m.captured(1).toInt(), h = m.captured(2).toInt();
+                    const double hz = m.captured(3).toDouble();
+                    const Mode *pick = nullptr;
+                    for (const Mode &md : o.modes) if (md.width == w && md.height == h && std::abs(md.refresh - hz) < 0.01) pick = &md;
+                    if (!pick) for (const Mode &md : o.modes) if (md.width == w && md.height == h && (!pick || md.refresh > pick->refresh)) pick = &md;
+                    if (pick && (force || pick->width != o.current.width || pick->height != o.current.height || std::abs(pick->refresh - o.current.refresh) > 0.01)) {
+                        a << "--mode" << pick->id() + "Hz";
+                        o.current = *pick;
+                    }
+                }
+                if (force && !a.contains("--mode")) {
+                    const Mode &m = o.current.width ? o.current : o.preferred;
+                    if (m.width) a << "--mode" << m.id() + "Hz";
+                }
+                static const QStringList transforms{"normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270"};
+                const QString tr = want.value("transform").toString("normal");
+                if (transforms.contains(tr) && tr != o.transform) { a << "--transform" << tr; o.transform = tr; }
+                const double scale = want.contains("scale") ? want.value("scale").toDouble() : defaultScale(o);
+                if (scale >= 0.5 && scale <= 4 && (force || std::abs(scale - o.scale) > 0.001)) {
+                    a << "--scale" << QString::number(scale, 'f', 3);
+                    o.scale = scale;
+                }
+                places << Placed{o.name, o.x, o.y, o.logicalWidth(), o.logicalHeight(),
+                                 want.contains("x") && want.contains("y"), want.value("x").toInt(), want.value("y").toInt()};
+            }
+            // Places: as kept when every screen has one; else side by side, left to right
+            // as they are now, tops lined up, so sizes that changed leave no gaps or overlaps
+            bool allSaved = !places.isEmpty();
+            for (const Placed &pl : places) allSaved = allSaved && pl.saved;
+            if (!allSaved) {
+                std::sort(places.begin(), places.end(), [](const Placed &a, const Placed &b) { return a.x < b.x || (a.x == b.x && a.name < b.name); });
+                int x = 0;
+                for (Placed &pl : places) { pl.toX = x; pl.toY = 0; x += pl.w; }
+            }
+            for (const Placed &pl : places)
+                if (pl.toX != pl.x || pl.toY != pl.y || m_unmirror.contains(pl.name)) args[pl.name] << "--pos" << QString("%1,%2").arg(pl.toX).arg(pl.toY);
+            m_unmirror.clear();
+            QStringList argv;
+            for (const QString &name : order)
+                if (!args.value(name).isEmpty()) argv << "--output" << name << args.value(name);
+            if (!argv.isEmpty()) {
+                qInfo().noquote() << "ferrix-shell: screens:" << argv.join(' ');
+                QProcess::startDetached(exe, argv);
+            }
+            if (main != m_mainScreen) {
+                m_mainScreen = main;
+                emit screensChanged();
+            }
+        }
+        if (m_displaysAgain) {
+            m_displaysAgain = false;
+            QTimer::singleShot(0, this, &ShellController::applyDisplays);
+        }
+    });
+    p->start(exe, {"--json"});
+}
+
+// Mirroring: the other screens show the main screen's picture (Wayfire's
+// "mirror" mode, set over its IPC; wlr-randr has no word for it)
+void ShellController::applyMirror(bool on, const QString &main, const QStringList &others)
+{
+    if (!m_ipc->connected()) return;
+    // A shell started again while Wayfire still mirrors (within one login):
+    // ask Wayfire, once, and end the mirroring that isn't wanted any more
+    if (!on && m_mirrored.isEmpty() && !m_mirrorChecked) {
+        m_mirrorChecked = true;
+        for (const QString &o : others)
+            m_ipc->call("wayfire/get-config-option", QJsonObject{{"option", "output:" + o + "/mode"}}, [this, o](const QJsonObject &r) {
+                if (r.contains("error")) { qWarning() << "ferrix-shell: screens: can't read" << o << "mode:" << r; return; }
+                if (!r.value("result").toObject().value("value").toString().startsWith("mirror")) return;
+                m_ipc->call("wayfire/set-config-options", QJsonObject{{"output:" + o + "/mode", "auto"}});
+                m_unmirror << o;
+                QTimer::singleShot(300, this, &ShellController::applyDisplays);
+            });
     }
+    QJsonObject opts;
+    if (on) {
+        for (const QString &o : others) if (!m_mirrored.contains(o)) opts["output:" + o + "/mode"] = "mirror " + main;
+        m_mirrored = others;
+    } else {
+        for (const QString &o : std::as_const(m_mirrored)) opts["output:" + o + "/mode"] = "auto";
+        // Wayfire keeps a screen it was told to manage as it is, mirror included:
+        // the next round gives these their own mode, size and place explicitly
+        m_unmirror = m_mirrored;
+        m_mirrored.clear();
+    }
+    if (opts.isEmpty()) return;
+    m_ipc->call("wayfire/set-config-options", opts, [this, on](const QJsonObject &r) {
+        if (r.contains("error")) qWarning() << "ferrix-shell: mirroring:" << r;
+        // Back from mirroring: the screens take their own resolution and place again
+        if (!on) QTimer::singleShot(300, this, &ShellController::applyDisplays);
+    });
+}
+
+void ShellController::prepareWindow(QObject *window)
+{
+    if (auto *w = qobject_cast<QQuickWindow *>(window)) ferrix::paintWholeFrames(w);
 }
 
 void ShellController::setOpenPanel(const QString &p)
@@ -879,8 +1087,13 @@ void ShellController::tickClock()
     const QString t = loc.toString(now.time(), m_prefs.value("clock.24h", true).toBool() ? QStringLiteral("HH:mm") : QStringLiteral("h:mm ap"));
     const QString d = loc.toString(now.date(), "ddd d MMM");
     const QString ld = loc.toString(now.date(), "dddd, d MMMM");
-    if (t != m_timeText || d != m_dateText) {
-        m_timeText = t; m_dateText = d; m_longDateText = ld;
+    // Control Panel › Language & Region › Week number: ISO 8601 weeks (Monday
+    // first, week 1 holds the year's first Thursday), as the calendar draws them
+    const int week = now.date().weekNumber();
+    const QString w = m_prefs.value("clock.week", true).toBool() ? tr("W%1").arg(week) : QString();
+    if (t != m_timeText || d != m_dateText || w != m_weekText) {
+        m_timeText = t; m_dateText = d; m_longDateText = ld; m_weekText = w;
+        m_longWeekText = tr("Week %1").arg(week);
         emit clockChanged();
     }
 }
@@ -957,7 +1170,20 @@ void ShellController::refreshFacts()
     }
     // Security facts the Security Center (M5) will grow from. Only what is true today.
     QVariantMap sec;
-    sec["verifiedBoot"] = false;                                  // dm-verity and signing arrive in M6
+    // Verified system (sealed Ferrix): /usr is dm-verity, checked against the
+    // signed start file's usrhash=, as Security Center's tile decides it. The
+    // lowest /usr mount (with add-ons merged, /usr is systemd-sysext's overlay
+    // on top of it); the development image's /usr is an ordinary folder.
+    {
+        QString usrDev;
+        for (const QString &row : readFile("/proc/self/mountinfo").split('\n')) {
+            const QStringList f = row.split(' ');
+            if (f.size() > 4 && f.at(4) == QLatin1String("/usr")) { usrDev = f.at(2); break; }
+        }
+        sec["verifiedBoot"] = !usrDev.isEmpty() && !usrDev.startsWith(QLatin1String("0:"))
+            && readFile(QStringLiteral("/sys/dev/block/%1/dm/uuid").arg(usrDev)).startsWith(QLatin1String("CRYPT-VERITY-"))
+            && readFile("/proc/cmdline").contains(QLatin1String("usrhash="));
+    }
     sec["diskEncrypted"] = QFileInfo::exists("/dev/mapper/root") || readFile("/proc/cmdline").contains("rd.luks");
     // The firewall, the app firewall and USB control, as Ferrix's security service sees them
     const QVariantMap guard = SecurityAgent::instance() ? SecurityAgent::instance()->status() : QVariantMap();
@@ -1317,14 +1543,15 @@ QString ShellController::initials(const QString &name) const
 
 QVariantList ShellController::calendarDays(int year, int month) const
 {
-    // Six rows of seven, Monday first, with days outside the month marked.
+    // Six rows of seven, Monday first, with days outside the month marked, and
+    // each day's ISO week number (the calendar shows it beside each row).
     QVariantList days;
     const QDate first(year, month, 1);
     int offset = first.dayOfWeek() - 1;   // Monday = 0
     QDate d = first.addDays(-offset);
     const QDate today = QDate::currentDate();
     for (int i = 0; i < 42; ++i, d = d.addDays(1))
-        days << QVariantMap{{"day", d.day()}, {"inMonth", d.month() == month}, {"today", d == today}};
+        days << QVariantMap{{"day", d.day()}, {"inMonth", d.month() == month}, {"today", d == today}, {"week", d.weekNumber()}};
     return days;
 }
 
@@ -1412,7 +1639,7 @@ void ShellController::applyPrefs(const QStringList &keys)
             writeSessionEnv();
             applyRegion();
         }
-        if (key == "clock.24h" || key == "region.formats") tickClock();
+        if (key == "clock.24h" || key == "clock.week" || key == "region.formats") tickClock();
         if (key == "a11y.solid") applyThemeToCompositor();
         if (key == "privacy.mic") muteMicrophones(!m_prefs.value("privacy.mic").toBool(), true);
     }

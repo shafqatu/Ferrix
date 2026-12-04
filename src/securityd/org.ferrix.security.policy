@@ -53,4 +53,24 @@
       <allow_active>yes</allow_active>
     </defaults>
   </action>
+  <action id="org.ferrix.security.network">
+    <description>Turn VPNs and the hotspot on or off, and say which networks are metered</description>
+    <message>Only the person at this computer can change its network.</message>
+    <icon_name>network-vpn</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="org.ferrix.security.vpn-admin">
+    <description>Add or remove a VPN (at the Strict level)</description>
+    <message>At the Strict level, an administrator’s password is needed to add or remove a VPN.</message>
+    <icon_name>network-vpn</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
 </policyconfig>

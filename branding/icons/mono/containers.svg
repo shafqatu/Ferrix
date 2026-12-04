@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Lockers">
+    <defs>
+      <linearGradient id="ti-Mono-containers-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#dfdefa"/>
+        <stop offset="1" stop-color="#b9b5f5"/>
+      </linearGradient>
+      <linearGradient id="bl-Mono-containers-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#8d87ee"/>
+        <stop offset="1" stop-color="#4F46E5"/>
+      </linearGradient>
+      <radialGradient id="br-Mono-containers-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#8d87ee"/>
+        <stop offset="0.55" stop-color="#4F46E5"/>
+        <stop offset="1" stop-color="#3731a0"/>
+      </radialGradient>
+      <radialGradient id="ar-Mono-containers-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#faca79"/>
+        <stop offset="1" stop-color="#dd8e0a"/>
+      </radialGradient>
+      <linearGradient id="pa-Mono-containers-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Mono-containers-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Mono-containers-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Mono-containers-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#000000"/>
+        <rect x="1" y="1" width="1" height="1" fill="#000000"/>
+      </pattern>
+      <pattern id="dg-Mono-containers-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Mono-containers-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>
+
+    <g filter="none">
+      </g>
+    <g transform="translate(2 2) scale(0.94)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M11 5h42a6 6 0 0 1 6 6v42a6 6 0 0 1-6 6H11a6 6 0 0 1-6-6V11a6 6 0 0 1 6-6z" fill="#FFFFFF" stroke="#000000" stroke-width="2.6" opacity="1"/>
+      <path d="M12 12h18v18H12z M34 12h18v18H34z M12 34h18v18H12z" fill="#FFFFFF" stroke="#000000" stroke-width="2.6" opacity="1"/>
+      <path d="M34 34h18v18H34z" fill="url(#dg-Mono-containers-128)" stroke="#000000" stroke-width="2.6" opacity="1"/>
+      <path d="M19 19.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0z M20.2 20.5h1.6v4.5h-1.6z M41 19.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0z M42.2 20.5h1.6v4.5h-1.6z M19 41.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0z M20.2 42.5h1.6v4.5h-1.6z" fill="#000000" stroke="#000000" stroke-width="2.6" opacity="1"/>
+      <path d="M37.5 38.5l4.5 4-4.5 4 M44 47h4.5" fill="none" stroke="#000000" stroke-width="2.6" opacity="1"/>
+      </g>
+  </svg>

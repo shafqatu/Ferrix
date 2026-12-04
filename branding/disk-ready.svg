@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="196" viewBox="0 0 680 196">
+  <!-- First start on a disk Install Ferrix set up (board "Start-up screens",
+       step 7): the encrypted part of the disk is made and locked to this
+       computer's security chip. One picture (the start-up screen has no text
+       renderer; the build renders this with the Sora font). -->
+  <text x="340" y="24" text-anchor="middle" font-family="Sora" font-size="22" font-weight="600" fill="#E6E9EE">Getting the disk ready</text>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(140 44)">
+    <path d="M70 24h66" stroke="#DDAE48" stroke-width="2"/>
+    <path d="M226 24h66" stroke="#DDAE48" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="4 5"/>
+    <!-- the disk -->
+    <rect x="23.5" y="0.5" width="46" height="46" rx="9" fill="#FFFFFF" fill-opacity="0.05" stroke="#DDAE48" stroke-opacity="0.6"/>
+    <rect x="35" y="16" width="23" height="15" rx="2.5" stroke="#E6E9EE" stroke-width="1.8"/>
+    <path d="M39 26.5h6" stroke="#E6E9EE" stroke-width="1.8"/>
+    <!-- its encrypted part -->
+    <rect x="156.5" y="0.5" width="46" height="46" rx="9" fill="#DDAE48" fill-opacity="0.12" stroke="#DDAE48"/>
+    <rect x="170" y="21" width="19" height="14" rx="2.5" stroke="#F1D27C" stroke-width="1.8"/>
+    <path d="M174 21v-4a5.5 5.5 0 0 1 11 0v4" stroke="#F1D27C" stroke-width="1.8"/>
+    <!-- the security chip -->
+    <rect x="292.5" y="0.5" width="46" height="46" rx="9" fill="#FFFFFF" fill-opacity="0.05" stroke="#FFFFFF" stroke-opacity="0.18"/>
+    <rect x="306" y="14" width="19" height="19" rx="2.5" stroke="#AEB5BF" stroke-width="1.8"/>
+    <path d="M311 10v4M315.5 10v4M320 10v4M311 33v4M315.5 33v4M320 33v4M302 19h4M302 23.5h4M302 28h4M325 19h4M325 23.5h4M325 28h4" stroke="#AEB5BF" stroke-width="1.6"/>
+  </g>
+  <g font-family="Sora" font-size="13" text-anchor="middle">
+    <text x="186.5" y="112" fill="#C9CED6">The disk</text>
+    <text x="319.5" y="112" fill="#F1D27C">Encrypted part</text>
+    <text x="455.5" y="112" fill="#9AA3AE">Security chip</text>
+  </g>
+  <g font-family="Sora" font-size="14" text-anchor="middle">
+    <text x="340" y="152" fill="#C9CED6">Making the encrypted part of the disk and locking it to this computer’s security chip</text>
+    <text x="340" y="178" fill="#8A929C">Once, about a minute. Keep the computer on.</text>
+  </g>
+</svg>

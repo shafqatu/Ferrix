@@ -4,6 +4,7 @@
 // (and a test checks the two agree); client/keyringclient.h is the library
 // the apps link instead of calling it by hand.
 #include "broker.h"
+#include "passkeys.h"
 
 #include <QDBusConnection>
 #include <QDBusContext>
@@ -64,6 +65,10 @@ class FerrixApi : public QObject, protected QDBusContext
     QVariantMap Export(const QDBusObjectPath &session, const QDBusUnixFileDescriptor &file, const QByteArray &sealedPassphrase);
     QVariantMap Import(const QDBusObjectPath &session, const QDBusUnixFileDescriptor &file, const QByteArray &sealedPassphrase);
     QVariantMap ImportCsv(const QDBusUnixFileDescriptor &file);
+    QList<QVariantMap> PasskeysFor(const QString &origin, const QString &rpId);
+    QByteArray PasskeyCreate(const QDBusObjectPath &session, const QByteArray &sealedRequest);
+    QByteArray PasskeyGet(const QDBusObjectPath &session, const QByteArray &sealedRequest);
+    void PasskeyCancel(const QString &token);
 
   signals:
     void ItemsChanged();
@@ -101,6 +106,7 @@ class FerrixApi : public QObject, protected QDBusContext
 
     Broker &m_broker;
     Keyring &m_keyring;
+    Passkeys m_passkeys;
     QDBusConnection m_bus;
     QDBusServiceWatcher m_watcher;
     QHash<QString, SessionEntry> m_sessions;

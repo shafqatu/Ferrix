@@ -4,8 +4,9 @@ import Ferrix.Downloads
 
 // The chosen download: its pieces and their speeds, where it came from and
 // goes, its checksum, what a restart does to it; or, when its checksum
-// didn't match, what that means and what can be done. It fills the details
-// panel at the window's right.
+// didn't match, what that means and what can be done. Another app's download
+// shows that app first, and says plainly that the app does the transfer. It
+// fills the details panel at the window's right.
 Rectangle {
     id: panel
     property var d: Downloads.selected
@@ -22,7 +23,7 @@ Rectangle {
         width: parent.width - 40
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
-        text: qsTr("Downloads you add, and big ones from Firefox, show here.")
+        text: qsTr("Downloads you add, and big ones from Firefox and other apps, show here.")
         color: panel.c.muted
         font.family: panel.t.font; font.pixelSize: Theme.fs(12.5)
     }
@@ -68,6 +69,62 @@ Rectangle {
                 }
             }
 
+            // ---- Another app's download: the app, its home, and who does what ----
+            Rectangle {
+                visible: panel.has && panel.d.watched === true
+                width: parent.width
+                height: visible ? appCol.implicitHeight + 24 : 0
+                radius: panel.c.itemRadius
+                readonly property color hue: panel.c.mono ? panel.c.text : (panel.has && panel.d.appBadge ? panel.d.appHue : panel.c.accent)
+                color: panel.c.mono ? panel.c.bg : Qt.rgba(Qt.color(hue).r, Qt.color(hue).g, Qt.color(hue).b, Theme.dark ? 0.16 : 0.07)
+                border.width: panel.c.mono ? 2 : 1
+                border.color: panel.c.mono ? panel.c.text : Qt.rgba(Qt.color(hue).r, Qt.color(hue).g, Qt.color(hue).b, 0.35)
+                Column {
+                    id: appCol
+                    x: 12; y: 12
+                    width: parent.width - 24
+                    spacing: 9
+                    Row {
+                        spacing: 11
+                        width: parent.width
+                        AppIcon {
+                            size: 38
+                            appId: panel.has ? (panel.d.appName || "") : ""
+                            icon: panel.has ? (panel.d.appIcon || "") : ""
+                            badge: panel.has ? (panel.d.appBadge || "") : ""
+                            badgeColor: panel.has && panel.d.appHue ? panel.d.appHue : "#64748B"
+                        }
+                        Column {
+                            width: parent.width - 49
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: panel.has ? (panel.d.appName || "") : ""
+                                color: panel.c.text
+                                font.family: panel.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+                            }
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: panel.has ? (panel.d.appHome || "") : ""
+                                color: panel.c.muted
+                                font.family: panel.t.font; font.pixelSize: Theme.fs(11.5)
+                            }
+                        }
+                    }
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        text: panel.has ? (panel.d.appNote || "") : ""
+                        color: panel.c.text
+                        lineHeight: 1.25
+                        font.family: panel.t.font; font.pixelSize: Theme.fs(11.5)
+                    }
+                }
+            }
+
             // ---- The checksum didn't match ----
             Rectangle {
                 visible: panel.has && panel.d.mismatch
@@ -86,6 +143,8 @@ Rectangle {
                         spacing: 8
                         Glyph { name: "shield"; size: 18; lineWidth: 2.2; color: panel.toneColor("bad") }
                         Text {
+                            width: mismatchCol.width - 26
+                            wrapMode: Text.WordWrap
                             text: qsTr("This isn’t the file the site described")
                             color: panel.toneColor("bad")
                             font.family: panel.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
@@ -114,14 +173,16 @@ Rectangle {
             Row {
                 visible: panel.has && panel.d.mismatch
                 spacing: 8
-                PushButton { text: qsTr("Download again"); primary: true; onClicked: Downloads.retry(panel.d.id) }
-                PushButton { text: qsTr("Delete"); onClicked: Downloads.remove(panel.d.id, true) }
+                PushButton { visible: panel.has && panel.d.canRetry; text: qsTr("Download again"); primary: true; onClicked: Downloads.retry(panel.d.id) }
+                PushButton { text: qsTr("Delete"); primary: panel.has && !panel.d.canRetry; onClicked: Downloads.remove(panel.d.id, true) }
             }
             Text {
                 visible: panel.has && panel.d.mismatch
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: qsTr("Download again fetches every piece fresh. If it still doesn’t match, the site’s own copy or its checksum is wrong.")
+                text: panel.has && !panel.d.canRetry
+                      ? qsTr("To try again, download it again in %1. If it still doesn’t match, the site’s own copy or its checksum is wrong.").arg(panel.d.appName || "")
+                      : qsTr("Download again fetches every piece fresh. If it still doesn’t match, the site’s own copy or its checksum is wrong.")
                 color: panel.c.muted
                 font.family: panel.t.font; font.pixelSize: Theme.fs(11.5)
             }
@@ -161,7 +222,7 @@ Rectangle {
             Row {
                 visible: panel.has && panel.d.failed
                 spacing: 8
-                PushButton { text: qsTr("Try again"); primary: true; onClicked: Downloads.retry(panel.d.id) }
+                PushButton { visible: panel.has && panel.d.canRetry; text: qsTr("Try again"); primary: true; onClicked: Downloads.retry(panel.d.id) }
                 PushButton { text: qsTr("Remove"); onClicked: Downloads.remove(panel.d.id, false) }
             }
 
@@ -272,10 +333,10 @@ Rectangle {
                 PushButton { visible: panel.has && panel.d.canPause; text: qsTr("Pause"); onClicked: Downloads.pause(panel.d.id) }
                 PushButton { visible: panel.has && panel.d.canResume; text: qsTr("Resume"); primary: true; onClicked: Downloads.resume(panel.d.id) }
                 PushButton { visible: panel.has && panel.d.done; text: qsTr("Open"); primary: true; onClicked: Downloads.openFile(panel.d.id) }
-                PushButton { visible: panel.has && panel.d.done; text: qsTr("Show in Files"); onClicked: Downloads.showInFiles(panel.d.id) }
+                PushButton { visible: panel.has && (panel.d.done || panel.d.watchingNow); text: qsTr("Show in Files"); onClicked: Downloads.showInFiles(panel.d.id) }
                 PushButton { visible: panel.has && (panel.d.canPause || panel.d.canResume); text: qsTr("Cancel"); onClicked: Downloads.remove(panel.d.id, false) }
                 PushButton { visible: panel.has && panel.d.done; text: qsTr("Remove from list"); onClicked: Downloads.remove(panel.d.id, false) }
-                PushButton { visible: panel.has; text: qsTr("Copy link"); onClicked: Downloads.copyLink(panel.d.id) }
+                PushButton { visible: panel.has && panel.d.hasLink; text: qsTr("Copy link"); onClicked: Downloads.copyLink(panel.d.id) }
             }
         }
     }

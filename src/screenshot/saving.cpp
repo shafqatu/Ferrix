@@ -76,7 +76,8 @@ QString writeImage(const QImage &source, const QString &path, const QString &for
     QImageWriter writer(&file, fmt.toLatin1());
     if (fmt == QLatin1String("jpeg")) writer.setQuality(92);
     if (fmt == QLatin1String("webp")) writer.setQuality(92);
-    if (fmt == QLatin1String("png")) writer.setCompression(6);
+    // Qt 6's PNG compression ratio runs 0..100 (6 meant hardly any); quality 50 is zlib level 4
+    if (fmt == QLatin1String("png")) writer.setQuality(50);
     if (!writer.write(image)) {
         file.cancelWriting();
         return QCoreApplication::translate("shots", "Couldn’t save the picture: %1").arg(writer.errorString());

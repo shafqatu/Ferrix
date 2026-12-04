@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "service.h"
 #include "netfilter.h"
+#include "tools.h"
+#include "../common/passwordwait.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -31,6 +33,14 @@ const QString kResolved = QStringLiteral("/etc/systemd/resolved.conf.d/60-ferrix
 const QString kBlocklists = QStringLiteral("/usr/share/ferrix/blocklists");
 const QString kIdle = QStringLiteral("/etc/xdg/swayidle/config");
 constexpr int kAskSeconds = 24;
+// Ferrix PDF's helper for scanners and phone scanning (src/pdf/scanhelper)
+const QString kPhoneHelper = QStringLiteral("/usr/bin/ferrix-pdf-scanhelper");
+const QString kPhoneKey = QStringLiteral("phone-scanning:");   // + uid, its row in Security Center
+// Nearby Share (src/nearby): its background service's door, LocalSend's port
+const QString kNearbyProgram = QStringLiteral("/usr/bin/ferrix-nearby");
+// Cast (src/cast): the TV fetches the picture from it, a Miracast display calls its RTSP server
+const QString kCastProgram = QStringLiteral("/usr/bin/ferrix-cast");
+constexpr quint16 kNearbyPort = 53317;
 
 qint64 now() { return QDateTime::currentSecsSinceEpoch(); }
 
@@ -118,6 +128,32 @@ Traffic::Connection toTraffic(const snitch::Connection &c)
     return Traffic::Connection{c.proto, c.srcIp, c.dstIp, c.host, c.srcPort, c.dstPort};
 }
 
+// Containers' answers are kept by this service, not the engine (decide()):
+// each connection of a container asks, so the rules are read at most once
+// a second; decide() makes the next ask read them again
+qint64 g_keptAt = 0;
+QList<QJsonObject> g_kept;
+
+// What the person said about this container for this connection: a block
+// wins, as in the engine; "" when they haven't said
+QString keptAnswer(const QList<QJsonObject> &rules, const Identity &who, const snitch::Connection &c)
+{
+    bool allow = false;
+    for (const QJsonObject &r : rules) {
+        const QJsonObject m = r.value(QLatin1String("meta")).toObject();
+        if (m.value(QLatin1String("key")).toString() != who.key || uint(m.value(QLatin1String("uid")).toInteger()) != who.uid) continue;
+        if (m.value(QLatin1String("changed")).toBool()) continue;
+        const qint64 pid = m.value(QLatin1String("pid")).toInteger();
+        if (pid > 0 && pid != qint64(c.pid)) continue;
+        const QString host = m.value(QLatin1String("host")).toString();
+        if (m.value(QLatin1String("scope")).toString() == QLatin1String("site") && host != c.host && host != c.dstIp) continue;
+        const QString verdict = m.value(QLatin1String("verdict")).toString();
+        if (verdict == QLatin1String("deny")) return verdict;
+        allow |= verdict == QLatin1String("allow");
+    }
+    return allow ? QStringLiteral("allow") : QString();
+}
+
 QJsonObject appJson(const Identity &who)
 {
     return QJsonObject{{"key", who.key}, {"name", who.name}, {"icon", who.icon}, {"kind", who.kind},
@@ -147,6 +183,16 @@ bool Service::start()
     applyBlocklists();
     applyLevel();
     dropEndedRules();
+    // Podman's helpers (pasta, rootlessport) carry every container's traffic:
+    // an engine rule for one lets all containers through, so Ferrix's own
+    // standing permission for them goes, and answers move to handleAsk
+    for (const QJsonObject &r : ferrixRules()) {
+        const QJsonObject m = r.value(QLatin1String("meta")).toObject();
+        if (!Containers::isHelper(m.value(QLatin1String("exe")).toString()) && m.value(QLatin1String("kind")).toString() != QLatin1String("container")) continue;
+        if (r.value(QLatin1String("name")).toString().startsWith(QLatin1String("100-ferrix-builtin"))) QFile::remove(r.value(QLatin1String("file")).toString());
+        else if (r.value(QLatin1String("enabled")).toBool())
+            writeRule(r.value(QLatin1String("name")).toString(), r.value(QLatin1String("action")).toString(), false, r.value(QLatin1String("ops")).toArray(), m);
+    }
     connect(&m_remote, &RemoteAccess::logged, this, [this](const QString &kind, const QString &text) { log(kind, text); });
     connect(&m_remote, &RemoteAccess::changed, this, [this] {
         saveState();
@@ -154,6 +200,54 @@ bool Service::start()
         emit Changed();
     });
     m_remote.applyAtStart(m_level == QLatin1String("strict"));
+
+    // The network's extras: VPNs, the hotspot, metered networks
+    auto relayLog = [this](const QString &kind, const QString &text) { log(kind, text); };
+    connect(&m_vpns, &Vpns::logged, this, relayLog);
+    connect(&m_hotspot, &Hotspot::logged, this, relayLog);
+    connect(&m_netUse, &NetUse::logged, this, relayLog);
+    connect(&m_vpns, &Vpns::changed, this, [this] {
+        // A VPN that was on and stopped answering: one note for the shell
+        const QJsonObject v = m_vpns.status();
+        const QString state = v.value(QLatin1String("state")).toString();
+        if (m_vpnShown == QLatin1String("on") && state == QLatin1String("trying")) {
+            QString name;
+            for (const QJsonValue &p : v.value(QLatin1String("list")).toArray())
+                if (p.toObject().value(QLatin1String("id")) == v.value(QLatin1String("active"))) name = p.toObject().value(QLatin1String("name")).toString();
+            emit NetNote(QStringLiteral("vpn-dropped"), compact(QJsonObject{{"name", name}, {"blocked", v.value(QLatin1String("killSwitch"))}}));
+        }
+        m_vpnShown = state;
+        emit Changed();
+    });
+    connect(&m_hotspot, &Hotspot::changed, this, &Service::Changed);
+    connect(&m_netUse, &NetUse::changed, this, &Service::Changed);
+    connect(&m_hotspot, &Hotspot::saveMe, this, &Service::saveState);
+    connect(&m_vpns, &Vpns::ask, this, [this](const QString &id, const QJsonObject &q) { emit VpnAsk(id, compact(q)); });
+    connect(&m_vpns, &Vpns::askDone, this, &Service::VpnAskDone);
+    connect(&m_hotspot, &Hotspot::note, this, [this](const QString &kind, const QJsonObject &o) { emit NetNote(QStringLiteral("hotspot-") + kind, compact(o)); });
+    connect(&m_netUse, &NetUse::note, this, [this](const QString &kind, const QJsonObject &o) { emit NetNote(kind, compact(o)); });
+    connect(&m_vpns, &Vpns::note, this, [this](const QString &kind, const QJsonObject &o) { emit NetNote(kind, compact(o)); });
+    // Tailscale: its exit node and a VPN that carries everything take turns;
+    // the kill switch covers the exit node; the tailnet's door is the firewall's
+    connect(&m_tailscale, &Tailscale::logged, this, relayLog);
+    connect(&m_tailscale, &Tailscale::changed, this, &Service::Changed);
+    connect(&m_tailscale, &Tailscale::note, this, [this](const QString &kind, const QJsonObject &o) { emit NetNote(kind, compact(o)); });
+    connect(&m_tailscale, &Tailscale::exitNodeChanged, &m_vpns, &Vpns::setExitNode);
+    connect(&m_tailscale, &Tailscale::reachChanged, this, [this] { m_tailSet = false; scanListeners(); });
+    connect(&m_tailscale, &Tailscale::exitNodeTakesOver, this, [this](const QString &exitNode) {
+        if (!m_vpns.fullTunnelOn()) return;
+        const QString vpn = m_vpns.activeName();
+        m_vpns.disconnect(true);
+        m_tailscale.setConflict(vpn);
+        emit NetNote(QStringLiteral("ts-exit-vpn-off"), compact(QJsonObject{{"vpn", vpn}, {"exitNode", exitNode}}));
+    });
+    connect(&m_vpns, &Vpns::fullTunnelStarting, &m_tailscale, &Tailscale::giveWay);
+    m_netUse.load();
+    m_vpns.load();
+    m_tailscale.load();
+    m_hotspot.start();
+    m_vpns.start();
+    m_tailscale.start();
 
     QDBusConnection bus = QDBusConnection::systemBus();
     if (!bus.registerObject(QStringLiteral("/org/ferrix/Security"), this, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals)
@@ -178,6 +272,13 @@ bool Service::start()
         ++m_ticks;
         m_traffic.poll();
         m_remote.tick();
+        {
+            const auto net = currentNetwork();
+            m_netUse.tick(net.first, net.second, m_traffic);
+            m_vpns.tick(net.first);
+            m_tailscale.tick(net.first != QLatin1String("none") && m_remote.trusted(net.first));
+            m_hotspot.tick(m_netUse.metered());
+        }
         scanListeners();
         if (m_ticks % 5 == 0) dropEndedRules();
         if (m_quietUntil > 0 && now() >= m_quietUntil) {
@@ -204,6 +305,9 @@ bool Service::start()
 void Service::stop()
 {
     m_server.stop();
+    m_hotspot.stop();
+    m_vpns.stop();
+    m_netUse.save();
     for (const QString &id : m_questions.keys()) finish(id, QStringLiteral("deny"));
     m_traffic.save();
     saveState();
@@ -225,6 +329,28 @@ void Service::handleAsk(const snitch::Connection &c, const Promise &p)
     if (dst.isLoopback()) { p->set_value({QStringLiteral("allow")}); return; }
     const Identity who = m_ids.identify(c.pid, c.uid, c.path, c.env);
     if (who.kind == QLatin1String("system")) { p->set_value({QStringLiteral("allow")}); return; }   // 010-ferrix-system covers these
+
+    // Containers (Lockers): Podman's helpers carry every container's traffic,
+    // so the engine has no rule for them and asks about each connection. The
+    // answers given for a container are kept here; at Standard containers go
+    // online like Ferrix's own programs (making one was the person's say-so),
+    // at Strict they ask. A helper not matched to a container is never let
+    // through as a whole.
+    // Web apps (Firefox in a profile of its own) are kept the same way: every
+    // Firefox has the same program file, so an engine rule can't tell them apart.
+    // So are store apps (Flatpak): the engine sees programs inside the sandbox
+    // (/app/bin/…), the same paths in many apps; at Standard they go online
+    // (Security's table: "Store apps allowed") unless blocked, at Strict they ask.
+    if (who.kind == QLatin1String("container") || who.kind == QLatin1String("site") || who.kind == QLatin1String("flatpak") || who.helper) {
+        const qint64 ms = QDateTime::currentMSecsSinceEpoch();
+        if (ms - g_keptAt > 1000) {
+            g_kept = ferrixRules();
+            g_keptAt = ms;
+        }
+        const QString kept = keptAnswer(g_kept, who, c);
+        if (!kept.isEmpty()) { p->set_value({kept}); return; }
+        if (m_level == QLatin1String("standard")) { p->set_value({QStringLiteral("allow")}); return; }
+    }
 
     // Programs that came with Ferrix go online without a question at the
     // Standard level, and are remembered so the engine doesn't ask again
@@ -328,6 +454,22 @@ void Service::finish(const QString &id, const QString &action)
     emit AskDone(id);
 }
 
+void Service::Hold(const QString &id)
+{
+    const uint caller = callerUid();
+    auto it = m_questions.find(id);
+    if (it == m_questions.end()) return;
+    if ((caller != 0 && caller != it->who.uid) || it->kind == QLatin1String("in") || !it->timer) {
+        sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Not this question."));
+        return;
+    }
+    const qint64 askedAt = qint64(it->json.value(QLatin1String("deadline")).toDouble()) - kAskSeconds;
+    const qint64 left = qMax<qint64>(1, askedAt + 40 - now());
+    it->timer->start(int(left * 1000));
+    it->json.insert(QStringLiteral("held"), true);
+    qInfo("question %s held for an explanation (%llds left)", qPrintable(id), static_cast<long long>(left));
+}
+
 void Service::Answer(const QString &id, const QString &json)
 {
     const uint caller = callerUid();
@@ -414,6 +556,9 @@ QJsonArray Service::matcher(const Identity &who) const
     QJsonArray ops{simple(QStringLiteral("user.id"), QString::number(who.uid))};
     if (who.kind == QLatin1String("appimage")) ops.append(simple(QStringLiteral("process.env.APPIMAGE"), who.file));
     else ops.append(simple(QStringLiteral("process.path"), who.exe));
+    // Firefox's answers are for the browser, not for the web apps, which run
+    // the same program with FERRIX_SITE set (ferrix-site) and answer for themselves
+    if (who.exe == QLatin1String("/usr/lib/firefox-esr/firefox-esr")) ops.append(simple(QStringLiteral("process.env.FERRIX_SITE"), QString()));
     return ops;
 }
 
@@ -484,7 +629,12 @@ void Service::decide(const Identity &who, const snitch::Connection &c, const QSt
                 QFile::remove(r.value(QLatin1String("file")).toString());
         }
     }
-    writeRule(QStringLiteral("%1-ferrix-%2-%3").arg(prefix).arg(who.uid).arg(shortHash(who.key + u'|' + scope + u'|' + site)), verdict, true, ops, meta);
+    // A container's rule would match Podman's helper, and so every container:
+    // it's written off for the engine, and handleAsk answers from it
+    const bool engine = who.kind != QLatin1String("container") && who.kind != QLatin1String("site") && who.kind != QLatin1String("flatpak")
+                        && !Containers::isHelper(who.exe);
+    g_keptAt = 0;
+    writeRule(QStringLiteral("%1-ferrix-%2-%3").arg(prefix).arg(who.uid).arg(shortHash(who.key + u'|' + scope + u'|' + site)), verdict, engine, ops, meta);
 }
 
 void Service::checkChangedApps()
@@ -605,9 +755,10 @@ QList<Socket> listening()
         QFile f(QStringLiteral("/proc/net/") + QString::fromLatin1(name));
         if (!f.open(QIODevice::ReadOnly)) continue;
         const bool tcp = name[0] == 't';
-        f.readLine();
-        while (!f.atEnd()) {
-            const QList<QByteArray> w = f.readLine().simplified().split(' ');
+        // readAll, not atEnd(): /proc files report size 0, so atEnd() is only right while the
+        // first read's 16 KB buffer lasts (a long socket list was cut off)
+        for (const QByteArray &row : f.readAll().split('\n').mid(1)) {
+            const QList<QByteArray> w = row.simplified().split(' ');
             if (w.size() < 10) continue;
             const QByteArray state = w[3];
             if (tcp ? state != "0A" : state != "07") continue;   // listening; UDP: bound, not connected
@@ -616,7 +767,9 @@ QList<Socket> listening()
             // Loopback-only listeners can't be reached from outside
             if (local == "0100007F" || local == "00000000000000000000000001000000") continue;
             if (local.size() == 8 && local.endsWith("7F")) continue;   // 127.x.x.x
-            if (!tcp && (!rem.startsWith("00000000") || port >= ephemeral || port == 0)) continue;
+            // (UDP in the ephemeral range is a client's socket, except Nearby Share's
+            // own: LocalSend's 53317 is in that range)
+            if (!tcp && (!rem.startsWith("00000000") || (port >= ephemeral && port != kNearbyPort) || port == 0)) continue;
             const uint uid = w[7].toUInt();
             if (uid < 1000 || uid >= 60000) continue;   // the system's own services stay closed
             out.append({QString::fromLatin1(tcp ? "tcp" : "udp"), port, uid, w[9].toULongLong()});
@@ -646,9 +799,8 @@ QPair<QString, QString> Service::currentNetwork() const
     QString iface, gw;
     QFile route(QStringLiteral("/proc/net/route"));
     if (route.open(QIODevice::ReadOnly)) {
-        route.readLine();
-        while (!route.atEnd()) {
-            const QList<QByteArray> w = route.readLine().simplified().split(' ');
+        for (const QByteArray &row : route.readAll().split('\n').mid(1)) {   // readAll: /proc, size 0
+            const QList<QByteArray> w = row.simplified().split(' ');
             if (w.size() > 2 && w[1] == "00000000") {
                 iface = QString::fromLatin1(w[0]);
                 const quint32 g = w[2].toUInt(nullptr, 16);
@@ -661,9 +813,8 @@ QPair<QString, QString> Service::currentNetwork() const
     QString mac;
     QFile arp(QStringLiteral("/proc/net/arp"));
     if (arp.open(QIODevice::ReadOnly)) {
-        arp.readLine();
-        while (!arp.atEnd()) {
-            const QList<QByteArray> w = arp.readLine().simplified().split(' ');
+        for (const QByteArray &row : arp.readAll().split('\n').mid(1)) {   // readAll: /proc, size 0
+            const QList<QByteArray> w = row.simplified().split(' ');
             if (w.size() > 3 && QString::fromLatin1(w[0]) == gw) { mac = QString::fromLatin1(w[3]); break; }
         }
     }
@@ -705,8 +856,47 @@ void Service::scanListeners()
 
     const auto net = currentNetwork();
     QList<quint16> tcp, udp;
+    QHash<quint16, PhoneDoor> phone;
+    QSet<uint> phonePids;
+    QHash<QString, bool> nearby;   // "uid|proto" open now → only for a while, on a network not trusted
+    QSet<QString> castListening;   // "pid|port" Cast listens on now
     for (const Listener &l : std::as_const(m_listeners)) {
         if (m_remote.ownsListener(l.proto, l.port, l.who.uid)) continue;   // remote desktop's door: its own rules below
+        // Phone scanning: the person started it on purpose in Ferrix PDF, and
+        // its helper listens only while the one-time code shows, so it isn't
+        // asked about. Its port opens on a network they trust, and nowhere
+        // else; elsewhere it stays shut (the helper doesn't listen there).
+        if (isPhoneDoor(l)) {
+            phonePids.insert(l.pid);
+            if (net.first != QLatin1String("none") && m_remote.trusted(net.first) && !m_phoneShut.contains(l.pid)) {
+                tcp.append(l.port);
+                phone.insert(l.port, m_phoneDoors.value(l.port, PhoneDoor{l.port, l.who.uid, l.pid, net.second, now()}));
+            }
+            continue;
+        }
+        // Nearby Share: the person chose who may send, and its own card asks
+        // before anything is saved, so it isn't asked about either. Port
+        // 53317 (TCP for transfers, UDP for devices announcing themselves)
+        // opens on networks they trust, and on another one only while they
+        // opened it there for a while (NearbyHere); elsewhere it stays shut.
+        if (isNearbyDoor(l)) {
+            const auto here = m_nearbyHere.value(l.who.uid);
+            const bool hereNow = !net.first.isEmpty() && here.first == net.first && here.second > now();
+            if (net.first != QLatin1String("none") && (m_remote.trusted(net.first) || hereNow)) {
+                QList<quint16> &list = l.proto == QLatin1String("tcp") ? tcp : udp;
+                if (!list.contains(l.port)) list.append(l.port);
+                nearby.insert(QString::number(l.who.uid) + u'|' + l.proto, hereNow && !m_remote.trusted(net.first));
+            }
+            continue;
+        }
+        // Cast: it listens only while something is cast, on a port of its own
+        // for the TV (or 7236 for a Miracast display). It isn't asked about
+        // and never opens to everyone: only the screen Cast named
+        // (CastDoor) may reach it, through cast_peers, below.
+        if (isCastDoor(l)) {
+            castListening.insert(QString::number(l.pid) + u'|' + QString::number(l.port));
+            continue;
+        }
         QJsonObject decision;
         for (const QJsonValue &v : std::as_const(m_incoming)) {
             const QJsonObject d = v.toObject();
@@ -734,6 +924,39 @@ void Service::scanListeners()
         (l.proto == QLatin1String("tcp") ? tcp : udp).append(l.port);
     }
     for (quint16 port : m_remote.ports(net.first)) if (!tcp.contains(port)) tcp.append(port);
+    // The tailnet, when the person lets it reach this computer: what they
+    // share on a network they trust (remote login and desktop, Nearby Share,
+    // apps allowed on every network), nothing else
+    {
+        QList<quint16> ttcp, tudp;
+        const bool reach = m_tailscale.reach();
+        if (reach) {
+            for (const Listener &l : std::as_const(m_listeners)) {
+                if (m_remote.ownsListener(l.proto, l.port, l.who.uid) || isPhoneDoor(l) || isCastDoor(l)) continue;
+                QList<quint16> &list = l.proto == QLatin1String("tcp") ? ttcp : tudp;
+                if (isNearbyDoor(l)) { if (!list.contains(l.port)) list.append(l.port); continue; }
+                for (const QJsonValue &v : std::as_const(m_incoming)) {
+                    const QJsonObject d = v.toObject();
+                    if (d.value(QLatin1String("key")).toString() == l.who.key && uint(d.value(QLatin1String("uid")).toInteger()) == l.who.uid
+                        && d.value(QLatin1String("proto")).toString() == l.proto && d.value(QLatin1String("port")).toInt() == l.port
+                        && d.value(QLatin1String("verdict")).toString() == QLatin1String("allow")
+                        && d.value(QLatin1String("networks")).toArray().contains(QStringLiteral("*")) && !list.contains(l.port))
+                        list.append(l.port);
+                }
+            }
+            for (quint16 port : m_remote.portsTrusted()) if (!ttcp.contains(port)) ttcp.append(port);
+        }
+        std::sort(ttcp.begin(), ttcp.end());
+        std::sort(tudp.begin(), tudp.end());
+        if (!m_tailSet || reach != m_tailReach || ttcp != m_tailTcp || tudp != m_tailUdp) {
+            // (a firewall from before 4 Dec has no tailnet sets: tried once, not every tick)
+            if (!netfilter::setTailnet(reach, ttcp, tudp) && !m_tailSet) qWarning("ferrix-securityd: the firewall has no tailnet sets");
+            m_tailSet = true;
+            m_tailReach = reach;
+            m_tailTcp = ttcp;
+            m_tailUdp = tudp;
+        }
+    }
     std::sort(tcp.begin(), tcp.end());
     std::sort(udp.begin(), udp.end());
     if (tcp != m_openTcp || udp != m_openUdp) {
@@ -741,6 +964,163 @@ void Service::scanListeners()
         m_openUdp = udp;
         netfilter::setOpenPorts(tcp, udp);
     }
+    m_phoneShut.intersect(phonePids);
+    bool phoneChanged = false;
+    for (const PhoneDoor &d : std::as_const(phone)) {
+        if (m_phoneDoors.contains(d.port)) continue;
+        log(QStringLiteral("allowed"), QStringLiteral("Phone scanning opened port %1 on %2").arg(d.port).arg(d.network));
+        phoneChanged = true;
+    }
+    for (const PhoneDoor &d : std::as_const(m_phoneDoors)) {
+        if (phone.contains(d.port)) continue;
+        log(QStringLiteral("rule"), QStringLiteral("Phone scanning closed port %1").arg(d.port));
+        phoneChanged = true;
+    }
+    if (phoneChanged) {
+        m_phoneDoors = phone;
+        emit Changed();   // Security Center and the top bar show it while it's open
+    }
+    // Cast's doors: each screen Cast named, to a port it still listens on
+    QSet<QString> castOpen;
+    QList<QPair<QString, quint16>> castPeers;
+    for (auto it = m_castDoors.begin(); it != m_castDoors.end();) {
+        if (!castListening.contains(QString::number(it->pid) + u'|' + QString::number(it->port))) {
+            it = m_castDoors.erase(it);   // Cast stopped listening (or quit): the door goes
+            continue;
+        }
+        if (net.first != QLatin1String("none")) {
+            castOpen.insert(it.key());
+            castPeers.append({it->peer, it->port});
+        }
+        ++it;
+    }
+    if (castOpen != m_castOpen) {
+        for (const QString &k : castOpen)
+            if (!m_castOpen.contains(k)) log(QStringLiteral("allowed"), QStringLiteral("Cast let %1 reach port %2").arg(k.section(u'|', 0, 0), k.section(u'|', 1)));
+        for (const QString &k : std::as_const(m_castOpen))
+            if (!castOpen.contains(k)) log(QStringLiteral("rule"), QStringLiteral("Cast closed port %2 to %1").arg(k.section(u'|', 0, 0), k.section(u'|', 1)));
+        m_castOpen = castOpen;
+        netfilter::setCastPeers(castPeers);
+    }
+    if (nearby != m_nearbyOpen) {
+        const bool was = !m_nearbyOpen.isEmpty(), is = !nearby.isEmpty();
+        if (is && !was) log(QStringLiteral("allowed"), QStringLiteral("Nearby Share opened port %1 on %2").arg(kNearbyPort).arg(net.second));
+        if (was && !is) log(QStringLiteral("rule"), QStringLiteral("Nearby Share closed port %1").arg(kNearbyPort));
+        m_nearbyOpen = nearby;
+        emit Changed();
+    }
+}
+
+// Cast's service, as installed, run by a person, and not steered (as
+// isPhoneDoor checks); TCP only, never a system port
+bool Service::isCastDoor(const Listener &l) const
+{
+    if (l.proto != QLatin1String("tcp") || l.port < 1024 || !l.who.valid() || l.who.uid < 1000) return false;
+    return isCastProgram(l.pid);
+}
+
+// /usr/bin/ferrix-cast itself, not traced, and started without LD_ variables
+bool Service::isCastProgram(uint pid) const
+{
+    if (QFileInfo(QStringLiteral("/proc/%1/exe").arg(pid)).symLinkTarget() != kCastProgram) return false;
+    QFile status(QStringLiteral("/proc/%1/status").arg(pid));
+    if (!status.open(QIODevice::ReadOnly)) return false;
+    for (const QByteArray &line : status.readAll().split('\n'))
+        if (line.startsWith("TracerPid:") && line.mid(10).trimmed() != "0") return false;
+    QFile environ(QStringLiteral("/proc/%1/environ").arg(pid));
+    if (!environ.open(QIODevice::ReadOnly)) return false;
+    for (const QByteArray &kv : environ.read(1 << 20).split('\0'))
+        if (kv.startsWith("LD_")) return false;
+    return true;
+}
+
+// Cast asks for its door: this screen to this port. The caller must be
+// Cast's own program, unsteered, and listening on that port itself (looked at
+// afresh here); the door closes when it stops listening, or when it says so.
+void Service::CastDoor(uint port, const QString &peer, bool open)
+{
+    if (!calledFromDBus()) return;
+    const QDBusReply<uint> pid = connection().interface()->servicePid(message().service());
+    const uint uid = callerUid();
+    const QHostAddress address(peer);
+    if (!pid.isValid() || uid < 1000 || !isCastProgram(pid.value())) {
+        sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Only Ferrix's Cast opens Cast's doors."));
+        return;
+    }
+    if (port < 1024 || port > 65535 || address.protocol() != QAbstractSocket::IPv4Protocol || address.isLoopback() || address.isMulticast()
+        || address.isBroadcast()) {
+        sendErrorReply(QDBusError::InvalidArgs, QStringLiteral("That isn't a screen's address and a port."));
+        return;
+    }
+    const QString key = address.toString() + u'|' + QString::number(port);
+    if (open) {
+        scanListeners();   // see Cast's new listener now, not in two seconds
+        bool listening = false;
+        for (const Listener &l : std::as_const(m_listeners))
+            listening = listening || (l.pid == pid.value() && l.port == port && l.proto == QLatin1String("tcp"));
+        if (!listening) {
+            sendErrorReply(QDBusError::InvalidArgs, QStringLiteral("Cast isn't listening on port %1.").arg(port));
+            return;
+        }
+        m_castDoors.insert(key, CastDoorEntry{address.toString(), quint16(port), pid.value(), now()});
+    } else {
+        m_castDoors.remove(key);
+    }
+    scanListeners();
+}
+
+// Nearby Share's background service, as installed, run by a person, on its
+// own port, and not steered (as isPhoneDoor checks)
+bool Service::isNearbyDoor(const Listener &l) const
+{
+    // 53317: LocalSend (TCP and UDP); 53318: share by link, the phone's page (TCP)
+    const bool port = (l.port == kNearbyPort && (l.proto == QLatin1String("tcp") || l.proto == QLatin1String("udp")))
+                      || (l.port == kNearbyPort + 1 && l.proto == QLatin1String("tcp"));
+    if (!port || !l.who.valid() || l.who.uid < 1000) return false;
+    if (QFileInfo(QStringLiteral("/proc/%1/exe").arg(l.pid)).symLinkTarget() != kNearbyProgram) return false;
+    QFile status(QStringLiteral("/proc/%1/status").arg(l.pid));
+    if (!status.open(QIODevice::ReadOnly)) return false;
+    for (const QByteArray &line : status.readAll().split('\n'))
+        if (line.startsWith("TracerPid:") && line.mid(10).trimmed() != "0") return false;
+    QFile environ(QStringLiteral("/proc/%1/environ").arg(l.pid));
+    if (!environ.open(QIODevice::ReadOnly)) return false;
+    for (const QByteArray &kv : environ.read(1 << 20).split('\0'))
+        if (kv.startsWith("LD_")) return false;
+    return true;
+}
+
+// "Use here for 10 minutes" in Nearby Share, on a network the person doesn't
+// trust: its door opens on this network for that long, for them. No password,
+// like phone scanning: the person chose it at the computer, and Nearby Share
+// then always asks senders for its code.
+void Service::NearbyHere(int seconds)
+{
+    const uint uid = callerUid();
+    if (calledFromDBus() && uid < 1000) return;
+    const auto net = currentNetwork();
+    if (net.first.isEmpty() || net.first == QLatin1String("none")) return;
+    m_nearbyHere.insert(uid, {net.first, now() + qBound(60, seconds, 3600)});
+    log(QStringLiteral("allowed"), QStringLiteral("Nearby Share may be reached on %1 for %2 minutes").arg(net.second).arg(qBound(60, seconds, 3600) / 60));
+    scanListeners();
+}
+
+// The helper Ferrix PDF starts for phone scanning, as installed, run by a
+// person, and not steered by something else (being traced, or with libraries
+// slipped in): a copy elsewhere, or a steered one, is asked about like any
+// other program.
+bool Service::isPhoneDoor(const Listener &l) const
+{
+    if (l.proto != QLatin1String("tcp") || l.port < 1024 || !l.who.valid() || l.who.uid < 1000) return false;
+    if (QFileInfo(QStringLiteral("/proc/%1/exe").arg(l.pid)).symLinkTarget() != kPhoneHelper) return false;
+    QFile status(QStringLiteral("/proc/%1/status").arg(l.pid));
+    if (!status.open(QIODevice::ReadOnly)) return false;
+    for (const QByteArray &line : status.readAll().split('\n'))
+        if (line.startsWith("TracerPid:") && line.mid(10).trimmed() != "0") return false;
+    QFile environ(QStringLiteral("/proc/%1/environ").arg(l.pid));
+    if (!environ.open(QIODevice::ReadOnly)) return false;
+    for (const QByteArray &kv : environ.read(1 << 20).split('\0'))
+        if (kv.startsWith("LD_")) return false;
+    return true;
 }
 
 // ---- The engine's reports ------------------------------------------------
@@ -778,7 +1158,19 @@ QString Service::Status()
     const uint caller = callerUid();
     for (const Question &q : std::as_const(m_questions)) if (caller == 0 || q.who.uid == caller) ++asking;
     const auto net = currentNetwork();
+    // Phone scanning's doors open now (the top bar's "Phone scanning" light)
+    QJsonArray phone;
+    for (const PhoneDoor &d : std::as_const(m_phoneDoors))
+        if (caller == 0 || d.uid == caller) phone.append(QJsonObject{{"port", d.port}, {"network", d.network}, {"since", d.since}});
+    // Nearby Share's door, open now on this network (only for a while, when not trusted)
+    QJsonObject nearby;
+    for (auto it = m_nearbyOpen.begin(); it != m_nearbyOpen.end(); ++it) {
+        if (caller != 0 && it.key().section(u'|', 0, 0).toUInt() != caller) continue;
+        nearby = QJsonObject{{"open", true}, {"port", kNearbyPort}, {"network", net.second}, {"forAWhile", it.value()},
+                             {"until", it.value() ? m_nearbyHere.value(it.key().section(u'|', 0, 0).toUInt()).second : 0}};
+    }
     return compact(QJsonObject{
+        {"phone", phone}, {"nearby", nearby},
         {"level", m_level}, {"offline", m_offline},
         {"quiet", QJsonObject{{"on", quietOn()}, {"until", m_quietUntil < 0 ? qint64(0) : m_quietUntil}, {"forever", m_quietUntil < 0}}},
         {"engine", QJsonObject{{"connected", now() - m_engineSeen < 10}, {"version", m_engineVersion}}},
@@ -910,6 +1302,18 @@ QString Service::Apps()
         a.insert(QStringLiteral("accepts"), accepts);
         apps.insert(key, a);
     }
+    // Phone scanning's door, while it's open. It was never asked about, so
+    // there's no answer to change; Block closes it until the code goes away.
+    for (const PhoneDoor &d : std::as_const(m_phoneDoors)) {
+        if (caller != 0 && d.uid != caller) continue;
+        const QString key = kPhoneKey + QString::number(d.uid);
+        QJsonObject a = apps.value(key, QJsonObject{{"key", key}, {"name", "Phone scanning (Ferrix PDF)"}, {"icon", "org.ferrix.PDF"}, {"kind", "app"},
+                                                    {"why", "you"}, {"since", d.since}, {"answer", ""}, {"sites", QJsonArray{}}});
+        QJsonArray accepts = a.value(QLatin1String("accepts")).toArray();
+        accepts.append(QJsonObject{{"proto", "tcp"}, {"port", d.port}, {"answer", "allow"}, {"networks", QJsonArray{d.network}}, {"anywhere", false}});
+        a.insert(QStringLiteral("accepts"), accepts);
+        apps.insert(key, a);
+    }
     QJsonArray out;
     for (const QJsonObject &a : std::as_const(apps)) {
         QJsonObject x = a;
@@ -928,6 +1332,13 @@ void Service::SetAppRule(const QString &key, const QString &verdict)
 {
     const uint caller = callerUid();
     authorize(QStringLiteral("org.ferrix.security.answer"), [this, key, verdict, caller] {
+        if (key.startsWith(kPhoneKey)) {
+            if (verdict != QLatin1String("deny")) return;
+            for (const PhoneDoor &d : std::as_const(m_phoneDoors))
+                if (caller == 0 || d.uid == caller) m_phoneShut.insert(d.pid);
+            scanListeners();
+            return;
+        }
         QJsonObject meta;
         for (const QJsonObject &r : ferrixRules()) {
             const QJsonObject m = r.value(QLatin1String("meta")).toObject();
@@ -1150,6 +1561,174 @@ void Service::DisconnectRemote(const QString &session)
     }, true);
 }
 
+// ---- VPN, hotspot, metered networks -------------------------------------------
+
+QString Service::Net()
+{
+    return compact(QJsonObject{{"vpn", m_vpns.status()}, {"hotspot", m_hotspot.status()}, {"network", m_netUse.status()},
+                               {"tailscale", m_tailscale.status()}, {"level", m_level}});
+}
+
+QString Service::NetData() { return compact(m_netUse.data()); }
+
+QString Service::VpnRead(const QString &text, const QString &fileName) { return compact(m_vpns.read(text, fileName)); }
+
+// At Strict, adding or removing a VPN needs an administrator; otherwise, like
+// joining Wi-Fi, the person at the computer
+static QString vpnAddAction(const QString &level)
+{
+    return level == QLatin1String("strict") ? QStringLiteral("org.ferrix.security.vpn-admin") : QStringLiteral("org.ferrix.security.network");
+}
+
+QString Service::VpnAdd(const QString &text, const QString &fileName, const QString &name)
+{
+    // The reply carries the id, so this one waits for polkit itself
+    const QString action = vpnAddAction(m_level);
+    if (calledFromDBus() && callerUid() != 0) {
+        setDelayedReply(true);
+        const QDBusMessage msg = message();
+        QDBusConnection conn = connection();
+        authorizeWhy(action, [this, text, fileName, name, msg, conn]() mutable {
+            QString id;
+            const QString why = m_vpns.add(text, fileName, name, &id);
+            conn.send(why.isEmpty() ? msg.createReply(id) : msg.createErrorReply(QDBusError::Failed, why));
+            return QStringLiteral("\x01");   // replied already
+        }, true);
+        return {};
+    }
+    QString id;
+    const QString why = m_vpns.add(text, fileName, name, &id);
+    if (!why.isEmpty() && calledFromDBus()) sendErrorReply(QDBusError::Failed, why);
+    return id;
+}
+
+QString Service::VpnKey() { return compact(m_vpns.newKey()); }
+
+QString Service::VpnCreate(const QString &json)
+{
+    const QString action = vpnAddAction(m_level);
+    if (calledFromDBus() && callerUid() != 0) {
+        setDelayedReply(true);
+        const QDBusMessage msg = message();
+        QDBusConnection conn = connection();
+        authorizeWhy(action, [this, json, msg, conn]() mutable {
+            QString id;
+            const QString why = m_vpns.create(tools::object(json), &id);
+            conn.send(why.isEmpty() ? msg.createReply(id) : msg.createErrorReply(QDBusError::Failed, why));
+            return QStringLiteral("\x01");
+        }, true);
+        return {};
+    }
+    QString id;
+    m_vpns.create(tools::object(json), &id);
+    return id;
+}
+
+void Service::VpnConnect(const QString &id)
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.network"), [this, id] { return m_vpns.connectTo(id); });
+}
+
+void Service::VpnDisconnect()
+{
+    authorize(QStringLiteral("org.ferrix.security.network"), [this] { m_vpns.disconnect(); });
+}
+
+void Service::VpnRemove(const QString &id)
+{
+    authorizeWhy(vpnAddAction(m_level), [this, id] { return m_vpns.remove(id); }, true);
+}
+
+void Service::VpnSet(const QString &id, const QString &json)
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.network"), [this, id, json] { return m_vpns.set(id, tools::object(json)); });
+}
+
+void Service::VpnAnswer(const QString &id, const QString &json)
+{
+    authorize(QStringLiteral("org.ferrix.security.network"), [this, id, json] { m_vpns.answer(id, tools::object(json)); });
+}
+
+// ---- Post-quantum keys (Rosenpass) and Tailscale ----------------------------------------
+
+void Service::VpnPqKeys(const QString &id, bool again)
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.network"), [this, id, again] { return m_vpns.pqKeys(id, again); });
+}
+
+QByteArray Service::VpnPqPublic(const QString &id) { return m_vpns.pqPublic(id); }
+
+void Service::VpnPqPeer(const QString &id, const QByteArray &key)
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.network"), [this, id, key] { return m_vpns.pqPeer(id, key); });
+}
+
+void Service::VpnPqRetry()
+{
+    authorize(QStringLiteral("org.ferrix.security.network"), [this] { m_vpns.pqRetry(); });
+}
+
+void Service::TsUp(const QString &json)
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.network"), [this, json] { return m_tailscale.up(tools::object(json)); });
+}
+
+void Service::TsDown()
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.network"), [this] { return m_tailscale.down(); });
+}
+
+void Service::TsLogout()
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.network"), [this] { return m_tailscale.logout(); });
+}
+
+void Service::TsSet(const QString &json)
+{
+    // Letting the tailnet in opens this computer to other devices: at Strict, an administrator
+    const QJsonObject o = tools::object(json);
+    const bool opens = o.value(QLatin1String("reach")).toBool();
+    authorizeWhy(opens && m_level == QLatin1String("strict") ? QStringLiteral("org.ferrix.security.vpn-admin") : QStringLiteral("org.ferrix.security.network"),
+                 [this, o] { return m_tailscale.set(o); }, opens);
+}
+
+void Service::HotspotOn()
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.network"), [this] { return m_hotspot.turnOn(); });
+}
+
+void Service::HotspotOff()
+{
+    authorize(QStringLiteral("org.ferrix.security.network"), [this] { m_hotspot.turnOff(); });
+}
+
+void Service::HotspotSet(const QString &json)
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.network"), [this, json] { return m_hotspot.set(tools::object(json)); });
+}
+
+QString Service::HotspotPassword() { return m_hotspot.newPassword(); }
+
+void Service::HotspotBlock(const QString &mac, bool on)
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.network"), [this, mac, on] { return m_hotspot.block(mac, on); });
+}
+
+void Service::SetMetered(const QString &network, const QString &choice)
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.network"), [this, network, choice] { return m_netUse.setChoice(network, choice); });
+}
+
+void Service::SetPlan(const QString &network, const QString &json)
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.network"), [this, network, json] { return m_netUse.setPlan(network, tools::object(json)); });
+}
+
+void Service::SetMeteredWaits(const QString &json)
+{
+    authorizeWhy(QStringLiteral("org.ferrix.security.network"), [this, json] { return m_netUse.setWaits(tools::object(json)); });
+}
+
 uint Service::callerUid() const
 {
     if (!calledFromDBus()) return 0;
@@ -1188,12 +1767,23 @@ void Service::authorizeWhy(const QString &action, const std::function<QString()>
     QDBusArgument details;
     details.beginMap(QMetaType::fromType<QString>(), QMetaType::fromType<QString>());
     details.endMap();
-    call << QVariant::fromValue(subject) << action << QVariant::fromValue(details) << uint(interactive ? 1 : 0) << QString();
-    auto *watcher = new QDBusPendingCallWatcher(conn.asyncCall(call, 5 * 60 * 1000), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [msg, conn, then](QDBusPendingCallWatcher *w) mutable {
+    // A prompt nobody answers in time is withdrawn (see passwordwait.h): a
+    // password typed after this service gave up would do nothing here
+    static uint asked = 0;
+    const QString cancelId = QStringLiteral("ferrix-securityd-%1").arg(++asked);
+    call << QVariant::fromValue(subject) << action << QVariant::fromValue(details) << uint(interactive ? 1 : 0) << cancelId;
+    auto *watcher = new QDBusPendingCallWatcher(conn.asyncCall(call, FerrixPassword::kServiceWaitMs), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [msg, conn, then, cancelId](QDBusPendingCallWatcher *w) mutable {
         w->deleteLater();
         bool authorized = false;
         const QDBusMessage reply = w->reply();
+        if (reply.type() == QDBusMessage::ErrorMessage
+            && (reply.errorName() == QLatin1String("org.freedesktop.DBus.Error.NoReply") || reply.errorName() == QLatin1String("org.freedesktop.DBus.Error.Timeout"))) {
+            QDBusMessage cancel = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.PolicyKit1"), QStringLiteral("/org/freedesktop/PolicyKit1/Authority"),
+                                                                 QStringLiteral("org.freedesktop.PolicyKit1.Authority"), QStringLiteral("CancelCheckAuthorization"));
+            cancel << cancelId;
+            conn.call(cancel, QDBus::NoBlock);
+        }
         if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
             const QDBusArgument arg = reply.arguments().first().value<QDBusArgument>();
             arg.beginStructure();
@@ -1205,6 +1795,7 @@ void Service::authorizeWhy(const QString &action, const std::function<QString()>
             return;
         }
         const QString why = then();
+        if (why == QLatin1String("\x01")) return;   // then() sent its own reply
         conn.send(why.isEmpty() ? msg.createReply() : msg.createErrorReply(QDBusError::Failed, why));
     });
 }
@@ -1230,6 +1821,7 @@ void Service::loadState()
     m_blocklists = s.value(QLatin1String("blocklists")).toObject(QJsonObject{{"malware", true}, {"trackers", false}});
     m_incoming = s.value(QLatin1String("incoming")).toArray();
     m_remote.load(s.value(QLatin1String("remote")).toObject());
+    m_hotspot.load(s.value(QLatin1String("hotspot")).toObject());
     QFile a(kState + QStringLiteral("/activity.json"));
     if (a.open(QIODevice::ReadOnly)) m_activity = QJsonDocument::fromJson(a.readAll()).array();
 }
@@ -1238,5 +1830,6 @@ void Service::saveState()
 {
     writeJson(kState + QStringLiteral("/state.json"),
               QJsonDocument(QJsonObject{{"level", m_level}, {"offline", m_offline}, {"quietUntil", m_quietUntil},
-                                        {"blocklists", m_blocklists}, {"incoming", m_incoming}, {"remote", m_remote.saved()}}));
+                                        {"blocklists", m_blocklists}, {"incoming", m_incoming}, {"remote", m_remote.saved()},
+                                        {"hotspot", m_hotspot.saved()}}));
 }

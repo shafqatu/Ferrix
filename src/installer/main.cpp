@@ -2,6 +2,7 @@
 //   ferrix-installer FILE             the package's window: the app beside Applications
 //   ferrix-installer --install FILE   the question at once (a package dropped on Applications)
 //   ferrix-installer --probe FILE     print what Ferrix reads from the package, as JSON
+#include "activation.h"
 #include "ferrixapp.h"
 #include "fullframes.h"
 #include "installer.h"
@@ -36,13 +37,16 @@ int main(int argc, char *argv[])
     app.setDesktopFileName("org.ferrix.Installer");
     QIcon::setFallbackThemeName("Adwaita");
     QIcon::setThemeName("Papirus");
+    // Downloads, the Store and Control Panel, when it opens them, come forward
+    ferrix::useActivationTokens();
 
     QCommandLineParser parser;
     parser.setApplicationDescription("Install an app from a software package");
     parser.addHelpOption();
     const QCommandLineOption install("install", "Ask about installing it at once (it was dropped on Applications)");
     const QCommandLineOption probe("probe", "Print what Ferrix reads from the package, as JSON");
-    QCommandLineOption show("show", "For tests: show this step once the package is read (busy, done, error), or yes-for-me", "step");
+    QCommandLineOption show("show", "For pictures (with FERRIX_INSTALLER_SAMPLE=1): show this step with made-up progress "
+                                    "(package, store, ask, cant, making, busy, done)", "step");
     show.setFlags(QCommandLineOption::HiddenFromHelp);
     parser.addOptions({install, probe, show});
     parser.addPositionalArgument("file", "The software package");

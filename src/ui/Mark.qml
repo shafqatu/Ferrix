@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 
 // The Ferrix mark. finish "blueSteel" (or metal: true) and "steelGold" are the
 // metal renderings for large sizes; otherwise the flat solid vault door in
@@ -18,7 +19,7 @@ Item {
         anchors.fill: parent
         source: !mark.metallic ? "" : (mark.finish === "steelGold" ? "file:///usr/share/ferrix/ferrix-mark-steelgold.svg"
                                                                    : "file:///usr/share/ferrix/ferrix-mark-metal.svg")
-        sourceSize: Qt.size(mark.size * 2, mark.size * 2)
+        sourceSize: Qt.size(mark.size * Math.max(2, Screen.devicePixelRatio), mark.size * Math.max(2, Screen.devicePixelRatio))
         smooth: true
     }
 

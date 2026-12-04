@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QSettings>
+#include <QVariantMap>
 
 class QQmlApplicationEngine;
 
@@ -42,6 +43,8 @@ class NotesApp : public QObject
     Q_INVOKABLE QString displayPath(const QString &path) const;
     Q_INVOKABLE QString folderOf(const QString &path) const;
     Q_INVOKABLE void showInFiles(const QString &path) const;
+    /** The text as a PDF on the print sheet's paper ({paper, landscape}), for Print; its path or "". */
+    Q_INVOKABLE QString printPdf(const QString &text, const QVariantMap &options, const QString &title) const;
 
   signals:
     void settingsChanged();

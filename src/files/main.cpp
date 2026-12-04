@@ -1,4 +1,5 @@
 // ferrix-files: the Ferrix file manager.
+#include "activation.h"
 #include "ferrixapp.h"
 #include "fullframes.h"
 #include "themeicon.h"
@@ -7,6 +8,7 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
+#include <QTimer>
 
 int main(int argc, char *argv[])
 {
@@ -20,6 +22,9 @@ int main(int argc, char *argv[])
     app.setDesktopFileName("org.ferrix.Files");
     QIcon::setFallbackThemeName("Adwaita");
     QIcon::setThemeName("Papirus");
+    // Open, Open with and Send to a Nearby Device bring the app forward,
+    // also when it's open already (src/common/activation.h)
+    ferrix::useActivationTokens();
 
     QQmlApplicationEngine engine;
     ferrix::registerAppTypes(engine);
@@ -31,6 +36,14 @@ int main(int argc, char *argv[])
     engine.loadFromModule("Ferrix.Files", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     ferrix::paintWholeFramesForAllWindows();
+    // For tests: run one of the window's commands (Main.qml's run(), e.g.
+    // "quicklook" on the file given on the command line) once it has settled;
+    // FERRIX_SNAPSHOT then takes its picture
+    if (const QString command = qEnvironmentVariable("FERRIX_FILES_TEST_RUN"); !command.isEmpty()) {
+        QObject *root = engine.rootObjects().constFirst();
+        const int delay = qEnvironmentVariableIntValue("FERRIX_FILES_TEST_RUN_DELAY");
+        QTimer::singleShot(delay > 0 ? delay : 1500, root, [root, command] { QMetaObject::invokeMethod(root, "run", Q_ARG(QVariant, command)); });
+    }
     ferrix::snapshotIfAsked();
     return app.exec();
 }

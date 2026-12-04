@@ -3,6 +3,7 @@ import QtQuick.Window
 import Ferrix.Ui
 import Ferrix.App
 import Ferrix.Notes
+import Ferrix.Print
 
 // Ferrix Notes: one text file per window, like a classic Notepad, in the
 // design's Notes window (title bar with window buttons and pinstripes). As
@@ -42,7 +43,7 @@ Window {
     readonly property bool maximized: visibility === Window.Maximized || visibility === Window.FullScreen
     readonly property real radius: maximized ? 0 : t.appRadius
     readonly property bool modified: editor.textDocument.modified
-    readonly property bool modal: confirm.visible || fileDialog.visible
+    readonly property bool modal: confirm.visible || fileDialog.visible || printOverlay.visible
     readonly property real lineHeight: 1.5
     property bool closing: false
     property string banner: ""            // "recovered", or the disk state
@@ -226,6 +227,8 @@ Window {
             { separator: true },
             { id: "showInFiles", label: qsTr("Show in Files"), enabled: doc.exists },
             { separator: true },
+            { id: "print", label: qsTr("Print…"), shortcut: "Ctrl+P" },
+            { separator: true },
             { id: "close", label: qsTr("Close"), shortcut: "Ctrl+W" } ] },
         { title: qsTr("Edit"), entries: () => editEntries(true) },
         { title: qsTr("View"), entries: () => [
@@ -267,6 +270,7 @@ Window {
         case "save": save(null); break
         case "saveAs": saveAs(null); break
         case "showInFiles": NotesApp.showInFiles(doc.path); break
+        case "print": printOverlay.open({ title: doc.name || qsTr("Untitled"), remakes: true }); break
         case "close": win.close(); break
         case "undo": editor.undo(); break
         case "redo": editor.redo(); break
@@ -310,6 +314,7 @@ Window {
     Key { sequence: StandardKey.Save; onActivated: win.run("save") }
     Key { sequence: "Ctrl+Shift+S"; onActivated: win.run("saveAs") }
     Key { sequence: "Ctrl+W"; onActivated: win.run("close") }
+    Key { sequence: StandardKey.Print; onActivated: win.run("print") }
     Key { sequence: "Ctrl+Y"; onActivated: win.run("redo") }
     Key { sequence: StandardKey.Find; onActivated: win.run("find") }
     Key { sequence: "F3"; onActivated: win.run("findNext") }
@@ -595,5 +600,12 @@ Window {
         }
         FileDialog { id: fileDialog; onClosed: editor.forceActiveFocus() }
         ConfirmDialog { id: confirm; onClosed: if (!fileDialog.visible) editor.forceActiveFocus() }
+        // Print (Ctrl+P): Ferrix's one print sheet; the text is laid out again for each paper
+        PrintOverlay {
+            id: printOverlay
+            anchors.fill: parent
+            onWantDocument: (o, forPrint) => printOverlay.deliver(NotesApp.printPdf(editor.text, o, doc.name || qsTr("Untitled")), forPrint)
+            onDone: (r) => editor.forceActiveFocus()
+        }
     }
 }

@@ -4,15 +4,25 @@ import Ferrix.Ui
 import Ferrix.ControlPanel
 import "Paint.js" as Paint
 
-// Control Panel › Software: installed apps, which app opens what, and what
-// starts when you log in. At the top, your apps as a wall of icons, biggest
-// first, each with its size, and how much room they take; then what opens
-// each kind of file, as "opens with" tiles; then every app, with its
-// uninstall, and the apps that start when you log in.
+// Control Panel › Software: everything installed, wherever it lives (the
+// board "Control Panel › Software"): a ring of where the space goes and the
+// four homes as tiles (Ferrix Store, the Debian apps box, the Fedora box,
+// add-ons) that are also filters; one list by home or by size, each with its
+// size and Remove (the shell's dialog, as dragging to the Trash), add-ons
+// pointing to Drivers; a box picked shows what it is and sees. Then what
+// opens each kind of file, and what starts when you log in.
 Column {
     id: page
     property var host
     spacing: 14
+    // In the page's header, at the right
+    property Component headerTools: Component {
+        PushButton {
+            implicitHeight: 30; fontSize: 12
+            text: qsTr("Open Ferrix Store")
+            onClicked: { const why = Software.openStore(); if (why && page.host) page.host.toast(why) }
+        }
+    }
     readonly property var t: Theme.t
     readonly property var c: Theme.c
     readonly property color hueColor: "#0EA5E9"
@@ -88,181 +98,468 @@ Column {
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.c.divider }
     }
 
-    // ---- Your apps, as a wall ------------------------------------------------------
+    Connections {
+        target: Software
+        function onRemoved(ok, message) { if (page.host) page.host.toast(ok ? qsTr("Removed.") : message) }
+    }
+
+    // ---- Everything installed, wherever it lives ----------------------------------------
+    // (the board "Control Panel › Software": a ring of where the space goes,
+    // the four homes as tiles that are also filters, then one list)
+    property string filter: Software.startFilter || "all"
+    property string sort: Software.startSort || "home"
+    property var opened: ({})                 // homes shown in full
+    readonly property var homes: Software.homes
+    readonly property var everything: Software.installed
+    function homeOf(key) { return homes.find(h => h.key === key) || ({}) }
+    // The person's own Flatpak installs ("Just for you") join the ring only when there are some
+    readonly property var ringHomes: homes.filter(h => h.key !== "ferrix" && (h.key !== "user" || h.count > 0))
+    readonly property real ringTotal: ringHomes.reduce((n, h) => n + (h.bytes || 0), 0)
+    readonly property int ringCount: everything.filter(r => r.home !== "ferrix" && !r.part).length
+    function hueOf(key) {
+        const h = homeOf(key).hue || "#64748B"
+        return c.mono ? c.text : t.dark ? Qt.lighter(h, 1.35) : h
+    }
+    readonly property var homeOrder: ["store", "user", "debian", "fedora", "addon", "ferrix"]
+    readonly property var rows: {
+        const out = []
+        const pick = everything.filter(r => filter === "all" ? true : r.home === filter)
+        if (sort === "size") {
+            const sized = pick.filter(r => (r.bytes || 0) > 0).sort((a, b) => b.bytes - a.bytes)
+            const shown = opened.size ? sized : sized.slice(0, 11)
+            for (const r of shown) out.push({ kind: "item", r: r, showHome: true })
+            if (sized.length > shown.length) {
+                const rest = sized.slice(shown.length)
+                out.push({ kind: "more", home: "size", text: qsTr("And %1 more, each under %2").arg(rest.length).arg(humanSize(rest[0].bytes)) })
+            }
+            return out
+        }
+        for (const key of homeOrder) {
+            const group = pick.filter(r => r.home === key)
+            if (!group.length) continue
+            out.push({ kind: "head", home: key })
+            const apps = group.filter(r => !r.part).sort((a, b) => (b.bytes || 0) - (a.bytes || 0))
+            const parts = group.filter(r => r.part)
+            const limit = key === "ferrix" ? 0 : key === "store" ? 3 : 8
+            const full = opened[key] || filter === key
+            const shown = full ? apps : apps.slice(0, limit)
+            for (const r of shown) out.push({ kind: "item", r: r })
+            if (apps.length > shown.length) {
+                const n = apps.length - shown.length
+                out.push({ kind: "more", home: key,
+                           text: key === "ferrix" ? qsTr("%1 apps that came with Ferrix").arg(n)
+                               : parts.length ? qsTr("And %1 more, with their shared runtimes (%2)").arg(n).arg(humanSize(parts.reduce((x, p) => x + p.bytes, 0)))
+                               : qsTr("And %1 more").arg(n) })
+                if (key === "store") continue          // the runtimes go with the rest
+            }
+            for (const r of parts) out.push({ kind: "item", r: r })
+        }
+        return out
+    }
+    readonly property real biggestRow: Math.max(1, ...everything.map(r => r.bytes || 0), 1)
+
+    component HomeMark: Item {
+        id: mark
+        property string home
+        property int size: 26
+        width: size; height: size
+        readonly property var h: page.homeOf(home)
+        FxIcon { id: markFx; anchors.fill: parent; size: mark.size; visible: !!mark.h.fx && available; iconId: mark.h.fx || "" }
+        Rectangle {
+            visible: !mark.h.fx || !markFx.available
+            anchors.fill: parent
+            radius: page.c.square ? 0 : Math.round(mark.size * 0.28)
+            color: page.c.mono ? "#000000" : (mark.h.hue || "#64748B")
+            Text {
+                anchors.centerIn: parent
+                text: mark.h.letter || (mark.h.name || "?").charAt(0)
+                color: "#FFFFFF"
+                font.family: page.t.font; font.weight: Font.Black; font.pixelSize: Math.round(mark.size * 0.56)
+            }
+        }
+    }
+
     PageHero {
         id: hero
+        visible: page.filter !== "debian" && page.filter !== "fedora"
         width: parent.width
-        hue: page.hueColor
-        padding: 18
-        Column {
+        hue: "#4F46E5"
+        padding: 16
+        Item {
             width: parent.width
-            spacing: 14
-            Item {
-                width: parent.width
-                height: Math.max(heroTitle.implicitHeight, sizes.height)
-                Column {
-                    id: heroTitle
-                    width: parent.width - sizes.width - 20
-                    spacing: 2
-                    Text { text: qsTr("YOUR APPS"); color: page.hue.ink; font.family: page.t.font; font.pixelSize: Theme.fs(10.5); font.weight: Font.Bold; font.letterSpacing: 0.8 }
-                    Text {
-                        text: Software.ready ? (page.apps.length === 1 ? qsTr("1 app") : qsTr("%1 apps").arg(page.apps.length)) : qsTr("Looking for apps…")
-                        color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(20); font.weight: Font.DemiBold
-                    }
-                    Text {
-                        width: parent.width; wrapMode: Text.Wrap
-                        visible: Software.ready
-                        text: qsTr("%1 came with Ferrix, %2 added by you").arg(page.ferrixCount).arg(page.apps.length - page.ferrixCount)
-                        color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12)
-                    }
-                }
-                // How much room they take
-                Column {
-                    id: sizes
-                    visible: page.totalBytes > 0
-                    anchors.right: parent.right
-                    width: 250
-                    spacing: 6
-                    Row {
-                        anchors.right: parent.right
-                        spacing: 6
-                        Text { anchors.baseline: totalText.baseline; text: qsTr("In all"); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
-                        Text { id: totalText; text: page.humanSize(page.totalBytes); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold }
-                    }
-                    Rectangle {
-                        width: parent.width; height: 8
-                        radius: page.c.square ? 0 : 4
-                        color: page.c.mono ? page.c.bg : Paint.alpha(page.hueColor, 0.35)
-                        border.width: page.c.mono ? 1 : 0; border.color: page.c.text
-                        clip: true
-                        Rectangle { width: page.totalBytes > 0 ? parent.width * page.ferrixBytes / page.totalBytes : 0; height: parent.height; radius: parent.radius; color: page.c.mono ? page.c.text : page.hue.mid }
-                        Accessible.role: Accessible.Graphic
-                        Accessible.name: qsTr("Ferrix’s apps %1, yours %2").arg(page.humanSize(page.ferrixBytes)).arg(page.humanSize(page.totalBytes - page.ferrixBytes))
-                    }
-                    Row {
-                        anchors.right: parent.right
-                        spacing: 12
-                        Repeater {
-                            model: [{ label: qsTr("Ferrix’s %1").arg(page.humanSize(page.ferrixBytes) || "0 B"), solid: true },
-                                    { label: qsTr("Yours %1").arg(page.humanSize(page.totalBytes - page.ferrixBytes) || "0 B"), solid: false }]
-                            delegate: Row {
-                                required property var modelData
-                                spacing: 5
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 8; height: 8; radius: page.c.square ? 0 : 2
-                                    color: page.c.mono ? (modelData.solid ? page.c.text : page.c.bg) : modelData.solid ? page.hue.mid : Paint.alpha(page.hueColor, 0.35)
-                                    border.width: page.c.mono ? 1 : 0; border.color: page.c.text
-                                }
-                                Text { text: modelData.label; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11) }
-                            }
-                        }
+            height: Math.max(ring.height, tiles.height)
+            // The ring: where the space goes
+            Canvas {
+                id: ring
+                width: 128; height: 128
+                anchors.verticalCenter: parent.verticalCenter
+                property var segs: page.ringHomes.map(h => ({ v: h.bytes || 0, col: page.hueOf(h.key) }))
+                onSegsChanged: requestPaint()
+                Connections { target: Theme; function onTChanged() { ring.requestPaint() } }
+                onPaint: {
+                    const g = getContext("2d")
+                    g.reset()
+                    const cx = width / 2, cy = height / 2, r = 50
+                    g.lineWidth = 14
+                    g.strokeStyle = page.c.mono ? "#FFFFFF" : page.t.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.07)
+                    g.beginPath(); g.arc(cx, cy, r, 0, 2 * Math.PI); g.stroke()
+                    if (page.c.mono) { g.lineWidth = 1; g.strokeStyle = "#000000"; g.beginPath(); g.arc(cx, cy, r + 7, 0, 2 * Math.PI); g.stroke(); g.beginPath(); g.arc(cx, cy, r - 7, 0, 2 * Math.PI); g.stroke(); g.lineWidth = 14 }
+                    const total = page.ringTotal
+                    if (total <= 0) return
+                    let at = -Math.PI / 2
+                    const gap = page.c.mono ? 0.06 : 0.03
+                    for (const s of segs) {
+                        if (s.v <= 0) continue
+                        const sweep = s.v / total * 2 * Math.PI
+                        g.strokeStyle = s.col
+                        g.beginPath(); g.arc(cx, cy, r, at + gap / 2, at + Math.max(gap, sweep - gap / 2)); g.stroke()
+                        at += sweep
                     }
                 }
+                Column {
+                    anchors.centerIn: parent
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: page.humanSize(page.ringTotal) || "0 B"; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(17); font.weight: Font.DemiBold }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: page.ringCount === 1 ? qsTr("1 item") : qsTr("%1 items").arg(page.ringCount); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11) }
+                }
+                Accessible.role: Accessible.Graphic
+                Accessible.name: page.ringHomes.map(h => h.name + " " + (page.humanSize(h.bytes) || "0 B")).join(", ")
             }
-            // The wall: biggest first, with sizes
+            // The four homes, also filters
             Grid {
-                id: wall
-                readonly property int tileW: 82
-                width: parent.width
-                columns: Math.max(4, Math.floor((width + 8) / (tileW + 8)))
-                spacing: 8
-                readonly property int shown: Math.min(page.bySize.length, columns * 2 - (page.bySize.length > columns * 2 ? 1 : 0))
+                id: tiles
+                anchors.left: ring.right; anchors.leftMargin: 18
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                columns: 2
+                spacing: 10
                 Repeater {
-                    model: page.bySize.slice(0, wall.shown)
+                    model: page.ringHomes
                     delegate: Rectangle {
-                        id: tile
+                        id: homeTile
                         required property var modelData
-                        width: (wall.width - (wall.columns - 1) * wall.spacing) / wall.columns
-                        height: 98
+                        readonly property bool on: page.filter === modelData.key
+                        width: (tiles.width - tiles.spacing) / 2
+                        height: 58
                         radius: page.c.itemRadius
                         color: page.c.mono ? page.c.bg : page.c.card
-                        border.width: 1; border.color: page.c.mono ? page.c.text : page.hue.line
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: tile.modelData.name + (tile.modelData.size ? ", " + tile.modelData.size : "")
-                        AppIcon {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: 10
-                            size: 38
-                            appId: tile.modelData.id
-                            icon: tile.modelData.icon || ""
+                        border.width: on ? 2 : 1
+                        border.color: on ? page.hueOf(modelData.key) : (page.c.mono ? page.c.text : page.c.cardBorder)
+                        Rectangle { x: 0; width: 4; height: parent.height; radius: page.c.square ? 0 : 2; color: page.hueOf(homeTile.modelData.key); visible: !page.c.mono }
+                        HomeMark { x: 14; anchors.verticalCenter: parent.verticalCenter; home: homeTile.modelData.key; size: 28 }
+                        Column {
+                            x: 50; anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - 50 - sizeCol.width - 12
+                            Text { width: parent.width; elide: Text.ElideRight; text: homeTile.modelData.name; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                            Text { width: parent.width; elide: Text.ElideRight; text: homeTile.modelData.where; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10.5) }
                         }
-                        Text {
-                            x: 6; y: 52; width: parent.width - 12
-                            horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-                            text: tile.modelData.name
-                            color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Medium
+                        Column {
+                            id: sizeCol
+                            anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                            Text { anchors.right: parent.right; text: page.humanSize(homeTile.modelData.bytes) || "—"; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                            Text { anchors.right: parent.right; text: homeTile.modelData.countText; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10.5) }
                         }
-                        Text {
-                            x: 6; y: 67; width: parent.width - 12
-                            horizontalAlignment: Text.AlignHCenter
-                            text: tile.modelData.size || "–"
-                            color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10)
-                        }
-                        // Its size against the biggest
-                        Rectangle {
-                            x: 10; y: parent.height - 11
-                            width: parent.width - 20; height: 3; radius: page.c.square ? 0 : 1.5
-                            color: page.c.mono ? page.c.bg : Paint.alpha(page.c.text, 0.08)
-                            border.width: page.c.mono ? 1 : 0; border.color: page.c.text
-                            Rectangle { width: parent.width * Math.max(0, tile.modelData.bytes || 0) / page.biggest; height: parent.height; radius: parent.radius; color: page.c.mono ? page.c.text : page.hue.mid }
-                        }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.filter = homeTile.on ? "all" : homeTile.modelData.key }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData.name + ", " + (page.humanSize(modelData.bytes) || "") + ", " + modelData.countText
                     }
-                }
-                Rectangle {
-                    visible: page.bySize.length > wall.shown
-                    width: (wall.width - (wall.columns - 1) * wall.spacing) / wall.columns
-                    height: 98
-                    radius: page.c.itemRadius
-                    color: moreMouse.containsMouse && !page.c.mono ? page.hue.soft : "transparent"
-                    border.width: 1; border.color: page.c.mono ? page.c.text : page.hue.line
-                    Column {
-                        anchors.centerIn: parent
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "+" + (page.bySize.length - wall.shown); color: page.hue.ink; font.family: page.t.font; font.pixelSize: Theme.fs(18); font.weight: Font.DemiBold }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("more"); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11) }
-                    }
-                    MouseArea { id: moreMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (page.host) page.host.scrollToItem(appsCard) }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("All %1 apps").arg(page.apps.length)
                 }
             }
         }
     }
 
-    // ---- Getting apps ---------------------------------------------------------------
-    Card {
+    // One box, picked: what it is, what it sees, how it updates
+    PageHero {
+        id: boxHero
+        readonly property var b: (Software.boxes || {})[page.filter] || ({})
+        readonly property var h: page.homeOf(page.filter)
+        visible: page.filter === "debian" || page.filter === "fedora"
         width: parent.width
-        padding: 14
+        hue: h.hue || "#BE123C"
+        padding: 16
         Item {
             width: parent.width
-            height: Math.max(storeTexts.implicitHeight, 40)
-            FxIcon {
-                id: storeIcon
-                anchors.verticalCenter: parent.verticalCenter
-                size: 40
-                iconId: "software"
+            height: Math.max(boxBig.height, boxTexts.implicitHeight)
+            HomeMark { id: boxBig; home: page.filter; size: 52 }
+            Column {
+                id: boxTexts
+                anchors.left: boxBig.right; anchors.leftMargin: 14
+                anchors.right: lockersButton.left; anchors.rightMargin: 14
+                spacing: 5
+                Row {
+                    spacing: 10
+                    Text { text: boxHero.h.name || ""; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(17); font.weight: Font.DemiBold }
+                    Text {
+                        anchors.baseline: parent.children[0].baseline
+                        text: [boxHero.b.os, boxHero.b.who ? qsTr("%1’s").arg(boxHero.b.who) : "", boxHero.b.made ? qsTr("made %1").arg(boxHero.b.made) : "",
+                               page.humanSize(boxHero.h.bytes)].filter(x => x).join(" · ")
+                        color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+                    }
+                }
+                Row {
+                    spacing: 6
+                    Glyph { anchors.verticalCenter: parent.verticalCenter; px: 14; d: "M20 12a8 8 0 1 1-2.3-5.6 M20 4v4h-4"; ink: page.c.mono ? page.c.text : "#059669" }
+                    Text {
+                        text: qsTr("Updates itself daily · %1").arg(boxHero.b.updated || "")
+                              + ((boxHero.b.repos || []).length ? qsTr(", %1 too").arg((boxHero.b.repos || []).join(", ")) : "")
+                        color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                }
+                Flow {
+                    width: parent.width
+                    spacing: 6
+                    Text { height: 22; verticalAlignment: Text.AlignVCenter; text: qsTr("Sees"); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                    Repeater {
+                        model: boxHero.b.folders || []
+                        delegate: Rectangle {
+                            required property var modelData
+                            height: 22; width: folderRow.implicitWidth + 14
+                            radius: page.c.square ? 0 : 6
+                            color: page.c.mono ? page.c.bg : page.c.card
+                            border.width: 1; border.color: page.c.mono ? page.c.text : page.c.cardBorder
+                            Row {
+                                id: folderRow
+                                anchors.centerIn: parent
+                                spacing: 5
+                                Glyph { anchors.verticalCenter: parent.verticalCenter; px: 12; d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"; ink: page.hueOf(page.filter) }
+                                Text { text: modelData; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(11) }
+                            }
+                        }
+                    }
+                    Text {
+                        height: 22; verticalAlignment: Text.AlignVCenter
+                        text: qsTr("· never hidden settings or other apps’ data") + (boxHero.b.mic === false ? qsTr(" · mic and camera off") : "")
+                        color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+                    }
+                }
+            }
+            PushButton {
+                id: lockersButton
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                implicitHeight: 30; fontSize: 12
+                text: qsTr("Open in Lockers")
+                enabled: !!boxHero.b.exists
+                onClicked: { const why = Software.openInLockers(boxHero.b.name || ""); if (why) page.host.toast(why) }
+            }
+        }
+    }
+
+    // Filters by home, and the order
+    Item {
+        width: parent.width
+        height: chips.height
+        Flow {
+            id: chips
+            width: parent.width - sortSeg.width - 14
+            spacing: 6
+            Repeater {
+                model: [{ key: "all", name: qsTr("All"), count: page.everything.filter(r => !r.part && r.home !== "ferrix").length }]
+                       .concat(page.homes.filter(h => h.count > 0).map(h => ({ key: h.key, name: h.key === "ferrix" ? qsTr("Ferrix") : h.name, count: h.count })))
+                delegate: Rectangle {
+                    id: chip
+                    required property var modelData
+                    readonly property bool on: page.filter === modelData.key
+                    height: 26; width: chipRow.implicitWidth + 18
+                    radius: page.c.square ? 0 : 13
+                    color: on ? (page.c.mono ? page.c.text : Paint.alpha(page.c.accent, page.t.dark ? 0.2 : 0.1)) : page.c.card
+                    border.width: on ? 1.5 : 1
+                    border.color: on ? (page.c.mono ? page.c.text : page.c.accent) : (page.c.mono ? page.c.text : page.c.cardBorder)
+                    Row {
+                        id: chipRow
+                        anchors.centerIn: parent
+                        spacing: 6
+                        Rectangle {
+                            visible: chip.modelData.key !== "all"
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 8; height: 8; radius: page.c.square ? 0 : 4
+                            color: page.hueOf(chip.modelData.key)
+                            border.width: page.c.mono ? 1 : 0; border.color: chip.on ? page.c.bg : page.c.text
+                        }
+                        Text {
+                            text: chip.modelData.name + " · " + chip.modelData.count
+                            color: chip.on ? (page.c.mono ? page.c.bg : page.c.accent) : page.c.text
+                            font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: chip.on ? Font.DemiBold : Font.Medium
+                        }
+                    }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.filter = chip.modelData.key }
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.checked: on
+                    Accessible.name: chip.modelData.name
+                }
+            }
+        }
+        Segmented {
+            id: sortSeg
+            anchors.right: parent.right; y: 1
+            itemHeight: 22; fontSize: 11.5
+            options: [{ label: qsTr("By home"), value: "home" }, { label: qsTr("By size"), value: "size" }]
+            current: page.sort
+            onPicked: (v) => page.sort = v
+        }
+    }
+
+    // The list
+    Card {
+        id: appsCard
+        width: parent.width
+        Text {
+            visible: !Software.installedReady
+            x: 16; width: parent.width - 32
+            topPadding: 14; bottomPadding: 14
+            text: qsTr("Looking at what’s installed…")
+            color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12)
+        }
+        Repeater {
+            model: page.rows
+            delegate: Loader {
+                id: rowLoader
+                required property var modelData
+                required property int index
+                width: appsCard.width
+                sourceComponent: modelData.kind === "head" ? headRow : modelData.kind === "more" ? moreRow : itemRow
+            }
+        }
+        Rectangle { width: parent.width; height: 1; color: page.c.divider }
+        Text {
+            x: 16; width: parent.width - 32
+            topPadding: 10; bottomPadding: 12
+            wrapMode: Text.Wrap
+            text: qsTr("Remove asks once and says what goes with it; your files stay. You can also drag an app from the dock or Applications onto the Trash.")
+            color: page.c.muted
+            font.family: page.t.font; font.pixelSize: Theme.fs(12)
+        }
+    }
+    Component {
+        id: headRow
+        Rectangle {
+            readonly property var hm: page.homeOf(parent ? parent.modelData.home : "")
+            readonly property real total: page.everything.filter(r => r.home === hm.key).reduce((n, r) => n + (r.bytes || 0), 0)
+            height: 34
+            color: page.t.dark ? Qt.rgba(1, 1, 1, 0.04) : page.c.mono ? page.c.bg : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.03)
+            Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: page.c.divider; visible: parent.parent && parent.parent.index > 0 }
+            HomeMark { x: 16; anchors.verticalCenter: parent.verticalCenter; home: parent.hm.key || ""; size: 20 }
+            Text { id: headName; x: 46; anchors.verticalCenter: parent.verticalCenter; text: parent.hm.name || ""; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+            Text { anchors.left: headName.right; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; text: parent.hm.where || ""; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11) }
+            Text { anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; visible: total > 0; text: page.humanSize(total); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+        }
+    }
+    Component {
+        id: moreRow
+        Item {
+            height: 30
+            Text {
+                id: moreText
+                x: 60; anchors.verticalCenter: parent.verticalCenter
+                text: parent.parent ? parent.parent.modelData.text : ""
+                color: page.c.mono ? page.c.text : page.c.accent
+                font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold
+                font.underline: moreMouse.containsMouse
+            }
+            MouseArea {
+                id: moreMouse
+                anchors.fill: moreText; anchors.margins: -4
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: { const o = Object.assign({}, page.opened); o[parent.parent.modelData.home] = true; page.opened = o }
+                Accessible.role: Accessible.Button
+                Accessible.name: moreText.text
+            }
+        }
+    }
+    Component {
+        id: itemRow
+        Item {
+            id: it
+            readonly property var r: parent ? parent.modelData.r : ({})
+            readonly property bool showHome: parent ? parent.modelData.showHome === true : false
+            height: Math.max(48, itTexts.implicitHeight + 14)
+            Rectangle { x: 60; anchors.top: parent.top; width: parent.width - 60; height: 1; color: page.c.divider; opacity: 0.6 }
+            Item {
+                id: itIcon
+                x: 16; anchors.verticalCenter: parent.verticalCenter
+                width: 30; height: 30
+                AppIcon {
+                    visible: !it.r.part && it.r.home !== "addon"
+                    anchors.fill: parent; size: 30
+                    appId: it.r.appId || ""
+                    icon: it.r.icon || ""
+                    badge: it.r.badge || ""
+                    badgeColor: it.r.hue || "#64748B"
+                }
+                FxIcon { visible: it.r.home === "addon"; anchors.fill: parent; size: 30; iconId: it.r.fx || "drivers" }
                 Rectangle {
-                    visible: !storeIcon.available
-                    anchors.fill: parent; radius: page.c.square ? 0 : 10
-                    color: page.c.mono ? page.c.bg : page.hue.soft
+                    visible: !!it.r.part
+                    anchors.fill: parent; anchors.margins: 3
+                    radius: page.c.square ? 0 : 6
+                    color: page.c.mono ? page.c.bg : Paint.alpha(page.hueOf(it.r.home), 0.14)
                     border.width: page.c.mono ? 1 : 0; border.color: page.c.text
-                    Glyph { anchors.centerIn: parent; px: 22; d: "M5 8h14l-1 12H6z M9 8V6a3 3 0 0 1 6 0v2"; ink: page.hue.ink }
+                    Glyph { anchors.centerIn: parent; px: 15; d: "M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5 M12 12v9 M12 12L4 7.5"; ink: page.hueOf(it.r.home) }
                 }
             }
             Column {
-                id: storeTexts
-                anchors.left: storeIcon.right; anchors.leftMargin: 14
-                anchors.right: storeButton.left; anchors.rightMargin: 16
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
-                Text { text: qsTr("Get apps from Software"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold }
-                Text {
-                    width: parent.width; wrapMode: Text.Wrap
-                    text: qsTr("Software, the app store, is designed next: verified apps that run sealed off from your files unless you allow more. Until then, drag a downloaded software package onto Applications in Files to install it.")
-                    color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12)
+                id: itTexts
+                x: 60; anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - x - 16 - (it.showHome ? 430 : 330)
+                Row {
+                    spacing: 6
+                    Text { text: it.r.name || ""; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.Medium; elide: Text.ElideRight; width: Math.min(implicitWidth, itTexts.width - (labelPill.visible ? labelPill.width + 6 : 0)) }
+                    Pill { id: labelPill; visible: (it.r.label || "") !== ""; anchors.verticalCenter: parent.verticalCenter; text: it.r.label || ""; tone: page.hueOf(it.r.home); height: 17 }
                 }
+                Text { width: parent.width; elide: Text.ElideRight; text: it.r.sub || ""; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11) }
             }
-            PushButton { id: storeButton; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Open Software"); primary: true; enabled: false }
+            // Its home, in the size order
+            Row {
+                visible: it.showHome
+                x: parent.width - 16 - 430; anchors.verticalCenter: parent.verticalCenter
+                width: 96
+                spacing: 6
+                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: page.c.square ? 0 : 4; color: page.hueOf(it.r.home) }
+                Text { width: 82; elide: Text.ElideRight; text: page.homeOf(it.r.home).name || ""; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11) }
+            }
+            // Its size, against the biggest
+            Rectangle {
+                visible: (it.r.bytes || 0) > 0
+                x: parent.width - 16 - 330; anchors.verticalCenter: parent.verticalCenter
+                width: 150; height: 6; radius: page.c.square ? 0 : 3
+                color: page.c.mono ? page.c.bg : Paint.alpha(page.c.text, 0.07)
+                border.width: page.c.mono ? 1 : 0; border.color: page.c.text
+                Rectangle { width: Math.max(3, parent.width * Math.min(1, (it.r.bytes || 0) / page.biggestRow)); height: parent.height; radius: parent.radius; color: page.hueOf(it.r.home) }
+            }
+            Text {
+                x: parent.width - 16 - 172; anchors.verticalCenter: parent.verticalCenter
+                width: 64; horizontalAlignment: Text.AlignRight
+                text: page.humanSize(it.r.bytes)
+                color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+            }
+            PushButton {
+                visible: it.r.action === "remove" || it.r.action === "removePackage" || it.r.action === "drivers" || it.r.action === "removeAddon"
+                anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                implicitHeight: 26; fontSize: 11.5
+                width: 90
+                text: it.r.action === "drivers" ? qsTr("In Drivers") : qsTr("Remove")
+                onClicked: {
+                    if (it.r.action === "drivers") { page.host.open("drivers"); return }
+                    if (it.r.action === "removeAddon") {
+                        page.host.confirm.ask(qsTr("Remove %1?").arg(it.r.name), qsTr("It goes from the system at the next restart and can be fetched again when it’s needed. Your files stay where they are."),
+                                              qsTr("Remove"), () => Addons.remove(it.r.removeId))
+                        return
+                    }
+                    if (it.r.action === "removePackage") {
+                        const home = page.homeOf(it.r.home).name || ""
+                        page.host.confirm.ask(qsTr("Remove %1?").arg(it.r.name), qsTr("Ferrix takes it out of the %1, with the parts only it needed, and its commands go from Ferrix Terminal. Your files stay where they are. No password: the box is yours.").arg(home),
+                                              qsTr("Remove"), () => Software.removePackage(it.r.removeId))
+                        return
+                    }
+                    const why = ControlPanel.uninstall(it.r.removeId)
+                    if (why) page.host.toast(why)
+                }
+                Accessible.name: (it.r.action === "drivers" ? qsTr("%1 in Drivers") : qsTr("Remove %1")).arg(it.r.name || "")
+            }
+            Text {
+                visible: it.r.action === "none" && (it.r.why || "") !== ""
+                anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                width: 90; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                text: it.r.why || ""
+                color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10.5)
+            }
         }
     }
 
@@ -339,88 +636,6 @@ Column {
                     }
                 }
             }
-        }
-    }
-
-    // ---- Every app -----------------------------------------------------------------------
-    Card {
-        id: appsCard
-        width: parent.width
-        CardHead {
-            title: Software.ready ? qsTr("Installed apps (%1)").arg(Software.apps.length) : qsTr("Installed apps")
-            sub: qsTr("Apps that came with Ferrix stay; the rest can be uninstalled")
-            d: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"
-        }
-        Repeater {
-            model: Software.apps
-            delegate: Item {
-                id: app
-                required property var modelData
-                required property int index
-                width: appsCard.width
-                height: Math.max(54, appTexts.implicitHeight + 16)
-                AppIcon {
-                    id: appIcon
-                    x: 16; anchors.verticalCenter: parent.verticalCenter
-                    size: 32
-                    appId: app.modelData.id
-                    icon: app.modelData.icon || ""
-                }
-                Column {
-                    id: appTexts
-                    x: 60; anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - x - 16 - 400
-                    Text { width: parent.width; elide: Text.ElideRight; text: app.modelData.name; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
-                    Text { visible: text !== ""; width: parent.width; elide: Text.ElideRight; text: app.modelData.comment; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
-                }
-                Text {
-                    x: parent.width - 16 - 400; anchors.verticalCenter: parent.verticalCenter
-                    width: 150
-                    elide: Text.ElideRight
-                    text: app.modelData.kind
-                    color: page.c.muted
-                    font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
-                }
-                // Its size, and a bar against the biggest
-                Column {
-                    x: parent.width - 16 - 240; anchors.verticalCenter: parent.verticalCenter
-                    width: 110
-                    spacing: 4
-                    Text { width: parent.width; horizontalAlignment: Text.AlignRight; text: app.modelData.size; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
-                    Rectangle {
-                        visible: (app.modelData.bytes || 0) > 0
-                        anchors.right: parent.right
-                        width: 70; height: 3; radius: page.c.square ? 0 : 1.5
-                        color: page.c.mono ? page.c.bg : Paint.alpha(page.c.text, 0.08)
-                        border.width: page.c.mono ? 1 : 0; border.color: page.c.text
-                        Rectangle { anchors.right: parent.right; width: parent.width * Math.max(0, app.modelData.bytes || 0) / page.biggest; height: parent.height; radius: parent.radius; color: page.c.mono ? page.c.text : page.hue.mid }
-                    }
-                }
-                // Apps that came with Ferrix stay; the rest can go (the shell's dialog asks)
-                PushButton {
-                    visible: !app.modelData.builtIn
-                    anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
-                    implicitHeight: 28; fontSize: 12
-                    text: qsTr("Uninstall…")
-                    onClicked: { const why = ControlPanel.uninstall(app.modelData.id); if (why) page.host.toast(why) }
-                }
-                Pill {
-                    visible: app.modelData.builtIn
-                    anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
-                    text: qsTr("Part of Ferrix")
-                    tone: page.hueColor
-                }
-                Rectangle { visible: app.index < Software.apps.length - 1; x: 60; anchors.bottom: parent.bottom; width: parent.width - 60; height: 1; color: page.c.divider }
-            }
-        }
-        Rectangle { width: parent.width; height: 1; color: page.c.divider }
-        Text {
-            x: 16; width: parent.width - 32
-            topPadding: 10; bottomPadding: 12
-            wrapMode: Text.Wrap
-            text: qsTr("You can also drag an app from the dock, the launcher or Applications in Files onto the Trash. Sizes are of what each app came in.")
-            color: page.c.muted
-            font.family: page.t.font; font.pixelSize: Theme.fs(12)
         }
     }
 

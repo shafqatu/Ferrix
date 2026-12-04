@@ -103,6 +103,7 @@ class App : public QObject
     void messageChanged();
 
   private:
+    QString leftText() const;
     void refreshSelected();
     void toast(const QString &text);
 

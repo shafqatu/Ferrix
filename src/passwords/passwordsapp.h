@@ -34,11 +34,11 @@ class PasswordsApp : public QObject
     Q_PROPERTY(bool keyringOpen READ keyringOpen NOTIFY stateChanged)     // the login keyring is open
     Q_PROPERTY(int graceSeconds READ graceSeconds NOTIFY graceChanged)
     Q_PROPERTY(bool asking READ asking NOTIFY askingChanged)              // the keyring's prompt is up
-    Q_PROPERTY(QVariantMap counts READ counts NOTIFY countsChanged)       // all, codes, notes, wifi, security, deleted
+    Q_PROPERTY(QVariantMap counts READ counts NOTIFY countsChanged)       // all, passkeys, codes, notes, wifi, security, deleted
     Q_PROPERTY(int appSecrets READ appSecrets NOTIFY appSecretsChanged)   // other programs' saved passwords, -1 unknown
 
     // ---- what's shown
-    Q_PROPERTY(QString group READ group WRITE setGroup NOTIFY groupChanged)     // all, codes, notes, wifi, security, deleted
+    Q_PROPERTY(QString group READ group WRITE setGroup NOTIFY groupChanged)     // all, passkeys, codes, notes, wifi, security, deleted
     Q_PROPERTY(QString search READ search WRITE setSearch NOTIFY searchChanged)
     Q_PROPERTY(QVariantList rows READ rows NOTIFY rowsChanged)
     Q_PROPERTY(bool listed READ listed NOTIFY rowsChanged)                      // the list for this group arrived
@@ -175,6 +175,8 @@ class PasswordsApp : public QObject
     void reloadList();
     void buildRows();
     void buildDetail();
+    void buildPasskeyDetail(const ferrix::keyring::Entry &e);
+    QString usedText(const QDateTime &t) const;
     void loadNotes();
     void syncCodes();
     void fetchCode(const QString &id);

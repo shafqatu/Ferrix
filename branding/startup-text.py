@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+# The start-up screen's words, as pictures (the initrd has no text
+# renderer; Plymouth's label plugin pulls in Pango). scripts/branding.sh runs
+# this in the build VM (rsvg-convert, the Sora font) and the theme script
+# (ferrix.script) puts the pieces together:
+#   "Starting Ferrix 1.5 · try 2 of 3"            (a new version on trial)
+#   "Ferrix 1.5 didn't start, so this computer is starting 1.4 again."
+#   "Switching to Ferrix 1.5"                      (restarting into an update)
+#   "Enter your PIN to start Ferrix", the recovery key and the start-up
+#   password (unlocking the encrypted disk; board "Start-up screens", step 5),
+#   and "Too many tries. Use your recovery key" (the chip's lockout)
+# Versions are drawn from single characters (digits and the dot). Every piece
+# of one style has the same height and baseline; only the sides are trimmed,
+# and the script adds the spaces between pieces.
+# Usage: startup-text.py OUTDIR
+import os, struct, subprocess, sys, tempfile, zlib
+
+OUT = sys.argv[1]
+STYLES = {   # name: (size px, weight, colour, canvas height, baseline)
+    "big": (22, 600, "#E6E9EE", 34, 25),
+    "gold": (22, 600, "#E2B35B", 34, 25),
+    "small": (14, 400, "#9AA3AE", 22, 16),
+    "warn": (14, 600, "#E8A15C", 22, 16),
+}
+PIECES = {
+    "big": {"starting": "Starting Ferrix", "switching": "Switching to Ferrix", "ferrix": "Ferrix",
+            "didnt": "didn’t start, so this computer is starting", "again": "again.",
+            # Unlocking the disk (systemd-cryptsetup's question, picked by its words)
+            "pin": "Enter your PIN to start Ferrix", "couldnt": "This computer couldn’t unlock by itself.",
+            "password": "Enter your start-up password", "unlockdisk": "Enter the key that unlocks the disk",
+            # The chip's lockout after too many wrong PINs (it refuses even the right one for a while)
+            "toomany": "Too many tries. Use your recovery key"},
+    "gold": {"dot": "·", "try": "try", "of": "of", "recovery": "Enter your recovery key"},
+    "small": {"ifnot": "If it doesn’t start, this computer goes back to", "byitself": "by itself.",
+              "nothing": "Nothing of yours is changed. Ferrix tells you more once it’s running.",
+              "files": "Your files stay as they are.", "tries": "Each try that doesn’t reach the login screen counts.",
+              "pinhelp": "6 or more digits, then Enter. After a few wrong tries, Ferrix asks for your recovery key.",
+              "recoveryhelp": "8 groups of 8 letters with the dashes, as Ferrix showed them. Then Enter.",
+              "nochip": "This computer has no security chip, so Ferrix asks for this at every start.",
+              "recoverytoo": "Your recovery key works here too. Then Enter.",
+              "lockout": "After too many wrong PINs the security chip waits a while before it takes one again.",
+              "lockoutpin": "Type any digits and press Enter until Ferrix asks for your recovery key.",
+              "enter": "Then press Enter."},
+    "warn": {"wrong": "That wasn’t right. Try again."},
+}
+CHARS = {"big": "0123456789.", "gold": "0123456789", "small": "0123456789."}
+
+
+def png_read(path):
+    data = open(path, "rb").read()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    pos, idat = 8, b""
+    while pos < len(data):
+        n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + n]
+        if kind == b"IHDR":
+            w, h, depth, ctype, _, _, interlace = struct.unpack(">IIBBBBB", body)
+            assert depth == 8 and ctype == 6 and interlace == 0, "RGBA 8-bit expected"
+        elif kind == b"IDAT":
+            idat += body
+        pos += 12 + n
+    raw, rows, stride, prev = zlib.decompress(idat), [], w * 4, bytearray(w * 4)
+    for y in range(h):
+        f, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride):
+            a = line[x - 4] if x >= 4 else 0
+            b = prev[x]
+            c = prev[x - 4] if x >= 4 else 0
+            if f == 1: line[x] = (line[x] + a) & 255
+            elif f == 2: line[x] = (line[x] + b) & 255
+            elif f == 3: line[x] = (line[x] + (a + b) // 2) & 255
+            elif f == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append(line)
+        prev = line
+    return w, h, rows
+
+
+def png_write(path, w, h, rows):
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+    raw = b"".join(b"\0" + bytes(r) for r in rows)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def render(style, text, name):
+    size, weight, colour, height, base = STYLES[style]
+    esc = text.replace("&", "&amp;").replace("<", "&lt;")
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="{height}">'
+           f'<text x="8" y="{base}" font-family="Sora" font-size="{size}" font-weight="{weight}" fill="{colour}">{esc}</text></svg>')
+    with tempfile.TemporaryDirectory() as tmp:
+        src, png = os.path.join(tmp, "t.svg"), os.path.join(tmp, "t.png")
+        open(src, "w").write(svg)
+        subprocess.run(["rsvg-convert", "-o", png, src], check=True)
+        w, h, rows = png_read(png)
+    cols = [x for x in range(w) if any(r[x * 4 + 3] for r in rows)]
+    left, right = (cols[0], cols[-1] + 1) if cols else (0, 1)
+    png_write(os.path.join(OUT, f"text-{name}.png"), right - left, h, [r[left * 4:right * 4] for r in rows])
+
+
+for style, pieces in PIECES.items():
+    for key, text in pieces.items():
+        render(style, text, f"{style}-{key}")
+for style, chars in CHARS.items():
+    for ch in chars:
+        render(style, ch, f"{style}-{'period' if ch == '.' else ch}")
+
+# The tries, as dots: one that didn't start, the one starting now, one to come
+DOTS = {"failed": '<circle cx="7" cy="7" r="5" fill="none" stroke="#E0884A" stroke-width="2"/><path d="M4.8 4.8l4.4 4.4M9.2 4.8l-4.4 4.4" stroke="#E0884A" stroke-width="1.6"/>',
+        "now": '<circle cx="7" cy="7" r="6" fill="#E2B35B"/>',
+        "next": '<circle cx="7" cy="7" r="5" fill="none" stroke="#5B6470" stroke-width="2"/>'}
+for name, body in DOTS.items():
+    with tempfile.TemporaryDirectory() as tmp:
+        src = os.path.join(tmp, "d.svg")
+        open(src, "w").write(f'<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14">{body}</svg>')
+        subprocess.run(["rsvg-convert", "-o", os.path.join(OUT, f"try-{name}.png"), src], check=True)

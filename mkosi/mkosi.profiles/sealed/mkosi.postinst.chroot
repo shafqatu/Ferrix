@@ -1,0 +1,41 @@
+#!/bin/sh
+# Sealed Ferrix: runs inside the image after the packages are installed and
+# before mkosi installs the boot loader (after the main mkosi.postinst.chroot).
+#
+# Secure Boot's start-up chain is Debian's shim, then Debian's own signed
+# systemd-boot (systemd-boot-efi-<arch>-signed), which shim trusts through
+# Debian's certificate. mkosi 25.3 can't take that systemd-boot as it is:
+# Bootloader=systemd-boot-signed also wants a prebuilt signed UKI, and with
+# Bootloader=systemd-boot and SecureBoot=yes it signs every unsigned
+# systemd-boot*.efi it finds with Ferrix's key, writing the result over
+# Debian's systemd-boot<arch>.efi.signed. So the unsigned copy goes: there's
+# nothing left for mkosi to sign, bootctl installs the .signed one (it
+# prefers it), and /usr keeps Debian's signed build for Install Ferrix,
+# Repair and the start-up files' refresh (ferrix-boot-files) to copy.
+set -eu
+
+for f in /usr/lib/systemd/boot/efi/systemd-boot*.efi; do
+    [ -e "$f" ] || continue
+    if [ ! -e "$f.signed" ]; then
+        echo "mkosi.postinst.chroot (sealed): $f.signed is missing (systemd-boot-efi-<arch>-signed)" >&2
+        exit 1
+    fi
+    rm -f "$f"
+done
+
+# Languages and formats (Welcome and Control Panel › Language & Region offer
+# every UTF-8 language glibc knows, /usr/share/i18n/SUPPORTED): made into
+# /usr/lib/locale/locale-archive, because a sealed /usr is read-only and
+# locale-gen can't add one later. 151 of them: about 100 MB in the archive,
+# 8 MB compressed. ferrix-settings-helper's "locale" then finds each one made
+# already. mkosi.postinst usually made them already, faster, on the build
+# machine; whichever it didn't are made here.
+have=$(localedef --list-archive 2>/dev/null || true)
+made=0
+for name in $(grep -E '^[a-z]{2,3}_[A-Z]{2}(@[a-z]+)?\.UTF-8 UTF-8$' /usr/share/i18n/SUPPORTED | cut -d' ' -f1); do
+    base=${name%%.UTF-8*}
+    case "$name" in *@*) input="${base%%@*}@${name#*@}"; listed="${base%%@*}.utf8@${name#*@}" ;; *) input=$base; listed="$base.utf8" ;; esac
+    printf '%s\n' "$have" | grep -qx "$listed" && continue
+    if localedef -i "$input" -f UTF-8 "$name" 2>/dev/null; then made=$((made + 1)); else echo "locale $name wasn't made" >&2; fi
+done
+echo "mkosi.postinst.chroot (sealed): $made more languages made; $(localedef --list-archive | wc -l) in all"

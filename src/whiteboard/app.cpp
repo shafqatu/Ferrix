@@ -1,4 +1,6 @@
 #include "app.h"
+#include "printservice.h"
+#include "appactivation.h"
 
 #include "export.h"
 
@@ -386,6 +388,15 @@ QVariantMap WhiteboardApp::exportBoard(const QVariantMap &options)
     return {{"ok", true}, {"path", path}};
 }
 
+QString WhiteboardApp::printPdf(const QVariantMap &options)
+{
+    Export::Options o = optionsFrom({{"format", "pdf"}}, m_canvas);
+    const QString path = PrintService::newWorkFile();
+    if (path.isEmpty()) return {};
+    const QString error = Export::writePrint(*m_board, o, path, PrintService::pageLayout(options, 12));
+    return error.isEmpty() ? path : QString();
+}
+
 // ---- D-Bus ------------------------------------------------------------------------------------
 
 Service::Service(WhiteboardApp *app) : QObject(app), m_app(app) {}
@@ -394,7 +405,9 @@ bool Service::registerOnBus()
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected()) return false;
-    if (!bus.registerObject(QStringLiteral("/org/ferrix/Whiteboard"), this, QDBusConnection::ExportScriptableSlots)) return false;
+    // org.freedesktop.Application too: a second start hands over its activation token
+    new ferrix::AppActivation(this);
+    if (!bus.registerObject(QStringLiteral("/org/ferrix/Whiteboard"), this, QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportAdaptors)) return false;
     if (!bus.registerService(QStringLiteral("org.ferrix.Whiteboard"))) {
         bus.unregisterObject(QStringLiteral("/org/ferrix/Whiteboard"));
         return false;

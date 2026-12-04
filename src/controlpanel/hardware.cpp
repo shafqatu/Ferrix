@@ -218,6 +218,7 @@ QVariantMap HardwareInfo::collect()
         return v + " " + n;
     };
     QStringList gpuNames;
+    QVariantList gpuList;   // [{ slot, name, maker, model, driver }] for Drivers' card
     QHash<QString, QString> nameByPath;
     for (const Pci &d : pci) {
         const QString group = pciGroup(d.cls);
@@ -227,7 +228,13 @@ QVariantMap HardwareInfo::collect()
         // Virtual machines: virtio devices are listed by what they are
         // (disk, network card) further down; only a virtual GPU stays here.
         if ((d.vendor == "1af4" || d.vendor == "1b36") && group != "Graphics") continue;
-        if (group == "Graphics") gpuNames << name;
+        if (group == "Graphics") {
+            gpuNames << name;
+            gpuList << QVariantMap{{"slot", QFileInfo(d.path).fileName()}, {"name", name},
+                                   {"maker", shorten(pciNames.vendors.value(d.vendor))},
+                                   {"model", pciNames.devices.value(d.vendor + ":" + d.device)}, {"driver", d.driver},
+                                   {"vendorId", d.vendor}};
+        }
         QString detail = QObject::tr("PCI Express") + " · " + QFileInfo(d.path).fileName();
         const bool nvidia = d.vendor == "10de" && group == "Graphics";
         const bool needsBetter = nvidia && d.driver != "nvidia";
@@ -241,13 +248,13 @@ QVariantMap HardwareInfo::collect()
                 {"device", name}, {"name", QObject::tr("NVIDIA driver")}, {"licence", QObject::tr("Non-free")},
                 {"why", QObject::tr("Full speed for games, video and CUDA, with power saving. The free driver runs this GPU slowly.")},
                 {"status", d.driver == "nvidia" ? QObject::tr("Installed and in use.")
-                                                 : QObject::tr("Ferrix will offer it as a signed add-on once the add-on store is ready. Until then the free driver keeps this GPU working.")},
-                {"installed", d.driver == "nvidia"}, {"canInstall", false}};
+                                                 : QObject::tr("Comes as a signed Ferrix add-on (Drivers). Until it’s installed, the free driver keeps this GPU working.")},
+                {"installed", d.driver == "nvidia"}, {"canInstall", true}};
         } else if (d.driver.isEmpty() && group != "USB controllers") {
             recommended << QVariantMap{
                 {"device", name}, {"name", QObject::tr("No driver for this device")}, {"licence", ""},
                 {"why", QObject::tr("Ferrix doesn't have a driver for it, so it isn't used.")},
-                {"status", QObject::tr("If its maker has one, it will be offered here once the add-on store is ready.")},
+                {"status", QObject::tr("If Ferrix gets a driver for it, it comes as a signed add-on and is offered here.")},
                 {"installed", false}, {"canInstall", false}};
         }
     }
@@ -385,7 +392,7 @@ QVariantMap HardwareInfo::collect()
     out["summary"] = summary;
     out["facts"] = QVariantMap{{"machine", out.value("machine")}, {"cpuModel", cpuModel}, {"cores", coreCount}, {"threads", cpus},
                                {"arch", QSysInfo::currentCpuArchitecture()}, {"memTotal", memTotal}, {"memUsed", memTotal - memAvail},
-                               {"storageTotal", storageTotal}, {"gpus", gpuNames.size()}, {"encrypted", encrypted},
+                               {"storageTotal", storageTotal}, {"gpus", gpuNames.size()}, {"gpuList", gpuList}, {"encrypted", encrypted},
                                {"secureBoot", ferrix::secureBootState()}, {"tpm", ferrix::tpmVersion()},
                                {"efi", QFileInfo::exists("/sys/firmware/efi")}};
 

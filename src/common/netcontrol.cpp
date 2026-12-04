@@ -49,9 +49,9 @@ QString defaultRouter(const QString &iface)
 {
     QFile route(QStringLiteral("/proc/net/route"));
     if (!route.open(QIODevice::ReadOnly)) return {};
-    route.readLine();
-    while (!route.atEnd()) {
-        const QList<QByteArray> w = route.readLine().simplified().split(' ');
+    // readAll, not atEnd(): /proc files report size 0, so QFile::atEnd() is true before anything is read
+    for (const QByteArray &row : route.readAll().split('\n').mid(1)) {
+        const QList<QByteArray> w = row.simplified().split(' ');
         if (w.size() > 2 && QString::fromLatin1(w[0]) == iface && w[1] == "00000000") {
             const quint32 g = w[2].toUInt(nullptr, 16);
             return QStringLiteral("%1.%2.%3.%4").arg(g & 0xff).arg((g >> 8) & 0xff).arg((g >> 16) & 0xff).arg((g >> 24) & 0xff);

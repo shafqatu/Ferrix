@@ -7,6 +7,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QRect>
+#include <QSet>
 
 class Apps;
 class ActivityMonitor;
@@ -37,6 +38,9 @@ class ShellController : public QObject
     Q_PROPERTY(QString monoFont READ monoFont NOTIFY settingsChanged)
     Q_PROPERTY(QString textSize READ textSize WRITE setTextSize NOTIFY settingsChanged)   // Small, Default, Large, Larger
     Q_PROPERTY(bool nightLight READ nightLight WRITE setNightLight NOTIFY settingsChanged)
+    // The screen the top bar, the dock and the desktop's icons are on (its
+    // port name, as QScreen::name gives it); the others show their wallpaper
+    Q_PROPERTY(QString mainScreen READ mainScreen NOTIFY screensChanged)
     Q_PROPERTY(QString wallpaper READ wallpaper NOTIFY settingsChanged)   // the current theme's picture: id, path or ""
     Q_PROPERTY(QString gpuName READ gpuName CONSTANT)
     Q_PROPERTY(bool gpuAccelerated READ gpuAccelerated CONSTANT)
@@ -56,6 +60,8 @@ class ShellController : public QObject
     Q_PROPERTY(QString timeText READ timeText NOTIFY clockChanged)
     Q_PROPERTY(QString dateText READ dateText NOTIFY clockChanged)
     Q_PROPERTY(QString longDateText READ longDateText NOTIFY clockChanged)
+    Q_PROPERTY(QString weekText READ weekText NOTIFY clockChanged)          // "W49", or "" when it's switched off
+    Q_PROPERTY(QString longWeekText READ longWeekText NOTIFY clockChanged)  // "Week 49", always
     Q_PROPERTY(QVariantMap network READ network NOTIFY factsChanged)
     Q_PROPERTY(QVariantMap battery READ battery NOTIFY factsChanged)
     Q_PROPERTY(QVariantMap sound READ sound NOTIFY factsChanged)
@@ -109,6 +115,15 @@ public:
     void setTextSize(const QString &s);
     bool nightLight() const { return m_nightLight; }
     void setNightLight(bool on);
+    /** Night light's hours and warmth: mode "sun" (sunset to sunrise where the time zone is) or "hours"
+        (from → to, "HH:MM"); temperature in kelvin at night (3000–5500). */
+    void setNightLightOptions(const QString &mode, const QString &from, const QString &to, int temperature);
+    QString mainScreen() const { return m_mainScreen; }
+    /** Screens as ~/.config/ferrix/displays.json has them: sizes, places, the main screen, mirroring. */
+    void applyDisplays();
+    /** A window made after start-up (another screen's wallpaper, the bar on a new main screen):
+        draw it in whole frames like the others (see fullframes.h). */
+    Q_INVOKABLE void prepareWindow(QObject *window);
     QString wallpaper() const;
     /** A theme's wallpaper: a Ferrix wallpaper id, a picture's path, "pattern" for the theme's own, or "" for the default. */
     Q_INVOKABLE void setWallpaper(const QString &theme, const QString &value);
@@ -137,6 +152,8 @@ public:
     QString timeText() const { return m_timeText; }
     QString dateText() const { return m_dateText; }
     QString longDateText() const { return m_longDateText; }
+    QString weekText() const { return m_weekText; }
+    QString longWeekText() const { return m_longWeekText; }
     QVariantMap network() const { return m_network; }
     QVariantMap battery() const { return m_battery; }
     QVariantMap sound() const { return m_sound; }
@@ -166,12 +183,15 @@ public:
     // Apps and windows
     Q_INVOKABLE bool launch(const QString &appId);
     Q_INVOKABLE void launchOrFocus(const QString &appId);
+    // A web app's own menu (org.ferrix.Site.*): back, forward, reload, open (in Firefox), home
+    Q_INVOKABLE void siteCommand(const QString &appId, const QString &what);
     Q_INVOKABLE QVariantMap app(const QString &appId) const;
     Q_INVOKABLE QString appIdForWindow(const QString &waylandAppId) const;
     Q_INVOKABLE void focusWindow(int viewId);
     Q_INVOKABLE void minimizeWindow(int viewId, bool minimized);
     Q_INVOKABLE void closeWindow(int viewId);
     Q_INVOKABLE void toggleMaximize(int viewId);
+    Q_INVOKABLE void toggleOnTop(int viewId);   // pinned above other windows, or not
     Q_INVOKABLE void snapWindow(int viewId, const QString &slot);   // l, r, c, tl, tr, bl, br, restore
     Q_INVOKABLE void toggleOverview();
     Q_INVOKABLE void toggleWindowsOverview();
@@ -233,6 +253,7 @@ signals:
     void privacyChanged();
     void launcherToggled();
     void repaintRequested();
+    void screensChanged();
 
 private:
     void watchAppDirs();
@@ -259,7 +280,7 @@ private:
     int pointerSize() const;
     void runDetached(const QStringList &argv);
     void applyNightLight();
-    void applyDisplays();
+    void applyMirror(bool on, const QString &main, const QStringList &others);
     void runAutostart();
 
     Apps *m_apps;
@@ -278,18 +299,29 @@ private:
     QString m_uiFont, m_monoFont, m_textSize = "Default";
     QVariantMap m_wallpapers;   // theme → choice
     bool m_nightLight = false;
+    QString m_nightMode = "sun", m_nightFrom = "19:30", m_nightTo = "07:00";
+    int m_nightTemp = 4000;
     QProcess *m_nightProcess = nullptr;
+    // Screens: one wlr-randr at a time; a change while it runs asks for another round
+    QProcess *m_displaysProc = nullptr;
+    bool m_displaysAgain = false;
+    QTimer m_displaysTimer;                // screens plugged in or out settle first
+    QString m_mainScreen;
+    QStringList m_mirrored;                // screens showing the main screen's picture
+    bool m_mirrorChecked = false;          // asked Wayfire once whether a screen still mirrors (a restarted shell)
+    QStringList m_unmirror;                // screens that stop mirroring: given their own picture again, whatever wlr-randr says
     bool m_nightUnsupported = false;
     bool m_autostarted = false;
     QStringList m_pinned;
     QString m_gpuName; bool m_gpuAccelerated = false;
 
     QVariantList m_windows; QVariantMap m_focused; bool m_dockCovered = false;
+    QSet<int> m_onTop;                     // windows pinned on top: Wayfire's window list doesn't say
     QRect m_dockRect; QMap<QString, qint64> m_launching;
     int m_workspace = 0, m_workspaceCount = 1;
     QString m_openPanel;
 
-    QString m_timeText, m_dateText, m_longDateText;
+    QString m_timeText, m_dateText, m_longDateText, m_weekText, m_longWeekText;
     QVariantMap m_network, m_battery, m_sound, m_brightness, m_security, m_bluetooth;
     bool m_securityHooked = false;   // following the security service's status (security.h)
     QTimer m_offerTimer;               // offering to Trash installed packages

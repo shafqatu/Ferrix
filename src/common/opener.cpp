@@ -1,4 +1,5 @@
 #include "opener.h"
+#include "launchtoken.h"
 
 #include <unistd.h>
 #include "packagekind.h"
@@ -110,13 +111,24 @@ QStringList commandFor(const DesktopApp &app, const QString &path)
 {
     QStringList argv;
     bool placed = false;
-    for (QString arg : QProcess::splitCommand(app.exec)) {
+    for (const QString &arg : QProcess::splitCommand(app.exec)) {
         if (arg == "%f" || arg == "%F" || arg == "%u" || arg == "%U") { argv << path; placed = true; continue; }
         if (arg == "%i" || arg == "%d" || arg == "%D" || arg == "%n" || arg == "%N" || arg == "%v" || arg == "%m") continue;
-        arg.replace("%c", app.name).replace("%k", app.path);
-        arg.replace(QRegularExpression("%[fFuU]"), path);
-        arg.replace("%%", "%");
-        argv << arg;
+        // Codes inside an argument ("--open=%u"), in one pass, so the file's
+        // own name is never read for codes: a "%%" in it stays as it is, and
+        // the app gets exactly the file that was checked
+        QString out;
+        for (qsizetype i = 0; i < arg.size(); ++i) {
+            if (arg.at(i) != u'%' || i + 1 == arg.size()) { out += arg.at(i); continue; }
+            switch (arg.at(++i).unicode()) {
+            case '%': out += u'%'; break;
+            case 'f': case 'F': case 'u': case 'U': out += path; placed = true; break;
+            case 'c': out += app.name; break;
+            case 'k': out += app.path; break;
+            default: break;   // %i, %d, %n, %v, %m and unknown codes: nothing
+            }
+        }
+        argv << out;
     }
     if (!placed) argv << path;
     if (app.terminal) {
@@ -210,16 +222,27 @@ bool launchDetached(const QStringList &argv, const QString &unitHint)
     QString unit = unitHint;
     unit.replace(QRegularExpression("[^A-Za-z0-9_.-]"), "-");
     unit = QString("app-ferrix-%1-%2").arg(unit).arg(QRandomGenerator::global()->bounded(100000, 999999));
+    // The person's click lets the app (or its running copy) come forward
+    const QString token = launchToken();
     const QString systemdRun = QStandardPaths::findExecutable("systemd-run");
     if (!systemdRun.isEmpty()) {
         QStringList args{"--user", "--quiet", "--collect", "--same-dir",
-                         "--unit=" + unit, "--slice=app.slice", "--property=ExitType=cgroup", "--"};
+                         "--unit=" + unit, "--slice=app.slice", "--property=ExitType=cgroup"};
+        if (!token.isEmpty()) args << "--setenv=XDG_ACTIVATION_TOKEN=" + token;
+        args << "--";
         args += argv;
         QProcess p;
         p.start(systemdRun, args);
         if (p.waitForFinished(3000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0) return true;
     }
-    return QProcess::startDetached(argv.first(), argv.mid(1));
+    QProcess direct;
+    direct.setProgram(argv.first());
+    direct.setArguments(argv.mid(1));
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove("XDG_ACTIVATION_TOKEN");
+    if (!token.isEmpty()) env.insert("XDG_ACTIVATION_TOKEN", token);
+    direct.setProcessEnvironment(env);
+    return direct.startDetached();
 }
 
 QStringList appsForType(const QString &mime)
@@ -293,6 +316,12 @@ QString appForProgram(const QString &program)
     return {};
 }
 
+QStringList appCommand(const QString &id, const QString &fileOrUrl)
+{
+    if (!usable(id)) return {};
+    return commandFor(installedApps().value(id), fileOrUrl);
+}
+
 bool launchApp(const QString &id, const QStringList &args)
 {
     if (!usable(id)) return false;
@@ -316,8 +345,14 @@ QString openDocument(const QString &path)
 {
     const QFileInfo info(path);
     if (!info.exists()) return tr("“%1” isn't there any more.").arg(info.fileName());
-    if (const QString why = refusalFor(path); !why.isEmpty()) return why;
-    if (!packageKind(path).isEmpty()) {
+    // A locked software package (Downloads found its checksum didn't match):
+    // the installer says why it won't install it, and offers Downloads
+    static const QStringList packageSuffixes{"deb", "rpm", "appimage", "flatpak", "flatpakref"};
+    const bool lockedPackage = info.isFile() && info.permissions() == QFileDevice::Permissions() && info.ownerId() == ::getuid()
+                               && packageSuffixes.contains(info.suffix().toLower());
+    if (!lockedPackage)
+        if (const QString why = refusalFor(path); !why.isEmpty()) return why;
+    if (lockedPackage || !packageKind(path).isEmpty()) {
         // The package's window: the app inside beside Applications. Nothing
         // is installed until the person drags it there and says yes.
         if (launchApp(QStringLiteral("org.ferrix.Installer"), {info.absoluteFilePath()})) return {};

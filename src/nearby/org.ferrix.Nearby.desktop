@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Nearby Share
+GenericName=Send files nearby
+Comment=Send files, links and text to phones and computers nearby, with the LocalSend app
+Exec=ferrix-nearby %F
+Icon=org.ferrix.Nearby
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+Keywords=send;share;phone;localsend;nearby;transfer;files;
+MimeType=application/octet-stream;
+StartupNotify=true
+X-Ferrix-SendTo=true

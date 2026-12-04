@@ -55,11 +55,21 @@ bool previewable(const QString &mime, qint64 size)
     static const QSet<QString> pictures = [] {
         QSet<QString> set;
         for (const QByteArray &m : QImageReader::supportedMimeTypes()) set.insert(QString::fromLatin1(m));
+        // Kinds whose reader goes by another type name but reads their suffix (SGI's
+        // .sgi is image/x-sgi; KDE's reader says image/x-rgb)
+        QSet<QString> formats;
+        for (const QByteArray &f : QImageReader::supportedImageFormats()) formats.insert(QString::fromLatin1(f));
+        for (const QMimeType &t : QMimeDatabase().allMimeTypes()) {
+            if (!t.name().startsWith(QLatin1String("image/")) || set.contains(t.name())) continue;
+            for (const QString &s : t.suffixes())
+                if (formats.contains(s.toLower())) { set.insert(t.name()); break; }
+        }
         return set;
     }();
-#ifdef FERRIX_HAVE_POPPLER
+    // PDFs: drawn by Ferrix's safe reader (pdfpreview.h)
     if (mime == QLatin1String("application/pdf")) return size > 0 && size <= 4 * kMaxPictureBytes;
-#endif
+    // Videos: a picture from inside, by Ferrix Video's walled thumbnailer
+    if (mime.startsWith(QLatin1String("video/"))) return size > 0;
     return size > 0 && size <= kMaxPictureBytes && pictures.contains(mime);
 }
 
@@ -520,6 +530,20 @@ QString FolderModel::originOf(const QString &path) const
         const ssize_t n = ::getxattr(QFile::encodeName(path).constData(), name, buf, sizeof buf);
         return n > 0 ? QString::fromUtf8(buf, int(n)) : QString();
     };
+    // Received with Nearby Share: "From Sam’s phone (Android) · today 21:14 · by Nearby Share"
+    if (attr("user.ferrix.via") == QLatin1String("nearby")) {
+        QStringList parts{tr("From %1").arg(attr("user.ferrix.from"))};
+        const QDateTime when = QDateTime::fromString(attr("user.ferrix.downloaded"), Qt::ISODate).toLocalTime();
+        if (when.isValid()) {
+            const QDate today = QDate::currentDate();
+            parts << (when.date() == today ? tr("today %1").arg(when.toString("HH:mm"))
+                      : when.date() == today.addDays(-1) ? tr("yesterday %1").arg(when.toString("HH:mm"))
+                      : QLocale().toString(when, QLocale::ShortFormat));
+        }
+        parts << tr("by Nearby Share");
+        if (attr("user.ferrix.checksum").endsWith(QLatin1String(" match"))) parts << tr("SHA-256 matches");
+        return parts.join(" · ");
+    }
     const QUrl origin(attr("user.xdg.origin.url"));
     if (!origin.isValid() || origin.host().isEmpty()) return {};
     QStringList parts{tr("From %1").arg(origin.host())};
@@ -530,12 +554,22 @@ QString FolderModel::originOf(const QString &path) const
                   : when.date() == today.addDays(-1) ? tr("yesterday %1").arg(when.toString("HH:mm"))
                   : QLocale().toString(when, QLocale::ShortFormat));
     }
-    if (attr("user.ferrix.via") == QLatin1String("firefox")) parts << tr("by Firefox");
+    const QString via = attr("user.ferrix.via");
+    if (via == QLatin1String("firefox")) parts << tr("by Firefox");
+    // Another app's big download Downloads listed and checked (an app in a Linux box, a store app)
+    else if (!via.isEmpty() && via != QLatin1String("you") && via != QLatin1String("test")) parts << tr("by %1").arg(via);
     const QString sum = attr("user.ferrix.checksum");
     const QString algo = sum.startsWith("sha512") ? QStringLiteral("SHA-512") : QStringLiteral("SHA-256");
     if (sum.endsWith(" match")) parts << tr("%1 matches").arg(algo);
     else if (sum.endsWith(" kept")) parts << tr("%1 didn’t match, kept anyway").arg(algo);
     return parts.join(" · ");
+}
+
+bool FolderModel::receivedNearby(const QString &path) const
+{
+    char buf[16];
+    const ssize_t n = ::getxattr(QFile::encodeName(path).constData(), "user.ferrix.via", buf, sizeof buf);
+    return n == 6 && QByteArray(buf, 6) == "nearby";
 }
 
 void FolderModel::setItems(const QList<Item> &items)

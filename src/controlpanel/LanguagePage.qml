@@ -22,6 +22,13 @@ Column {
     readonly property var sm: Region.samples
     readonly property var clk: Region.clock
     readonly property bool h24: Appearance.prefs["clock.24h"] !== false
+    readonly property bool weekOn: Appearance.prefs["clock.week"] !== false
+    // ISO 8601 week (Monday first; week 1 holds the year's first Thursday), as the shell counts it
+    function isoWeek(d) {
+        const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))
+        t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7))
+        return Math.ceil(((t - new Date(Date.UTC(t.getUTCFullYear(), 0, 1))) / 86400000 + 1) / 7)
+    }
     property bool tzOpen: false
 
     Connections { target: Appearance; function onChanged() { Region.refresh() } }
@@ -261,6 +268,17 @@ Column {
                         Small { text: qsTr("%1 rather than %2").arg(page.sm.time24).arg(page.sm.time12) }
                     }
                     Toggle { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; name: qsTr("24-hour clock"); checked: page.h24; onToggled: (on) => ControlPanel.setPref("clock.24h", on) }
+                }
+                Line {}
+                Item {
+                    width: parent.width; height: 46
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 70
+                        Text { text: qsTr("Week number"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                        Small { width: parent.width; text: qsTr("“W%1” beside the date in the top bar. Weeks start on Monday; the calendar always shows them.").arg(page.isoWeek(new Date())) }
+                    }
+                    Toggle { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; name: qsTr("Week number in the top bar"); checked: page.weekOn; onToggled: (on) => ControlPanel.setPref("clock.week", on) }
                 }
             }
         }

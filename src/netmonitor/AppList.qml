@@ -122,7 +122,7 @@ Item {
                 x: 8; anchors.verticalCenter: parent.verticalCenter
                 size: 28
                 letter: row.model.letter; icon: row.model.icon; hasIcon: row.model.hasIcon
-                appId: (row.model.key || "").replace(/^app:/, "")
+                appId: /^(container|project|containers):/.test(row.model.key || "") ? "org.ferrix.Lockers" : (row.model.key || "").replace(/^app:/, "")
                 light: row.model.light; dark: row.model.dark
             }
             Column {

@@ -18,6 +18,7 @@ Sheet {
     function summary() {
         const parts = []
         parts.push(plural(n.logins || 0, qsTr("1 password"), qsTr("%1 passwords")))
+        if (n.passkeys) parts.push(plural(n.passkeys, qsTr("1 passkey"), qsTr("%1 passkeys")))
         if (n.codes) parts.push(plural(n.codes, qsTr("1 verification code"), qsTr("%1 verification codes")))
         if (n.notes) parts.push(plural(n.notes, qsTr("1 note"), qsTr("%1 notes")))
         if (Passwords.appSecrets > 0) parts.push(plural(Passwords.appSecrets, qsTr("1 password other apps saved (Mail…)"), qsTr("%1 passwords other apps saved (Mail…)")))
@@ -43,7 +44,7 @@ Sheet {
     }
 
     title: qsTr("Export passwords for a new install")
-    intro: qsTr("Makes one file with all your passwords, codes, notes and app passwords, locked with a passphrase you choose. On the new install, open Passwords › Import… and type the passphrase.")
+    intro: qsTr("Makes one file with all your passwords, passkeys, codes, notes and app passwords, locked with a passphrase you choose. On the new install, open Passwords › Import… and type the passphrase.")
     foot: qsTr("There is no unencrypted export: your passwords only leave this computer inside this locked file.")
     action: qsTr("Export locked file…")
     actionEnabled: longEnough && same && !rating.weak && written.checked
@@ -65,6 +66,32 @@ Sheet {
     SheetBlock {
         head: qsTr("What goes in it")
         text: sheet.summary()
+        // Passkeys travel in this file only, still locked
+        Row {
+            visible: (sheet.n.passkeys || 0) > 0
+            width: parent.width
+            spacing: 8
+            Rectangle {
+                width: 22; height: 22
+                radius: sheet.c.square ? 0 : 6
+                color: sheet.c.mono ? "#FFFFFF" : (sheet.t.dark ? Qt.rgba(79 / 255, 70 / 255, 229 / 255, 0.32) : "#E0E7FF")
+                border.width: sheet.c.mono ? 1 : 0; border.color: "#000000"
+                PathIcon {
+                    anchors.centerIn: parent
+                    size: 13; lineWidth: 2.2
+                    path: "M8 14a4 4 0 1 1 3.5-6h9.5v3h-2v3h-3v-3h-4.5A4 4 0 0 1 8 14z M6.5 10h.01"
+                    color: sheet.c.mono ? "#000000" : (sheet.t.dark ? "#C7D2FE" : "#3730A3")
+                }
+            }
+            Text {
+                width: parent.width - 30
+                anchors.verticalCenter: parent.verticalCenter
+                wrapMode: Text.Wrap
+                text: qsTr("Passkeys go in still locked: only this file’s passphrase opens them, on the new install.")
+                color: sheet.t.text
+                font.family: sheet.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold
+            }
+        }
     }
     SheetBlock {
         head: qsTr("Passphrase")

@@ -1,0 +1,178 @@
+#pragma once
+// Screens: what Control Panel › Displays keeps for each screen in
+// ~/.config/ferrix/displays.json, the size Ferrix picks for a screen nobody
+// has chosen one for (its Default), and the screens as wlr-randr lists them.
+// Used by the shell (it applies the file at login and when a screen is
+// plugged in), Control Panel and the login screen.
+//
+// displays.json (version 2):
+//   { "version": 2, "main": "<key>", "mirror": false,
+//     "screens": { "<key>": { "mode": "1920x1080@60.000", "scale": 1.5,
+//                             "x": 0, "y": 0, "transform": "normal" } } }
+// A screen's key is its maker, model and serial number, so a monitor keeps
+// its settings on any port; without a serial number, the port's name is
+// used instead. The first version kept settings by port name at the top
+// level; those are still read.
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QList>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QString>
+#include <cmath>
+
+namespace ferrix::screens {
+
+struct Mode {
+    int width = 0, height = 0;
+    double refresh = 0;     // Hz
+    bool preferred = false, current = false;
+    QString id() const { return QString("%1x%2@%3").arg(width).arg(height).arg(QString::number(refresh, 'f', 3)); }
+};
+
+struct Output {
+    QString name, description, make, model, serial, transform = "normal";
+    bool enabled = false;
+    int x = 0, y = 0, widthMm = 0, heightMm = 0;
+    double scale = 1;
+    QList<Mode> modes;
+    Mode current, preferred;
+
+    // Built into the computer: a laptop's or tablet's own panel
+    bool builtIn() const { return name.startsWith("eDP") || name.startsWith("LVDS") || name.startsWith("DSI"); }
+    // A virtual machine's screen
+    bool isVirtual() const { return name.startsWith("Virtual") || make.contains("QEMU") || model.contains("QEMU") || make == "Red Hat, Inc." || make.contains("VMware") || make.contains("VirtualBox"); }
+    bool hasSerial() const { return !serial.isEmpty() && serial != "(null)" && serial != "0"; }
+    QString key() const { return (make + "|" + model + "|" + (hasSerial() ? serial : name)).trimmed(); }
+    // Rotated a quarter turn: width and height swap on screen
+    bool sideways() const { return transform.contains("90") || transform.contains("270"); }
+    int logicalWidth() const { return int(std::round((sideways() ? current.height : current.width) / (scale > 0 ? scale : 1))); }
+    int logicalHeight() const { return int(std::round((sideways() ? current.width : current.height) / (scale > 0 ? scale : 1))); }
+    double inches() const { return std::hypot(widthMm, heightMm) / 25.4; }
+};
+
+// The Default size for a screen: about 110 dots per inch for what you see
+// on a monitor, 120 on a laptop (it's closer to the eyes), in quarter steps
+// from 100% to 300%, leaving at least 1024 points across.
+inline double defaultScale(int pxW, int pxH, int mmW, int mmH, bool builtIn)
+{
+    if (pxW <= 0 || pxH <= 0) return 1;
+    const double inches = std::hypot(mmW, mmH) / 25.4;
+    double s;
+    if (mmW <= 0 || mmH <= 0 || inches < 7 || inches > 90) {
+        // No believable size (projectors, TVs, some virtual screens)
+        s = pxW >= 3400 ? 2 : 1;
+    } else {
+        const double ppi = std::hypot(pxW, pxH) / inches;
+        s = std::round(ppi / (builtIn ? 120.0 : 110.0) * 4) / 4;
+    }
+    s = std::max(1.0, std::min(3.0, s));
+    while (s > 1 && std::max(pxW, pxH) / s < 1024) s -= 0.25;
+    return s;
+}
+inline double defaultScale(const Output &o)
+{
+    const Mode &m = o.preferred.width ? o.preferred : o.current;
+    return defaultScale(m.width, m.height, o.widthMm, o.heightMm, o.builtIn());
+}
+
+// wlr-randr --json
+inline QList<Output> parse(const QByteArray &json)
+{
+    QList<Output> list;
+    for (const QJsonValue &v : QJsonDocument::fromJson(json).array()) {
+        const QJsonObject j = v.toObject();
+        Output o;
+        o.name = j.value("name").toString();
+        o.description = j.value("description").toString();
+        o.make = j.value("make").toString();
+        o.model = j.value("model").toString();
+        o.serial = j.value("serial").toString();
+        o.enabled = j.value("enabled").toBool();
+        o.x = j.value("position").toObject().value("x").toInt();
+        o.y = j.value("position").toObject().value("y").toInt();
+        o.widthMm = j.value("physical_size").toObject().value("width").toInt();
+        o.heightMm = j.value("physical_size").toObject().value("height").toInt();
+        o.scale = j.value("scale").toDouble(1);
+        o.transform = j.value("transform").toString("normal");
+        for (const QJsonValue &mv : j.value("modes").toArray()) {
+            const QJsonObject m = mv.toObject();
+            Mode mode{m.value("width").toInt(), m.value("height").toInt(), m.value("refresh").toDouble(),
+                      m.value("preferred").toBool(), m.value("current").toBool()};
+            o.modes << mode;
+            if (mode.current) o.current = mode;
+            if (mode.preferred && !o.preferred.width) o.preferred = mode;
+        }
+        list << o;
+    }
+    return list;
+}
+
+inline QString settingsPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/ferrix/displays.json";
+}
+
+// The whole file, in version 2's shape (the first version is folded in)
+inline QJsonObject load(const QString &path = settingsPath())
+{
+    QFile f(path);
+    QJsonObject all;
+    if (f.open(QIODevice::ReadOnly)) all = QJsonDocument::fromJson(f.read(256 * 1024)).object();
+    if (all.value("version").toInt() >= 2) return all;
+    QJsonObject screens;
+    for (auto it = all.begin(); it != all.end(); ++it)
+        if (it.value().isObject()) screens[it.key()] = it.value();
+    return QJsonObject{{"version", 2}, {"screens", screens}};
+}
+
+inline bool save(const QJsonObject &all, const QString &path = settingsPath())
+{
+    QDir().mkpath(QFileInfo(path).path());
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly)) return false;
+    QJsonObject o = all;
+    o["version"] = 2;
+    out.write(QJsonDocument(o).toJson());
+    return out.commit();
+}
+
+// What was kept for this screen: by its key, or by its port (first version)
+inline QJsonObject savedFor(const QJsonObject &all, const Output &o)
+{
+    const QJsonObject screens = all.value("screens").toObject();
+    if (screens.contains(o.key())) return screens.value(o.key()).toObject();
+    return screens.value(o.name).toObject();
+}
+
+inline QJsonObject withSaved(QJsonObject all, const Output &o, const QJsonObject &changes)
+{
+    QJsonObject screens = all.value("screens").toObject();
+    QJsonObject mine = savedFor(all, o);
+    screens.remove(o.name);   // the first version's entry moves to the key
+    for (auto it = changes.begin(); it != changes.end(); ++it) mine[it.key()] = it.value();
+    screens[o.key()] = mine;
+    all["screens"] = screens;
+    return all;
+}
+
+// The screen the top bar and the dock are on: the one kept as "main" if it's
+// connected, else the built-in screen, else the leftmost
+inline QString mainName(const QJsonObject &all, const QList<Output> &outputs)
+{
+    const QString key = all.value("main").toString();
+    for (const Output &o : outputs) if (o.enabled && !key.isEmpty() && (o.key() == key || o.name == key)) return o.name;
+    for (const Output &o : outputs) if (o.enabled && o.builtIn()) return o.name;
+    const Output *left = nullptr;
+    for (const Output &o : outputs)
+        if (o.enabled && (!left || o.x < left->x || (o.x == left->x && o.y < left->y))) left = &o;
+    if (left) return left->name;
+    return outputs.isEmpty() ? QString() : outputs.first().name;
+}
+
+} // namespace ferrix::screens

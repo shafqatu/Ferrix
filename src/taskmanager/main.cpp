@@ -1,5 +1,6 @@
 // ferrix-task-manager: what runs on this computer, how busy it is, and the
 // system's services. One window per session.
+#include "appactivation.h"
 #include "ferrixapp.h"
 #include "fullframes.h"
 
@@ -21,9 +22,9 @@ int main(int argc, char *argv[])
     QIcon::setFallbackThemeName("Adwaita");
     QIcon::setThemeName("Papirus");
 
-    // Already open: let that window be the one
     QDBusConnection bus = QDBusConnection::sessionBus();
-    if (bus.isConnected() && !bus.registerService("org.ferrix.TaskManager")) return 0;
+    // Already open: that window comes forward with this start's token (src/common/appactivation.h)
+    if (bus.isConnected() && !ferrix::claimOrActivate("org.ferrix.TaskManager", "/org/ferrix/TaskManager")) return 0;
 
     QQmlApplicationEngine engine;
     ferrix::registerAppTypes(engine);

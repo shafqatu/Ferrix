@@ -62,6 +62,11 @@ class ControlPanelApp : public QObject
 
     /** Start a Ferrix tool (Task Manager…) by its desktop id. Returns "" or why not. */
     Q_INVOKABLE QString openApp(const QString &desktopId);
+    /** The same, with arguments; when the app has no desktop file, its PROGRAM
+     *  (AI Assistant › History › Past answers: ferrix-ask --history). */
+    Q_INVOKABLE QString openAppWith(const QString &desktopId, const QStringList &args, const QString &program);
+    /** Memory in use now, apps and the system together, in GB (/proc/meminfo) */
+    Q_INVOKABLE double memoryInUse() const;
     /** Ask the shell to uninstall an app (its dialog asks, with the administrator's password). */
     Q_INVOKABLE QString uninstall(const QString &desktopId);
     Q_INVOKABLE void openFolder(const QString &path);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // ferrix-securityd: Ferrix's security service (see service.h). Runs as root,
 // started by systemd (ferrix-securityd.service).
+#include "downloadwatch.h"
 #include "service.h"
 
 #include <QCoreApplication>
@@ -33,6 +34,10 @@ int main(int argc, char **argv)
 
     Service service;
     if (!service.start()) return 1;
+    // Big downloads apps in Linux boxes and store apps save into Downloads,
+    // for Ferrix Downloads to list and check (downloadwatch.h)
+    DownloadWatch downloads;
+    downloads.start();
     const int rc = app.exec();
     service.stop();
     return rc;

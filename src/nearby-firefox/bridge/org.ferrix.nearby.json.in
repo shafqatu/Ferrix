@@ -1,0 +1,7 @@
+{
+  "name": "org.ferrix.nearby",
+  "description": "Ferrix Nearby Share for Firefox: sends the page or a link to a device nearby",
+  "path": "@FERRIX_NEARBY_BRIDGE@",
+  "type": "stdio",
+  "allowed_extensions": ["nearby@ferrix"]
+}

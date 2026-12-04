@@ -6,6 +6,8 @@
 #include <QJsonArray>
 
 #include <memory>
+#include <pwd.h>
+#include <unistd.h>
 
 namespace keyring
 {
@@ -463,6 +465,26 @@ Broker::HandoffResult Broker::handoffChange(SecureBytes oldPassword, SecureBytes
         return Mismatch;
     }
     return Failed;
+}
+
+QJsonObject Broker::acceptPassword(const Caller &caller, SecureBytes password)
+{
+    if (!m_keyring.isOpen()) return {{"error", tr("The keyring is locked.")}};
+    const Keyring::Result r = m_keyring.openPasswords(password);
+    if (r == Keyring::Result::WrongPassword && !m_pendingLogin.isEmpty() && password.equals(m_pendingLogin))
+        return {{"error", tr("Your passwords are still locked with your previous login password. Open Passwords once to move "
+                             "them to your new one.")}};
+    if (r != Keyring::Result::Ok) return passwordCheckResult(r);
+    grant(caller);
+    return {};
+}
+
+QString Broker::personName()
+{
+    const struct passwd *pw = ::getpwuid(::getuid());
+    if (!pw) return {};
+    const QString full = QString::fromLocal8Bit(pw->pw_gecos).section(u',', 0, 0).trimmed();
+    return full.isEmpty() ? QString::fromLocal8Bit(pw->pw_name) : full;
 }
 
 void Broker::cancelFor(const QString &busName)

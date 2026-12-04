@@ -2,17 +2,21 @@
 // Runs once per session (started by Wayfire's autostart). A second invocation
 // with --toggle-launcher (or another action) talks to the running shell over
 // the session bus and exits.
+#include "activation.h"
 #include "drives.h"
 #include "fullframes.h"
 #include "iconprovider.h"
 #include "shell.h"
 #include "sessionsettings.h"
 #include "notifications.h"
+#include "netextras.h"
+#include "netnotes.h"
 #include "remotedesktop.h"
 #include "wifiagent.h"
 #include "btagent.h"
 #include "uninstall.h"
 #include <LayerShellQt/Shell>
+#include <LayerShellQt/Window>
 #include <QCommandLineParser>
 #include <QDBusConnection>
 #include <QDBusInterface>
@@ -27,7 +31,14 @@
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickWindow>
+#include <QQuickItem>
+#include <QQuickItemGrabResult>
+#include <QPainter>
+#include <QScreen>
+#include <QTimer>
 #include <QDebug>
+#include <algorithm>
 
 // True when a real GPU driver is bound to the first DRM card. Without one,
 // Qt Quick draws with its software renderer (plain shared-memory buffers),
@@ -74,6 +85,8 @@ public slots:
     // A hot corner (Wayfire runs "ferrix-shell --corner tl"), the invert key
     void Corner(const QString &which) { m_c->corner(which); }
     void ToggleInvert() { m_c->toggleInvert(); }
+    // The window in front, pinned on top of the others or not (its shortcut)
+    void PinOnTop() { m_c->toggleOnTop(m_c->focused().value(QStringLiteral("id")).toInt()); }
     // Control Panel › Notifications: everything the page shows, as JSON
     QString NotificationSettings()
     {
@@ -94,11 +107,22 @@ public slots:
         return n ? n->setAppMode(appKey, mode) : QStringLiteral("The notification server isn’t running.");
     }
     void ClearNotifications() { if (NotificationServer *n = NotificationServer::instance()) n->clearAll(); }
+    // The name of the app whose window has the keyboard ("" for none): Ask
+    // Ferrix's Super+Shift+Space says where the selected text came from
+    QString FocusedApp() { return m_c->focused().value(QStringLiteral("name")).toString(); }
     void Lock() { m_c->lock(); }
     void Dump() { m_c->dump(); }
     void Repaint() { m_c->requestRepaint(); }
     void SetTheme(const QString &name) { m_c->setThemeName(name); }
     void SetDockPosition(const QString &position) { m_c->setDockPosition(position); }
+    // Lockers: an app from a Linux box on the dock, or off it
+    void SetPinned(const QString &appId, bool on)
+    {
+        QStringList p = m_c->pinned();
+        if (on && !p.contains(appId)) p << appId;
+        if (!on) p.removeAll(appId);
+        m_c->setPinned(p);
+    }
     void SetAccent(const QString &color) { m_c->setAccent(color); }
     void SetEffects(const QString &level) { m_c->setEffects(level); }
     void SetReduceMotion(bool on) { m_c->setReduceMotion(on); }
@@ -106,6 +130,12 @@ public slots:
     void SetFonts(const QString &ui, const QString &mono) { m_c->setFonts(ui, mono); }
     void SetTextSize(const QString &size) { m_c->setTextSize(size); }
     void SetNightLight(bool on) { m_c->setNightLight(on); }
+    void SetNightLightOptions(const QString &mode, const QString &from, const QString &to, int temperature)
+    {
+        m_c->setNightLightOptions(mode, from, to, temperature);
+    }
+    // Control Panel › Displays changed ~/.config/ferrix/displays.json (the main screen, mirroring, places)
+    void ApplyDisplays() { m_c->applyDisplays(); }
     QString NightLightStatus() { return m_c->nightLightStatus(); }
     void SetWallpaper(const QString &theme, const QString &value) { m_c->setWallpaper(theme, value); }
     // From Files and the desktop: copy the picture into your wallpapers and show it
@@ -132,6 +162,79 @@ public slots:
 private:
     ShellController *m_c;
 };
+
+// For pictures without a compositor (QT_QPA_PLATFORM=offscreen, a screen of
+// the wanted size): FERRIX_SHELL_PICTURE=out.png draws every shell surface
+// where layer-shell would place it, on one screen-sized picture, after
+// FERRIX_SHELL_PICTURE_DELAY ms (3000), and quits. FERRIX_SHELL_PICTURE_OPEN
+// opens a panel first ("ai", "launcher", …), FERRIX_SHELL_PICTURE_TYPE
+// types into the launcher and FERRIX_SHELL_PICTURE_EXPLAIN explains a
+// security question (with FERRIX_SECURITY_SAMPLE's made-up questions).
+// Nothing is registered on any bus meanwhile.
+static bool pictureMode() { return !qEnvironmentVariableIsEmpty("FERRIX_SHELL_PICTURE"); }
+static void takePicture()
+{
+    const QString open = qEnvironmentVariable("FERRIX_SHELL_PICTURE_OPEN");
+    const QString typed = qEnvironmentVariable("FERRIX_SHELL_PICTURE_TYPE");
+    QTimer::singleShot(600, [open, typed] {
+        if (ShellController *c = ShellController::instance(); c && !open.isEmpty()) c->setOpenPanel(open);
+        const QString explain = qEnvironmentVariable("FERRIX_SHELL_PICTURE_EXPLAIN");
+        for (QWindow *w : QGuiApplication::topLevelWindows()) {
+            const QString type = QString::fromLatin1(w->metaObject()->className());
+            if (!typed.isEmpty() && type.startsWith(QLatin1String("Launcher"))) QMetaObject::invokeMethod(w, "typeText", Q_ARG(QVariant, typed));
+            if (!explain.isEmpty() && type.startsWith(QLatin1String("SecurityPrompts"))) QMetaObject::invokeMethod(w, "explainQuestion", Q_ARG(QVariant, explain));
+        }
+    });
+    const int delay = qEnvironmentVariableIntValue("FERRIX_SHELL_PICTURE_DELAY") > 0 ? qEnvironmentVariableIntValue("FERRIX_SHELL_PICTURE_DELAY") : 3000;
+    QTimer::singleShot(delay, [] {
+        using LW = LayerShellQt::Window;
+        // Each surface's content, with its transparency (a window's own grab
+        // has none on the offscreen platform)
+        QList<QQuickWindow *> windows;
+        for (QWindow *w : QGuiApplication::topLevelWindows())
+            if (auto *qw = qobject_cast<QQuickWindow *>(w); qw && qw->isVisible() && qw->contentItem()) windows << qw;
+        std::stable_sort(windows.begin(), windows.end(), [](QQuickWindow *a, QQuickWindow *b) { return LW::get(a)->layer() < LW::get(b)->layer(); });
+        auto *images = new QHash<QQuickWindow *, QImage>;
+        auto *left = new int(int(windows.size()));
+        auto compose = [windows, images, left] {
+            if (--*left > 0) return;
+            const QSize screen = QGuiApplication::primaryScreen()->size();
+            int topZone = 0;
+            for (QQuickWindow *qw : windows)
+                if (LW *lw = LW::get(qw); lw->exclusionZone() > 0 && (lw->anchors() & LW::AnchorTop)) topZone = std::max(topZone, int(lw->exclusionZone()));
+            QImage canvas(screen, QImage::Format_ARGB32_Premultiplied);
+            canvas.fill(Qt::black);
+            QPainter p(&canvas);
+            for (QQuickWindow *qw : windows) {
+                LW *lw = LW::get(qw);
+                QImage img = images->value(qw);
+                // (the bar's surface is taller than the bar: only its zone shows)
+                if (lw->exclusionZone() > 0 && (lw->anchors() & LW::AnchorTop)) img = img.copy(0, 0, img.width(), int(lw->exclusionZone() * img.devicePixelRatio()));
+                const auto a = lw->anchors();
+                const QMargins m = lw->margins();
+                const int zone = lw->exclusionZone() == 0 ? topZone : 0;   // a zone of 0 keeps out of the bar's
+                const int x = (a & LW::AnchorLeft) && (a & LW::AnchorRight) ? m.left()
+                            : (a & LW::AnchorRight) ? screen.width() - qw->width() - m.right()
+                            : (a & LW::AnchorLeft) ? m.left() : (screen.width() - qw->width()) / 2;
+                const int y = (a & LW::AnchorTop) ? m.top() + ((a & LW::AnchorBottom) ? 0 : zone)
+                            : (a & LW::AnchorBottom) ? screen.height() - qw->height() - m.bottom() : (screen.height() - qw->height()) / 2;
+                p.drawImage(x, y, img);
+            }
+            p.end();
+            canvas.save(qEnvironmentVariable("FERRIX_SHELL_PICTURE"));
+            QCoreApplication::exit(0);
+        };
+        if (windows.isEmpty()) { QCoreApplication::exit(1); return; }
+        for (QQuickWindow *qw : std::as_const(windows)) {
+            const QSharedPointer<QQuickItemGrabResult> r = qw->contentItem()->grabToImage(qw->size());
+            if (!r) { compose(); continue; }
+            QObject::connect(r.data(), &QQuickItemGrabResult::ready, qw, [r, qw, images, compose] {
+                images->insert(qw, r->image());
+                compose();
+            });
+        }
+    });
+}
 
 static int sendAction(const QString &method, const QVariantList &args = {})
 {
@@ -168,7 +271,8 @@ int main(int argc, char *argv[])
     QCommandLineOption powerOpt("power-menu", "Open the running shell's power menu (the power button)");
     QCommandLineOption cornerOpt("corner", "A hot corner was reached (tl, bl, br)", "corner");
     QCommandLineOption invertOpt("invert", "Invert the screen's colours, or put them back");
-    parser.addOptions({launcherOpt, overviewOpt, windowsOpt, lockOpt, dumpOpt, repaintOpt, themeOpt, dockOpt, powerOpt, cornerOpt, invertOpt});
+    QCommandLineOption pinOpt("pin-on-top", "Pin the window in front on top of the others, or unpin it");
+    parser.addOptions({pinOpt, launcherOpt, overviewOpt, windowsOpt, lockOpt, dumpOpt, repaintOpt, themeOpt, dockOpt, powerOpt, cornerOpt, invertOpt});
     parser.process(app);
     if (parser.isSet(launcherOpt)) return sendAction("ToggleLauncher");
     if (parser.isSet(overviewOpt)) return sendAction("ToggleOverview");
@@ -181,9 +285,13 @@ int main(int argc, char *argv[])
     if (parser.isSet(powerOpt)) return sendAction("TogglePanel", {QStringLiteral("power")});
     if (parser.isSet(cornerOpt)) return sendAction("Corner", {parser.value(cornerOpt)});
     if (parser.isSet(invertOpt)) return sendAction("ToggleInvert");
+    if (parser.isSet(pinOpt)) return sendAction("PinOnTop");
 
     QIcon::setFallbackThemeName("Adwaita");
     QIcon::setThemeName("Papirus");
+    // Apps started from the launcher, dock and desktop come forward with a
+    // token for the click (src/common/activation.h), also when already open
+    ferrix::useActivationTokens();
 
     QQmlApplicationEngine engine;
     engine.addImageProvider("icon", new IconProvider);
@@ -197,6 +305,10 @@ int main(int argc, char *argv[])
     ferrix::paintWholeFramesForAllWindows();
     controller = ShellController::instance();
     if (!controller) { qWarning("ferrix-shell: controller not created"); return 1; }
+    if (pictureMode()) {
+        takePicture();
+        return app.exec();
+    }
 
     ShellBus bus(controller);
     QDBusConnection session = QDBusConnection::sessionBus();
@@ -211,6 +323,9 @@ int main(int argc, char *argv[])
     // The desktop's notification server (org.freedesktop.Notifications)
     if (!NotificationServer::create(nullptr, nullptr)->registerOnBus())
         qWarning() << "ferrix-shell: could not become the notification server:" << session.lastError().message();
+    // The network's notes: a VPN that dropped, a metered network, the hotspot
+    // turning itself off (NetExtras is the QML singleton the panels use)
+    NetNotes netNotes(engine.singletonInstance<NetExtras *>("Ferrix.Shell", "NetExtras"));
     // Drives you plug in are mounted for you (the desktop, Files, Backup)
     DriveMounter drives;
 

@@ -50,6 +50,8 @@ add_library(ferrix-keyring-core STATIC
     control.cpp control.h
     secretservice.cpp secretservice.h
     ferrixapi.cpp ferrixapi.h
+    passkey.cpp passkey.h
+    passkeys.cpp passkeys.h
     pam/handoff.c pam/handoff.h
 )
 target_include_directories(ferrix-keyring-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

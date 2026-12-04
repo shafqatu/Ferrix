@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- The phone page's lock, in a real browser: TweetNaCl (../../phone/nacl-fast.min.js,
+     the file the phone gets) locks a known page with a known key and nonce, and
+     the box is printed. tst_scanhelper's jsBoxOpens() opens that box with
+     libsodium. Run: chrome --headless=new --dump-dom file://…/naclcheck.html -->
+<html><head><meta charset="utf-8"><script src="../../phone/nacl-fast.min.js"></script></head>
+<body><pre id="out"></pre>
+<script>
+  const hex = (a) => Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
+  const key = new Uint8Array(32), nonce = new Uint8Array(24), page = new Uint8Array(1000);
+  for (let i = 0; i < 32; i++) key[i] = i;
+  for (let i = 0; i < 24; i++) nonce[i] = 0xA0 + i;
+  for (let i = 0; i < page.length; i++) page[i] = (i * 7 + 3) & 0xFF;
+  const box = nacl.secretbox(page, nonce, key);
+  const random = nacl.randomBytes(24);   // the phone's nonces come from here (crypto.getRandomValues)
+  document.getElementById('out').textContent = 'BOX ' + hex(box) + '\nRANDOM ' + hex(random) + '\nRANDOM2 ' + hex(nacl.randomBytes(24));
+</script></body></html>

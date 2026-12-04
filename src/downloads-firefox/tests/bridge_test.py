@@ -14,6 +14,7 @@ Only made-up data. Exits non-zero on any failure.
 import json
 import os
 import pty
+import re
 import shutil
 import signal
 import struct
@@ -235,7 +236,10 @@ if c:
             "userAgent": ("s", full["userAgent"]), "checksum": ("s", "sha256:" + "ab" * 32), "checksumSource": ("s", "page")}
     for k, (t, v) in want.items():
         check(a.get(k) == {"type": t, "value": v}, f"HandOver gets {k} as {t}", a.get(k))
-    check(set(a) == set(want) | {"cookies"}, "and no other keys", sorted(a))
+    dl = a.get("deadline", {})
+    check(dl.get("type") == "x" and time.time() * 1000 < dl.get("value", 0) < (time.time() + 30) * 1000,
+          "and the time it must be answered by (ms since the epoch, within the call's wait)", dl)
+    check(set(a) == set(want) | {"cookies", "deadline"}, "and no other keys", sorted(a))
     ck = a.get("cookies", {})
     check(ck.get("type") == "aa{sv}" and len(ck.get("value", [])) == 2, "cookies as aa{sv}", ck.get("type"))
     if ck.get("value"):
@@ -395,6 +399,42 @@ time.sleep(3.2)   # the late answer arrives and is dropped
 r = t.call("hello")
 check(r and r.get("ok") and t.stderr() == b"", "the late answer changes nothing", r)
 t.close()
+
+# ---- Downloads slower to start than one call: waited for, then asked again ------------------------------------------
+def stop_downloads():
+    m = re.search(r"uint32 (\d+)", bus("GetConnectionUnixProcessID", "string:org.ferrix.Downloads"))
+    if m:
+        os.kill(int(m.group(1)), signal.SIGTERM)
+    end = time.time() + 5
+    while downloads_running() and time.time() < end:
+        time.sleep(0.1)
+
+
+stop_downloads()
+check(not downloads_running(), "Downloads stopped, to start slowly")
+fake(startDelayMs=2500, status="accepted", download="dl-slow")
+s = Bridge(extra_env={"FERRIX_DOWNLOADS_TEST_TIMEOUT_MS": "1000", "FERRIX_DOWNLOADS_TEST_WAIT_MS": "8000"})
+n = len(calls())
+t0 = time.time()
+r = s.call("handOver", timeout=15, **item())
+took = time.time() - t0
+check(r and r.get("ok") and r.get("status") == "accepted" and r.get("download") == "dl-slow",
+      "a start slower than one call's wait: Downloads is waited for and asked again", r)
+check(took >= 2.4, "it waited while Downloads started", took)
+c = [x for x in calls()[n:] if x["method"] == "HandOver"]
+late = [x["args"]["deadline"]["value"] for x in c]
+check(len(c) >= 1 and late[-1] > (t0 + 2.4) * 1000, "the call made again has a new deadline", late)
+check(len(c) < 2 or late[0] < (t0 + 2.4) * 1000, "one sent while it started is past its deadline (Downloads declines it)", late)
+s.close()
+stop_downloads()
+fake(startDelayMs=6000)
+s = Bridge(extra_env={"FERRIX_DOWNLOADS_TEST_TIMEOUT_MS": "1000", "FERRIX_DOWNLOADS_TEST_WAIT_MS": "3000"})
+t0 = time.time()
+r = s.call("settings", timeout=15)
+check(r and r.get("ok") is False and r.get("error") == "unavailable" and time.time() - t0 < 5,
+      "still not there when the wait is over: unavailable", (r, time.time() - t0))
+s.close()
+fake()
 
 # ---- the theme --------------------------------------------------------------------------------------------------------
 with open(os.path.join(home, ".config", "ferrix", "shell.json"), "w") as f:

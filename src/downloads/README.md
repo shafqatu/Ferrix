@@ -42,6 +42,47 @@ Ferrix's download manager, designed on the canvas boards *Downloads*,
   that asks (`Request`) gets a Ferrix card, and nothing is fetched (not even a
   size check) until the person says Download.
 
+## Other apps' big downloads
+
+Apps in a Linux box (the Debian apps box, the Fedora box, a box made in
+Lockers) and store apps (Flatpak) save into Downloads themselves. Files that
+are bigger than the Firefox hand-over size (20 MB, Downloads' settings) show
+in Downloads too, with the app's name and icon, its home and the site, and
+get the same checksum check (locked when it doesn't match).
+
+- **The app does the transfer.** Downloads never takes over, splits it into
+  pieces or carries it on after a restart; the row and the details say so.
+  While it's written, the row shows how much has arrived and how fast.
+- **Who wrote it.** Box and store apps write as the person's own account, so
+  only the writing process's cgroup tells them apart (`libpod-<id>.scope`,
+  `app-flatpak-<id>-<n>.scope`). Ferrix's security service
+  (`src/securityd/downloadwatch.*`, root) watches each signed-in person's
+  Downloads folder with fanotify, by names and file handles: a file made,
+  closed after writing, renamed or deleted, in Downloads itself (not in
+  folders below). It names a new file's writer when it's made (identity.cpp,
+  as the firewall names apps), so a downloader that quits at once is still
+  known. Anything else's files (Files copying, Paint saving, Firefox, the
+  terminal) are forgotten after one look at `/proc/<pid>/cgroup`.
+- **Notes, not sockets.** When a walled app's file grows past the size (or is
+  done), the service leaves a small JSON note in `/run/ferrix-downloads/<uid>/`
+  (that person's own folder, 0700): `start`, `done`, `moved` (browsers rename
+  `x.iso.crdownload` to `x.iso`), `gone`. The user unit
+  `ferrix-downloads-others.path` (`DirectoryNotEmpty=`) starts the background
+  service when a note is there; `otherapps.cpp` reads and deletes the notes,
+  names the app from its entry in Apps (`ferrix-box-BOX-*.desktop`: the
+  program after `ferrix-box run BOX`; store apps: their exported entry and
+  icon) and hands them to the engine. Nothing new is opened into a box or an
+  app: no socket, bus name or folder.
+- **Checksums.** Once written (and renamed), the site comes from the file's
+  own `user.xdg.origin.url` (Chrome-like browsers write it); the checksum
+  files beside that address only (`name.sha256`, `SHA256SUMS`…) are fetched,
+  as for Downloads' own, under the same firewall rules. Then the file gets
+  `user.ferrix.downloaded`, `user.ferrix.via` (the app's name) and
+  `user.ferrix.checksum`, and mode 000 if it doesn't match.
+- **Not covered.** Files saved through the file-chooser portal by store apps
+  without access to Downloads are written by the document portal, not the
+  app; files in folders inside Downloads.
+
 ## Pieces
 
 | | |
@@ -52,6 +93,7 @@ Ferrix's download manager, designed on the canvas boards *Downloads*,
 | `settings.*`, `conditions.*` | `~/.config/ferrix/downloads.json`; metered, battery, set hours |
 | `listmodel.*`, `app.*` | what the window shows |
 | `service.*` | D-Bus, notifications, the dock's progress (`com.canonical.Unity.LauncherEntry`) |
+| `otherapps.*` | other apps' big downloads: the security service's notes, the app's name and icon |
 | `*.qml` | the window, as on the board |
 | `../downloads-firefox/` | the Firefox add-on and its native-messaging bridge |
 | `../shell/appprogress.*` | the dock side: progress bars and counts on icons, and apps with progress shown even without a window |
@@ -68,9 +110,11 @@ Ferrix's download manager, designed on the canvas boards *Downloads*,
 | `HandOver(a{sv}) → (s, s)` | only `/usr/libexec/ferrix/ferrix-downloads-bridge` whose parent is Firefox | accepted without asking (the person started it in Firefox) |
 | `TakeBack(s) → b` | the bridge | "Keep in Firefox" |
 | `Request(s url, s name) → s` | any other app | a card asks the person; at most three waiting per app |
+| `ShowFile(s path)` | anyone | the window, with that file's download chosen (the Installer's "Open Downloads") |
+| `About(s path) → a{sv}` | only `ferrix-installer` and `ferrix-files` | where a finished file came from: `{site, via, app, home, downloaded, checksum, locked}` (a locked file's own marks can't be read) |
 
 The user unit `ferrix-downloads.service` (`Type=dbus`) is started by D-Bus
-activation only; it is never enabled. The process quits 10 seconds after it
+activation, or by `ferrix-downloads-others.path`; it is never enabled. The process quits 10 seconds after it
 has no window, no work and no question waiting.
 
 ## Tests

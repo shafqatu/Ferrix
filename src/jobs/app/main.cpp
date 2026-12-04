@@ -1,0 +1,110 @@
+// ferrix-jobs: Ferrix Jobs. Your scheduled jobs in plain words: what runs
+// when, how it went, its log; making and changing jobs; system jobs with the
+// administrator's password. There is no cron: every job is a systemd timer.
+//
+//   ferrix-jobs                     the window (one per session)
+//   ferrix-jobs --job KEY           … on a job's page (KEY: an id, or system:ID)
+//   ferrix-jobs --page PAGE         next, week, yours, system, failed, paused, new, import
+//   ferrix-jobs --demo WHAT         with the sample, for pictures (see Main.qml's demo())
+//
+// Session bus: org.ferrix.Jobs /org/ferrix/Jobs, interface org.ferrix.Jobs:
+//   Show(s page), ShowJob(s key)
+#include "appactivation.h"
+#include "ferrixapp.h"
+#include "fullframes.h"
+#include "jobsapp.h"
+
+#include <QCommandLineParser>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QQmlApplicationEngine>
+#include <QTimer>
+
+#include <cstdio>
+
+namespace
+{
+QString keyFrom(QString s)
+{
+    s = s.trimmed();
+    if (s.startsWith(QLatin1String("system:"))) return QStringLiteral("s:") + s.mid(7);
+    if (s.startsWith(QLatin1String("u:")) || s.startsWith(QLatin1String("s:")) || s.startsWith(QLatin1String("own:")) || s.startsWith(QLatin1String("hand:"))) return s;
+    return s.isEmpty() ? s : QStringLiteral("u:") + s;
+}
+}
+
+class JobsBus : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ferrix.Jobs")
+  public:
+    QObject *window = nullptr;
+  public slots:
+    void Show(const QString &page) { if (window) QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, page)); raise(); }
+    void ShowJob(const QString &key) { if (window) QMetaObject::invokeMethod(window, "openJob", Q_ARG(QVariant, keyFrom(key))); raise(); }
+
+  private:
+    void raise() { if (window) QMetaObject::invokeMethod(window, "bringForward"); }
+};
+
+int main(int argc, char *argv[])
+{
+    const bool noDisplay = qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY") && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM");
+    if (noDisplay) qputenv("QT_QPA_PLATFORM", "offscreen");
+    ferrix::prepareRendering();
+    QGuiApplication app(argc, argv);
+    app.setApplicationName("ferrix-jobs");
+    app.setOrganizationName("Ferrix");
+    app.setApplicationDisplayName(QObject::tr("Ferrix Jobs"));
+    app.setDesktopFileName("org.ferrix.Jobs");
+    QIcon::setFallbackThemeName("Adwaita");
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription("Your scheduled jobs, in plain words");
+    parser.addHelpOption();
+    parser.addOptions({{"job", "Open this job's page", "key"}, {"page", "Open this page", "page"},
+                       {"demo", "With the sample: pictures of a state", "what"}});
+    parser.process(app);
+    const QString jobKey = keyFrom(parser.value("job"));
+    const QString page = parser.value("page");
+
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (bus.isConnected() && bus.interface()->isServiceRegistered("org.ferrix.Jobs")) {
+        ferrix::activateRunning("org.ferrix.Jobs", "/org/ferrix/Jobs");
+        QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.Jobs", "/org/ferrix/Jobs", "org.ferrix.Jobs", jobKey.isEmpty() ? "Show" : "ShowJob");
+        m.setArguments({jobKey.isEmpty() ? page : jobKey});
+        bus.call(m, QDBus::Block, 3000);
+        return 0;
+    }
+    if (noDisplay) {
+        std::fprintf(stderr, "ferrix-jobs: no display; start it in a Ferrix session\n");
+        return 1;
+    }
+
+    JobsApp::instance();
+    QQmlApplicationEngine engine;
+    ferrix::registerAppTypes(engine);
+    engine.loadFromModule("Ferrix.Jobs", "Main");
+    if (engine.rootObjects().isEmpty()) return 1;
+    QObject *win = engine.rootObjects().first();
+    if (!page.isEmpty()) QMetaObject::invokeMethod(win, "showPage", Q_ARG(QVariant, page));
+    if (!jobKey.isEmpty()) QMetaObject::invokeMethod(win, "openJob", Q_ARG(QVariant, jobKey));
+    if (const QString demo = parser.value("demo"); !demo.isEmpty() && JobsApp::instance()->sample())
+        QTimer::singleShot(300, win, [win, demo] { QMetaObject::invokeMethod(win, "demo", Q_ARG(QVariant, demo)); });
+    ferrix::paintWholeFramesForAllWindows();
+    ferrix::snapshotIfAsked();
+
+    JobsBus object;
+    object.window = win;
+    if (bus.isConnected()) {
+        new ferrix::AppActivation(&object);
+        bus.registerObject("/org/ferrix/Jobs", &object, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAdaptors);
+        bus.registerService("org.ferrix.Jobs");
+    }
+    return app.exec();
+}
+
+#include "main.moc"

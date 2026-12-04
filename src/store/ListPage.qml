@@ -1,0 +1,68 @@
+import QtQuick
+import Ferrix.Ui
+import Ferrix.Store
+
+// A category, or what a search found: the apps as cards, best liked first.
+Item {
+    id: page
+    property string sectionKey: ""
+    property string query: ""
+    readonly property var t: Theme.t
+    readonly property var info: sectionKey !== "" ? Store.sectionInfo(sectionKey) : ({})
+    readonly property var apps: Store.revision < 0 ? [] : (sectionKey !== "" ? Store.section(sectionKey) : Store.search(query))
+
+    Item {
+        id: head
+        x: 22; y: 18
+        width: parent.width - 44; height: 46
+        Rectangle {
+            id: headIcon
+            visible: page.sectionKey !== ""
+            width: 38; height: 38
+            anchors.verticalCenter: parent.verticalCenter
+            radius: Look.square ? 0 : 9
+            readonly property var wash: Look.heroOf(page.info.hue || "#64748B")
+            color: Look.mono ? "transparent" : wash.a
+            border.width: 1; border.color: Look.mono ? Look.ink : wash.border
+            PathIcon { anchors.centerIn: parent; path: Look.icons[page.info.icon || "apps"]; size: 20; lineWidth: 2.1; color: Look.mono ? Look.ink : headIcon.wash.ink }
+        }
+        Column {
+            anchors.left: headIcon.visible ? headIcon.right : parent.left; anchors.leftMargin: headIcon.visible ? 12 : 0
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+            Text {
+                text: page.sectionKey !== "" ? (page.info.label || "") : qsTr("Search: “%1”").arg(page.query)
+                color: Theme.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(20); font.weight: Font.DemiBold
+            }
+            Text {
+                text: page.apps.length === 0 ? (page.sectionKey !== "" ? qsTr("Nothing here yet.") : qsTr("No app matches. Try another word, or its maker’s name."))
+                      : (page.apps.length === 1 ? qsTr("1 app") : qsTr("%1 apps").arg(page.apps.length)) + (Store.communityOn ? "" : qsTr(" from checked publishers")) + (Store.showReviews ? qsTr(" · best liked first") : "")
+                color: Theme.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+            }
+        }
+    }
+
+    GridView {
+        id: grid
+        anchors.left: parent.left; anchors.leftMargin: 22
+        anchors.right: parent.right; anchors.rightMargin: 12
+        anchors.top: head.bottom; anchors.topMargin: 12
+        anchors.bottom: parent.bottom
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        cellWidth: Math.floor(width / 3)
+        cellHeight: 128
+        model: page.apps
+        delegate: Item {
+            required property var modelData
+            width: grid.cellWidth; height: grid.cellHeight
+            AppCard {
+                width: parent.width - 10; height: 118
+                app: parent.modelData
+                onOpen: win.openApp(parent.modelData.id)
+            }
+        }
+        footer: Item { width: 1; height: 16 }
+    }
+    ScrollBar { flickable: grid; anchors.right: parent.right; anchors.top: grid.top; anchors.bottom: parent.bottom; anchors.margins: 4; width: 10 }
+}

@@ -70,6 +70,7 @@ private:
     QProcess *m_sleeper = nullptr;
     int m_sleepAfter = 0;                  // seconds, as the sleeper runs now
     bool m_hasBattery = false, m_onBattery = false;
+    QHash<QString, QString> m_sent;        // option → the value Wayfire was last given
     QDBusUnixFileDescriptor m_powerKeyLock;
     bool m_retryPending = false;
     int m_retries = 0;

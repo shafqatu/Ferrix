@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "hotspot.h"
 #include "identity.h"
+#include "netuse.h"
 #include "remote.h"
 #include "snitch.h"
 #include "traffic.h"
+#include "tailscale.h"
+#include "vpn.h"
 
 #include <QDBusContext>
 #include <QDBusMessage>
@@ -31,6 +35,8 @@
 //   firewall on the networks you allowed.
 // - Counts what each app sent and received, for Network Monitor.
 // - Remote access: remote login and remote desktop (remote.h).
+// - The network's extras: VPNs and their kill switch (vpn.h), the hotspot
+//   (hotspot.h), metered networks and data used (netuse.h).
 //
 // Every method checks the caller with polkit (org.ferrix.security.policy).
 // People see only their own apps and the system's.
@@ -56,6 +62,10 @@ public slots:
     void SetOffline(bool on);
     void SetQuiet(uint minutes);
     void Answer(const QString &id, const QString &json);
+    // Explain this request: the person reads an explanation, so the question's
+    // 24 seconds stop; it still ends 40 seconds after it was asked (the engine
+    // waits 45 for an answer). Only the person it's for; outgoing questions only.
+    void Hold(const QString &id);
     QString Questions();
     QString Monitor(const QString &range);
     QString Later();
@@ -77,12 +87,71 @@ public slots:
     // needs the administrator, not trusting it doesn't
     QString Network();
     void SetTrusted(bool on);
+    // Nearby Share: open its door on this network (not trusted) for a while, for the caller
+    void NearbyHere(int seconds);
+    // Cast: let this screen (an IPv4 address) reach this port of Cast's, while
+    // Cast listens on it; open=false closes it. Only /usr/bin/ferrix-cast,
+    // unsteered, and only for a port it listens on itself. No password: the
+    // person chose the TV in Cast's panel or a TV button.
+    void CastDoor(uint port, const QString &peer, bool open);
+    // VPN, hotspot, metered networks (Control Panel › Network, Quick settings,
+    // the top bar): everything in one JSON object {vpn, hotspot, network}
+    QString Net();
+    // Data used per network and day, per month, and per app on metered networks
+    QString NetData();
+    // What a VPN file (or a QR code's text) would add, without adding it
+    QString VpnRead(const QString &text, const QString &fileName);
+    // Adds it, returns its id; at Strict, an administrator's password first
+    QString VpnAdd(const QString &text, const QString &fileName, const QString &name);
+    // A WireGuard key pair for a VPN typed in: {token, public}
+    QString VpnKey();
+    // {token, name, server, serverKey, address, dns, domains, routes, keepalive, psk}; returns its id
+    QString VpnCreate(const QString &json);
+    void VpnConnect(const QString &id);
+    void VpnDisconnect();
+    void VpnRemove(const QString &id);
+    // {name, killSwitch: never|drop|always, names, local, startWith}
+    void VpnSet(const QString &id, const QString &json);
+    // The sign-in a VPN asked for (VpnAsk): {user, password, code} or {cancel: true}
+    void VpnAnswer(const QString &id, const QString &json);
+    // Post-quantum keys (Rosenpass) for a WireGuard VPN: this computer's keys
+    // (again: new ones), its public key (a file's bytes), the server's public
+    // key, and "Try again now". On, off and the rest: VpnSet {pqOn, pqMode,
+    // pqServer, pqPort}.
+    void VpnPqKeys(const QString &id, bool again);
+    QByteArray VpnPqPublic(const QString &id);
+    void VpnPqPeer(const QString &id, const QByteArray &key);
+    void VpnPqRetry();
+    // Tailscale (a Ferrix add-on): {authKey, server} to start and sign in;
+    // Disconnect; Sign out; {exitNode, allowLan, acceptRoutes, startAtBoot,
+    // reach, magicDns, untrustedOnly, killSwitch}
+    void TsUp(const QString &json);
+    void TsDown();
+    void TsLogout();
+    void TsSet(const QString &json);
+    void HotspotOn();
+    void HotspotOff();
+    // {ssid, password, band, reach, idleMinutes, batteryPercent, meteredHint, noteOnJoin}
+    void HotspotSet(const QString &json);
+    QString HotspotPassword();
+    void HotspotBlock(const QString &mac, bool on);
+    // auto | yes | no, for a network Ferrix knows (an id from Net().network.known)
+    void SetMetered(const QString &network, const QString &choice);
+    // {gb, startDay, warnPercent}; gb 0 removes the plan
+    void SetPlan(const QString &network, const QString &json);
+    // {downloads, backup, ask}: what waits on metered networks
+    void SetMeteredWaits(const QString &json);
 
 signals:
     // A question for the person with this uid (json's "uid"); the shell shows it
     void Ask(const QString &id, const QString &json);
     void AskDone(const QString &id);
     void Changed();
+    // A VPN asks for its sign-in; the shell draws it and calls VpnAnswer
+    void VpnAsk(const QString &id, const QString &json);
+    void VpnAskDone(const QString &id);
+    // Something for the shell to tell: vpn-dropped, metered, plan, hotspot off-idle | off-battery | off-uplink | joined
+    void NetNote(const QString &kind, const QString &json);
 
 private slots:
     void usbPresence(uint id, uint event, uint target, const QString &rule, const QMap<QString, QString> &attributes);
@@ -113,6 +182,13 @@ private:
         uint pid = 0;
         Identity who;
     };
+    // Phone scanning in Ferrix PDF: its helper's door, open while its code shows
+    struct PhoneDoor {
+        quint16 port = 0;
+        uint uid = 0, pid = 0;
+        QString network;
+        qint64 since = 0;
+    };
 
     // Asking
     void handleAsk(const snitch::Connection &c, const Promise &p);
@@ -129,6 +205,16 @@ private:
     void applyBlocklists();
     // Incoming connections
     void scanListeners();
+    bool isPhoneDoor(const Listener &l) const;
+    bool isNearbyDoor(const Listener &l) const;
+    bool isCastDoor(const Listener &l) const;
+    bool isCastProgram(uint pid) const;
+    struct CastDoorEntry {
+        QString peer;
+        quint16 port = 0;
+        uint pid = 0;
+        qint64 since = 0;
+    };
     QPair<QString, QString> currentNetwork() const;   // id, name
     // Bits
     void authorize(const QString &action, const std::function<void()> &then, bool interactive = false);
@@ -144,6 +230,13 @@ private:
     Identities m_ids;
     Traffic m_traffic;
     RemoteAccess m_remote{this};
+    Vpns m_vpns{this};
+    Hotspot m_hotspot{this};
+    NetUse m_netUse{this};
+    Tailscale m_tailscale{this};
+    QList<quint16> m_tailTcp, m_tailUdp;    // what answers on the tailnet now
+    bool m_tailReach = false, m_tailSet = false;
+    QString m_vpnShown;                     // the VPN state the shell was last told about
     QHash<QString, Question> m_questions;
     QHash<QString, QString> m_openFor;      // who.key|site|uid → question id
     QList<LaterItem> m_later;
@@ -152,6 +245,12 @@ private:
     QHash<QString, Listener> m_listeners;   // proto|port → the app listening
     QSet<QString> m_askedListeners;
     QList<quint16> m_openTcp, m_openUdp;
+    QHash<quint16, PhoneDoor> m_phoneDoors;  // port → phone scanning's door, open now
+    QHash<QString, CastDoorEntry> m_castDoors;   // "peer|port" → what Cast asked for
+    QSet<QString> m_castOpen;                // "peer|port" open now in cast_peers
+    QSet<uint> m_phoneShut;                  // helpers whose door was closed in Security Center (pid)
+    QHash<QString, bool> m_nearbyOpen;       // Nearby Share's door open now: "uid|proto" → only for a while
+    QHash<uint, QPair<QString, qint64>> m_nearbyHere;   // uid → the network opened for a while, until
     QString m_level = QStringLiteral("standard");
     bool m_offline = false;
     qint64 m_quietUntil = 0;                // 0 off; -1 until turned off

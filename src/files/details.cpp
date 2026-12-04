@@ -2,6 +2,7 @@
 
 #include "folder.h"
 #include "opener.h"
+#include "pdfpreview.h"
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -10,11 +11,10 @@
 #include <QImageReader>
 #include <QLocale>
 #include <QMimeDatabase>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QThreadPool>
 #include <QtConcurrent/QtConcurrentRun>
-#ifdef FERRIX_HAVE_POPPLER
-#include <poppler-qt6.h>
-#endif
 
 namespace
 {
@@ -63,26 +63,38 @@ ItemDetails::Measured measure(const QString &path, bool isDir, std::shared_ptr<s
         static QMimeDatabase mimes;
         const QString mime = mimes.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name();
         if (mime.startsWith("image/")) {
-            QImageReader reader(path);
-            QSize size = reader.size();
-            if (size.isValid()) {
-                if (reader.transformation() & QImageIOHandler::TransformationRotate90) size.transpose();
-                m.extra = ItemDetails::tr("%1 × %2 pixels").arg(QLocale().toString(size.width()), QLocale().toString(size.height()));
+            // Files reads only the everyday kinds itself; the rest (HEIC, raw, PSD, EXR …) are
+            // measured by Ferrix Pictures behind its AppArmor walls, as their previews are
+            static const QStringList everyday{"image/jpeg", "image/png", "image/gif", "image/bmp", "image/webp", "image/x-icon", "image/vnd.microsoft.icon"};
+            QSize size;
+            if (everyday.contains(mime)) {
+                QImageReader reader(path);
+                size = reader.size();
+                if (size.isValid() && (reader.transformation() & QImageIOHandler::TransformationRotate90)) size.transpose();
+            } else if (const QString walled = QStandardPaths::findExecutable(QStringLiteral("ferrix-pictures")); !walled.isEmpty()) {
+                QProcess p;
+                p.start(walled, {QStringLiteral("--size"), path});
+                if (p.waitForFinished(10000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0) {
+                    const QStringList wh = QString::fromLatin1(p.readAllStandardOutput()).simplified().split(u' ');
+                    if (wh.size() == 2) size = QSize(wh.at(0).toInt(), wh.at(1).toInt());
+                } else {
+                    p.kill();
+                    p.waitForFinished(1000);
+                }
             }
+            if (size.isValid())
+                m.extra = ItemDetails::tr("%1 × %2 pixels").arg(QLocale().toString(size.width()), QLocale().toString(size.height()));
         }
-#ifdef FERRIX_HAVE_POPPLER
         else if (mime == QLatin1String("application/pdf")) {
-            static const bool quiet = [] { Poppler::setDebugErrorFunction([](const QString &, const QVariant &) {}, QVariant()); return true; }();
-            Q_UNUSED(quiet);
-            std::unique_ptr<Poppler::Document> doc = Poppler::Document::load(path);
-            if (doc && !doc->isLocked()) {
-                const int n = doc->numPages();
+            // Counted by Ferrix's safe reader (Files parses no PDF itself)
+            const pdfpreview::Info pdf = pdfpreview::info(path);
+            if (pdf.ok) {
+                const int n = pdf.pages;
                 m.extra = n == 1 ? ItemDetails::tr("1 page") : ItemDetails::tr("%1 pages").arg(QLocale().toString(n));
-            } else if (doc) {
+            } else if (pdf.locked) {
                 m.extra = ItemDetails::tr("Locked with a password");
             }
         }
-#endif
         return m;
     }
     QElapsedTimer clock;

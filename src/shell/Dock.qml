@@ -70,14 +70,14 @@ Window {
         for (const id of Shell.pinned) {
             const a = Shell.app(id)
             if (a.id === undefined) continue
-            out.push({ id: a.id, name: a.name, icon: a.icon, windows: byApp[a.id] || [], pinned: true })
+            out.push({ id: a.id, name: a.name, icon: a.icon, windows: byApp[a.id] || [], pinned: true, boxLetter: a.boxLetter || "", boxHue: a.boxHue || "" })
             delete byApp[a.id]
         }
         // Apps open but not kept in the dock, unless Desktop & Dock says not to
         if (win.prefs["dock.running"] !== false) for (const id in byApp) {
             const a = Shell.app(id)
             const w0 = byApp[id][0]
-            out.push({ id: id, name: a.name || w0.name, icon: a.icon || w0.icon, windows: byApp[id], pinned: false })
+            out.push({ id: id, name: a.name || w0.name, icon: a.icon || w0.icon, windows: byApp[id], pinned: false, boxLetter: a.boxLetter || "", boxHue: a.boxHue || "" })
         }
         // Apps working without a window that show progress (Downloads in the background)
         const progress = AppProgress.entries

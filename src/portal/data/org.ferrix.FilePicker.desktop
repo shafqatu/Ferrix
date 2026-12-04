@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+GenericName=Choose Files
+Comment=Ferrix's Open and Save windows for other apps
+Exec=/usr/libexec/xdg-desktop-portal-ferrix-apps
+Icon=system-file-manager
+NoDisplay=true
+Terminal=false

@@ -120,7 +120,16 @@ void PromptController::choose(const QString &action)
 {
     if (m_busy) return;
     if (!m_demo.isEmpty()) {
-        QCoreApplication::quit();
+        // The passkey sheets' own steps, for trying them out
+        if (action == "other") loadDemo(QStringLiteral("passkey-other"));
+        else if (action == "back") loadDemo(QStringLiteral("passkey-signin"));
+        else {
+            QCoreApplication::quit();
+            return;
+        }
+        emit changed();
+        emit errorChanged();
+        emit clearFields();
         return;
     }
     send({{"action", action}});
@@ -133,6 +142,62 @@ void PromptController::cancel()
         return;
     }
     send({{"action", "cancel"}});
+}
+
+void PromptController::loadPasskeyDemo(const QString &kind, QVariantMap &c)
+{
+    // The made-up site and account of the design board
+    const QString detail = tr("Asked by Firefox ESR, through the Ferrix Passwords add-on");
+    const QVariantMap labels{{"password", tr("Your login password (Alex Morgan)")}};
+    c.insert("detail", detail);
+    c.insert("icon", "passkey");
+    c.insert("site", "fieldnote.example");
+    if (kind == "passkey-save") {
+        c.insert("kind", "passkeySave");
+        c.insert("title", tr("Save a passkey for fieldnote.example?"));
+        c.insert("message", tr("Fieldnote Roastery wants a passkey for alex@example.com."));
+        c.insert("letter", "F");
+        c.insert("tint", "#B45309");
+        c.insert("siteLabel", tr("keeps a lock"));
+        c.insert("pairLabel", tr("a new key pair"));
+        c.insert("hereLabel", tr("keeps the key, here"));
+        c.insert("lines", QVariantList{QVariantMap{{"icon", "lock"}, {"text", tr("The site keeps only a lock. The key stays here, in Ferrix Passwords.")}},
+                                       QVariantMap{{"icon", "globe"}, {"text", tr("No phone and no cloud: nothing is copied anywhere.")}}});
+        c.insert("fields", QStringList{"password"});
+        c.insert("labels", labels);
+        c.insert("primary", tr("Save passkey"));
+        c.insert("other", tr("Other ways…"));
+    } else if (kind == "passkey-signin" || kind == "passkey-signin-grace") {
+        const bool grace = kind.endsWith("grace");
+        c.insert("kind", "passkeySignin");
+        c.insert("title", tr("Sign in to fieldnote.example"));
+        c.insert("message", tr("With a passkey from Ferrix Passwords. Pick the account:"));
+        c.insert("accounts", QVariantList{
+            QVariantMap{{"id", "a1"}, {"user", "alex@example.com"}, {"sub", tr("Passkey · Used yesterday")}, {"letter", "F"}, {"tint", "#B45309"}, {"selected", true}},
+            QVariantMap{{"id", "a2"}, {"user", "orders@example.com"}, {"sub", tr("Passkey · Used 12 November")}, {"letter", "F"}, {"tint", "#B45309"}, {"selected", false}}});
+        c.insert("fields", grace ? QStringList{} : QStringList{"password"});
+        c.insert("labels", labels);
+        if (grace) c.insert("graceNote", tr("You typed your login password in the last 5 minutes, so it isn’t asked again yet."));
+        c.insert("primary", tr("Sign in"));
+        c.insert("other", tr("Other ways…"));
+    } else if (kind == "passkey-exists") {
+        c.insert("kind", "passkeyExists");
+        c.insert("title", tr("You already have a passkey for fieldnote.example"));
+        c.insert("message", tr("Ferrix Passwords keeps one for this account already: sign in with it. To make a new one, delete the old one in Passwords first."));
+        c.insert("choices", QVariantList{QVariantMap{{"action", "ok"}, {"label", tr("OK")}, {"primary", true}}});
+    } else {   // passkey-other
+        c.insert("kind", "passkeyOther");
+        c.insert("title", tr("Other ways to sign in"));
+        c.insert("message", tr("For fieldnote.example, when the passkey isn’t on this computer"));
+        c.insert("back", tr("Back"));
+        c.insert("ways", QVariantList{
+            QVariantMap{{"id", "usekey"}, {"title", tr("Security key")}, {"text", tr("Plug it in and touch it. Firefox asks the key itself, as today.")},
+                        {"chip", tr("Works")}, {"tone", "ok"}, {"icon", "usb"}, {"tint", "#0F766E"}, {"button", tr("Use a security key")}, {"enabled", true}},
+            QVariantMap{{"id", "phone"}, {"title", tr("Phone or tablet")}, {"text", tr("Signing in with a phone’s QR code doesn’t work in Firefox on Linux yet.")},
+                        {"chip", tr("Not yet")}, {"tone", "none"}, {"icon", "phone"}, {"tint", "#64748B"}, {"button", tr("Not available")}, {"enabled", false}},
+            QVariantMap{{"id", "usepassword"}, {"title", tr("Password")}, {"text", tr("If the site still has one, Ferrix Passwords fills it.")},
+                        {"chip", tr("Works")}, {"tone", "ok"}, {"icon", "key"}, {"tint", "#B45309"}, {"button", tr("Use the password")}, {"enabled", true}}});
+    }
 }
 
 void PromptController::loadDemo(const QString &spec)
@@ -191,6 +256,8 @@ void PromptController::loadDemo(const QString &spec)
         c.insert("fields", QStringList{"passphrase"});
         c.insert("primary", tr("Import"));
         c.insert("icon", "import");
+    } else if (kind.startsWith("passkey")) {
+        loadPasskeyDemo(kind, c);
     } else {   // reset
         c.insert("kind", "reset");
         c.insert("title", tr("Start a new keyring?"));
@@ -200,5 +267,6 @@ void PromptController::loadDemo(const QString &spec)
         c.insert("danger", true);
     }
     m_card = c;
+    m_error.clear();
     if (spec.endsWith(":error")) m_error = tr("That isn’t the password your keyring is locked with.");
 }

@@ -1,0 +1,31 @@
+{
+  "manifest_version": 2,
+  "name": "Ferrix Nearby Share",
+  "version": "1.1",
+  "description": "Sends the page or a link to a phone or computer nearby with Nearby Share. Nothing is sent until you pick a device there.",
+  "author": "Ferrix",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "nearby@ferrix",
+      "strict_min_version": "128.0"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "menus",
+    "activeTab"
+  ],
+  "background": {
+    "scripts": ["look.js", "background.js"],
+    "persistent": true
+  },
+  "browser_action": {
+    "default_title": "Send to a Nearby Device…",
+    "default_icon": "icons/nearby.svg",
+    "default_area": "navbar"
+  },
+  "icons": {
+    "48": "icons/nearby.svg",
+    "96": "icons/nearby.svg"
+  }
+}

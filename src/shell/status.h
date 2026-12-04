@@ -9,8 +9,9 @@
 // PrivacyMonitor: whether a camera or a microphone is in use, and by which
 // programs. Cameras: open /dev/video* handles of this user's processes, and
 // PipeWire video capture streams. Microphones: PipeWire audio capture streams
-// that are running. A screen share (the red sharing light says that) and a
-// recording of the sound apps play are neither. Polled every three seconds;
+// that are running. A screen share (the red sharing light says that) is
+// neither; a recording of the sound apps play (fed by a speaker's monitor)
+// counts as "sound", which the top bar names as the computer's sound. Polled every three seconds;
 // nothing leaves the computer.
 #include <QElapsedTimer>
 #include <QObject>
@@ -55,7 +56,8 @@ class PrivacyMonitor : public QObject
     Q_OBJECT
 public:
     explicit PrivacyMonitor(QObject *parent = nullptr);
-    /** {camera, mic: bool; cameraBy, micBy: program names (process or PipeWire application names)} */
+    /** {camera, mic, sound: bool; cameraBy, micBy, soundBy: program names (process or PipeWire application names)}
+     *  sound: what the speakers play is being recorded (a capture stream fed by a speaker's monitor) */
     QVariantMap values() const { return m_values; }
 signals:
     void changed();

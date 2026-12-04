@@ -33,12 +33,24 @@ Window {
     // pairing codes (BlueZ's agent), whichever app started the joining
     readonly property bool wifiOpen: !uninstallOpen && !adminOpen && WifiAgent.request.kind !== undefined
     readonly property bool btOpen: !uninstallOpen && !adminOpen && !wifiOpen && BtAgent.request.kind !== undefined
-    readonly property bool modal: uninstallOpen || adminOpen || powerOpen || wifiOpen || btOpen
+    // Signing in to an OpenVPN server (Ferrix's security service asks:
+    // NetExtras.vpnAsk; VpnSignIn.qml). The newest question wins
+    property string vpnAskId: ""
+    property var vpnQuestion: ({})
+    readonly property bool vpnOpen: !uninstallOpen && !adminOpen && !powerOpen && !wifiOpen && !btOpen && vpnAskId !== ""
+    Connections {
+        target: NetExtras
+        function onVpnAsk(id, question) { win.vpnQuestion = question; win.vpnAskId = id }
+        function onVpnAskDone(id) { if (id === win.vpnAskId) win.vpnAskId = "" }
+    }
+    onVpnOpenChanged: if (vpnOpen) vpnCard.start(); else vpnCard.clear()
+    onVpnAskIdChanged: if (vpnOpen) vpnCard.start()   // asked again while it was up
+    readonly property bool modal: uninstallOpen || adminOpen || powerOpen || wifiOpen || btOpen || vpnOpen
     readonly property bool menuOpen: menu.visible
     // A password or a pairing code on screen: this surface is drawn black in
     // every screenshot, recording and screen share until just after it goes
     // (the capture plugin; nothing happens without it)
-    readonly property bool secret: uninstallOpen || adminOpen || wifiOpen || btOpen
+    readonly property bool secret: uninstallOpen || adminOpen || wifiOpen || btOpen || vpnOpen
     onSecretChanged: Capture.protectOverlay(secret)
 
     Component.onCompleted: {
@@ -83,7 +95,7 @@ Window {
         const running = Shell.windows.some(w => w.app === appId)
         const list = [{ id: "open", label: running ? qsTr("New window") : qsTr("Open") },
                       { id: "pin", label: pinned ? qsTr("Remove from dock") : qsTr("Keep in dock") }]
-        if (!appId.startsWith("org.ferrix.")) list.push({ separator: true }, { id: "uninstall", label: qsTr("Uninstall…") })
+        if (!appId.startsWith("org.ferrix.") || appId.startsWith("org.ferrix.Site.")) list.push({ separator: true }, { id: "uninstall", label: appId.startsWith("org.ferrix.Site.") ? qsTr("Remove…") : qsTr("Uninstall…") })
         menu.openAt(x, y, list)
     }
     ContextMenu {
@@ -333,6 +345,16 @@ Window {
             }
         }
 
+        // Signing in to an OpenVPN server
+        VpnSignIn {
+            id: vpnCard
+            visible: win.vpnOpen
+            anchors.centerIn: parent
+            askId: win.vpnAskId
+            question: win.vpnQuestion
+            onFinished: win.vpnAskId = ""
+        }
+
         // Log out, restart or shut down: asks once, then goes by itself after a minute
         Glass {
             id: pCard
@@ -445,7 +467,7 @@ Window {
                         Text {
                             id: uTitle
                             width: parent.width; wrapMode: Text.Wrap
-                            text: win.uState === "loading" ? qsTr("Looking at %1…").arg(win.info.name || "") : qsTr("Uninstall %1?").arg(win.info.name || "")
+                            text: win.uState === "loading" ? qsTr("Looking at %1…").arg(win.info.name || "") : (win.info.kind === "site" || win.info.kind === "box" ? qsTr("Remove %1?") : qsTr("Uninstall %1?")).arg(win.info.name || "")
                             color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold
                         }
                         Text {
@@ -461,12 +483,25 @@ Window {
                     width: parent.width; wrapMode: Text.Wrap
                     text: {
                         const name = win.info.name || ""
+                        if (win.info.kind === "site")
+                            return win.info.own ? qsTr("It leaves your apps, and its sign-in goes with it. You can make it again from Firefox.")
+                                                : qsTr("It leaves your dock. You can add it again any time in Control Panel › Web Apps.")
                         if (win.info.kind === "local")
                             return win.info.appFile ? qsTr("%1 goes to the Trash, so you can still put it back.").arg(name)
                                                     : qsTr("Its entry goes to the Trash, so you can still put it back.")
+                        if (win.info.kind === "box") {
+                            const parts = win.info.parts || 0
+                            let s = win.info.appImage ? qsTr("Ferrix takes %1 out of the %2.").arg(name).arg(win.info.boxTitle || "")
+                                  : parts === 0 ? qsTr("Ferrix takes it out of the %1.").arg(win.info.boxTitle || "")
+                                  : parts === 1 ? qsTr("Ferrix takes it out of the %1, with the 1 part it needed.").arg(win.info.boxTitle || "")
+                                  : qsTr("Ferrix takes it out of the %1, with the %2 parts it needed.").arg(win.info.boxTitle || "").arg(parts)
+                            if (win.info.repo) s = s.replace(/\.$/, "") + " " + qsTr("and its own repository.")
+                            if (win.info.lastApp) s += " " + qsTr("It’s the box’s last app, so the box goes too.")
+                            return s + " " + qsTr("Your files in your folders stay where they are. No password: the box is yours.")
+                        }
                         if (win.info.kind === "flatpak")
-                            return win.info.system ? qsTr("%1 is removed for everyone on this computer. You can install it again from Software.").arg(name)
-                                                   : qsTr("%1 is removed for your account. You can install it again from Software.").arg(name)
+                            return win.info.system ? qsTr("%1 is removed for everyone on this computer. You can install it again from Ferrix Store.").arg(name)
+                                                   : qsTr("%1 is removed from your account; you installed it just for you, so no password.").arg(name)
                         const onlyIt = (win.info.onlyIt || []).length
                         const needsIt = win.info.needsIt || []
                         let s = onlyIt === 0 ? qsTr("%1 is removed for everyone on this computer.").arg(name)
@@ -494,10 +529,12 @@ Window {
                         id: dataCol
                         x: 28; width: parent.width - 28
                         spacing: 2
-                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Also delete my %1 settings and data").arg(win.info.name || ""); color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: win.info.kind === "site" ? qsTr("Also sign out") : win.info.kind === "box" ? qsTr("Also remove its settings, in the box’s home") : qsTr("Also delete my %1 settings and data").arg(win.info.name || ""); color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
                         Text {
                             width: parent.width; wrapMode: Text.Wrap
-                            text: qsTr("%1 in your home folder. They go to the Trash. Leave this off to keep them if you reinstall.").arg(win.info.dataText || "")
+                            text: win.info.kind === "site" ? qsTr("Forgets its sign-in and settings. Leave this off to come back signed in.")
+                                : win.info.kind === "box" ? qsTr("%1 in the box’s home. They go to the Trash only if you tick this.").arg(win.info.dataText || "")
+                                : qsTr("%1 in your home folder. They go to the Trash. Leave this off to keep them if you reinstall.").arg(win.info.dataText || "")
                             color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
                         }
                     }
@@ -542,9 +579,9 @@ Window {
                     }
                     Text {
                         width: parent.width; wrapMode: Text.Wrap
-                        text: qsTr("Asked by Ferrix’s Software helper, from %1 · removes the package “%2”")
-                              .arg(({ Trash: qsTr("the Trash"), dock: qsTr("the dock"), launcher: qsTr("the launcher"), Software: qsTr("Control Panel") })[win.info.from] || qsTr("the desktop"))
-                              .arg(win.info.package || "")
+                        readonly property string where: ({ Trash: qsTr("the Trash"), dock: qsTr("the dock"), launcher: qsTr("the launcher"), Software: qsTr("Control Panel") })[win.info.from] || qsTr("the desktop")
+                        text: win.info.kind === "flatpak" ? qsTr("Asked by Ferrix Store’s helper, from %1 · removes %2 for every account").arg(where).arg(win.info.appId || "")
+                            : qsTr("Asked by Ferrix’s Software helper, from %1 · removes the package “%2”").arg(where).arg(win.info.package || "")
                         color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11)
                     }
                 }
@@ -568,7 +605,7 @@ Window {
                         FButton { text: qsTr("Cancel"); enabled: win.uState !== "busy"; onClicked: Uninstall.cancel() }
                         FButton {
                             id: uninstallButton
-                            text: qsTr("Uninstall")
+                            text: win.info.kind === "site" || win.info.kind === "box" ? qsTr("Remove") : qsTr("Uninstall")
                             danger: true
                             enabled: win.uState === "ask" && (win.info.needsAdmin !== true || (!!win.info.admin && password.text !== ""))
                             onClicked: if (enabled) Uninstall.confirm(password.text, deleteData.checked)
@@ -632,8 +669,8 @@ Window {
                 }
                 Text {
                     width: parent.width; wrapMode: Text.Wrap
-                    text: Admin.request.action === "org.ferrix.software.install"
-                          ? qsTr("Asked by the Installer · installs an app for everyone on this computer")
+                    text: Admin.request.action === "org.ferrix.software.box"
+                          ? qsTr("Asked by the Installer · puts an app Ferrix can’t check into your apps box")
                           : (Admin.request.program ? qsTr("Asked by %1").arg(Admin.request.program) + " · " : "") + (Admin.request.action || "")
                     color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11)
                 }

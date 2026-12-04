@@ -129,7 +129,7 @@ Sheet {
     Line {}
     Setting {
         label: qsTr("Firefox")
-        help: qsTr("Smaller ones stay in Firefox. Downloads from private windows always stay there.")
+        help: qsTr("Smaller ones stay in Firefox. Downloads from private windows always stay there. Files this big that apps in Linux boxes and store apps save into Downloads are listed and checked too.")
         Row {
             spacing: 10
             SwitchLine { text: qsTr("Take Firefox downloads bigger than"); checked: sheet.s.firefox; onToggled: (on) => sheet.s.firefox = on }

@@ -1,0 +1,42 @@
+.pragma library
+// Ferrix Workflows' line icons (24-unit, stroked), as the canvas boards draw them
+var flow = "M3 5h7v5H3z M14 14h7v5h-7z M10 7.5c4 0 0 9 4 9"
+var drop = "M12 3v9 M8 8.5l4 4 4-4 M4 14v6h16v-6"
+var diamond = "M12 3l9 9-9 9-9-9z"
+var menu = "M4 4h16v16H4z M8 9h8 M8 13h8 M8 17h5"
+var folder = "M3 6.5a1.5 1.5 0 0 1 1.5-1.5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"
+var usb = "M12 21V5 M9 7l3-3 3 3 M12 15l-4-2.5V10 M12 13l4-2.5V8 M7 9h2v2H7z M15 6h2v2h-2z"
+var keyboard = "M3 7h18v10H3z M7 10.5h.01 M11 10.5h.01 M15 10.5h.01 M7 13.5h10"
+var clock = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 7v5l3 2"
+var login = "M10 4H5v16h5 M14 8l4 4-4 4 M8 12h10"
+var wifi = "M2 9a15 15 0 0 1 20 0 M5 12.5a10 10 0 0 1 14 0 M8.5 16a5 5 0 0 1 7 0 M12 19.5h.01"
+var plus = "M12 5v14 M5 12h14"
+var minus = "M5 12h14"
+var check = "M5 12.5l4.5 4.5L19 7.5"
+var cross = "M6 6l12 12 M18 6L6 18"
+var warn = "M12 4l9 16H3z M12 10v4 M12 17h.01"
+var play = "M7 5v14l12-7z"
+var eye = "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z"
+var search = "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13z M15.5 15.5L20 20"
+var back = "M15 6l-6 6 6 6"
+var chevron = "M9 6l6 6-6 6"
+var trash = "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6"
+var tidy = "M4 6h6v4H4z M14 6h6v4h-6z M4 14h6v4H4z M14 14h6v4h-6z"
+var photo = "M4 5h16v14H4z M4 16l5-5 4 4 2-2 5 5 M15 9h.01"
+var pen = "M4.5 19.5l4-1 10.5-10.5-3-3L5.5 15.5z"
+var globe = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M3 12h18 M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z"
+var terminal = "M4 5h16v14H4z M7 10l3 2-3 2 M12 15h5"
+var file = "M6 3h8l4 4v14H6z M14 3v4h4"
+var unplug = "M9 3v5 M15 3v5 M6 8h12v4a6 6 0 0 1-12 0z M12 18v3 M3 3l18 18"
+var undo = "M9 14L4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11"
+var refresh = "M20 12a8 8 0 1 1-2.3-5.6 M20 4v4.5h-4.5"
+var grip = "M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01"
+var shield = "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z M8.5 12l2.5 2.5 4.5-5"
+var bell = "M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4"
+var note = "M5 4h14v12l-4 4H5z M15 20v-4h4"
+var more = "M5 12h.01 M12 12h.01 M19 12h.01"
+
+// A starter's icon
+function starter(kind) {
+    return ({ drop: drop, files: menu, folder: folder, usb: usb, shortcut: keyboard, times: clock, login: login, wifi: wifi, start: flow })[kind] || flow
+}

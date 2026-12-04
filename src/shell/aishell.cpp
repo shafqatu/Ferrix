@@ -1,0 +1,43 @@
+#include "aishell.h"
+#include "opener.h"
+#include "shell.h"
+
+#include <QRegularExpression>
+#include <QStandardPaths>
+
+bool AiShell::start(const QStringList &args) const
+{
+    if (ShellController *s = ShellController::instance()) s->closePanels();
+    if (ferrix::launchApp(QStringLiteral("org.ferrix.Ask"), args)) return true;
+    // (a development copy without its desktop file)
+    const QString exe = QStandardPaths::findExecutable(QStringLiteral("ferrix-ask"));
+    return !exe.isEmpty() && ferrix::launchDetached(QStringList{exe} + args, QStringLiteral("org.ferrix.Ask"));
+}
+
+bool AiShell::ask(const QString &question) const
+{
+    const QString q = question.simplified();
+    if (q.isEmpty()) return open();
+    return start({QStringLiteral("--"), q.left(2000)});
+}
+
+bool AiShell::open() const { return start({}); }
+
+bool AiShell::openHistory() const { return start({QStringLiteral("--history")}); }
+
+void AiShell::stopAsk() const
+{
+    // Not through start(): the window stays where it is
+    const QString exe = QStandardPaths::findExecutable(QStringLiteral("ferrix-ask"));
+    if (!exe.isEmpty()) ferrix::launchDetached({exe, QStringLiteral("--stop")}, QStringLiteral("org.ferrix.Ask"));
+}
+
+bool AiShell::looksLikeQuestion(const QString &text) const
+{
+    const QString t = text.simplified();
+    if (t.size() < 4 || (!t.contains(u' ') && !t.endsWith(u'?'))) return false;
+    if (t.endsWith(u'?')) return true;
+    static const QRegularExpression first(QStringLiteral("^(how|what|why|when|where|who|which|can|should|is|are|do|does|explain|help)\\b"),
+                                          QRegularExpression::CaseInsensitiveOption);
+    return first.match(t).hasMatch();
+}

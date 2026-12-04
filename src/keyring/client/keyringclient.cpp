@@ -50,6 +50,7 @@ QString groupName(Group g)
     case Group::Notes: return QStringLiteral("notes");
     case Group::Security: return QStringLiteral("security");
     case Group::Deleted: return QStringLiteral("deleted");
+    case Group::Passkeys: return QStringLiteral("passkeys");
     }
     return QStringLiteral("all");
 }
@@ -91,6 +92,9 @@ Entry Entry::fromMap(const QVariantMap &m)
     e.lastUsed = fromUnix(m.value("lastUsed").toLongLong());
     e.deleted = fromUnix(m.value("deleted").toLongLong());
     e.purgeAt = fromUnix(m.value("purgeAt").toLongLong());
+    e.rpId = m.value("rpId").toString();
+    e.userDisplayName = m.value("userDisplayName").toString();
+    e.madeIn = m.value("madeIn").toString();
     return e;
 }
 
@@ -226,6 +230,7 @@ void Client::counts(Callback<Counts> done)
         c.notes = m.value("notes").toInt();
         c.security = m.value("security").toInt();
         c.deleted = m.value("deleted").toInt();
+        c.passkeys = m.value("passkeys").toInt();
         done(c, e);
     });
 }
@@ -478,5 +483,48 @@ void Client::importCsv(const QString &path, Callback<ImportResult> done)
         res.layout = m.value("layout").toString();
         done(res, e);
     });
+}
+
+// ---- passkeys ---------------------------------------------------------------------------------------------------------------
+void Client::passkeysFor(const QString &origin, const QString &rpId, Callback<QList<PasskeyListing>> done)
+{
+    call("PasskeysFor", {origin, rpId}, false, [done](const QDBusMessage &r, Error e) {
+        QList<PasskeyListing> out;
+        for (const QVariantMap &m : mapList(first(r)))
+            out.append({m.value("id").toString(), m.value("title").toString(), m.value("username").toString(),
+                        m.value("displayName").toString(), fromUnix(m.value("lastUsed").toLongLong())});
+        done(out, e);
+    });
+}
+
+void Client::passkeyCreate(const QJsonObject &request, Callback<QJsonObject> done)
+{
+    callWithSession(
+        "PasskeyCreate",
+        [this, request](const QString &s) { return QVariantList{QVariant::fromValue(QDBusObjectPath(s)), sealed(request, "PasskeyCreate")}; },
+        true, [this, done](const QDBusMessage &r, Error e) {
+            QJsonObject o;
+            if (e.ok() && !openSealed(first(r).toByteArray(), "PasskeyCreate", &o))
+                e = {"org.ferrix.Keyring.Error.Failed", tr("The reply couldn’t be opened")};
+            done(o, e);
+        });
+}
+
+void Client::passkeyGet(const QJsonObject &request, Callback<QJsonObject> done)
+{
+    callWithSession(
+        "PasskeyGet",
+        [this, request](const QString &s) { return QVariantList{QVariant::fromValue(QDBusObjectPath(s)), sealed(request, "PasskeyGet")}; },
+        true, [this, done](const QDBusMessage &r, Error e) {
+            QJsonObject o;
+            if (e.ok() && !openSealed(first(r).toByteArray(), "PasskeyGet", &o))
+                e = {"org.ferrix.Keyring.Error.Failed", tr("The reply couldn’t be opened")};
+            done(o, e);
+        });
+}
+
+void Client::passkeyCancel(const QString &token)
+{
+    call("PasskeyCancel", {token}, false, [](const QDBusMessage &, Error) {});
 }
 }

@@ -34,14 +34,20 @@ the panel looks like the Passwords panels.
 The switch and the limit are Downloads' own (`FirefoxSettings()`), asked when
 a download's size is known and kept for 30 s.
 
-Handing over: Firefox's copy is cancelled and erased from its list, then the
-bridge sends Downloads the address (and the final one after redirects, if
-different), the file name, size, type, referrer, the page it came from,
-Firefox's user agent, the cookies Firefox would send to those addresses (from
-the download's own cookie store, so containers work), and a checksum found on
-the page. If the bridge is missing, Downloads declines or anything fails,
-Firefox starts the same download again (`downloads.download`, same name and
-container), so nothing is lost.
+Handing over: while Firefox's copy carries on, the bridge sends Downloads the
+address (and the final one after redirects, if different), the file name,
+size, type, referrer, the page it came from, Firefox's user agent, the cookies
+Firefox would send to those addresses (from the download's own cookie store,
+so containers work), and a checksum found on the page. Only once Downloads has
+accepted it is Firefox's copy cancelled (once) and erased from its list; if it
+finished in Firefox meanwhile, Downloads is told to let go (`TakeBack`). If
+the bridge is missing, Downloads is slow to start, declines or anything fails,
+nothing was stopped: Firefox finishes its own copy, and nothing is started
+again or left behind. (Until 3 Dec 2026 Firefox's copy was cancelled first
+and started again after a failure: on a slow computer, Downloads taking 27 s
+to start lost the hand-over, and the empty file Firefox reserves the name
+with stayed, so the file came out as `name(1)`.) Downloads also takes over an
+empty file of the same name that Firefox left when it stopped its copy.
 
 Afterwards a panel in the page (top right, under the toolbar, in the Ferrix
 theme) says "Sent to Ferrix Downloads", the file name, "3.1 GB · from
@@ -67,7 +73,9 @@ private one.
 
 As for Passwords: a persistent background page keeps one native port and one
 bridge process for the whole session. The first call to Downloads may wait up
-to 25 s while D-Bus starts it; an MV3 event page could be suspended under it.
+to 100 s while it starts (one call waits 25 s, about D-Bus's own limit for
+starting a program; then the bridge waits for Downloads to appear on the bus
+and asks again); an MV3 event page could be suspended under it.
 The bridge starts with Firefox (`hello`, for the theme of the toolbar
 button); Downloads is only started by D-Bus when a download needs its settings.
 
@@ -119,15 +127,18 @@ Field rules:
 
 Error codes: `badRequest`, `badVersion`, `unknownType`, `tooLarge`, `busy`,
 `unavailable` (Downloads isn't on the bus, couldn't be started, or didn't
-answer within 25 s), `failed` (Downloads answered an error, `"error"`, or
+answer within 100 s), `failed` (Downloads answered an error, `"error"`, or
 something malformed).
 
 **What Downloads gets** (`HandOver`'s `a{sv}`): every key, always — `url`,
 `finalUrl`, `filename`, `mime`, `referrer`, `page`, `userAgent`, `checksum`
 as `s` (`""` when not known), `size` as `x` (−1 unknown), `cookies` as
 `aa{sv}` (each `name`, `value`, `domain`, `path` `s`; `secure`, `httpOnly`,
-`hostOnly` `b`; `expires` `x`), and `checksumSource` `s`: `"page"` when
-`checksum` isn't empty, else `""`.
+`hostOnly` `b`; `expires` `x`), `checksumSource` `s`: `"page"` when
+`checksum` isn't empty, else `""`, and `deadline` `x`: when the bridge stops
+waiting for this call (ms since the epoch, a little before its timeout).
+Downloads declines a hand-over it gets after that, since Firefox kept its own
+copy.
 
 Between the panel and the background page: `keep {token}` and `open`; the
 background sends the panel `downloadsPanel {token, look, name, size, from,

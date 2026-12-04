@@ -25,6 +25,11 @@ update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator /
 getent group netdev >/dev/null || groupadd --system netdev
 getent group bluetooth >/dev/null || groupadd --system bluetooth
 
+# Lockers (Podman, rootless) gives each person's containers their own range
+# of user IDs, from /etc/subuid and /etc/subgid. useradd fills in a range for
+# every new account only when those files exist (login.defs' SUB_UID_COUNT).
+touch /etc/subuid /etc/subgid
+
 if [ "${FERRIX_DEV:-0}" = 1 ]; then
     # DEVELOPMENT BUILDS ONLY. A user to log in with on the login screen,
     # with a known password. The release profile sets FERRIX_DEV=0 and the
@@ -44,7 +49,21 @@ if [ "${FERRIX_DEV:-0}" = 1 ]; then
     # Administrators add printers (CUPS lets the lpadmin group do that)
     getent group lpadmin >/dev/null && usermod -a -G lpadmin dev
     usermod -a -G netdev,bluetooth dev
+    # Its range for containers (an account made before /etc/subuid existed has none)
+    grep -q '^dev:' /etc/subuid || usermod --add-subuids 100000-165535 --add-subgids 100000-165535 dev
+else
+    # Release builds: no root shell on the serial console without a password.
+    # The automatic login (mkosi.extra) is for testing development images in QEMU.
+    rm -f /etc/systemd/system/serial-getty@.service.d/autologin.conf
+    rmdir /etc/systemd/system/serial-getty@.service.d 2>/dev/null || true
 fi
+
+# Debian's ssl-cert (pulled in by CUPS) makes its self-signed "snakeoil" TLS
+# key while the image is built, so every Ferrix computer would share one
+# private key. Remove it here; ferrix-ssl-cert.service makes a key of the
+# computer's own at its first start, before CUPS (its links stay valid).
+rm -f /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem
+find /etc/ssl/certs -maxdepth 1 -xtype l -delete 2>/dev/null || true
 
 # Wi-Fi (iwd) and Bluetooth (BlueZ) answer the members of netdev and
 # bluetooth: every person with an account here, as on other desktops
@@ -94,6 +113,20 @@ if ! grep -q pam_ferrix_keyring /etc/pam.d/greetd; then
 fi
 pam-auth-update --enable ferrix-keyring
 systemctl --global enable ferrix-keyring.socket
+# Lockers: Podman's Docker-compatible socket in every session, started on
+# demand (docker-compose and the docker command talk to it; DOCKER_HOST is set
+# in /usr/lib/environment.d/50-ferrix-containers.conf)
+systemctl --global enable podman.socket
+# The apps boxes (Debian apps box, Fedora box) update themselves every day
+# (src/lockers/appsbox.cpp); the service does nothing until a box exists
+systemctl --global enable ferrix-apps-box-update.timer
+# Downloads lists other apps' big downloads (apps in Linux boxes, store apps):
+# the security service leaves a note, and this starts Downloads to check it
+systemctl --global enable ferrix-downloads-others.path
+# The sealed apps (src/seal) reach ferrix-open and Ferrix PDF's scan helper
+# through these sockets (the only ones of the session their walls show): one
+# ferrix-open, or one scan helper, per connection
+systemctl --global enable ferrix-open.socket ferrix-pdf-scan.socket
 
 # Papirus, trimmed to the sizes Ferrix draws: 16 and 24 px for small symbols,
 # 48 and 64 for apps, files and places (it's all SVG, so those scale to the
@@ -122,14 +155,14 @@ gtk-update-icon-cache -f -q "$PAPIRUS"
 rm -f /usr/lib/*-linux-gnu/wayfire/libstipc.so /usr/lib/*-linux-gnu/wayfire/libdemo-ipc.so \
     /usr/lib/*-linux-gnu/wayfire/libipc.so
 
-# Ferrix's two programs that may read the screen run setgid ferrix-capture,
+# Ferrix's programs that may read the screen run setgid ferrix-capture,
 # a group with no members and no files (like ssh-agent's _ssh). Started that
 # way, the kernel makes them non-dumpable from the first instruction, so no
 # app can attach to them, not even one that started them, and it records the
 # group on the sockets they connect, which is how the compositor knows them
 # (src/capture/capture.h). They drop the group once connected.
 getent group ferrix-capture >/dev/null || groupadd --system ferrix-capture
-for capture in /usr/bin/ferrix-screenshot /usr/libexec/xdg-desktop-portal-ferrix; do
+for capture in /usr/bin/ferrix-screenshot /usr/libexec/xdg-desktop-portal-ferrix /usr/libexec/ferrix-cast-mirror; do
     chown root:ferrix-capture "$capture"
     chmod 2755 "$capture"
 done

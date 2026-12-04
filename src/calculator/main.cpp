@@ -4,6 +4,7 @@
 //   ferrix-calculator --advanced --tab graph
 //   ferrix-calculator --eval "240 + 15%" "f(x) = x^2" "f(3)"   answers on the terminal
 //   ferrix-calculator --solve "x^2 - 5x + 6 = 0"
+#include "appactivation.h"
 #include "engine.h"
 #include "ferrixapp.h"
 #include "fullframes.h"
@@ -88,7 +89,8 @@ int main(int argc, char *argv[])
     parser.process(app);
 
     QDBusConnection bus = QDBusConnection::sessionBus();
-    if (bus.isConnected() && !bus.registerService("org.ferrix.Calculator")) return 0;   // already open
+    // Already open: that window comes forward with this start's token (src/common/appactivation.h)
+    if (bus.isConnected() && !ferrix::claimOrActivate("org.ferrix.Calculator", "/org/ferrix/Calculator")) return 0;
 
     CalcEngine::setStart(parser.isSet(advanced) || parser.isSet(tab) ? QStringLiteral("advanced")
                          : parser.isSet(simple)                      ? QStringLiteral("simple")

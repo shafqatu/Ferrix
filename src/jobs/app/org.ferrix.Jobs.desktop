@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrix Jobs
+GenericName=Scheduled Jobs
+Comment=What runs when, how it went, and its log: your cron jobs and timers in plain words
+Keywords=cron;crontab;jobs;schedule;scheduler;timer;timers;systemd;task;tasks;automation;
+Exec=ferrix-jobs
+Icon=org.ferrix.Jobs
+Terminal=false
+StartupNotify=true
+DBusActivatable=false
+Categories=System;Utility;

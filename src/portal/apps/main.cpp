@@ -1,0 +1,99 @@
+// xdg-desktop-portal-ferrix-apps: Ferrix's backend for the portals other apps
+// need to fit in (see appsportal.h for what it answers, CMakeLists.txt for the
+// files).
+//
+//   xdg-desktop-portal-ferrix-apps                  as D-Bus activation starts it
+//   xdg-desktop-portal-ferrix-apps --demo open      a window with sample choices:
+//                                     save, savefiles, folder, apps (snapshots: FERRIX_SNAPSHOT=…)
+#include "appsportal.h"
+#include "ferrixapp.h"
+#include "themeicon.h"
+#include "../../files/thumbnails.h"   // Files' previews (src/portal has a thumbnails.h of its own)
+
+#include <QDir>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QSocketNotifier>
+
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <sys/socket.h>
+#include <unistd.h>
+
+namespace
+{
+int sigFd[2] = {-1, -1};
+
+void onSignal(int)
+{
+    const char c = 1;
+    [[maybe_unused]] const ssize_t n = ::write(sigFd[0], &c, 1);
+}
+}
+
+int main(int argc, char *argv[])
+{
+    QString demo;
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::strcmp(argv[i], "--demo") == 0) demo = QString::fromLocal8Bit(argv[i + 1]);
+
+    const QByteArray platform = qgetenv("QT_QPA_PLATFORM");
+    const bool display = !platform.isEmpty() ? platform != "offscreen" && platform != "minimal"
+                                             : (qEnvironmentVariableIsSet("WAYLAND_DISPLAY") || qEnvironmentVariableIsSet("DISPLAY"));
+    // No display at all: settings and notifications still work; windows can't, so they're refused
+    if (!display && platform.isEmpty()) qputenv("QT_QPA_PLATFORM", "offscreen");
+    ferrix::prepareRendering();
+
+    QGuiApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("xdg-desktop-portal-ferrix-apps"));
+    app.setOrganizationName(QStringLiteral("Ferrix"));
+    // Its windows' name and icon in the dock (org.ferrix.FilePicker.desktop: Files)
+    app.setDesktopFileName(QStringLiteral("org.ferrix.FilePicker"));
+    app.setQuitOnLastWindowClosed(false);
+    QIcon::setFallbackThemeName(QStringLiteral("Adwaita"));
+    QIcon::setThemeName(QStringLiteral("Papirus"));
+
+    QQmlApplicationEngine engine;
+    ferrix::registerAppTypes(engine);
+    engine.addImageProvider(QStringLiteral("themeicon"), new ferrix::ThemeIconProvider);
+    engine.addImageProvider(QStringLiteral("thumb"), new ThumbnailProvider);   // Files' previews
+
+    // The desktop's look, live: Theme follows it for every window here, and
+    // the Settings portal tells apps
+    QQmlComponent lookComponent(&engine, QStringLiteral("Ferrix.PortalApps"), QStringLiteral("AppearanceSource"));
+    QObject *look = lookComponent.create();
+    if (!look) std::fprintf(stderr, "xdg-desktop-portal-ferrix-apps: %s\n", qPrintable(lookComponent.errorString()));
+
+    portal::AppsContext ctx;
+    ctx.engine = &engine;
+    ctx.look = look;
+    ctx.canShow = display || !demo.isEmpty();
+    ctx.portal.frontendExe = qEnvironmentVariableIsSet("FERRIX_PORTAL_ANY_CALLER") ? QString() : QStringLiteral(PORTAL_FRONTEND);
+    portal::AppsService service(ctx);
+
+    if (!demo.isEmpty()) {
+        if (!service.demo(demo)) {
+            std::fprintf(stderr, "xdg-desktop-portal-ferrix-apps: --demo open, save, savefiles, folder, apps, print [--document PDF], prepare or email [--files …]\n");
+            return 2;
+        }
+        ferrix::snapshotIfAsked();
+        return app.exec();
+    }
+
+    QString error;
+    if (!service.registerOnBus(&error)) {
+        std::fprintf(stderr, "xdg-desktop-portal-ferrix-apps: %s\n", qPrintable(error));
+        return 1;
+    }
+    if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sigFd) == 0) {
+        auto *notifier = new QSocketNotifier(sigFd[1], QSocketNotifier::Read, &app);
+        QObject::connect(notifier, &QSocketNotifier::activated, &app, [] { QGuiApplication::quit(); });
+        std::signal(SIGTERM, onSignal);
+        std::signal(SIGINT, onSignal);
+        std::signal(SIGHUP, onSignal);
+    }
+    return app.exec();
+}

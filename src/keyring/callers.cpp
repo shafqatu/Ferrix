@@ -10,9 +10,15 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 
+#include <cerrno>
 #include <csignal>
+#include <sys/socket.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+
+#ifndef SO_PEERPIDFD
+#define SO_PEERPIDFD 77   // Linux 6.5; older C headers lack the name
+#endif
 
 namespace keyring
 {
@@ -136,11 +142,46 @@ Caller CallerResolver::resolve(const QString &busName)
         }
     }
     if (c.pid == 0) c.pid = m_bus.interface()->servicePid(busName).value();
+    describe(c, pidfd);
+    return c;
+}
+
+Caller CallerResolver::resolvePeer(int socketFd, const QString &owner)
+{
+    Caller c;
+    c.busName = owner;
+    ucred cred{};
+    socklen_t len = sizeof cred;
+    if (::getsockopt(socketFd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0 || cred.pid <= 0) {
+        c.app = QObject::tr("An unknown program");
+        return c;
+    }
+    c.pid = uint(cred.pid);
+    // The pidfd first, then the executable, then whether that process still
+    // lives: if it does, the PID was still its own when exe was read
+    int pidfd = -1;
+    len = sizeof pidfd;
+    if (::getsockopt(socketFd, SOL_SOCKET, SO_PEERPIDFD, &pidfd, &len) != 0) {
+        // The peer is gone (ESRCH): nobody to name. An older kernel
+        // (ENOPROTOOPT): the PID alone, as D-Bus without a pidfd.
+        if (errno != ENOPROTOOPT && errno != EINVAL) {
+            c.app = QObject::tr("An unknown program");
+            return c;
+        }
+        pidfd = -1;
+    }
+    describe(c, pidfd);
+    if (pidfd >= 0) ::close(pidfd);
+    return c;
+}
+
+void CallerResolver::describe(Caller &c, int pidfd)
+{
     c.exe = exeOf(c.pid);
     if (pidfd >= 0 && !processAlive(pidfd)) c.exe.clear();
     if (c.exe.isEmpty()) {
         c.app = QObject::tr("An unknown program");
-        return c;
+        return;
     }
     c.app = appName(c.exe);
     if (c.app.isEmpty()) {
@@ -160,6 +201,5 @@ Caller CallerResolver::resolve(const QString &busName)
         }
     }
     if (c.app.isEmpty()) c.app = QFileInfo(c.exe).fileName();
-    return c;
 }
 }

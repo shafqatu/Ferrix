@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLockFile>
@@ -68,6 +69,20 @@ int Runner::exec()
     }
     const QDateTime last = parseTime(m_status.value(QLatin1String("lastSuccess")).toString());
     if (!m_now && (!m_config.enabled || !isDue(last, m_config.every, QDateTime::currentDateTimeUtc()))) return Ok;
+    // On a metered network (Control Panel › Network), backups over the network
+    // wait unless asked for now; backups to a drive go on as usual
+    if (!m_now && m_config.kind == QLatin1String("sftp")) {
+        QFile net(QStringLiteral("/run/ferrix-net/network.json"));
+        if (net.open(QIODevice::ReadOnly)) {
+            const QJsonObject o = QJsonDocument::fromJson(net.readAll()).object();
+            if (o.value(QLatin1String("metered")).toBool() && o.value(QLatin1String("waits")).toObject().value(QLatin1String("backup")).toBool(true)) {
+                m_status.insert(QStringLiteral("waitingMetered"), o.value(QLatin1String("name")).toString());
+                writeStatus(m_status);
+                return Ok;
+            }
+        }
+    }
+    if (m_status.contains(QLatin1String("waitingMetered"))) m_status.remove(QStringLiteral("waitingMetered"));
 
     int code = Ok;
     m_repo = repository(m_config, &code);

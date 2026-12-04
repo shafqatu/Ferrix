@@ -1,4 +1,5 @@
 #include "security.h"
+#include "passwordwait.h"
 #include "sysfacts.h"
 
 #include <QDBusArgument>
@@ -16,7 +17,54 @@
 #include <QLocale>
 #include <QRegularExpression>
 
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+
 namespace {
+// The verified system (sealed Ferrix): /usr is a dm-verity device, every
+// block checked against a root hash that comes from the signed start file's
+// command line (usrhash=), so nothing can change Ferrix's system unseen. The
+// development image's /usr is an ordinary folder.
+bool usrVerified()
+{
+    // The lowest /usr mount: with add-ons merged, /usr itself is systemd-sysext's
+    // overlay (device 0:N) on top of the verified erofs, so stat("/usr") can't
+    // tell. mountinfo lists mounts in order, so the first /usr line is the one
+    // underneath. (readAll: /proc files report size 0, so atEnd() is true at once.)
+    QFile mi(QStringLiteral("/proc/self/mountinfo"));
+    if (!mi.open(QIODevice::ReadOnly)) return false;
+    QString dev;
+    for (const QByteArray &row : mi.readAll().split('\n')) {
+        const QList<QByteArray> f = row.split(' ');
+        if (f.size() > 4 && f.at(4) == "/usr") { dev = QString::fromLatin1(f.at(2)); break; }
+    }
+    if (dev.isEmpty() || dev.startsWith(QLatin1String("0:"))) return false;
+    const QString uuid = ferrix::readLine(QStringLiteral("/sys/dev/block/%1/dm/uuid").arg(dev));
+    return uuid.startsWith(QLatin1String("CRYPT-VERITY-")) && ferrix::readLine(QStringLiteral("/proc/cmdline")).contains(QLatin1String("usrhash="));
+}
+
+// Whether the firmware's chain trusts Ferrix's Secure Boot key: its
+// certificate (/usr/share/ferrix/secureboot/ferrix-mok.der, sealed Ferrix)
+// in MokManager's list, which shim hands to Linux (MokListRT, or the MOK
+// table under /sys/firmware/efi/mok-variables when the list is long), or in
+// the firmware's own db. 1 yes, 0 no, -1 can't tell (no certificate here).
+int ferrixKeyEnrolled()
+{
+    QFile cert(QStringLiteral("/usr/share/ferrix/secureboot/ferrix-mok.der"));
+    if (!cert.open(QIODevice::ReadOnly)) return -1;
+    const QByteArray der = cert.readAll();
+    if (der.size() < 64) return -1;
+    QStringList lists{QStringLiteral("/sys/firmware/efi/mok-variables/MokListRT"),
+                      QStringLiteral("/sys/firmware/efi/efivars/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f")};
+    for (const QString &suffix : {QString(), QStringLiteral("1"), QStringLiteral("2"), QStringLiteral("3")})
+        lists << QStringLiteral("/sys/firmware/efi/efivars/MokListRT%1-605dab50-e046-4300-abb6-3dd810dd8b23").arg(suffix);
+    for (const QString &path : lists) {
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly) && f.readAll().contains(der)) return 1;
+    }
+    return 0;
+}
+
 const QString kService = QStringLiteral("org.ferrix.Security");
 const QString kPath = QStringLiteral("/org/ferrix/Security");
 const QString kInterface = QStringLiteral("org.ferrix.Security1");
@@ -171,7 +219,7 @@ void SecurityStatus::refresh()
     const int confined = QDir(QStringLiteral("/etc/apparmor.d")).entryList({QStringLiteral("ferrix.*")}, QDir::Files).size();
     key = "apparmor";
     if (apparmor && confined > 0)
-        add(tr("App isolation"), tr("PDFMason, Mail and the Installer are confined by AppArmor."), tr("On"), "ok");
+        add(tr("App isolation"), tr("Ferrix PDF, Mail and the Installer are confined by AppArmor."), tr("On"), "ok");
     else if (apparmor)
         add(tr("App isolation"), tr("AppArmor is on, but Ferrix’s profiles aren’t installed."), tr("On"), "warn");
     else
@@ -187,15 +235,76 @@ void SecurityStatus::refresh()
     // Window isolation: Wayland only
     key = "windows";
     add(tr("Window isolation"), tr("Apps can’t read other windows or keystrokes."), tr("On"), "ok");
+    // Disk encryption: how the disk unlocks and whether there's a recovery
+    // key, from ferrix-disk-helper's status (/run/ferrix/disk.json, written at
+    // start-up; the DiskKey singleton reads the same and makes a key)
     key = "encryption";
-    if (ferrix::rootIsEncrypted()) add(tr("Disk encryption"), tr("Your files can’t be read if the disk is taken out."), tr("On"), "ok");
-    else add(tr("Disk encryption"), tr("Set up when Ferrix is installed on a disk."), tr("Later"), "none");
+    QVariantMap disk;
+    {
+        QFile f(qEnvironmentVariable("FERRIX_DISK_STATUS_TEST", QStringLiteral("/run/ferrix/disk.json")));   // tests: another file
+        if (f.open(QIODevice::ReadOnly)) disk = QJsonDocument::fromJson(f.readAll()).toVariant().toMap();
+    }
+    const bool encrypted = disk.isEmpty() ? ferrix::rootIsEncrypted() : disk.value(QStringLiteral("encrypted")).toBool();
     const int sb = ferrix::secureBootState();
+    if (encrypted && !disk.isEmpty()) {
+        const bool chip = disk.value(QStringLiteral("chip")).toBool(), pin = disk.value(QStringLiteral("hasPin")).toBool();
+        const bool password = disk.value(QStringLiteral("hasPassword")).toBool(), keyMade = disk.value(QStringLiteral("hasRecoveryKey")).toBool();
+        // The chip didn't unlock it at this start (reset or replaced): the recovery key did
+        const bool chipFailed = chip && disk.value(QStringLiteral("tpm")).toBool() && disk.value(QStringLiteral("chipFailed")).toBool();
+        // The chip refused because Secure Boot's settings changed (PCR 7) and the key wasn't sealed
+        // again by itself: Secure Boot is off now ("sb-off": only "Set up anyway"), or Strict ("pin")
+        const QString sealWait = chip ? disk.value(QStringLiteral("sealWait")).toString() : QString();
+        const bool sbOffWait = sealWait == QLatin1String("sb-off"), pinWait = sealWait == QLatin1String("pin");
+        // Something was added to this start (PCR 12): rightly refused, nothing to set up
+        const bool extra = sealWait == QLatin1String("extra");
+        QString how = extra ? tr("Something was added to this start, so the chip didn’t unlock it. A normal start unlocks by itself.")
+                    : sbOffWait ? tr("Secure Boot is off, so the chip won’t unlock this computer by itself until it’s back on.")
+                    : pinWait ? tr("Secure Boot’s settings changed: set the chip up again with your PIN.")
+                    : chipFailed ? tr("The chip didn’t unlock it at this start.")
+                    : chip ? (pin ? tr("The chip and your PIN unlock it.") : tr("The security chip unlocks it."))
+                    : password ? tr("Your start-up password unlocks it.")
+                               : tr("It opens without a password.");
+        if (chip && sealWait.isEmpty() && !chipFailed && disk.value(QStringLiteral("resealed")).toBool())
+            how = tr("Sealed to the chip again by itself: Secure Boot’s settings had changed.");
+        // Without Secure Boot the chip alone is the weaker lock: a PIN (Strict) keeps the disk shut
+        else if (chip && !pin && !chipFailed && sealWait.isEmpty() && sb != 1)
+            how += QLatin1Char(' ') + (sb == 0 ? tr("Secure Boot is off here: Strict adds a PIN at start.")
+                                               : tr("This PC has no Secure Boot: Strict adds a PIN at start."));
+        const QString keyText = keyMade ? tr("Recovery key made.") : tr("No recovery key.");
+        const QString kind = (chipFailed || !sealWait.isEmpty() || !keyMade || (!chip && !password)) ? QStringLiteral("warn") : QStringLiteral("ok");
+        // What can be done there, the most needed first (the tile shows two)
+        QVariantList actions;
+        if (sbOffWait) actions << QVariantMap{{"id", "chip"}, {"text", tr("Set up anyway…")}};
+        else if (chipFailed || pinWait) actions << QVariantMap{{"id", "chip"}, {"text", tr("Set up the chip…")}};
+        if (!keyMade) actions << QVariantMap{{"id", "recoverykey"}, {"text", tr("Make a recovery key…")}};
+        if (chip && pin && !chipFailed && sealWait.isEmpty()) actions << QVariantMap{{"id", "pin"}, {"text", tr("Change PIN…")}};
+        if (!chip && password) actions << QVariantMap{{"id", "password"}, {"text", tr("Change password…")}};
+        items << QVariantMap{{"key", key}, {"title", tr("Disk encryption")}, {"detail", how + QLatin1Char(' ') + keyText},
+                             {"value", sbOffWait ? tr("Waiting") : chipFailed || pinWait ? tr("Set up") : !chip && !password ? tr("Open") : keyMade ? tr("On") : tr("No key")}, {"kind", kind},
+                             {"actions", actions.mid(0, 2)},
+                             {"unlocks", chip ? (pin ? "chip+pin" : "chip") : password ? "password" : "none"}, {"keyMade", keyMade}};
+        if (kind == QLatin1String("warn")) ++warns;
+    } else if (encrypted) {
+        add(tr("Disk encryption"), tr("Your files can’t be read if the disk is taken out."), tr("On"), "ok");
+    } else {
+        add(tr("Disk encryption"), tr("Set up when Ferrix is installed on a disk."), tr("Later"), "none");
+    }
     key = "secureboot";
-    if (sb == 1) add(tr("Secure Boot"), tr("Only signed code can start this computer."), tr("On"), "ok");
-    else if (sb == 0) add(tr("Secure Boot"), tr("Off in the firmware settings. Ferrix’s signed start arrives with the installer."), tr("Later"), "none");
+    const int sbKey = sb >= 0 ? ferrixKeyEnrolled() : -1;
+    if (sb == 1)
+        add(tr("Secure Boot"), sbKey == 1 ? tr("Only signed start-up files can start this computer. Ferrix’s key is enrolled.")
+                                          : tr("Only signed start-up files can start this computer."), tr("On"), "ok");
+    else if (sb == 0)
+        add(tr("Secure Boot"), sbKey == 1 ? tr("Off in the firmware settings. Ferrix’s key is enrolled, so you can turn it on there.")
+                               : sbKey == 0 ? tr("Off in the firmware settings. Ferrix’s key isn’t enrolled yet, so Ferrix wouldn’t start with it on.")
+                                            : tr("Off in the firmware settings."), tr("Off"), "warn");
     key = "verified";
-    add(tr("Verified system"), tr("Arrives with automatic updates."), tr("Later"), "none");
+    if (usrVerified())
+        add(tr("Verified system"), sb == 1 ? tr("Ferrix’s system is checked block by block against its signed fingerprint, and Secure Boot checks the signature at every start.")
+                                           : tr("Ferrix’s system is checked block by block against its signed fingerprint, so nothing can change it unseen."),
+            tr("On"), "ok");
+    else
+        add(tr("Verified system"), tr("Arrives with automatic updates."), tr("Later"), "none");
     const bool dev = QFileInfo::exists(QStringLiteral("/home/dev"));
     key = "dev";
     if (dev) add(tr("Development build"), tr("This is a test build with a “dev” account whose password is public."), tr("Test only"), "warn");
@@ -206,9 +315,12 @@ void SecurityStatus::refresh()
         overall = {{"title", tr("Some protection is off")}, {"sub", tr("What’s off is marked in amber below, with why.")}, {"kind", "warn"}};
     } else if (dev) {
         overall = {{"title", tr("Protected, but this is a development build")},
-                   {"sub", tr("It has a test account with a known password. %n part(s) still to come.", "", later)}, {"kind", "warn"}};
+                   {"sub", later == 1 ? tr("It has a test account with a known password. One part still to come.")
+                           : later > 1 ? tr("It has a test account with a known password. %1 parts still to come.").arg(later)
+                                       : tr("It has a test account with a known password.")}, {"kind", "warn"}};
     } else if (later > 0) {
-        overall = {{"title", tr("Protected, with %n part(s) still to come", "", later)},
+        // (Plural words written out: there's no English translation file to pick them)
+        overall = {{"title", later == 1 ? tr("Protected, with one part still to come") : tr("Protected, with %1 parts still to come").arg(later)},
                    {"sub", strict ? tr("Strict: every app and every new device asks first.") : tr("Standard: protected without getting in your way.")}, {"kind", "ok"}};
     } else {
         overall = {{"title", tr("This computer is protected")}, {"sub", tr("Everything below is on.")}, {"kind", "ok"}};
@@ -262,7 +374,8 @@ void SecurityStatus::call(const QString &method, const QVariantList &args, bool 
     QDBusMessage m = QDBusMessage::createMethodCall(kService, kPath, kInterface, method);
     m.setArguments(args);
     if (interactive) m.setInteractiveAuthorizationAllowed(true);
-    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, interactive ? 5 * 60 * 1000 : 10000), this);
+    // A password may take a while (passwordwait.h: the service gives up first)
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, interactive ? FerrixPassword::kCallerWaitMs : 10000), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
         w->deleteLater();
         const QDBusMessage r = w->reply();

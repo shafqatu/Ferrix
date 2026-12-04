@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 import Ferrix.Ui
 import Ferrix.Shell
 
@@ -7,6 +8,9 @@ import Ferrix.Shell
 // clear of the top bar and of the dock, wherever it sits.
 // Click selects, double-click opens, right-click for a menu; Delete, Enter
 // and F2 work once the desktop has been clicked.
+// A workflow's icon (Ferrix Workflows, "Dropped on its icon") takes files
+// dragged onto it, only those it takes, and runs the workflow on them
+// (canvas board WorkflowsDesktop, step "Drop on its icon").
 Item {
     id: desk
     readonly property var t: Theme.t
@@ -68,6 +72,78 @@ Item {
     function toast(text) { message = text; toastTimer.restart() }
     Timer { id: toastTimer; interval: 6000; onTriggered: desk.message = "" }
 
+    // Files dragged over a workflow's icon: what was dragged, sorted by kind
+    // (DesktopModel.sortDropped), the workflow under the pointer and what of
+    // it this workflow takes
+    property var dropped: null
+    property int dropIndex: -1
+    property string dropPath: ""
+    property string dropName: ""
+    property string dropTakes: ""
+    readonly property var dropFits: dropPath !== "" && dropped ? (dropped[dropTakes] || []) : []
+    // The label of the icon that takes them: white on an accent chip
+    readonly property color hotFill: classic ? t.cSelBg : (t.dark ? "#3B82F6" : t.accent)
+    readonly property color hotInk: classic ? t.cSelText : "#FFFFFF"
+
+    function cellAt(x, y) {
+        const col = Math.floor((width - rightGap - x) / cellW)
+        const row = Math.floor((y - topGap) / cellH)
+        if (col < 0 || row < 0 || row >= perColumn) return -1
+        const i = col * perColumn + row
+        return i < icons.count ? i : -1
+    }
+    // Follows the pointer; true over a workflow that takes some of what's dragged
+    function dragOver(x, y) {
+        const i = cellAt(x, y)
+        const c = i >= 0 ? cells.itemAt(i) : null
+        const flow = c !== null && c.workflow !== ""
+        dropIndex = flow ? i : -1
+        dropPath = flow ? c.path : ""
+        dropName = flow ? c.name : ""
+        dropTakes = flow ? c.takes : ""
+        return flow && dropped !== null && (dropped[c.takes] || []).length > 0
+    }
+    function dragDone() { dropped = null; dropIndex = -1; dropPath = ""; dropName = ""; dropTakes = "" }
+    function kindWord(kind, n) {
+        if (kind === "pictures") return n === 1 ? qsTr("1 picture") : qsTr("%1 pictures").arg(n)
+        if (kind === "pdf") return n === 1 ? qsTr("1 PDF") : qsTr("%1 PDFs").arg(n)
+        if (kind === "text") return n === 1 ? qsTr("1 text file") : qsTr("%1 text files").arg(n)
+        return n === 1 ? qsTr("1 file") : qsTr("%1 files").arg(n)
+    }
+    function kindPlural(kind) {
+        return ({ "pictures": qsTr("pictures"), "pdf": qsTr("PDFs"), "text": qsTr("text files") })[kind] || qsTr("files")
+    }
+
+    // One drop area for the whole desktop, so it can follow the pointer from
+    // icon to icon and say no wherever nothing would take the files (a drop
+    // area that refused on entering would never hear the drag leave). Taken
+    // only as a copy: the files stay where they are.
+    DropArea {
+        anchors.fill: parent
+        keys: ["text/uri-list"]
+        onEntered: (drag) => {
+            desk.dropped = icons.sortDropped(drag.urls)
+            desk.dragOver(drag.x, drag.y)
+            // The move that comes with every enter gives the answer (positionChanged)
+            drag.accept(Qt.CopyAction)
+        }
+        onPositionChanged: (drag) => {
+            if (desk.dragOver(drag.x, drag.y) && (drag.supportedActions & Qt.CopyAction)) drag.accept(Qt.CopyAction)
+            else drag.accepted = false
+        }
+        onExited: desk.dragDone()
+        onDropped: (drop) => {
+            const ok = desk.dragOver(drop.x, drop.y) && (drop.supportedActions & Qt.CopyAction)
+            const path = desk.dropPath
+            const files = desk.dropFits
+            desk.dragDone()
+            if (!ok) { drop.accepted = false; return }
+            drop.accept(Qt.CopyAction)
+            const why = icons.runWorkflow(path, files)
+            if (why) desk.toast(why)
+        }
+    }
+
     function iconMenu(x, y, special) {
         if (special === "drive") {
             menu.openAt(x, y, [{ id: "open", label: qsTr("Open") }, { separator: true }, { id: "eject", label: qsTr("Eject") }])
@@ -84,7 +160,7 @@ Item {
             { id: "showInFiles", label: qsTr("Show in Files") } ]
         if (picture) list.push({ id: "wallpaper", label: qsTr("Set as Wallpaper") })
         list.push({ separator: true },
-                  { id: "rename", label: qsTr("Rename…"), enabled: one },
+                  { id: "rename", label: qsTr("Rename…"), enabled: one && !icons.isWorkflow(selection[0]) },
                   { id: "trash", label: qsTr("Move to Trash") })
         menu.openAt(x, y, list)
     }
@@ -123,13 +199,14 @@ Item {
         if (renamingPath) return
         if (e.key === Qt.Key_Delete) trashSelection()
         else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && selection.length === 1) openPath(selection[0])
-        else if (e.key === Qt.Key_F2 && selection.length === 1) renamingPath = selection[0]
+        else if (e.key === Qt.Key_F2 && selection.length === 1 && !icons.isWorkflow(selection[0])) renamingPath = selection[0]
         else if (e.key === Qt.Key_Escape) clear()
         else return
         e.accepted = true
     }
 
     Repeater {
+        id: cells
         model: icons
         delegate: Item {
             id: cell
@@ -138,7 +215,11 @@ Item {
             required property string path
             required property string kind
             required property string special
+            required property string workflow   // a workflow's id, or ""
+            required property string takes
             readonly property bool selected: desk.isSelected(path)
+            // A workflow with files it takes dragged over it
+            readonly property bool hot: desk.dropPath === path && desk.dropFits.length > 0
             x: desk.cellX(index); y: desk.cellY(index)
             width: desk.cellW; height: desk.cellH
             Accessible.role: Accessible.ListItem
@@ -146,16 +227,63 @@ Item {
 
             // Selected: a soft square behind the icon
             Rectangle {
-                visible: cell.selected
+                visible: cell.selected && !cell.hot
                 x: (parent.width - 76) / 2; y: 2
                 width: 76; height: 64
                 radius: desk.classic ? 0 : 8
                 color: desk.t.style === "mono" ? "#000000" : Qt.rgba(0, 0, 0, 0.22)
                 opacity: desk.t.style === "mono" ? 0.25 : 1
             }
+            // Files it takes over it: a tinted square with an accent ring
+            // (Mono: a dashed ring)
+            Rectangle {
+                visible: cell.hot && desk.t.style !== "mono"
+                x: (parent.width - width) / 2; y: 1
+                width: 66; height: 66
+                radius: desk.classic ? 0 : 10
+                readonly property color accent: desk.t.accent
+                color: Qt.rgba(accent.r, accent.g, accent.b, 0.22)
+                border.width: 2; border.color: Qt.rgba(accent.r, accent.g, accent.b, 0.8)
+            }
+            Shape {
+                visible: cell.hot && desk.t.style === "mono"
+                x: (parent.width - width) / 2; y: 1
+                width: 66; height: 66
+                ShapePath {
+                    fillColor: desk.t.dark ? "#000000" : "#FFFFFF"
+                    strokeColor: desk.t.text; strokeWidth: 2
+                    strokeStyle: ShapePath.DashLine; dashPattern: [3, 2]
+                    capStyle: ShapePath.FlatCap; joinStyle: ShapePath.MiterJoin
+                    PathSvg { path: "M1 1H65V65H1Z" }
+                }
+            }
             FileIcon {
+                visible: cell.workflow === ""
                 x: (parent.width - width) / 2; y: 6
                 kind: cell.kind
+            }
+            // A workflow: Ferrix's drawing for Workflows, or until that's
+            // installed the flow mark on a tile
+            FxIcon {
+                id: flowPicture
+                visible: cell.workflow !== "" && available
+                x: (parent.width - width) / 2; y: 6
+                size: 56
+                iconId: cell.workflow !== "" ? "workflows" : ""
+            }
+            Rectangle {
+                visible: cell.workflow !== "" && !flowPicture.available
+                x: (parent.width - width) / 2; y: 9
+                width: 50; height: 50
+                radius: desk.classic ? 0 : 12
+                color: !desk.t.iconMono && desk.t.dark ? Qt.rgba(1, 1, 1, 0.14) : "#FFFFFF"
+                border.width: 1; border.color: desk.t.iconMono ? "#000000" : desk.t.tileBorder
+                PathIcon {
+                    anchors.centerIn: parent
+                    size: 32; lineWidth: 2
+                    path: "M3 5h7v5H3z M14 14h7v5h-7z M10 7.5c4 0 0 9 4 9"
+                    color: desk.t.iconMono ? "#000000" : (desk.t.dark ? "#FFFFFF" : desk.t.accent)
+                }
             }
 
             // Name, on a label that reads on any wallpaper
@@ -166,7 +294,8 @@ Item {
                 y: 70
                 width: label.width + 10; height: label.paintedHeight + 4
                 radius: desk.classic ? 0 : 5
-                color: cell.selected ? (desk.classic ? desk.t.cSelBg : desk.t.accent)
+                color: cell.hot ? desk.hotFill
+                     : cell.selected ? (desk.classic ? desk.t.cSelBg : desk.t.accent)
                                      : (desk.classic ? desk.t.popSolid : Qt.rgba(0, 0, 0, 0.42))
                 Text {
                     id: label
@@ -177,7 +306,8 @@ Item {
                     maximumLineCount: 2
                     elide: Text.ElideRight
                     text: cell.name
-                    color: cell.selected ? (desk.classic ? desk.t.cSelText : desk.t.onAccent)
+                    color: cell.hot ? desk.hotInk
+                         : cell.selected ? (desk.classic ? desk.t.cSelText : desk.t.onAccent)
                                          : (desk.classic ? desk.t.text : "#FFFFFF")
                     font.family: desk.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium
                 }
@@ -228,6 +358,56 @@ Item {
                     }
                 }
                 onDoubleClicked: (e) => { if (e.button === Qt.LeftButton) desk.openPath(cell.path) }
+            }
+        }
+    }
+
+    // Beside a workflow's icon while files are dragged over it: what letting
+    // go does, or (muted) what it takes when none of them fit
+    Glass {
+        id: dropCard
+        kind: "menu"
+        visible: desk.dropIndex >= 0
+        readonly property int n: desk.dropFits.length
+        readonly property bool ok: n > 0
+        readonly property real atX: desk.dropIndex >= 0 ? desk.cellX(desk.dropIndex) : 0
+        readonly property real atY: desk.dropIndex >= 0 ? desk.cellY(desk.dropIndex) : 0
+        width: Math.min(262, Math.max(cardTitle.implicitWidth, cardNote.visible ? cardNote.implicitWidth : 0) + 51)
+        height: cardText.implicitHeight + 20
+        // On the icon's left, where the room is (the icons start at the right)
+        x: atX - width >= 8 ? atX - width : atX + desk.cellW
+        y: Math.max(desk.topGap, Math.min(desk.height - desk.bottomGap - height, atY + 34 - height / 2))
+        Accessible.role: Accessible.ToolTip
+        Accessible.name: cardTitle.text
+        PathIcon {
+            x: 12; y: 11
+            size: 18; lineWidth: 2.2
+            path: dropCard.ok ? "M7 5v14l12-7z" : "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M5.6 5.6l12.8 12.8"
+            color: dropCard.ok ? desk.t.accent : desk.t.muted
+        }
+        Column {
+            id: cardText
+            x: 39; y: 10
+            width: dropCard.width - x - 12
+            spacing: 2
+            Text {
+                id: cardTitle
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: dropCard.ok ? qsTr("Run “%1” on %2").arg(desk.dropName).arg(desk.kindWord(desk.dropTakes, dropCard.n))
+                                  : qsTr("Takes %1 only").arg(desk.kindPlural(desk.dropTakes))
+                color: dropCard.ok ? desk.t.text : desk.t.muted
+                font.family: desk.t.font; font.pixelSize: Theme.fs(13); font.weight: dropCard.ok ? Font.DemiBold : Font.Medium
+            }
+            Text {
+                id: cardNote
+                visible: dropCard.ok
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: dropCard.n === 1 ? qsTr("Let go to start. It gets this one and nothing else.")
+                                       : qsTr("Let go to start. It gets these %1 and nothing else.").arg(dropCard.n)
+                color: desk.t.muted
+                font.family: desk.t.font; font.pixelSize: Theme.fs(12)
             }
         }
     }

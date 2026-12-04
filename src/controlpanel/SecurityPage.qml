@@ -3,6 +3,7 @@ import QtQuick.Shapes
 import Ferrix.Ui
 import Ferrix.ControlPanel
 import "Paint.js" as Paint
+import "AiPaint.js" as AiPaint
 
 // Control Panel › Security Center (designed on the canvas board "Security"):
 // what protects this computer now, read from the system. At the top, a shield
@@ -10,7 +11,10 @@ import "Paint.js" as Paint
 // administrator) as two pictures, and the five guards (firewall, app
 // firewall, USB, app isolation, disk encryption) each as a tile with its
 // state; then the rest of what protects it, each app's answers about going
-// online, the USB devices USBGuard knows, and what happened lately.
+// online, the USB devices USBGuard knows, and what happened lately. The
+// assistant's engine is a guard too (the board AIRecords): its tile, the
+// engine drawn in its walls, what was handed to it lately, and its own page,
+// the AI log (security/ailog, AiLogView.qml).
 Column {
     id: page
     property var host
@@ -25,6 +29,63 @@ Column {
     readonly property var guardKeys: ["firewall", "appfirewall", "usb", "apparmor", "encryption"]
     readonly property var guards: guardKeys.map((k) => Security.items.find((i) => i.key === k)).filter((x) => !!x)
     readonly property var others: Security.items.filter((i) => guardKeys.indexOf(i.key) < 0)
+    // The assistant's engine, as a sixth guard
+    readonly property var aiStatus: Ai.status || ({})
+    readonly property var aiModel: (aiStatus.models || []).find((m) => m.inUse) || null
+    readonly property var aiGuard: !Ai.present ? { key: "ai", title: qsTr("AI engine"), value: qsTr("Not set up"), kind: "none", detail: qsTr("Its service isn’t answering.") }
+                                 : !Ai.on ? { key: "ai", title: qsTr("AI engine"), value: qsTr("Off"), kind: "none", detail: qsTr("Nothing is running. Off unless you turn it on.") }
+                                 : !aiModel ? { key: "ai", title: qsTr("AI engine"), value: qsTr("Not set up"), kind: "none", detail: qsTr("On, but no model yet.") }
+                                 : { key: "ai", title: qsTr("AI engine"), value: qsTr("Walled off"), kind: "ok", detail: qsTr("No internet · %1").arg(aiModel.name) }
+    readonly property var allGuards: guards.concat([aiGuard])
+
+    // Security Center's own pages: "" (this one) or "ailog"
+    property string view: ""
+    function go(v) {
+        view = v || ""
+        let p = page.parent
+        while (p && p.contentY === undefined) p = p.parent
+        if (p) p.contentY = 0
+    }
+    // --page security/ailog; "…@600" scrolls down that far (pictures of the lower half)
+    onHostChanged: {
+        if (!host || !host.subPage) return
+        let sub = host.subPage
+        const down = sub.match(/@(\d+)$/)
+        if (down) { sub = sub.slice(0, down.index); scrollLater.y = parseInt(down[1]); scrollLater.restart() }
+        if (sub === "ailog") Qt.callLater(() => page.go("ailog"))
+    }
+    Timer {
+        id: scrollLater
+        property int y: 0
+        interval: 500
+        onTriggered: {
+            let p = page.parent
+            while (p && p.contentY === undefined) p = p.parent
+            if (p) p.contentY = Math.max(0, Math.min(p.contentHeight - p.height, y))
+        }
+    }
+    Connections {
+        target: ControlPanel
+        function onPageRequested(p) {
+            if (p === "security") page.go("")
+            else if (p === "security/ailog") page.go("ailog")
+        }
+    }
+    // The disk tile's links
+    function diskAction(id) {
+        if (id === "recoverykey") keyDialog.show()
+        else diskDialog.show(id)
+    }
+    // The level: on a disk the security chip unlocks, Strict adds a PIN at
+    // start and Standard takes it away (the dialog asks for it, then the
+    // administrator's password once for both); elsewhere just the level
+    function chooseLevel(level) {
+        DiskKey.refresh()
+        const pin = DiskKey.status.hasPin === true
+        if (DiskKey.levelHasPin && level === "strict" && !pin) diskDialog.show("strict")
+        else if (DiskKey.levelHasPin && level === "standard" && pin) diskDialog.show("standard")
+        else Security.setLevel(level)
+    }
     function tone(kind) { return c.mono ? c.text : kind === "ok" ? c.ok : (kind === "warn" || kind === "attention") ? c.warn : kind === "bad" ? c.bad : c.muted }
 
     readonly property var glyphs: ({
@@ -40,7 +101,8 @@ Column {
         windows: "M3 5h11v9H3z M10 10h11v9H10z",
         secureboot: "M6 4h12v16H6z M9 12l2 2 4-4",
         verified: "M12 3l2.4 1.8 3-.2.8 2.9 2.5 1.7-1 2.8 1 2.8-2.5 1.7-.8 2.9-3-.2L12 21l-2.4-1.8-3 .2-.8-2.9-2.5-1.7 1-2.8-1-2.8 2.5-1.7.8-2.9 3 .2z M9 12l2 2 4-4",
-        dev: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" })
+        dev: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z",
+        ai: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" })
 
     component Glyph: Shape {
         property string d
@@ -117,7 +179,7 @@ Column {
     }
 
     Text {
-        visible: Security.error !== ""
+        visible: Security.error !== "" && page.view === ""
         width: parent.width
         wrapMode: Text.Wrap
         text: Security.error
@@ -128,6 +190,7 @@ Column {
     // ---- The shield, the level, the five guards ---------------------------------------
     PageHero {
         id: hero
+        visible: page.view === ""
         width: parent.width
         hue: page.hueColor
         padding: 18
@@ -198,7 +261,7 @@ Column {
                                 hoverEnabled: true
                                 enabled: page.hasService
                                 cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                onClicked: if (lvl.modelData.value !== Security.level) Security.setLevel(lvl.modelData.value)
+                                onClicked: if (lvl.modelData.value !== Security.level) page.chooseLevel(lvl.modelData.value)
                             }
                             Accessible.role: Accessible.RadioButton
                             Accessible.name: lvl.modelData.label
@@ -211,16 +274,20 @@ Column {
             Grid {
                 id: guardGrid
                 width: parent.width
-                columns: width > 640 ? 5 : 3
+                columns: width > 640 ? page.allGuards.length : 3
                 spacing: 8
                 Repeater {
-                    model: page.guards
+                    model: page.allGuards
                     delegate: Rectangle {
                         id: guard
                         required property var modelData
                         readonly property color tone: page.tone(modelData.kind)
+                        readonly property bool isAi: modelData.key === "ai"
+                        readonly property var aiInk: AiPaint.ai(page.t, page.c)
+                        // Six to a row: the state goes under the icon
+                        readonly property bool compact: width < 136
                         width: (guardGrid.width - (guardGrid.columns - 1) * guardGrid.spacing) / guardGrid.columns
-                        height: 146
+                        height: 152
                         radius: page.c.itemRadius
                         color: page.c.mono ? page.c.bg : page.c.card
                         border.width: 1
@@ -230,17 +297,53 @@ Column {
                         Rectangle {
                             x: 10; y: 10
                             width: 32; height: 32; radius: page.c.square ? 0 : 16
-                            color: page.c.mono ? page.c.bg : Paint.alpha(guard.tone, 0.15)
+                            color: page.c.mono ? page.c.bg : guard.isAi ? guard.aiInk.soft : Paint.alpha(guard.tone, 0.15)
                             border.width: page.c.mono ? 1 : 0; border.color: page.c.text
-                            Glyph { anchors.centerIn: parent; px: 17; d: page.glyphs[guard.modelData.key] || page.glyphs.service; ink: page.c.mono ? page.c.text : Paint.mix(guard.tone, page.c.text, 0.2) }
+                            Glyph { anchors.centerIn: parent; px: 17; d: page.glyphs[guard.modelData.key] || page.glyphs.service; ink: page.c.mono ? page.c.text : guard.isAi ? guard.aiInk.ink : Paint.mix(guard.tone, page.c.text, 0.2) }
                         }
-                        Pill { anchors.right: parent.right; anchors.rightMargin: 8; y: 16; text: guard.modelData.value; kind: guard.modelData.kind }
-                        Text { x: 10; y: 50; width: parent.width - 20; elide: Text.ElideRight; text: guard.modelData.title; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                        Pill { x: guard.compact ? 10 : parent.width - width - 8; y: guard.compact ? 50 : 16; text: guard.modelData.value; kind: guard.modelData.kind }
+                        Text { x: 10; y: guard.compact ? 76 : 50; width: parent.width - 20; elide: Text.ElideRight; text: guard.modelData.title; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
                         Text {
-                            x: 10; y: 68; width: parent.width - 20; height: parent.height - y - 8
+                            x: 10; y: guard.compact ? 94 : 68; width: parent.width - 20
+                            height: parent.height - y - (guardActions.visible ? guardActions.height + 12 : 8)
                             wrapMode: Text.Wrap; elide: Text.ElideRight
                             text: guard.modelData.detail
                             color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10.5)
+                        }
+                        // What to do about it (the disk: "Make a recovery key…", "Change PIN…",
+                        // "Set up the chip again…")
+                        Column {
+                            id: guardActions
+                            visible: (guard.modelData.actions || []).length > 0
+                            x: 10; anchors.bottom: parent.bottom; anchors.bottomMargin: 9
+                            width: parent.width - 20
+                            spacing: 3
+                            Repeater {
+                                model: guard.modelData.actions || []
+                                delegate: Text {
+                                    id: guardAction
+                                    required property var modelData
+                                    width: parent.width
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 2
+                                    elide: Text.ElideRight
+                                    text: modelData.text
+                                    color: page.c.mono ? page.c.text : page.c.accent
+                                    font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold
+                                    font.underline: page.c.mono || actionMouse.containsMouse
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: text
+                                    Accessible.onPressAction: page.diskAction(modelData.id)
+                                    MouseArea { id: actionMouse; anchors.fill: parent; anchors.margins: -2; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.diskAction(guardAction.modelData.id) }
+                                }
+                            }
+                        }
+                        // The engine's tile opens AI Assistant
+                        MouseArea {
+                            visible: guard.isAi
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: if (page.host) page.host.open("ai")
                         }
                     }
                 }
@@ -251,6 +354,7 @@ Column {
     // ---- Everything else that protects it -------------------------------------------------
     Grid {
         id: tiles
+        visible: page.view === ""
         width: parent.width
         columns: width > 900 ? 3 : width > 560 ? 2 : 1
         spacing: 10
@@ -302,10 +406,18 @@ Column {
         }
     }
 
+    // The assistant's engine in its walls, and what was handed to it lately
+    AiSecurity {
+        visible: page.view === "" && Ai.present
+        width: parent.width
+        host: page.host
+        onOpenLog: page.go("ailog")
+    }
+
     // Apps and the internet, and USB devices: side by side when there's room
     Grid {
         id: lists
-        visible: page.hasService
+        visible: page.hasService && page.view === ""
         width: parent.width
         columns: width > 900 ? 2 : 1
         spacing: 12
@@ -481,7 +593,7 @@ Column {
 
     Card {
         id: activityCard
-        visible: page.hasService
+        visible: page.hasService && page.view === ""
         width: parent.width
         padding: 14
         spacing: 6
@@ -533,5 +645,25 @@ Column {
                 }
             }
         }
+    }
+
+    // The AI log, Security Center's own page
+    Loader {
+        active: page.view === "ailog"
+        visible: active
+        width: parent.width
+        source: "AiLogView.qml"
+        onLoaded: { item.page = page; item.host = page.host }
+    }
+
+    // A new recovery key (the disk tile's "Make a recovery key…")
+    RecoveryKeyDialog { id: keyDialog; host: page.host; onOpenChanged: if (!open) Security.refresh() }
+    // The disk's PIN or start-up password, the level with its PIN, the chip set up again
+    DiskDialog { id: diskDialog; host: page.host; onOpenChanged: if (!open) { DiskKey.refresh(); Security.refresh() } }
+    // Tests only: a dialog open from the start, for its picture
+    Component.onCompleted: {
+        const t = DiskKey.testDialog
+        if (t.startsWith("disk:")) Qt.callLater(() => diskDialog.show(t.substring(5)))
+        else if (t === "key") Qt.callLater(() => keyDialog.show())
     }
 }

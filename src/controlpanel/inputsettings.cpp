@@ -10,6 +10,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QProcess>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
 
@@ -68,6 +70,7 @@ bool isBindingOption(const QString &key, const QString &value)
 InputSettings::InputSettings(QObject *parent) : QObject(parent)
 {
     load();
+    readStartupLayout();
     // The shell writes the file as settings change (from here, or Quick settings)
     QDir().mkpath(QFileInfo(sessionPath()).path());
     m_watch.addPath(QFileInfo(sessionPath()).path());
@@ -327,3 +330,58 @@ void InputSettings::resetShortcuts()
 }
 
 void InputSettings::waitForKeys(bool on) { callShell(QStringLiteral("SuspendShortcuts"), {on}); }
+
+// ---- the keyboard at start-up and on the login screen ----
+
+void InputSettings::readStartupLayout()
+{
+    // localed's X11 layout: the login screen's keyboard, and (sealed Ferrix
+    // on a disk) the start-up screen's, which ferrix-settings-helper keeps the same
+    auto prop = [](const char *name) {
+        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.locale1"), QStringLiteral("/org/freedesktop/locale1"),
+                                                        QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+        m << QStringLiteral("org.freedesktop.locale1") << QString::fromLatin1(name);
+        const QDBusMessage r = QDBusConnection::systemBus().call(m, QDBus::Block, 3000);
+        return r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty()
+                   ? r.arguments().first().value<QDBusVariant>().variant().toString() : QString();
+    };
+    const QString layout = prop("X11Layout").section(u',', 0, 0).trimmed();
+    m_startupLayout = layout.isEmpty() ? QStringLiteral("us") : layout;
+    m_startupVariant = prop("X11Variant").section(u',', 0, 0).trimmed();
+}
+
+QString InputSettings::startupLayoutName() const
+{
+    for (const QVariant &v : allLayouts())
+        if (v.toMap().value("value").toString() == m_startupLayout) return v.toMap().value("label").toString();
+    return m_startupLayout;
+}
+
+void InputSettings::useAtStartup(const QString &code)
+{
+    static const QRegularExpression ok(QStringLiteral("^[a-z]{2,8}$"));
+    if (m_startupBusy || !ok.match(code).hasMatch()) return;
+    m_startupBusy = true;
+    m_startupError.clear();
+    emit changed();
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p](int code, QProcess::ExitStatus st) {
+        m_startupBusy = false;
+        if (st != QProcess::NormalExit || code != 0) {
+            const QStringList lines = QString::fromUtf8(p->readAllStandardError()).trimmed().split(u'\n');
+            m_startupError = code == 126 || code == 127 ? tr("That needs an administrator’s password.")
+                           : lines.isEmpty() || lines.last().isEmpty() ? tr("The keyboard at start-up wasn’t changed.") : lines.last();
+        }
+        p->deleteLater();
+        readStartupLayout();
+        emit changed();
+    });
+    connect(p, &QProcess::errorOccurred, this, [this, p](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        m_startupBusy = false;
+        m_startupError = tr("The keyboard at start-up wasn’t changed: pkexec isn’t there.");
+        p->deleteLater();
+        emit changed();
+    });
+    p->start(QStringLiteral("pkexec"), {QStringLiteral("/usr/libexec/ferrix/ferrix-settings-helper"), QStringLiteral("keyboard"), code});
+}

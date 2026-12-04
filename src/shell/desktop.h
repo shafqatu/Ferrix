@@ -2,11 +2,14 @@
 // The icons on the desktop: Home and the Trash, the drives that are plugged in
 // (mounted), then what's in ~/Desktop, each shown or not as Control Panel ›
 // Desktop & Dock says. Lists and watches the folder; opening goes through
-// ShellController.
+// ShellController. A workflow's icon (Ferrix Workflows' "Dropped on its icon")
+// shows its name, takes dropped files and opens in Ferrix Workflows; its
+// file's Exec= is never run (only the checked id goes to ferrix-workflows).
 #include <QAbstractListModel>
 #include <QFileSystemWatcher>
 #include <QQmlEngine>
 #include <QTimer>
+#include <QUrl>
 
 class DesktopModel : public QAbstractListModel
 {
@@ -20,12 +23,15 @@ class DesktopModel : public QAbstractListModel
     Q_PROPERTY(bool showFiles MEMBER m_showFiles WRITE setShowFiles NOTIFY shownChanged)
 
   public:
-    enum Roles { NameRole = Qt::UserRole + 1, PathRole, KindRole, SpecialRole };
+    enum Roles { NameRole = Qt::UserRole + 1, PathRole, KindRole, SpecialRole, WorkflowRole, TakesRole };
     struct Entry
     {
         QString name, path, kind, special;   // special: "home", "trash", "drive" or ""
         QString device;                       // a drive's block device (/dev/sdb1)
-        bool operator==(const Entry &o) const { return name == o.name && path == o.path && kind == o.kind && special == o.special && device == o.device; }
+        // A workflow's icon (ferrix-workflow-<id>.desktop, written by Ferrix
+        // Workflows): its checked id and what it takes (pictures, pdf, text, files)
+        QString workflow, takes;
+        bool operator==(const Entry &o) const { return name == o.name && path == o.path && kind == o.kind && special == o.special && device == o.device && workflow == o.workflow && takes == o.takes; }
     };
 
     explicit DesktopModel(QObject *parent = nullptr);
@@ -45,8 +51,18 @@ class DesktopModel : public QAbstractListModel
     void setShowTrash(bool on) { if (m_showTrash != on) { m_showTrash = on; emit shownChanged(); refresh(); } }
     void setShowDrives(bool on) { if (m_showDrives != on) { m_showDrives = on; emit shownChanged(); refresh(); } }
     void setShowFiles(bool on) { if (m_showFiles != on) { m_showFiles = on; emit shownChanged(); refresh(); } }
-    /** Open an icon: a folder in Files, a file in its app. Returns why not, or "". */
+    /** Open an icon: a folder in Files, a file in its app, a workflow in Ferrix
+     *  Workflows. Returns why not, or "". */
     Q_INVOKABLE QString open(const QString &path) const;
+    /** A workflow's icon (never renamed here: its file name carries its id) */
+    Q_INVOKABLE bool isWorkflow(const QString &path) const;
+    /** Files dragged over the desktop, sorted the way workflows take them:
+     *  { pictures, pdf, text, files } of absolute paths; folders and anything
+     *  that isn't a local file are left out. */
+    Q_INVOKABLE QVariantMap sortDropped(const QList<QUrl> &urls) const;
+    /** Run the workflow behind an icon on the files dropped on it (only those
+     *  it takes). Returns why not, or "". */
+    Q_INVOKABLE QString runWorkflow(const QString &path, const QStringList &files) const;
     Q_INVOKABLE QString moveToTrash(const QStringList &paths);
     /** Make "New Folder" (or "New Folder 2"...) on the desktop; returns its path. */
     Q_INVOKABLE QString newFolder();

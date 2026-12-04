@@ -29,7 +29,12 @@
 #include <QTimer>
 
 #include <cstdio>
+#include <cstring>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
+#include <thread>
+#include <unistd.h>
 
 using namespace mail;
 
@@ -283,6 +288,107 @@ static void testSmime(const QString &samples)
     CHECK(row3.value("protected").toBool());
 }
 
+// A stand-in for the keyring's control socket (src/keyring/control.h): it
+// answers each connection from a list, and keeps what it was sent
+struct FakeKeyring
+{
+    struct Request { char op = 0; QList<QByteArray> fields; };
+    QList<Request> seen;
+    int fd = -1;
+    std::thread thread;
+    FakeKeyring(const QString &path, QList<QPair<int, QByteArray>> answers)
+    {
+        fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        sockaddr_un addr{};
+        addr.sun_family = AF_UNIX;
+        const QByteArray p = QFile::encodeName(path);
+        std::memcpy(addr.sun_path, p.constData(), size_t(p.size()));
+        ::bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr);
+        ::listen(fd, 4);
+        thread = std::thread([this, answers] {
+            for (const auto &answer : answers) {
+                const int c = ::accept(fd, nullptr, nullptr);
+                if (c < 0) return;
+                QByteArray in;
+                char buf[4096];
+                Request r;
+                for (;;) {   // the whole frame: magic, op, count, then length-prefixed fields
+                    const ssize_t n = ::recv(c, buf, sizeof buf, 0);
+                    if (n <= 0) break;
+                    in.append(buf, n);
+                    if (in.size() < 6) continue;
+                    qsizetype pos = 6;
+                    QList<QByteArray> fields;
+                    bool whole = true;
+                    for (int i = 0; i < uchar(in.at(5)) && whole; ++i) {
+                        if (pos + 4 > in.size()) { whole = false; break; }
+                        const auto *b = reinterpret_cast<const unsigned char *>(in.constData() + pos);
+                        const qsizetype len = (b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3];
+                        if (pos + 4 + len > in.size()) { whole = false; break; }
+                        fields << in.mid(pos + 4, len);
+                        pos += 4 + len;
+                    }
+                    if (!whole) continue;
+                    if (in.startsWith("FKR1")) r = {in.at(4), fields};
+                    break;
+                }
+                seen << r;
+                QByteArray out(1, char(answer.first));
+                const quint32 n = quint32(answer.second.size());
+                out.append(char(n >> 24)).append(char(n >> 16)).append(char(n >> 8)).append(char(n)).append(answer.second);
+                ::send(c, out.constData(), size_t(out.size()), MSG_NOSIGNAL);
+                ::close(c);
+            }
+        });
+    }
+    ~FakeKeyring()
+    {
+        if (thread.joinable()) thread.join();
+        ::close(fd);
+    }
+};
+
+static void testKeyringSocket()
+{
+    // Mail's passwords over Ferrix's keyring socket: what it sends, and what it makes of the answers
+    QTemporaryDir run;
+    QDir().mkpath(run.path() + "/ferrix-keyring");
+    const QByteArray before = qgetenv("XDG_RUNTIME_DIR");
+    qputenv("XDG_RUNTIME_DIR", QFile::encodeName(run.path()));
+    CHECK_EQ(keyringSocketPath(), run.path() + "/ferrix-keyring/control");
+    CHECK(!keyringAvailable());
+    {
+        // stored; read; nothing there (4); deleted (0, "1"); not allowed (5); and a reply cut short
+        FakeKeyring k(keyringSocketPath(), {{0, {}}, {0, "s3cret wörd"}, {4, {}}, {0, "1"}, {5, {}}});
+        CHECK(keyringAvailable());
+        auto s = makeKeyringSecretStore();
+        CHECK_EQ(s->kind(), QString("keyring"));
+        CHECK(s->write("acc1", "password", "s3cret wörd"));
+        CHECK_EQ(s->read("acc1", "password"), QByteArray("s3cret wörd"));
+        CHECK(s->read("acc1", "refresh_token").isEmpty());
+        s->removeAccount("acc1");
+        CHECK(s->read("acc1", "password").isEmpty());
+        k.thread.join();
+        CHECK_EQ(k.seen.size(), qsizetype(5));
+        const QByteArray mine = R"({"account":"acc1","key":"password","xdg:schema":"org.ferrix.Mail"})";
+        CHECK_EQ(QByteArray(1, k.seen.value(0).op), QByteArray("P"));
+        CHECK_EQ(k.seen.value(0).fields.value(0), mine);
+        CHECK_EQ(k.seen.value(0).fields.value(1), QByteArray("Ferrix Mail: acc1 password"));
+        CHECK_EQ(k.seen.value(0).fields.value(2), QByteArray("s3cret wörd"));
+        CHECK_EQ(QByteArray(1, k.seen.value(1).op), QByteArray("G"));
+        CHECK_EQ(k.seen.value(1).fields, QList<QByteArray>{mine});
+        CHECK_EQ(k.seen.value(2).fields.value(0), QByteArray(R"({"account":"acc1","key":"refresh_token","xdg:schema":"org.ferrix.Mail"})"));
+        CHECK_EQ(QByteArray(1, k.seen.value(3).op), QByteArray("D"));
+        CHECK_EQ(k.seen.value(3).fields, QList<QByteArray>{R"({"account":"acc1","xdg:schema":"org.ferrix.Mail"})"});
+    }
+    // The socket left with nobody answering: nothing kept, nothing read
+    auto s = makeKeyringSecretStore();
+    CHECK(!s->write("acc1", "password", "x"));
+    CHECK(s->read("acc1", "password").isEmpty());
+    if (before.isNull()) qunsetenv("XDG_RUNTIME_DIR");
+    else qputenv("XDG_RUNTIME_DIR", before);
+}
+
 static void testSecrets()
 {
     QTemporaryDir tmp;
@@ -399,6 +505,7 @@ int main(int argc, char *argv[])
     testSanitizer(samples);
     testSmime(samples);
     testSecrets();
+    testKeyringSocket();
     testOAuth();
     testTls();
     std::printf("%d checks, %d failed\n", checks, failures);

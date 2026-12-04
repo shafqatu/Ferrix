@@ -429,7 +429,7 @@ Window {
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
-                        text: Downloads.list.group === "all" ? qsTr("Nothing here yet. Add links, paste one with Ctrl+V, or download something bigger than %1 MB in Firefox.").arg(Downloads.settings.firefoxMinMB)
+                        text: Downloads.list.group === "all" ? qsTr("Nothing here yet. Add links, paste one with Ctrl+V, or download something bigger than %1 MB in Firefox. Big downloads of apps in Linux boxes and from Ferrix Store show here too.").arg(Downloads.settings.firefoxMinMB)
                                                              : qsTr("Nothing here.")
                         color: win.c.muted
                         font.family: win.t.font; font.pixelSize: Theme.fs(13)

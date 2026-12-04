@@ -1,0 +1,52 @@
+#pragma once
+// The AI engine's door: HTTP over the unix socket Debian's llama-server
+// listens on (/run/ferrix-ai-engine/engine.sock), inside its walls
+// (ferrix-ai-engine.service). Only ferrix-aid (root) can open that socket.
+// One request at a time; answers stream back as Server-Sent Events.
+#include <QByteArray>
+#include <QJsonObject>
+#include <QLocalSocket>
+#include <QObject>
+
+#include <functional>
+
+class Engine : public QObject
+{
+    Q_OBJECT
+public:
+    explicit Engine(const QString &socketPath, QObject *parent = nullptr);
+
+    // GET /health: ok when the model is loaded
+    void health(const std::function<void(bool)> &then);
+    // POST /v1/chat/completions; stream: tokens through `token`, then `done`
+    void chat(const QJsonObject &body, bool stream);
+    void cancel();
+    bool busy() const { return m_sock != nullptr; }
+
+signals:
+    void token(const QString &text);
+    // the whole reply (non-streamed: the JSON; streamed: the last chunk's usage)
+    void done(const QJsonObject &reply);
+    void failed(const QString &why);
+
+private:
+    void send(const QByteArray &method, const QByteArray &path, const QByteArray &body);
+    void onRead();
+    void onClosed();
+    void feedBody(const QByteArray &bytes);
+    void feedEvents(const QByteArray &bytes);
+
+    QString m_path;
+    QLocalSocket *m_sock = nullptr;
+    bool m_stream = false;
+    bool m_headersDone = false;
+    bool m_chunked = false;
+    int m_status = 0;
+    QByteArray m_in;        // raw bytes not yet parsed
+    QByteArray m_body;      // decoded body (non-streamed)
+    QByteArray m_events;    // decoded body not yet split into events
+    qint64 m_chunkLeft = -1;
+    QJsonObject m_last;
+    bool m_finished = false;
+    std::function<void(bool)> m_healthThen;
+};

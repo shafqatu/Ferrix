@@ -2,8 +2,17 @@
 #include "opener.h"
 #include "sysfacts.h"
 
+#include <QDateTime>
+#include <QDBusConnection>
+#include <QDBusMessage>
 #include <QDir>
 #include <QFile>
+#include <QFileSystemWatcher>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QTimer>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QHash>
@@ -13,6 +22,9 @@
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QtConcurrent>
+
+#include <pwd.h>
+#include <unistd.h>
 
 namespace
 {
@@ -136,7 +148,7 @@ QVariantList collectApps()
         const qint64 bytes = a.fileSize >= 0 ? a.fileSize : sizeOf.value(pkg, -1);
         const QString size = bytes >= 0 ? ferrix::humanSize(bytes) : QString();
         out << QVariantMap{{"id", a.id}, {"name", a.name}, {"comment", a.comment}, {"kind", kind}, {"builtIn", ferrixApp},
-                           {"size", size}, {"bytes", bytes}, {"icon", a.icon}};
+                           {"size", size}, {"bytes", bytes}, {"icon", a.icon}, {"path", a.path}, {"package", pkg}};
     }
     std::sort(out.begin(), out.end(), [](const QVariant &a, const QVariant &b) {
         const QVariantMap x = a.toMap(), y = b.toMap();
@@ -145,9 +157,272 @@ QVariantList collectApps()
     });
     return out;
 }
+
+// ---- everything installed, wherever it lives ------------------------------------------
+QByteArray runOut(const QString &program, const QStringList &args, int ms = 30000)
+{
+    QProcess p;
+    p.start(program, args);
+    if (!p.waitForStarted(5000)) return {};
+    if (!p.waitForFinished(ms)) { p.kill(); p.waitForFinished(1000); return {}; }
+    return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0 ? p.readAllStandardOutput() : QByteArray();
 }
 
-SoftwareCatalog::SoftwareCatalog(QObject *parent) : QObject(parent) { refresh(); }
+// flatpak's sizes as it prints them: "412.3 MB", "1,2 GB", "980 kB"
+qint64 flatpakSize(const QString &text)
+{
+    // (GLib puts a no-break space between the number and the unit)
+    QString t = text;
+    t.replace(QChar(0x00A0), u' ').replace(QChar(0x202F), u' ');
+    const QStringList p = t.trimmed().split(' ', Qt::SkipEmptyParts);
+    if (p.size() < 2) return 0;
+    const double v = QString(p.at(0)).replace(',', '.').toDouble();
+    const QString u = p.at(1).toLower();
+    const double m = u.startsWith("kb") ? 1e3 : u.startsWith("mb") ? 1e6 : u.startsWith("gb") ? 1e9 : u.startsWith("tb") ? 1e12 : 1;
+    return qint64(v * m);
+}
+
+// A store app's publisher and licence, from its own AppStream file
+QPair<QString, bool> storeFacts(const QString &root, const QString &id)
+{
+    for (const QString &name : {id + ".metainfo.xml", id + ".appdata.xml"}) {
+        QFile f(root + "/app/" + id + "/current/active/files/share/metainfo/" + name);
+        if (!f.exists()) f.setFileName(root + "/app/" + id + "/current/active/files/share/appdata/" + name);
+        if (!f.open(QIODevice::ReadOnly) || f.size() > 1024 * 1024) continue;
+        const QString xml = QString::fromUtf8(f.readAll());
+        static const QRegularExpression dev1("<developer[^>]*>\\s*<name>([^<]+)</name>"), dev2("<developer_name>([^<]+)</developer_name>"),
+            lic("<project_license>([^<]+)</project_license>");
+        QString developer = dev1.match(xml).captured(1).trimmed();
+        if (developer.isEmpty()) developer = dev2.match(xml).captured(1).trimmed();
+        return {developer, lic.match(xml).captured(1).contains("LicenseRef-proprietary")};
+    }
+    return {{}, false};
+}
+
+QString personName()
+{
+    const passwd *pw = getpwuid(getuid());
+    if (!pw) return {};
+    const QString gecos = QString::fromUtf8(pw->pw_gecos).section(',', 0, 0).trimmed();
+    return (gecos.isEmpty() ? QString::fromUtf8(pw->pw_name) : gecos).section(' ', 0, 0);
+}
+
+QVariantMap row(const QString &home, const QString &name, const QString &sub, qint64 bytes)
+{
+    return {{"key", home + ':' + name}, {"home", home}, {"name", name}, {"sub", sub}, {"bytes", double(qMax<qint64>(0, bytes))},
+            {"appId", QString()}, {"icon", QString()}, {"badge", QString()}, {"hue", QString()}, {"label", QString()},
+            {"part", false}, {"why", QString()}, {"action", "none"}, {"removeId", QString()}};
+}
+
+QVariantMap collectInstalled(const QVariantList &apps)
+{
+    QVariantList items;
+    QVariantMap boxes;
+    const QString who = personName();
+    // Ferrix Store (system-wide, for everyone) and the person's own Flatpak
+    // installs (flatpak --user: "Just for you", theirs to remove, no password)
+    qint64 storeBytes = 0, userBytes = 0;
+    int storeApps = 0, userApps = 0;
+    for (const QString &scope : {QStringLiteral("--system"), QStringLiteral("--user")}) {
+        if (QStandardPaths::findExecutable("flatpak").isEmpty()) break;
+        const bool system = scope == "--system";
+        const QString home = system ? QStringLiteral("store") : QStringLiteral("user");
+        const QString root = system ? QStringLiteral("/var/lib/flatpak") : QDir::homePath() + "/.local/share/flatpak";
+        for (const QString &l : QString::fromUtf8(runOut("flatpak", {"list", scope, "--app", "--columns=application,name,version,size,origin"})).split('\n', Qt::SkipEmptyParts)) {
+            const QStringList f = l.split('\t');
+            if (f.size() < 5) continue;
+            const auto [developer, proprietary] = storeFacts(root, f.at(0));
+            const bool community = f.at(4).contains("community");
+            // The person's own come from whatever remote they added: no "checked" there
+            const QString maker = developer.isEmpty() ? f.at(0) : developer;
+            QVariantMap r = row(home, f.at(1),
+                                system ? maker + " · " + (community ? QObject::tr("Community") : QObject::tr("checked"))
+                                       : QObject::tr("%1 · installed by %2 · from %3").arg(maker, who.isEmpty() ? QObject::tr("you") : who, f.at(4)),
+                                flatpakSize(f.at(3)));
+            r.insert("appId", f.at(0));
+            r.insert("icon", f.at(0));
+            r.insert("label", proprietary ? QObject::tr("Proprietary") : community ? QObject::tr("Community") : QString());
+            r.insert("action", "remove");
+            r.insert("removeId", f.at(0));
+            r.insert("version", f.at(2));
+            (system ? storeBytes : userBytes) += flatpakSize(f.at(3));
+            ++(system ? storeApps : userApps);
+            items << r;
+        }
+        qint64 runtimes = 0;
+        for (const QString &l : QString::fromUtf8(runOut("flatpak", {"list", scope, "--runtime", "--columns=application,size"})).split('\n', Qt::SkipEmptyParts))
+            runtimes += flatpakSize(l.section('\t', 1));
+        if (runtimes > 0) {
+            QVariantMap r = row(home, system ? QObject::tr("Shared runtimes") : QObject::tr("Your shared runtimes"),
+                                system ? QObject::tr("Used by the store’s apps") : QObject::tr("Used by your own apps"), runtimes);
+            r.insert("part", true);
+            r.insert("why", QObject::tr("Go with the last app"));
+            items << r;
+            (system ? storeBytes : userBytes) += runtimes;
+        }
+    }
+    // The boxes
+    QMap<QString, QPair<qint64, int>> boxTotals;
+    const QJsonObject list = QJsonDocument::fromJson(runOut("/usr/libexec/ferrix/ferrix-apps-box", {"list"}, 120000)).object();
+    for (const auto &v : list.value("boxes").toArray()) {
+        const QJsonObject b = v.toObject();
+        const QString home = b.value("system").toString();
+        int count = 0;
+        QStringList repos;
+        for (const auto &av : b.value("apps").toArray()) {
+            const QJsonObject a = av.toObject();
+            const QString kind = a.value("kind").toString();
+            const QString repo = a.value("repo").toString();
+            if (!repo.isEmpty() && !repos.contains(repo)) repos << repo;
+            QString sub = kind == "deb" ? (repo.isEmpty() ? QObject::tr("From a .deb · updates with the box") : QObject::tr("From a .deb · its repository: %1").arg(repo))
+                        : kind == "rpm" ? (repo.isEmpty() ? QObject::tr("From an .rpm · updates with the box") : QObject::tr("From an .rpm · its repository: %1").arg(repo))
+                        : kind == "appimage" ? QObject::tr("Single-file app, kept in Apps")
+                        : QObject::tr("Added in Lockers");
+            const QJsonArray entries = a.value("apps").toArray();
+            const QString id = entries.isEmpty() ? QString() : entries.first().toObject().value("id").toString();
+            QString name = a.value("name").toString();
+            if (name.isEmpty()) name = a.value("package").toString();
+            QVariantMap r = row(home, name, sub, qint64(a.value("bytes").toDouble()));
+            r.insert("key", home + ':' + (id.isEmpty() ? name : id));
+            r.insert("appId", id);
+            r.insert("icon", a.value("icon").toString());
+            r.insert("badge", b.value("letter").toString());
+            r.insert("hue", b.value("hue").toString());
+            r.insert("version", a.value("version").toString());
+            if (!id.isEmpty()) { r.insert("action", "remove"); r.insert("removeId", id); }
+            else if (!a.value("package").toString().isEmpty()) {
+                // No window of its own (its commands are in Ferrix Terminal): removed here, not by the shell
+                r.insert("action", "removePackage");
+                r.insert("removeId", "pkg:" + b.value("name").toString() + ':' + a.value("package").toString());
+                QStringList cmds;
+                for (const auto &c : a.value("commands").toArray()) cmds << c.toString();
+                if (!cmds.isEmpty()) r.insert("sub", QObject::tr("%1 · in Ferrix Terminal: %2").arg(sub, cmds.join(", ")));
+            } else r.insert("why", QObject::tr("No app of its own"));
+            items << r;
+            ++count;
+        }
+        if (b.value("exists").toBool()) {
+            QVariantMap r = row(home, QObject::tr("%1 in the box").arg(b.value("os").toString()), QObject::tr("Shared by the box’s apps"),
+                                qint64(b.value("baseBytes").toDouble()));
+            r.insert("part", true);
+            r.insert("why", QObject::tr("Goes with the last app"));
+            r.insert("hue", b.value("hue").toString());
+            items << r;
+        }
+        boxTotals[home] = {qint64(b.value("bytes").toDouble()), count};
+        const QDateTime made = QDateTime::fromString(b.value("made").toString().left(19), Qt::ISODate);
+        const QDateTime updated = QDateTime::fromString(b.value("lastUpdate").toString().left(19), Qt::ISODate);
+        QStringList folders;
+        for (const auto &fv : b.value("folders").toArray()) folders << fv.toString();
+        boxes.insert(home, QVariantMap{{"title", b.value("title").toString()}, {"os", b.value("os").toString()}, {"letter", b.value("letter").toString()},
+                                       {"hue", b.value("hue").toString()}, {"made", made.isValid() ? QLocale().toString(made.date(), "d MMM") : QString()},
+                                       {"updated", updated.isValid() ? QObject::tr("last at %1: %2 packages").arg(QLocale().toString(updated.time(), "HH:mm")).arg(b.value("lastCount").toInt())
+                                                                     : QObject::tr("not yet")},
+                                       {"repos", repos}, {"folders", folders}, {"home", b.value("home").toString()}, {"mic", b.value("mic").toBool(true)},
+                                       {"name", b.value("name").toString()}, {"exists", b.value("exists").toBool()}, {"who", who}});
+    }
+    // Add-ons (Stage C: ferrix-updated's list, or this boot's file)
+    qint64 addonBytes = 0;
+    int addonCount = 0;
+    QByteArray addons;
+    {
+        QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.Updates", "/org/ferrix/Updates", "org.ferrix.Updates1", "Addons");
+        const QDBusMessage reply = QDBusConnection::systemBus().call(m, QDBus::Block, 4000);
+        if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) addons = reply.arguments().first().toString().toUtf8();
+        if (addons.isEmpty()) {
+            QFile f("/run/ferrix/addons.json");
+            if (f.open(QIODevice::ReadOnly) && f.size() < 1024 * 1024) addons = f.readAll();
+        }
+    }
+    for (const auto &v : QJsonDocument::fromJson(addons).array()) {
+        const QJsonObject a = v.toObject();
+        const QString state = a.value("state").toString();
+        if (!a.value("installed").toBool() && state != "removing") continue;
+        // The copy in use is the running version's ("current"), not the newest
+        // one kept: after going back, or with an update downloaded, the newest
+        // is for another version (0.9.2's showed while 0.9.1 ran, e2e 4 Dec)
+        const QString running = a.value("current").toString();
+        const bool forRunning = !running.isEmpty() && (a.value("forCurrent").toBool() || a.value("versions").toArray().contains(running));
+        const QString sub = state == "ready" ? QObject::tr("Comes in at the next restart")
+                          : state == "waiting" ? QObject::tr("Waiting for the next Ferrix version")
+                          : state == "bad" ? (a.value("reason").toString().isEmpty() ? QObject::tr("Didn’t load") : a.value("reason").toString())
+                          : state == "removing" ? QObject::tr("Goes at the next restart")
+                          : forRunning ? QObject::tr("Signed add-on for Ferrix %1").arg(running) : QObject::tr("Signed add-on");
+        QString title = a.value("title").toString(a.value("name").toString());
+        if (!a.value("driver").toString().isEmpty()) title += ' ' + a.value("driver").toString();
+        QVariantMap r = row("addon", title, sub, qint64(a.value("size").toDouble()));
+        r.insert("icon", a.value("icon").toString("drivers"));
+        r.insert("fx", a.value("icon").toString("drivers"));
+        // A driver is looked after on the Drivers page; any other add-on
+        // (QEMU for Lockers' virtual machines) is removed from here
+        if (a.value("kind").toString() != QLatin1String("other")) {
+            r.insert("action", "drivers");
+        } else if (state != "removing") {
+            r.insert("action", "removeAddon");
+            r.insert("removeId", a.value("name").toString());
+        }
+        r.insert("label", a.value("nonfree").toBool() ? QObject::tr("Non-free") : QString());
+        items << r;
+        addonBytes += qint64(a.value("size").toDouble());
+        ++addonCount;
+    }
+    // Ferrix's own apps and any others the system has
+    int ferrixCount = 0;
+    for (const QVariant &v : apps) {
+        const QVariantMap a = v.toMap();
+        const QString id = a.value("id").toString(), path = a.value("path").toString();
+        if (id.startsWith("ferrix-box-") || path.contains("/flatpak/exports/")) continue;
+        QVariantMap r = row("ferrix", a.value("name").toString(), a.value("builtIn").toBool() ? QObject::tr("Part of Ferrix") : a.value("kind").toString(),
+                            qint64(qMax(0.0, a.value("bytes").toDouble())));
+        r.insert("appId", id);
+        r.insert("icon", a.value("icon"));
+        if (a.value("builtIn").toBool()) r.insert("why", QObject::tr("Part of Ferrix"));
+        else { r.insert("action", "remove"); r.insert("removeId", id); }
+        items << r;
+        ++ferrixCount;
+    }
+    auto countText = [](int n, const char *one, const char *many) { return n == 1 ? QObject::tr(one) : QObject::tr(many).arg(n); };
+    const QString yours = who.isEmpty() ? QObject::tr("Yours") : QObject::tr("%1’s").arg(who);
+    QVariantList homes{
+        QVariantMap{{"key", "store"}, {"name", QObject::tr("Ferrix Store")}, {"where", QObject::tr("For everyone · /var/lib/flatpak")},
+                    {"bytes", double(storeBytes)}, {"count", storeApps}, {"countText", countText(storeApps, "1 app", "%1 apps")}, {"hue", "#6366F1"}, {"fx", "software"}},
+        QVariantMap{{"key", "debian"}, {"name", QObject::tr("Debian apps box")},
+                    {"where", boxes.contains("debian") ? QObject::tr("%1, in Lockers · updates itself").arg(yours) : QObject::tr("Made with your first .deb")},
+                    {"bytes", double(boxTotals.value("debian").first)}, {"count", boxTotals.value("debian").second},
+                    {"countText", boxes.contains("debian") ? countText(boxTotals.value("debian").second, "1 app", "%1 apps") : QObject::tr("Not yet")},
+                    {"hue", "#BE123C"}, {"letter", "D"}},
+        QVariantMap{{"key", "fedora"}, {"name", QObject::tr("Fedora box")},
+                    {"where", boxes.contains("fedora") ? QObject::tr("%1, in Lockers · updates itself").arg(yours) : QObject::tr("Made with your first .rpm")},
+                    {"bytes", double(boxTotals.value("fedora").first)}, {"count", boxTotals.value("fedora").second},
+                    {"countText", boxes.contains("fedora") ? countText(boxTotals.value("fedora").second, "1 app", "%1 apps") : QObject::tr("Not yet")},
+                    {"hue", "#2563EB"}, {"letter", "F"}},
+        QVariantMap{{"key", "user"}, {"name", QObject::tr("Just for you")}, {"where", QObject::tr("%1, installed with flatpak --user").arg(yours)},
+                    {"bytes", double(userBytes)}, {"count", userApps}, {"countText", countText(userApps, "1 app", "%1 apps")}, {"hue", "#0D9488"},
+                    {"letter", who.isEmpty() ? QStringLiteral("Y") : who.left(1).toUpper()}},
+        QVariantMap{{"key", "addon"}, {"name", QObject::tr("Add-ons")}, {"where", QObject::tr("In the system, for everyone")},
+                    {"bytes", double(addonBytes)}, {"count", addonCount}, {"countText", addonCount ? countText(addonCount, "1 add-on", "%1 add-ons") : QObject::tr("None")},
+                    {"hue", "#EA580C"}, {"fx", "drivers"}},
+        QVariantMap{{"key", "ferrix"}, {"name", QObject::tr("Came with Ferrix")}, {"where", QObject::tr("The sealed system, for everyone")},
+                    {"bytes", 0.0}, {"count", ferrixCount}, {"countText", countText(ferrixCount, "1 app", "%1 apps")}, {"hue", "#475569"}, {"fx", "controlpanel"}}};
+    return {{"homes", homes}, {"items", items}, {"boxes", boxes}};
+}
+}
+
+SoftwareCatalog::SoftwareCatalog(QObject *parent) : QObject(parent)
+{
+    // The list follows installs and removals (the shell's dialog, the
+    // Installer, Ferrix Store), a moment after they settle
+    auto *watcher = new QFileSystemWatcher(this);
+    auto *again = new QTimer(this);
+    again->setSingleShot(true);
+    again->setInterval(1500);
+    connect(again, &QTimer::timeout, this, &SoftwareCatalog::refresh);
+    for (const QString &d : {QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/applications",
+                             QStringLiteral("/var/lib/flatpak/exports/share/applications"), QStringLiteral("/run/ferrix")})
+        if (QFileInfo(d).isDir()) watcher->addPath(d);
+    connect(watcher, &QFileSystemWatcher::directoryChanged, again, qOverload<>(&QTimer::start));
+    refresh();
+}
 
 void SoftwareCatalog::refresh()
 {
@@ -159,8 +434,65 @@ void SoftwareCatalog::refresh()
         m_ready = true;
         w->deleteLater();
         emit appsChanged();
+        refreshInstalled();
     });
     w->setFuture(QtConcurrent::run(collectApps));
+}
+
+void SoftwareCatalog::refreshInstalled()
+{
+    if (m_collecting) { m_again = true; return; }
+    m_collecting = true;
+    auto *w = new QFutureWatcher<QVariantMap>(this);
+    connect(w, &QFutureWatcher<QVariantMap>::finished, this, [this, w] {
+        const QVariantMap r = w->result();
+        w->deleteLater();
+        m_homes = r.value("homes").toList();
+        m_installed = r.value("items").toList();
+        m_boxes = r.value("boxes").toMap();
+        m_installedReady = true;
+        m_collecting = false;
+        emit installedChanged();
+        if (m_again) { m_again = false; refreshInstalled(); }
+    });
+    // A file of made-up software, for pictures (FERRIX_SOFTWARE_SAMPLE)
+    if (const QString sample = qEnvironmentVariable("FERRIX_SOFTWARE_SAMPLE"); !sample.isEmpty()) {
+        w->setFuture(QtConcurrent::run([sample] {
+            QFile f(sample);
+            if (!f.open(QIODevice::ReadOnly)) return QVariantMap();
+            return QJsonDocument::fromJson(f.readAll()).object().toVariantMap();
+        }));
+        return;
+    }
+    w->setFuture(QtConcurrent::run(collectInstalled, m_apps));
+}
+
+void SoftwareCatalog::removePackage(const QString &removeId)
+{
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p](int code) {
+        QString why;
+        for (const QByteArray &l : p->readAllStandardOutput().split('\n')) {
+            const QJsonObject o = QJsonDocument::fromJson(l).object();
+            if (o.contains("error")) why = o.value("error").toString();
+        }
+        p->deleteLater();
+        emit removed(code == 0, code == 0 ? QString() : (why.isEmpty() ? tr("Nothing was removed.") : why));
+        refreshInstalled();
+    });
+    p->start("/usr/libexec/ferrix/ferrix-apps-box", {"remove", removeId});
+}
+
+QString SoftwareCatalog::openStore()
+{
+    if (ferrix::launchApp("org.ferrix.Store")) return {};
+    return tr("Ferrix Store isn't on this computer yet.");
+}
+
+QString SoftwareCatalog::openInLockers(const QString &box)
+{
+    if (ferrix::launchApp("org.ferrix.Lockers", box.isEmpty() ? QStringList() : QStringList{box})) return {};
+    return tr("Lockers isn't on this computer.");
 }
 
 void SoftwareCatalog::loadDefaults()

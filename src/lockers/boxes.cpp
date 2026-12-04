@@ -1,0 +1,676 @@
+#include "boxes.h"
+#include "engine.h"
+#include "registry.h"
+
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QSet>
+#include <QStandardPaths>
+
+#include <unistd.h>
+
+namespace lockers
+{
+// role names of the apps model
+static const QStringList appRoles{"key", "name", "comment", "icon", "iconPath", "exec", "wmClass", "dock", "search", "exported",
+                                  "terminal", "categories", "letter", "hue"};
+
+struct System { QString key, name, version, image, note, pm; };
+static const QList<System> &catalog()
+{
+    // Toolbox images: made for running as a person's own account, with sudo
+    static const QList<System> list{
+        {"ubuntu", "Ubuntu", "26.04 LTS", "quay.io/toolbx/ubuntu-toolbox:26.04", QT_TRANSLATE_NOOP("Boxes", "Apps made for Ubuntu"), "apt"},
+        {"fedora", "Fedora", "45", "registry.fedoraproject.org/fedora-toolbox:45", QT_TRANSLATE_NOOP("Boxes", "Apps made for Fedora"), "dnf"},
+        {"debian", "Debian", "13", "quay.io/toolbx-images/debian-toolbox:13", QT_TRANSLATE_NOOP("Boxes", "Same base as Ferrix"), "apt"},
+        {"arch", "Arch Linux", "", "quay.io/toolbx/arch-toolbox:latest", QT_TRANSLATE_NOOP("Boxes", "Newest versions"), "pacman"},
+        {"opensuse", "openSUSE", "Tumbleweed", "registry.opensuse.org/opensuse/toolbox:latest", QT_TRANSLATE_NOOP("Boxes", "Rolling, tested in batches"), "zypper"},
+        {"rocky", "Rocky Linux", "9", "quay.io/toolbx-images/rockylinux-toolbox:9", QT_TRANSLATE_NOOP("Boxes", "Tools made for Red Hat"), "dnf"},
+        {"alpine", "Alpine", "", "quay.io/toolbx-images/alpine-toolbox:edge", QT_TRANSLATE_NOOP("Boxes", "Small, for command-line tools"), "apk"},
+        {"other", QT_TRANSLATE_NOOP("Boxes", "Other image…"), "", "", QT_TRANSLATE_NOOP("Boxes", "Any toolbox image"), ""}};
+    return list;
+}
+
+Boxes *Boxes::instance()
+{
+    static Boxes *b = new Boxes(nullptr);
+    return b;
+}
+
+Boxes::Boxes(QObject *parent) : QObject(parent), m_apps(new ferrix::RowsModel(appRoles, this))
+{
+    connect(Engine::instance(), &Engine::itemsUpdated, this, [this] {
+        // A box that went away
+        if (!m_current.isEmpty() && Engine::instance()->item(m_current).isEmpty()) { m_current.clear(); emit currentChanged(); }
+    });
+}
+
+QVariantList Boxes::systems() const
+{
+    QVariantList out;
+    for (const System &s : catalog()) {
+        const QVariantMap tile = Engine::instance()->tileFor(s.key);
+        out << QVariantMap{{"key", s.key}, {"name", tr(s.name.toUtf8().constData())}, {"version", s.version}, {"image", s.image},
+                           {"note", tr(s.note.toUtf8().constData())}, {"pm", s.pm},
+                           {"letter", s.key == "other" ? QStringLiteral("+") : tile.value("letter").toString()},
+                           {"hue", s.key == "other" ? QStringLiteral("#64748B") : tile.value("hue").toString()}};
+    }
+    return out;
+}
+
+QString Boxes::defaultName(const QString &key) const
+{
+    QString base = key;
+    for (const System &s : catalog())
+        if (s.key == key && !s.version.isEmpty()) base = key + '-' + s.version.section('.', 0, 0).section(' ', 0, 0).toLower();
+    if (key == "other") base = "box";
+    QString name = base;
+    for (int n = 2; !Engine::instance()->item(name).isEmpty(); ++n) name = base + '-' + QString::number(n);
+    return name;
+}
+
+QString Boxes::homeOf(const QString &name) const
+{
+    return QDir::homePath() + "/Linux files/" + name;
+}
+
+QStringList Boxes::terminalCommand(const QString &name) const
+{
+    return {"ferrix-box", "enter", name};
+}
+
+void Boxes::setMaking(int step, const QString &text, const QString &error)
+{
+    m_making.insert("step", step);
+    m_making.insert("text", text);
+    m_making.insert("error", error);
+    m_making.insert("active", error.isEmpty() && step < 4);
+    emit makingChanged();
+}
+
+QString Boxes::problemWith(const QVariantMap &spec) const
+{
+    const QString name = spec.value("name").toString();
+    if (!QRegularExpression("^[a-zA-Z0-9][a-zA-Z0-9_.-]*$").match(name).hasMatch())
+        return tr("A name can have letters, digits, dots, dashes and underscores.");
+    if (!Engine::instance()->item(name).isEmpty()) return tr("Something here is already called %1.").arg(name);
+    if (spec.value("system").toString() == "other" && spec.value("image").toString().trimmed().isEmpty())
+        return tr("Type the image's name, like quay.io/toolbx/ubuntu-toolbox:24.04.");
+    if (m_making.value("active").toBool()) return tr("Another box is being made. Wait until it's ready.");
+    for (const QVariant &v : spec.value("shares").toList())
+        if (!QFileInfo(v.toMap().value("path").toString()).isDir()) return tr("The folder %1 isn't there.").arg(v.toMap().value("path").toString());
+    return {};
+}
+
+void Boxes::make(const QVariantMap &specIn)
+{
+    const QString problem = problemWith(specIn);
+    if (!problem.isEmpty()) { emit message(problem); return; }
+    QVariantMap spec = specIn;
+    QString image = spec.value("image").toString().trimmed();
+    QString systemName;
+    for (const System &s : catalog())
+        if (s.key == spec.value("system").toString() && s.key != "other") {
+            image = s.image;
+            systemName = s.name + (s.version.isEmpty() ? QString() : ' ' + s.version);
+        }
+    if (systemName.isEmpty()) systemName = ImageRef::parse(image).repo.section('/', -1);
+    spec.insert("systemName", systemName);
+    const QString ref = ImageRef::parse(image).full();
+    m_making = {{"name", spec.value("name")}, {"system", systemName}};
+    setMaking(1, tr("Getting %1…").arg(systemName));
+    Engine *e = Engine::instance();
+    e->run("podman", {"image", "exists", ref}, [this, e, spec, ref](int code, QByteArray, QByteArray) {
+        if (code == 0) { createContainer(spec, ref); return; }
+        auto conn = std::make_shared<QMetaObject::Connection>();
+        *conn = connect(e, &Engine::pullsChanged, this, [this, e, spec, ref, conn] {
+            for (const QVariant &v : e->pulls()) {
+                const QVariantMap p = v.toMap();
+                if (p.value("ref").toString() != ref) continue;
+                if (!p.value("finished").toBool()) {
+                    m_making.insert("progress", p.value("total").toDouble() > 0 ? p.value("current").toDouble() / p.value("total").toDouble() : 0.0);
+                    m_making.insert("detail", p.value("text"));
+                    emit makingChanged();
+                    return;
+                }
+                disconnect(*conn);
+                if (!p.value("error").toString().isEmpty()) { setMaking(1, tr("Couldn't get the image."), p.value("error").toString()); return; }
+                e->dismissPull(ref);
+                createContainer(spec, ref);
+                return;
+            }
+        });
+        e->pull(ref);
+    });
+}
+
+void Boxes::createContainer(const QVariantMap &spec, const QString &image)
+{
+    setMaking(2, tr("Adding your account inside…"));
+    const QString name = spec.value("name").toString();
+    const QString home = QDir::homePath();
+    const QString boxHome = homeOf(name);
+    QDir().mkpath(boxHome);
+    const QString uid = QString::number(getuid());
+    QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (runtime.isEmpty()) runtime = "/run/user/" + uid;
+    const QString inRun = "/run/user/" + uid;
+    QStringList uses;
+    QStringList args{"create", "--name", name, "--hostname", name,
+                     "--label", "org.ferrix.box=1", "--label", "org.ferrix.box.system=" + spec.value("systemName").toString(),
+                     "--label", "org.ferrix.box.home=" + boxHome, "--label", "org.ferrix.lockers=1",
+                     // The same in its OCI file, where the security service reads
+                     // it to call its traffic "a Linux box" (labels aren't there)
+                     "--annotation", "org.ferrix.box=1", "--annotation", "org.ferrix.box.system=" + spec.value("systemName").toString(),
+                     "--userns", "keep-id", "--init",
+                     // Its own home, where its apps keep their settings and files
+                     "--volume", boxHome + ':' + home,
+                     "--env", "XDG_RUNTIME_DIR=" + inRun, "--env", "HOME=" + home,
+                     "--env", "LANG=" + qEnvironmentVariable("LANG", "C.UTF-8"), "--workdir", home};
+    for (const QVariant &v : spec.value("shares").toList()) {
+        const QVariantMap s = v.toMap();
+        const QString path = QFileInfo(s.value("path").toString()).absoluteFilePath();
+        args << "--volume" << path + ':' + path + (s.value("write").toBool() ? "" : ":ro");
+    }
+    if (spec.value("windows", true).toBool()) {
+        const QString wl = qEnvironmentVariable("WAYLAND_DISPLAY", "wayland-1");
+        const QString sock = wl.startsWith('/') ? wl : runtime + '/' + wl;
+        args << "--volume" << sock + ':' + inRun + "/wayland-0" << "--env" << "WAYLAND_DISPLAY=wayland-0"
+             << "--env" << "XDG_SESSION_TYPE=wayland" << "--env" << "QT_QPA_PLATFORM=wayland" << "--env" << "GDK_BACKEND=wayland"
+             << "--env" << "SDL_VIDEODRIVER=wayland" << "--env" << "MOZ_ENABLE_WAYLAND=1" << "--env" << "ELECTRON_OZONE_PLATFORM_HINT=wayland"
+             // Ferrix's fonts, so apps inside look like the rest
+             << "--volume" << "/usr/share/fonts:/usr/local/share/fonts/ferrix:ro";
+        uses << "windows";
+    }
+    if (spec.value("sound", true).toBool()) {
+        if (QFileInfo::exists(runtime + "/pipewire-0")) args << "--volume" << runtime + "/pipewire-0:" + inRun + "/pipewire-0";
+        if (QFileInfo::exists(runtime + "/pulse/native"))
+            args << "--volume" << runtime + "/pulse/native:" + inRun + "/pulse/native" << "--env" << "PULSE_SERVER=unix:" + inRun + "/pulse/native";
+        uses << "sound";
+    }
+    if (spec.value("gpu", true).toBool() && QFileInfo::exists("/dev/dri")) { args << "--device" << "/dev/dri"; uses << "gpu"; }
+    if (!spec.value("network", true).toBool()) args << "--network" << "none"; else uses << "network";
+    if (spec.value("usb", false).toBool() && QFileInfo::exists("/dev/bus/usb")) { args << "--device" << "/dev/bus/usb"; uses << "usb"; }
+    if (spec.value("admin", true).toBool()) uses << "admin";
+    args << "--label" << "org.ferrix.box.uses=" + uses.join(',');
+    args << image << "sleep" << "infinity";
+    Engine::instance()->run("podman", args, [this, spec, name](int code, QByteArray, QByteArray err) {
+        if (code != 0) { setMaking(2, tr("Couldn't make the box."), QString::fromUtf8(err).trimmed().section('\n', -1)); return; }
+        setUp(spec);
+    });
+}
+
+void Boxes::setUp(const QVariantMap &spec)
+{
+    const QString name = spec.value("name").toString();
+    Engine *e = Engine::instance();
+    e->run("podman", {"start", name}, [this, e, spec, name](int code, QByteArray, QByteArray err) {
+        if (code != 0) { setMaking(2, tr("The box didn't start."), QString::fromUtf8(err).trimmed().section('\n', -1)); return; }
+        // As root inside the box (which is you outside): sudo for you, if asked
+        const QString script = QStringLiteral(
+            "set -e\n"
+            "u=$(getent passwd %1 | cut -d: -f1)\n"
+            "[ -n \"$u\" ] || { echo 'Your account is missing in the box' >&2; exit 1; }\n"
+            // Its runtime folder (where the window and sound sockets are) is yours, as on Ferrix
+            "mkdir -p /run/user/%1 && chown %1:$(id -g \"$u\") /run/user/%1 && chmod 0700 /run/user/%1\n"
+            "echo %2 > /etc/hostname 2>/dev/null || true\n"
+            "if [ %3 = 1 ]; then\n"
+            "  if ! command -v sudo >/dev/null 2>&1; then\n"
+            "    { command -v apt-get >/dev/null && apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq sudo; } ||\n"
+            "    { command -v dnf >/dev/null && dnf install -yq sudo; } || { command -v pacman >/dev/null && pacman -Sy --noconfirm sudo; } ||\n"
+            "    { command -v zypper >/dev/null && zypper -nq install sudo; } || { command -v apk >/dev/null && apk add -q sudo; } || true\n"
+            "  fi\n"
+            "  mkdir -p /etc/sudoers.d\n"
+            "  printf '%s ALL=(ALL) NOPASSWD: ALL\\n' \"$u\" > /etc/sudoers.d/ferrix-box\n"
+            "  chmod 0440 /etc/sudoers.d/ferrix-box\n"
+            "fi\n")
+            .arg(getuid()).arg(name).arg(spec.value("admin", true).toBool() ? 1 : 0);
+        e->run("podman", {"exec", "--user", "root", name, "sh", "-c", script}, [this, name](int code2, QByteArray, QByteArray err2) {
+            if (code2 != 0) { setMaking(2, tr("Couldn't set up your account in the box."), QString::fromUtf8(err2).trimmed().section('\n', -1)); return; }
+            setMaking(3, tr("Finding its apps…"));
+            setCurrent(name);
+            scan();
+            setMaking(4, tr("%1 is ready.").arg(name));
+            Engine::instance()->refresh();
+            emit made(name);
+        });
+    });
+}
+
+// ---------------------------------------------------------------- apps
+
+void Boxes::setCurrent(const QString &name)
+{
+    if (m_current == name) return;
+    m_current = name;
+    m_apps->clear();
+    m_commands.clear();
+    m_pm.clear();
+    m_found.clear();
+    emit currentChanged();
+    emit appsChanged();
+    emit foundChanged();
+    if (!name.isEmpty()) scan();
+}
+
+QString Boxes::appsDir() const
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/applications";
+}
+
+QString Boxes::desktopIdFor(const QString &box, const QString &appKey) const
+{
+    QString key = appKey;
+    key.replace(QRegularExpression("[^A-Za-z0-9_.-]"), "_");
+    return "ferrix-box-" + box + '-' + key;
+}
+
+static QHash<QString, QString> parseEntry(const QString &text)
+{
+    QHash<QString, QString> kv;
+    bool in = false;
+    for (const QString &raw : text.split('\n')) {
+        const QString line = raw.trimmed();
+        if (line.startsWith('[')) { in = line == "[Desktop Entry]"; continue; }
+        if (!in || line.isEmpty() || line.startsWith('#')) continue;
+        const int eq = line.indexOf('=');
+        if (eq > 0 && !kv.contains(line.left(eq).trimmed())) kv.insert(line.left(eq).trimmed(), line.mid(eq + 1).trimmed());
+    }
+    return kv;
+}
+
+void Boxes::scan()
+{
+    if (m_current.isEmpty()) return;
+    // Made-up apps for pictures (FERRIX_LOCKERS_SAMPLE, see engine.cpp): its "boxApps" and "commands"
+    if (const QString sample = qEnvironmentVariable("FERRIX_LOCKERS_SAMPLE"); !sample.isEmpty()) {
+        QFile f(sample);
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+            QVariantList rows;
+            for (const auto &v : o.value("boxApps").toArray()) {
+                QVariantMap r = v.toObject().toVariantMap();
+                const QVariantMap tile = Engine::instance()->tileFor(r.value("name").toString().toLower());
+                r.insert("letter", tile.value("letter"));
+                r.insert("hue", tile.value("hue"));
+                r.insert("iconPath", QString());
+                rows << r;
+            }
+            m_apps->setRows(rows);
+            m_commands = o.value("commands").toVariant().toStringList();
+            m_pm = QStringLiteral("apt-get");
+        }
+        emit appsChanged();
+        return;
+    }
+    const QString box = m_current;
+    const int serial = ++m_scanSerial;
+    m_scanning = true;
+    emit appsChanged();
+    // The box's own apps (its .desktop files) and which package manager it has
+    const QString script = QStringLiteral(
+        "for d in /usr/share/applications /usr/local/share/applications /var/lib/flatpak/exports/share/applications; do\n"
+        "  for f in \"$d\"/*.desktop; do [ -f \"$f\" ] || continue\n"
+        // (only apps whose program is in the box: some images carry .desktop files without it)
+        "    exe=$(sed -n 's/^Exec=\\([^ ]*\\).*/\\1/p' \"$f\" | head -n 1)\n"
+        "    [ -z \"$exe\" ] || command -v \"$exe\" >/dev/null 2>&1 || continue\n"
+        "    echo \"@@ENTRY $f\"; cat \"$f\"; echo\n"
+        "  done\n"
+        "done\n"
+        "for pm in apt-get dnf pacman zypper apk; do command -v $pm >/dev/null 2>&1 && { echo \"@@PM $pm\"; break; }; done\n");
+    Engine::instance()->run("podman", {"exec", box, "sh", "-c", script}, [this, box, serial](int code, QByteArray out, QByteArray) {
+        if (serial != m_scanSerial || box != m_current) return;
+        m_scanning = false;
+        if (code != 0 && out.isEmpty()) { emit appsChanged(); return; }
+        // What is exported already
+        QHash<QString, QHash<QString, QString>> exported;
+        const QStringList pinned = [] {
+            QFile f(QDir::homePath() + "/.config/ferrix/shell.json");
+            QStringList p;
+            if (f.open(QIODevice::ReadOnly)) {
+                const QString s = QString::fromUtf8(f.readAll());
+                static const QRegularExpression re("\"pinned\"\\s*:\\s*\\[([^\\]]*)\\]");
+                const auto m = re.match(s);
+                if (m.hasMatch())
+                    for (QString x : m.captured(1).split(',', Qt::SkipEmptyParts)) p << x.trimmed().remove('"');
+            }
+            return p;
+        }();
+        for (const QFileInfo &fi : QDir(appsDir()).entryInfoList({"ferrix-box-" + box + "-*.desktop"}, QDir::Files)) {
+            QFile f(fi.filePath());
+            if (!f.open(QIODevice::ReadOnly)) continue;
+            QHash<QString, QString> kv = parseEntry(QString::fromUtf8(f.readAll()));
+            kv.insert("@id", fi.completeBaseName());
+            exported.insert(kv.value("X-Ferrix-Box-App"), kv);
+        }
+        QVariantList rows;
+        QSet<QString> seen;
+        const QStringList parts = QString::fromUtf8(out).split("@@ENTRY ", Qt::SkipEmptyParts);
+        for (const QString &part : parts) {
+            if (part.startsWith("@@PM ")) continue;
+            const QString path = part.section('\n', 0, 0).trimmed();
+            const QString key = QFileInfo(path).completeBaseName();
+            if (key.isEmpty() || seen.contains(key)) continue;
+            const QHash<QString, QString> kv = parseEntry(part.section('\n', 1));
+            if (kv.value("Type", "Application") != "Application" || kv.value("NoDisplay") == "true" || kv.value("Hidden") == "true") continue;
+            if (kv.value("Name").isEmpty() || kv.value("Exec").isEmpty()) continue;
+            // Settings panels and helpers of other desktops aren't apps here
+            const QString only = kv.value("OnlyShowIn");
+            if (!only.isEmpty()) continue;
+            seen << key;
+            const bool isExported = exported.contains(key);
+            const QHash<QString, QString> ex = exported.value(key);
+            const QVariantMap tile = Engine::instance()->tileFor(kv.value("Name").toLower());
+            rows << QVariantMap{{"key", key}, {"name", kv.value("Name")}, {"comment", kv.value("Comment", kv.value("GenericName"))},
+                                {"icon", kv.value("Icon")}, {"iconPath", ex.value("Icon").startsWith('/') ? ex.value("Icon") : QString()},
+                                {"exec", kv.value("Exec")}, {"wmClass", kv.value("StartupWMClass", key)},
+                                {"dock", isExported && pinned.contains(ex.value("@id"))}, {"search", isExported && ex.value("NoDisplay") != "true"},
+                                {"exported", isExported}, {"terminal", kv.value("Terminal") == "true"},
+                                {"categories", kv.value("Categories")}, {"letter", tile.value("letter")}, {"hue", tile.value("hue")}};
+        }
+        std::sort(rows.begin(), rows.end(), [](const QVariant &a, const QVariant &b) {
+            return a.toMap().value("name").toString().localeAwareCompare(b.toMap().value("name").toString()) < 0;
+        });
+        // An app put in search or on the dock whose program is no longer in the box: its entry goes
+        if (code == 0)
+            for (auto it = exported.begin(); it != exported.end(); ++it) {
+                if (seen.contains(it.key())) continue;
+                // A single-file app the Installer kept in the box: its entry
+                // isn't among the box's own (ferrix-apps-box removes it)
+                if (it.value().value("X-Ferrix-Installed") == "appimage") continue;
+                QFile::remove(appsDir() + '/' + it.value().value("@id") + ".desktop");
+                setPinned(it.value().value("@id"), false);
+            }
+        m_apps->setRows(rows);
+        const int pmAt = QString::fromUtf8(out).indexOf("@@PM ");
+        m_pm = pmAt >= 0 ? QString::fromUtf8(out).mid(pmAt + 5).section('\n', 0, 0).trimmed() : QString();
+        // Commands: the scripts in ~/.local/bin that start a program in this box
+        m_commands.clear();
+        for (const QFileInfo &fi : QDir(QDir::homePath() + "/.local/bin").entryInfoList(QDir::Files)) {
+            QFile f(fi.filePath());
+            if (fi.size() > 4096 || !f.open(QIODevice::ReadOnly)) continue;
+            if (QString::fromUtf8(f.readAll()).contains("# ferrix-box " + box + "\n")) m_commands << fi.fileName();
+        }
+        emit appsChanged();
+    });
+}
+
+void Boxes::setPinned(const QString &desktopId, bool on)
+{
+    QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.Shell", "/org/ferrix/Shell", "org.ferrix.Shell", "SetPinned");
+    m.setArguments({desktopId, on});
+    QDBusConnection::sessionBus().asyncCall(m);
+}
+
+void Boxes::exportApp(const QVariantMap &app, bool dock, bool search)
+{
+    const QString box = m_current;
+    const QString id = desktopIdFor(box, app.value("key").toString());
+    const QString file = appsDir() + '/' + id + ".desktop";
+    if (!dock && !search) {
+        QFile::remove(file);
+        setPinned(id, false);
+        scan();
+        return;
+    }
+    QDir().mkpath(appsDir());
+    // The icon, copied out of the box (the desktop can't see inside it)
+    const QString iconName = app.value("icon").toString();
+    const QString iconDir = QDir::homePath() + "/.local/share/ferrix/boxes/" + box + "/icons";
+    QDir().mkpath(iconDir);
+    const QString systemName = Engine::instance()->item(box).value("system").toString();
+    const QVariantMap boxTile = Engine::instance()->tileFor(systemName.isEmpty() ? box : systemName.toLower());
+    auto write = [this, app, dock, search, box, id, file, systemName, boxTile](const QString &icon) {
+        QString exec = app.value("exec").toString();
+        // ferrix-box runs it inside: field codes stay for the shell to fill in
+        QStringList lines{"[Desktop Entry]", "Type=Application", "Name=" + app.value("name").toString()};
+        if (!app.value("comment").toString().isEmpty()) lines << "Comment=" + app.value("comment").toString();
+        lines << "Icon=" + (icon.isEmpty() ? QStringLiteral("application-x-executable") : icon)
+              << "Exec=ferrix-box run " + box + ' ' + exec
+              << "TryExec=ferrix-box"
+              << "Terminal=" + QString(app.value("terminal").toBool() ? "true" : "false");
+        if (!app.value("categories").toString().isEmpty()) lines << "Categories=" + app.value("categories").toString();
+        lines << "StartupWMClass=" + app.value("wmClass").toString()
+              << "X-Ferrix-Box=" + box << "X-Ferrix-Box-App=" + app.value("key").toString()
+              << "X-Ferrix-Box-System=" + systemName << "X-Ferrix-Box-Letter=" + boxTile.value("letter").toString()
+              << "X-Ferrix-Box-Hue=" + boxTile.value("hue").toString();
+        if (!search) lines << "NoDisplay=true";
+        QSaveFile f(file);
+        if (!f.open(QIODevice::WriteOnly)) { emit message(tr("Couldn't write %1.").arg(file)); return; }
+        f.write((lines.join('\n') + '\n').toUtf8());
+        f.commit();
+        setPinned(id, dock);
+        scan();
+    };
+    if (iconName.isEmpty()) { write({}); return; }
+    if (iconName.startsWith('/')) {
+        const QString dest = iconDir + '/' + QFileInfo(iconName).fileName();
+        Engine::instance()->run("podman", {"cp", box + ':' + iconName, dest}, [write, dest](int code, QByteArray, QByteArray) {
+            write(code == 0 ? dest : QString());
+        });
+        return;
+    }
+    // A theme icon name: the biggest picture of it inside the box
+    const QString find = QStringLiteral(
+        "for s in scalable 512x512 256x256 128x128 96x96 64x64 48x48; do\n"
+        "  for e in svg png; do f=/usr/share/icons/hicolor/$s/apps/%1.$e; [ -f \"$f\" ] && { echo \"$f\"; exit 0; }; done\n"
+        "done\n"
+        "for e in svg png xpm; do f=/usr/share/pixmaps/%1.$e; [ -f \"$f\" ] && { echo \"$f\"; exit 0; }; done\n"
+        "exit 1\n").arg(iconName);
+    Engine::instance()->run("podman", {"exec", box, "sh", "-c", find}, [box, iconDir, write](int code, QByteArray out, QByteArray) {
+        const QString path = QString::fromUtf8(out).trimmed();
+        if (code != 0 || path.isEmpty()) { write({}); return; }
+        const QString dest = iconDir + '/' + QFileInfo(path).fileName();
+        Engine::instance()->run("podman", {"cp", box + ':' + path, dest}, [write, dest](int c, QByteArray, QByteArray) {
+            write(c == 0 ? dest : QString());
+        });
+    });
+}
+
+void Boxes::setApp(const QString &appKey, bool dock, bool search)
+{
+    const int i = m_apps->indexOf(appKey);
+    if (i < 0) return;
+    exportApp(m_apps->get(i), dock, search);
+}
+
+void Boxes::addCommand(const QString &commandIn)
+{
+    const QString command = commandIn.trimmed();
+    if (m_current.isEmpty() || !QRegularExpression("^[A-Za-z0-9_.+-]+$").match(command).hasMatch()) {
+        emit message(tr("A command's name has letters, digits, dots, dashes and underscores."));
+        return;
+    }
+    // A command with a name Ferrix already has would take its place in the terminal
+    const QString local = QDir::homePath() + "/.local/bin/" + command;
+    QStringList path = qEnvironmentVariable("PATH").split(':', Qt::SkipEmptyParts);
+    path.removeAll(QDir::homePath() + "/.local/bin");
+    if (!QStandardPaths::findExecutable(command, path).isEmpty() && !QFileInfo::exists(local)) {
+        emit message(tr("Ferrix has its own %1, so the box's isn't added (it would take its place). Use it with: ferrix-box run %2 %1").arg(command, m_current));
+        return;
+    }
+    const QString box = m_current;
+    Engine::instance()->run("podman", {"exec", box, "sh", "-c", "command -v " + command}, [this, box, command](int code, QByteArray, QByteArray) {
+        if (code != 0) { emit message(tr("There's no command called %1 in %2.").arg(command, box)); return; }
+        const QString dir = QDir::homePath() + "/.local/bin";
+        QDir().mkpath(dir);
+        const QString path = dir + '/' + command;
+        if (QFileInfo::exists(path)) {
+            QFile old(path);
+            if (!old.open(QIODevice::ReadOnly) || !QString::fromUtf8(old.read(4096)).contains("# ferrix-box ")) {
+                emit message(tr("%1 already exists in ~/.local/bin, so it was left as it is.").arg(command));
+                return;
+            }
+        }
+        QSaveFile f(path);
+        if (!f.open(QIODevice::WriteOnly)) return;
+        f.write(QStringLiteral("#!/bin/sh\n# ferrix-box %1\n# %2 from the Linux box %1 (Lockers)\nexec ferrix-box run %1 %2 \"$@\"\n").arg(box, command).toUtf8());
+        f.commit();
+        QFile::setPermissions(path, QFile::permissions(path) | QFile::ExeOwner | QFile::ExeGroup | QFile::ExeOther);
+        emit message(tr("%1 works in Ferrix Terminal now (in new windows and tabs).").arg(command));
+        scan();
+    });
+}
+
+void Boxes::removeCommand(const QString &command)
+{
+    const QString path = QDir::homePath() + "/.local/bin/" + command;
+    QFile f(path);
+    if (f.open(QIODevice::ReadOnly) && QString::fromUtf8(f.read(4096)).contains("# ferrix-box " + m_current + "\n")) {
+        f.close();
+        QFile::remove(path);
+    }
+    scan();
+}
+
+// ---------------------------------------------------------------- software
+
+static QString pmScript(const QString &pm, const QString &what, const QString &arg)
+{
+    if (what == "find") {
+        if (pm == "apt-get") return "[ -n \"$(ls /var/lib/apt/lists 2>/dev/null | grep -v lock)\" ] || apt-get update -q >/dev/null 2>&1; apt-cache search --names-only -- " + arg + " | head -n 30";
+        if (pm == "dnf") return "dnf -q search " + arg + " 2>/dev/null | head -n 30";
+        if (pm == "pacman") return "pacman -Ss -- " + arg + " | head -n 60";
+        if (pm == "zypper") return "zypper -q search -- " + arg + " | head -n 34";
+        if (pm == "apk") return "apk search -d -- " + arg + " | head -n 30";
+        return {};
+    }
+    if (pm == "apt-get") return "apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -- " + arg;
+    if (pm == "dnf") return "dnf install -y " + arg;
+    if (pm == "pacman") return "pacman -Sy --noconfirm --needed -- " + arg;
+    if (pm == "zypper") return "zypper -n install -- " + arg;
+    if (pm == "apk") return "apk add -- " + arg;
+    return {};
+}
+
+void Boxes::findPackages(const QString &textIn)
+{
+    const QString text = textIn.trimmed();
+    m_found.clear();
+    if (text.isEmpty() || m_pm.isEmpty() || !QRegularExpression("^[A-Za-z0-9_.+-]+$").match(text).hasMatch()) { m_finding = false; emit foundChanged(); return; }
+    m_finding = true;
+    emit foundChanged();
+    const QString pm = m_pm, box = m_current;
+    Engine::instance()->run("podman", {"exec", "--user", "root", box, "sh", "-c", pmScript(pm, "find", text)}, [this, pm, box](int, QByteArray out, QByteArray) {
+        if (box != m_current) return;
+        m_finding = false;
+        QVariantList found;
+        const QStringList lines = QString::fromUtf8(out).split('\n');
+        for (int i = 0; i < lines.size(); ++i) {
+            const QString l = lines[i];
+            QString name, summary;
+            if (pm == "apt-get") { name = l.section(" - ", 0, 0).trimmed(); summary = l.section(" - ", 1).trimmed(); }
+            else if (pm == "dnf") {
+                // dnf 5: " name.arch<TAB>summary" under "Matched fields: …"; dnf 4: "name.arch : summary"
+                const QString t = l.trimmed();
+                if (t.isEmpty() || t.startsWith("Matched") || t.startsWith("Updating") || t.startsWith("Repositories")
+                    || t.startsWith("Last metadata") || t.startsWith('=') || (!t.contains('\t') && !t.contains(" : "))) continue;
+                const QString left = t.contains('\t') ? t.section('\t', 0, 0) : t.section(" : ", 0, 0);
+                summary = (t.contains('\t') ? t.section('\t', 1) : t.section(" : ", 1)).trimmed();
+                name = left.trimmed();
+                if (name.contains('.')) name = name.section('.', 0, -2);
+            } else if (pm == "pacman") {
+                if (l.startsWith(' ')) continue;
+                name = l.section(' ', 0, 0).section('/', 1); summary = lines.value(i + 1).trimmed();
+            } else if (pm == "zypper") {
+                const QStringList cols = l.split('|');
+                if (cols.size() < 3 || cols[1].trimmed() == "Name" || l.startsWith("--")) continue;
+                name = cols[1].trimmed(); summary = cols[2].trimmed();
+            } else if (pm == "apk") {
+                name = l.section(' ', 0, 0).remove(QRegularExpression("-[0-9][^-]*-r[0-9]+$")); summary = l.section(" - ", 1).trimmed();
+            }
+            if (name.isEmpty() || name.contains(' ')) continue;
+            found << QVariantMap{{"name", name}, {"summary", summary}};
+            if (found.size() >= 12) break;
+        }
+        m_found = found;
+        emit foundChanged();
+    });
+}
+
+void Boxes::install(const QString &package)
+{
+    if (m_current.isEmpty() || m_pm.isEmpty() || m_installing.value("running").toBool()) return;
+    if (!QRegularExpression("^[A-Za-z0-9_.+-]+$").match(package).hasMatch()) return;
+    const QString box = m_current;
+    m_installing = {{"box", box}, {"name", package}, {"running", true}, {"ok", false}, {"log", QString()}};
+    emit installingChanged();
+    auto *p = new QProcess(this);
+    p->setProcessChannelMode(QProcess::MergedChannels);
+    connect(p, &QProcess::readyRead, this, [this, p] {
+        QString log = m_installing.value("log").toString() + QString::fromUtf8(p->readAll());
+        if (log.size() > 20000) log = log.right(20000);
+        m_installing.insert("log", log);
+        emit installingChanged();
+    });
+    connect(p, &QProcess::finished, this, [this, p, package, box](int code, QProcess::ExitStatus) {
+        p->deleteLater();
+        m_installing.insert("running", false);
+        m_installing.insert("ok", code == 0);
+        emit installingChanged();
+        emit message(code == 0 ? tr("%1 is installed in %2.").arg(package, box) : tr("%1 wasn't installed. The log says why.").arg(package));
+        if (box == m_current) scan();
+    });
+    p->start("podman", {"exec", "--user", "root", box, "sh", "-c", pmScript(m_pm, "install", package)});
+}
+
+void Boxes::setMicAndCamera(const QString &name, bool on)
+{
+    const QString system = Engine::instance()->item(name).value("appsBox").toString();
+    if (system.isEmpty() || m_changingWalls.value("running").toBool()) return;
+    m_changingWalls = {{"box", name}, {"on", on}, {"running", true}};
+    emit changingWallsChanged();
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p, name, on](int code, QProcess::ExitStatus) {
+        QString why;
+        for (const QByteArray &l : p->readAllStandardOutput().split('\n')) {
+            const QJsonObject o = QJsonDocument::fromJson(l).object();
+            if (o.contains("error")) why = o.value("error").toString();
+        }
+        p->deleteLater();
+        m_changingWalls.insert("running", false);
+        emit changingWallsChanged();
+        if (code == 0) emit message(on ? tr("%1’s apps can use the microphone and cameras again.").arg(name)
+                                       : tr("%1’s apps can’t use the microphone or cameras now. Sound still plays.").arg(name));
+        else emit message(why.isEmpty() ? tr("Couldn’t change %1.").arg(name) : why);
+        Engine::instance()->refresh();
+    });
+    p->start("/usr/libexec/ferrix/ferrix-apps-box", {"walls", system, "--mic", on ? "on" : "off"});
+}
+
+void Boxes::removeBox(const QString &name, bool withHome)
+{
+    Engine *e = Engine::instance();
+    if (e->item(name).value("kind").toString() != "box") return;
+    e->run("podman", {"rm", "--force", "--time", "5", name}, [this, name, withHome](int code, QByteArray, QByteArray err) {
+        if (code != 0) { emit message(QString::fromUtf8(err).trimmed()); return; }
+        // Its apps, icons and commands go with it
+        for (const QFileInfo &fi : QDir(appsDir()).entryInfoList({"ferrix-box-" + name + "-*.desktop"}, QDir::Files)) {
+            setPinned(fi.completeBaseName(), false);
+            QFile::remove(fi.filePath());
+        }
+        QDir(QDir::homePath() + "/.local/share/ferrix/boxes/" + name).removeRecursively();
+        for (const QFileInfo &fi : QDir(QDir::homePath() + "/.local/bin").entryInfoList(QDir::Files)) {
+            QFile f(fi.filePath());
+            if (fi.size() < 4096 && f.open(QIODevice::ReadOnly) && QString::fromUtf8(f.readAll()).contains("# ferrix-box " + name + "\n")) {
+                f.close();
+                QFile::remove(fi.filePath());
+            }
+        }
+        if (withHome) QDir(homeOf(name)).removeRecursively();
+        emit message(withHome ? tr("%1 and its home folder are gone.").arg(name) : tr("%1 is gone. Its home folder stays in Linux files.").arg(name));
+        if (m_current == name) setCurrent({});
+        Engine::instance()->refresh();
+    });
+}
+}

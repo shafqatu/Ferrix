@@ -1,0 +1,1123 @@
+{
+ "level": "standard",
+ "vpn": {
+  "state": "on",
+  "active": "a1b2c3d4e5",
+  "error": "",
+  "since": 1796287480,
+  "handshakeAgo": 8,
+  "rx": 182000000,
+  "tx": 21000000,
+  "rxHist": [
+   3000000.0,
+   5000000.0,
+   4000000.0,
+   9000000.0,
+   14000000.0,
+   8000000.0,
+   6000000.0,
+   22000000.0,
+   30000000.0,
+   18000000.0,
+   11000000.0,
+   9000000.0,
+   7000000.0,
+   12000000.0,
+   26000000.0,
+   20000000.0,
+   10000000.0,
+   8000000.0,
+   6000000.0,
+   9000000.0
+  ],
+  "txHist": [
+   1000000.0,
+   1000000.0,
+   2000000.0,
+   2000000.0,
+   3000000.0,
+   2000000.0,
+   1000000.0,
+   4000000.0,
+   5000000.0,
+   3000000.0,
+   2000000.0,
+   2000000.0,
+   1000000.0,
+   2000000.0,
+   4000000.0,
+   3000000.0,
+   2000000.0,
+   1000000.0,
+   1000000.0,
+   2000000.0
+  ],
+  "killSwitch": true,
+  "blocked": false,
+  "iface": "wgfx0",
+  "asking": "",
+  "list": [
+   {
+    "id": "a1b2c3d4e5",
+    "name": "Brightline VPN · Amsterdam",
+    "kind": "wireguard",
+    "server": "ams.brightline.example",
+    "port": 51820,
+    "proto": "udp",
+    "serverKey": "Ac7bK2qVxW9mN4pE1tRz8LhY3sJ6uG0fD5iO2nB8vXc=",
+    "psk": false,
+    "addresses": [
+     "10.64.12.7/32",
+     "fd00:64::7/128"
+    ],
+    "dns": [
+     "10.64.0.1"
+    ],
+    "domains": [],
+    "allowedIps": [
+     "0.0.0.0/0",
+     "::/0"
+    ],
+    "sends": "all",
+    "keepalive": 25,
+    "mtu": 0,
+    "killSwitch": "drop",
+    "names": true,
+    "local": true,
+    "startWith": "wlan0/aa:bb:cc:00:00:01",
+    "signIn": false,
+    "challenge": "",
+    "warnings": [
+     "PostUp"
+    ],
+    "added": 1794562000,
+    "state": "on",
+    "pq": {
+     "on": false,
+     "mode": "plain",
+     "server": "ams.brightline.example",
+     "port": 9999,
+     "own": {
+      "made": false,
+      "print": "",
+      "size": 0,
+      "madeAt": 0
+     },
+     "peer": {
+      "added": 0,
+      "print": "",
+      "size": 0
+     },
+     "ready": false
+    }
+   },
+   {
+    "id": "f6e5d4c3b2",
+    "name": "Work",
+    "kind": "wireguard",
+    "server": "vpn.example.com",
+    "port": 51820,
+    "proto": "udp",
+    "serverKey": "hG3kW9pQ2vR7mX1zN8bT4cY6sL0dF5jA3eK9uP2wV7o=",
+    "psk": false,
+    "addresses": [
+     "10.20.0.7/32"
+    ],
+    "dns": [
+     "10.20.0.1"
+    ],
+    "domains": [
+     "corp.example.com"
+    ],
+    "allowedIps": [
+     "10.20.0.0/16"
+    ],
+    "sends": "some",
+    "keepalive": 25,
+    "mtu": 0,
+    "killSwitch": "never",
+    "names": true,
+    "local": true,
+    "startWith": "",
+    "signIn": false,
+    "challenge": "",
+    "warnings": [],
+    "added": 1795512400,
+    "state": "off",
+    "pq": {
+     "on": false,
+     "mode": "plain",
+     "server": "vpn.example.com",
+     "port": 9999,
+     "own": {
+      "made": false,
+      "print": "",
+      "size": 0,
+      "madeAt": 0
+     },
+     "peer": {
+      "added": 0,
+      "print": "",
+      "size": 0
+     },
+     "ready": false
+    }
+   },
+   {
+    "id": "0a9b8c7d6e",
+    "name": "Office",
+    "kind": "openvpn",
+    "server": "office.example.com",
+    "port": 443,
+    "proto": "tcp",
+    "serverKey": "",
+    "psk": false,
+    "addresses": [],
+    "dns": [],
+    "domains": [
+     "office.example.com"
+    ],
+    "allowedIps": [
+     "10.30.0.0/16"
+    ],
+    "sends": "some",
+    "keepalive": 0,
+    "mtu": 0,
+    "killSwitch": "never",
+    "names": true,
+    "local": true,
+    "startWith": "",
+    "signIn": true,
+    "challenge": "One-time code",
+    "warnings": [
+     "up",
+     "script-security"
+    ],
+    "added": 1796030800,
+    "state": "off"
+   },
+   {
+    "id": "h0m3s3rv3r",
+    "name": "Home server",
+    "kind": "wireguard",
+    "server": "home.example.com",
+    "port": 51820,
+    "proto": "udp",
+    "serverKey": "Qm9b5Zr3xT8wK1vN6pL2sD4fG7hJ0aE9cB3uY5iO8tQ=",
+    "psk": false,
+    "addresses": [
+     "10.8.0.2/32",
+     "fd08::2/128"
+    ],
+    "dns": [
+     "10.8.0.1"
+    ],
+    "domains": [],
+    "allowedIps": [
+     "0.0.0.0/0",
+     "::/0"
+    ],
+    "sends": "all",
+    "keepalive": 25,
+    "mtu": 0,
+    "killSwitch": "drop",
+    "names": true,
+    "local": true,
+    "startWith": "",
+    "signIn": false,
+    "challenge": "",
+    "warnings": [],
+    "added": 1794900000,
+    "state": "off",
+    "pq": {
+     "on": true,
+     "mode": "plain",
+     "server": "home.example.com",
+     "port": 9999,
+     "own": {
+      "made": true,
+      "print": "7C1E 44A9 0B3F 92D6",
+      "size": 524160,
+      "madeAt": 1796200000
+     },
+     "peer": {
+      "added": 1796201000,
+      "print": "3F2A 9C1B 77D0 E415",
+      "size": 524160
+     },
+     "ready": true
+    }
+   }
+  ],
+  "others": [
+   {
+    "iface": "tailscale0",
+    "program": "Tailscale",
+    "up": true,
+    "all": false,
+    "addresses": [
+     "100.101.102.103"
+    ],
+    "rx": 5400000,
+    "tx": 1200000
+   }
+  ],
+  "pqLive": {
+   "state": "off"
+  },
+  "pqLiveSamples": {
+   "on": {
+    "state": "on",
+    "lastKey": 1796294633,
+    "next": 1796294753,
+    "keys": [
+     1796291080,
+     1796291200,
+     1796291320,
+     1796291440,
+     1796291560,
+     1796291680,
+     1796291800,
+     1796291920,
+     1796292040,
+     1796292160,
+     1796292280,
+     1796292400,
+     1796292520,
+     1796292640,
+     1796292760,
+     1796292880,
+     1796293000,
+     1796293120,
+     1796293240,
+     1796293360,
+     1796293480,
+     1796293600,
+     1796293720,
+     1796293840,
+     1796293960,
+     1796294080,
+     1796294200,
+     1796294320,
+     1796294440,
+     1796294560,
+     1796294680
+    ],
+    "since": 1796287510,
+    "wgAnswers": true,
+    "error": ""
+   },
+   "plain": {
+    "state": "plain",
+    "lastKey": 1796294260,
+    "next": 0,
+    "keys": [
+     1796291080,
+     1796291200,
+     1796291320,
+     1796291440,
+     1796291560,
+     1796291680,
+     1796291800,
+     1796291920,
+     1796292040,
+     1796292160,
+     1796292280,
+     1796292400,
+     1796292520,
+     1796292640,
+     1796292760,
+     1796292880,
+     1796293000,
+     1796293120,
+     1796293240,
+     1796293360,
+     1796293480,
+     1796293600,
+     1796293720,
+     1796293840,
+     1796293960,
+     1796294080,
+     1796294200
+    ],
+    "since": 1796294500,
+    "wgAnswers": true,
+    "error": ""
+   },
+   "waiting": {
+    "state": "waiting",
+    "lastKey": 1796294260,
+    "next": 0,
+    "keys": [
+     1796291080,
+     1796291200,
+     1796291320,
+     1796291440,
+     1796291560,
+     1796291680,
+     1796291800,
+     1796291920,
+     1796292040,
+     1796292160,
+     1796292280,
+     1796292400,
+     1796292520,
+     1796292640,
+     1796292760,
+     1796292880,
+     1796293000,
+     1796293120,
+     1796293240,
+     1796293360,
+     1796293480,
+     1796293600,
+     1796293720,
+     1796293840,
+     1796293960,
+     1796294080,
+     1796294200
+    ],
+    "since": 1796294500,
+    "wgAnswers": true,
+    "error": ""
+   },
+   "starting": {
+    "state": "starting",
+    "lastKey": 0,
+    "next": 0,
+    "keys": [],
+    "since": 1796294660,
+    "wgAnswers": true,
+    "error": ""
+   }
+  }
+ },
+ "hotspot": {
+  "on": true,
+  "ssid": "Alex’s laptop",
+  "password": "tidal-brick-74-honey",
+  "band": "2.4",
+  "reach": "internet",
+  "meteredHint": "auto",
+  "metered": false,
+  "idleMinutes": 10,
+  "batteryPercent": 30,
+  "noteOnJoin": false,
+  "since": 1796288920,
+  "aloneSince": 0,
+  "channel": 6,
+  "fellBack": false,
+  "iface": "wlan0",
+  "card": "Intel Wi-Fi 6E AX210",
+  "canStart": true,
+  "why": "",
+  "uplink": {
+   "iface": "enp0s1",
+   "kind": "wired",
+   "name": "Wired",
+   "speed": 940
+  },
+  "country": "GB",
+  "devices": [
+   {
+    "mac": "da:a1:19:12:34:56",
+    "ip": "10.42.0.12",
+    "name": "Sams-phone",
+    "since": 1796288920,
+    "bytes": 214000000,
+    "blocked": false
+   },
+   {
+    "mac": "3c:22:fb:aa:bb:cc",
+    "ip": "10.42.0.15",
+    "name": "Tablet",
+    "since": 1796289700,
+    "bytes": 36000000,
+    "blocked": false
+   },
+   {
+    "mac": "7a:11:22:33:44:55",
+    "ip": "10.42.0.19",
+    "name": "",
+    "since": 1796289980,
+    "bytes": 200000,
+    "blocked": false
+   }
+  ],
+  "blocked": [],
+  "shared": 250000000,
+  "hist": [
+   2000000.0,
+   3000000.0,
+   5000000.0,
+   4000000.0,
+   8000000.0,
+   12000000.0,
+   9000000.0,
+   6000000.0,
+   14000000.0,
+   22000000.0,
+   18000000.0,
+   11000000.0,
+   9000000.0,
+   16000000.0,
+   12000000.0,
+   8000000.0,
+   10000000.0,
+   7000000.0
+  ],
+  "error": ""
+ },
+ "network": {
+  "id": "wlan0/da:a1:19:00:00:02",
+  "name": "Sam’s phone",
+  "kind": "wifi",
+  "metered": true,
+  "guess": "phone-hint",
+  "why": "the phone said so when it gave this computer an address",
+  "choice": "auto",
+  "since": 1796261200,
+  "waits": {
+   "downloads": true,
+   "backup": true,
+   "ask": true
+  },
+  "known": [
+   {
+    "id": "wlan0/da:a1:19:00:00:02",
+    "name": "Sam’s phone",
+    "kind": "wifi",
+    "choice": "auto",
+    "guess": "phone-hint",
+    "metered": true,
+    "why": "the phone said so when it gave this computer an address",
+    "lastSeen": 1796290000,
+    "used30": 3200000000,
+    "plan": {
+     "gb": 10,
+     "startDay": 12,
+     "warnPercent": 80
+    },
+    "periodStart": "2026-11-12",
+    "periodEnd": "2026-12-11",
+    "used": 3200000000
+   },
+   {
+    "id": "wlan0/aa:bb:cc:00:00:09",
+    "name": "Rail Wi-Fi",
+    "kind": "wifi",
+    "choice": "yes",
+    "guess": "",
+    "metered": true,
+    "why": "",
+    "lastSeen": 1795858000,
+    "used30": 180000000
+   },
+   {
+    "id": "wlan0/aa:bb:cc:00:00:01",
+    "name": "Home",
+    "kind": "wifi",
+    "choice": "auto",
+    "guess": "",
+    "metered": false,
+    "why": "",
+    "lastSeen": 1796257600,
+    "used30": 48600000000
+   },
+   {
+    "id": "enp0s1/aa:bb:cc:00:00:03",
+    "name": "this wired network",
+    "kind": "wired",
+    "choice": "auto",
+    "guess": "",
+    "metered": false,
+    "why": "",
+    "lastSeen": 1796117200,
+    "used30": 12100000000
+   }
+  ],
+  "here": {
+   "id": "wlan0/da:a1:19:00:00:02",
+   "name": "Sam’s phone",
+   "kind": "wifi",
+   "choice": "auto",
+   "guess": "phone-hint",
+   "metered": true,
+   "why": "the phone said so when it gave this computer an address",
+   "lastSeen": 1796290000,
+   "used30": 3200000000,
+   "plan": {
+    "gb": 10,
+    "startDay": 12,
+    "warnPercent": 80
+   },
+   "periodStart": "2026-11-12",
+   "periodEnd": "2026-12-11",
+   "used": 3200000000
+  }
+ },
+ "data": {
+  "days": [
+   {
+    "date": "2026-10-05",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1382898976
+    }
+   },
+   {
+    "date": "2026-10-06",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1071528513
+    }
+   },
+   {
+    "date": "2026-10-07",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1971682051
+    }
+   },
+   {
+    "date": "2026-10-08",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 930385316
+    }
+   },
+   {
+    "date": "2026-10-09",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1764587607,
+     "enp0s1/aa:bb:cc:00:00:03": 455982241
+    }
+   },
+   {
+    "date": "2026-10-10",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 904398064
+    }
+   },
+   {
+    "date": "2026-10-11",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1713384319
+    }
+   },
+   {
+    "date": "2026-10-12",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 867492185
+    }
+   },
+   {
+    "date": "2026-10-13",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1580562230
+    }
+   },
+   {
+    "date": "2026-10-14",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 925739762,
+     "enp0s1/aa:bb:cc:00:00:03": 263499109
+    }
+   },
+   {
+    "date": "2026-10-15",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1564134540
+    }
+   },
+   {
+    "date": "2026-10-16",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2288333824
+    }
+   },
+   {
+    "date": "2026-10-17",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1022843530
+    }
+   },
+   {
+    "date": "2026-10-18",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1201830136
+    }
+   },
+   {
+    "date": "2026-10-19",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1929379800,
+     "enp0s1/aa:bb:cc:00:00:03": 863396259
+    }
+   },
+   {
+    "date": "2026-10-20",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1838785307
+    }
+   },
+   {
+    "date": "2026-10-21",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1514024854
+    }
+   },
+   {
+    "date": "2026-10-22",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2557259190
+    }
+   },
+   {
+    "date": "2026-10-23",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 883848825
+    }
+   },
+   {
+    "date": "2026-10-24",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2345243226,
+     "enp0s1/aa:bb:cc:00:00:03": 402726500
+    }
+   },
+   {
+    "date": "2026-10-25",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1059659150
+    }
+   },
+   {
+    "date": "2026-10-26",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1012026028
+    }
+   },
+   {
+    "date": "2026-10-27",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1355267283
+    }
+   },
+   {
+    "date": "2026-10-28",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2269027446
+    }
+   },
+   {
+    "date": "2026-10-29",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1125307483,
+     "enp0s1/aa:bb:cc:00:00:03": 607120114
+    }
+   },
+   {
+    "date": "2026-10-30",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1950044244
+    }
+   },
+   {
+    "date": "2026-10-31",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1470315576
+    }
+   },
+   {
+    "date": "2026-11-01",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1785940038
+    }
+   },
+   {
+    "date": "2026-11-02",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 913020154
+    }
+   },
+   {
+    "date": "2026-11-03",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 907282105,
+     "enp0s1/aa:bb:cc:00:00:03": 344171098
+    }
+   },
+   {
+    "date": "2026-11-04",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2024719951
+    }
+   },
+   {
+    "date": "2026-11-05",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1569666150
+    }
+   },
+   {
+    "date": "2026-11-06",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1365464906
+    }
+   },
+   {
+    "date": "2026-11-07",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1854011354
+    }
+   },
+   {
+    "date": "2026-11-08",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1615731877,
+     "enp0s1/aa:bb:cc:00:00:03": 409836897
+    }
+   },
+   {
+    "date": "2026-11-09",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2229883066
+    }
+   },
+   {
+    "date": "2026-11-10",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2058189980
+    }
+   },
+   {
+    "date": "2026-11-11",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1239373719
+    }
+   },
+   {
+    "date": "2026-11-12",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1833962678,
+     "wlan0/da:a1:19:00:00:02": 42000000
+    }
+   },
+   {
+    "date": "2026-11-13",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1745353706,
+     "wlan0/da:a1:19:00:00:02": 80000000,
+     "enp0s1/aa:bb:cc:00:00:03": 812596246
+    }
+   },
+   {
+    "date": "2026-11-14",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2113001520,
+     "wlan0/da:a1:19:00:00:02": 15000000
+    }
+   },
+   {
+    "date": "2026-11-15",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1318287976,
+     "wlan0/da:a1:19:00:00:02": 0
+    }
+   },
+   {
+    "date": "2026-11-16",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2564314725,
+     "wlan0/da:a1:19:00:00:02": 0
+    }
+   },
+   {
+    "date": "2026-11-17",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1012518400,
+     "wlan0/da:a1:19:00:00:02": 260000000
+    }
+   },
+   {
+    "date": "2026-11-18",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1552621079,
+     "wlan0/da:a1:19:00:00:02": 310000000,
+     "enp0s1/aa:bb:cc:00:00:03": 729998650
+    }
+   },
+   {
+    "date": "2026-11-19",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1073572162,
+     "wlan0/da:a1:19:00:00:02": 95000000
+    }
+   },
+   {
+    "date": "2026-11-20",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1680133580,
+     "wlan0/da:a1:19:00:00:02": 30000000
+    }
+   },
+   {
+    "date": "2026-11-21",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 870573062,
+     "wlan0/da:a1:19:00:00:02": 0
+    }
+   },
+   {
+    "date": "2026-11-22",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2002788541,
+     "wlan0/da:a1:19:00:00:02": 12000000
+    }
+   },
+   {
+    "date": "2026-11-23",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2176227559,
+     "wlan0/da:a1:19:00:00:02": 160000000,
+     "enp0s1/aa:bb:cc:00:00:03": 601118158
+    }
+   },
+   {
+    "date": "2026-11-24",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2375860061,
+     "wlan0/da:a1:19:00:00:02": 220000000
+    }
+   },
+   {
+    "date": "2026-11-25",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1364745523,
+     "wlan0/da:a1:19:00:00:02": 48000000
+    }
+   },
+   {
+    "date": "2026-11-26",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2051531659,
+     "wlan0/da:a1:19:00:00:02": 0
+    }
+   },
+   {
+    "date": "2026-11-27",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1869865778,
+     "wlan0/da:a1:19:00:00:02": 0
+    }
+   },
+   {
+    "date": "2026-11-28",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1843811367,
+     "wlan0/da:a1:19:00:00:02": 70000000,
+     "enp0s1/aa:bb:cc:00:00:03": 519343731
+    }
+   },
+   {
+    "date": "2026-11-29",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2311942004,
+     "wlan0/da:a1:19:00:00:02": 380000000
+    }
+   },
+   {
+    "date": "2026-11-30",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 2500425971,
+     "wlan0/da:a1:19:00:00:02": 410000000
+    }
+   },
+   {
+    "date": "2026-12-01",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1653377007,
+     "wlan0/da:a1:19:00:00:02": 120000000
+    }
+   },
+   {
+    "date": "2026-12-02",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 1995473969,
+     "wlan0/da:a1:19:00:00:02": 60000000
+    }
+   },
+   {
+    "date": "2026-12-03",
+    "nets": {
+     "wlan0/aa:bb:cc:00:00:01": 909204969,
+     "wlan0/da:a1:19:00:00:02": 840000000,
+     "enp0s1/aa:bb:cc:00:00:03": 691044414
+    }
+   }
+  ],
+  "months": [],
+  "apps": [
+   {
+    "name": "Firefox",
+    "bytes": 2400000000
+   },
+   {
+    "name": "Mail",
+    "bytes": 310000000
+   },
+   {
+    "name": "System",
+    "bytes": 42000000
+   }
+  ],
+  "names": {
+   "wlan0/da:a1:19:00:00:02": {
+    "name": "Sam’s phone",
+    "kind": "wifi"
+   },
+   "wlan0/aa:bb:cc:00:00:01": {
+    "name": "Home",
+    "kind": "wifi"
+   },
+   "enp0s1/aa:bb:cc:00:00:03": {
+    "name": "this wired network",
+    "kind": "wired"
+   }
+  }
+ },
+ "tailscale": {
+  "present": true,
+  "running": true,
+  "state": "on",
+  "authUrl": "",
+  "error": "",
+  "version": "1.106.4",
+  "user": "alex@example.com",
+  "tailnet": "tail1234.ts.net",
+  "controlServer": "",
+  "since": 1796292280,
+  "self": {
+   "name": "alex-laptop",
+   "dnsName": "alex-laptop.tail1234.ts.net",
+   "ips": [
+    "100.101.102.103",
+    "fd7a:115c:a1e0::6501:6667"
+   ],
+   "os": "linux"
+  },
+  "peers": [
+   {
+    "id": "nHmSrv1",
+    "name": "home-server",
+    "dnsName": "home-server.tail1234.ts.net",
+    "ips": [
+     "100.88.12.4"
+    ],
+    "os": "linux",
+    "online": true,
+    "active": true,
+    "direct": true,
+    "relay": "fra",
+    "lastSeen": 1796294680,
+    "exitNodeOption": true,
+    "exitNode": false,
+    "rx": 1503238553,
+    "tx": 96000000,
+    "routes": [
+     "192.168.1.0/24"
+    ]
+   },
+   {
+    "id": "nOfcGw2",
+    "name": "office-gw",
+    "dnsName": "office-gw.tail1234.ts.net",
+    "ips": [
+     "100.97.41.20"
+    ],
+    "os": "linux",
+    "online": true,
+    "active": true,
+    "direct": true,
+    "relay": "ams",
+    "lastSeen": 1796294680,
+    "exitNodeOption": true,
+    "exitNode": false,
+    "rx": 325058560,
+    "tx": 40000000,
+    "routes": []
+   },
+   {
+    "id": "nSamPh3",
+    "name": "sams-phone",
+    "dnsName": "sams-phone.tail1234.ts.net",
+    "ips": [
+     "100.70.3.9"
+    ],
+    "os": "android",
+    "online": true,
+    "active": false,
+    "direct": false,
+    "relay": "fra",
+    "lastSeen": 1796294080,
+    "exitNodeOption": false,
+    "exitNode": false,
+    "rx": 9437184,
+    "tx": 2000000,
+    "routes": []
+   },
+   {
+    "id": "nOfNas4",
+    "name": "office-nas",
+    "dnsName": "office-nas.tail1234.ts.net",
+    "ips": [
+     "100.120.8.31"
+    ],
+    "os": "linux",
+    "online": false,
+    "active": false,
+    "direct": false,
+    "relay": "",
+    "lastSeen": 1796035480,
+    "exitNodeOption": false,
+    "exitNode": false,
+    "rx": 0,
+    "tx": 0,
+    "routes": []
+   }
+  ],
+  "exitNode": "",
+  "settings": {
+   "magicDns": true,
+   "allowLan": true,
+   "acceptRoutes": false,
+   "startAtBoot": true,
+   "reach": false,
+   "untrustedOnly": false
+  },
+  "turnedAway": [
+   {
+    "first": 1796289680,
+    "ip": "100.70.3.9",
+    "peer": "sams-phone",
+    "proto": "tcp",
+    "port": 53317,
+    "count": 2
+   },
+   {
+    "first": 1796292380,
+    "ip": "100.88.12.4",
+    "peer": "home-server",
+    "proto": "tcp",
+    "port": 22,
+    "count": 1
+   }
+  ],
+  "conflict": ""
+ },
+ "tailscaleAddon": {
+  "available": true,
+  "state": "none",
+  "progress": 0,
+  "size": 39740000,
+  "installedSize": 75400000,
+  "error": ""
+ }
+}

@@ -1,8 +1,9 @@
 # Ferrix's installer: the window a software package opens in. It shows the
-# app inside (its own name and icon, read from the package), asks one
-# question in plain words, and installs it: for you (single-file apps, copied
-# into ~/Applications) or for everyone (Debian packages, through the
-# Software helper in src/admin after an administrator's password).
+# app inside (its own name and icon, read from the package), offers Ferrix
+# Store's walled copy first when the store has the same app, asks one
+# question in plain words, and installs it into the person's own Linux box
+# (the Debian apps box for .deb and single-file apps, the Fedora box for
+# .rpm; src/lockers/appsbox.cpp), never into Ferrix's sealed system.
 #   ferrix-installer FILE             the package's window
 #   ferrix-installer --install FILE   straight to the question (a package dropped on Applications)
 #   ferrix-installer --probe FILE     what Ferrix reads from it, as JSON (no window)
@@ -11,10 +12,14 @@ qt_add_executable(ferrix-installer
     main.cpp
     ${CMAKE_SOURCE_DIR}/common/ferrixapp.cpp ${CMAKE_SOURCE_DIR}/common/ferrixapp.h
     ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
+    ${CMAKE_SOURCE_DIR}/common/activation.cpp ${CMAKE_SOURCE_DIR}/common/activation.h ${CMAKE_SOURCE_DIR}/common/launchtoken.h
     ${CMAKE_SOURCE_DIR}/common/packageinfo.cpp ${CMAKE_SOURCE_DIR}/common/packageinfo.h
     ${CMAKE_SOURCE_DIR}/common/packagekind.h ${CMAKE_SOURCE_DIR}/common/debversion.h
     ${CMAKE_SOURCE_DIR}/common/themeicon.cpp ${CMAKE_SOURCE_DIR}/common/themeicon.h
+    # Starting apps over the session bus, as ferrix-open does (the Installer is confined too)
+    ${CMAKE_SOURCE_DIR}/open/launch.cpp ${CMAKE_SOURCE_DIR}/open/launch.h
 )
+set_source_files_properties(Look.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(ferrix-installer
     URI Ferrix.Installer
     VERSION 1.0
@@ -26,13 +31,35 @@ qt_add_qml_module(ferrix-installer
         PackageIcon.qml
         ProgressBar.qml
         Radio.qml
+        Look.qml
+        BoxTag.qml
+        TickRow.qml
+        StoreView.qml
+        WallsDiagram.qml
+        CantView.qml
+        BusyView.qml
+        DoneView.qml
+        LockedView.qml
+        OriginLine.qml
     SOURCES
         installer.cpp installer.h
+        storematch.cpp storematch.h
 )
-target_include_directories(ferrix-installer PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ferrix-installer PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/open ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ferrix-installer PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Concurrent
     ferrixuiplugin
 )
+# Ferrix Store's AppStream data is gzip'd; RPM payloads are read with libarchive
+find_package(ZLIB REQUIRED)
+target_link_libraries(ferrix-installer PRIVATE ZLIB::ZLIB)
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(INSTALLER_ARCHIVE QUIET IMPORTED_TARGET libarchive)
+endif()
+if(INSTALLER_ARCHIVE_FOUND)
+    target_link_libraries(ferrix-installer PRIVATE PkgConfig::INSTALLER_ARCHIVE)
+    target_compile_definitions(ferrix-installer PRIVATE FERRIX_HAVE_ARCHIVE)
+endif()
 install(TARGETS ferrix-installer RUNTIME DESTINATION bin)
 install(FILES org.ferrix.Installer.desktop DESTINATION share/applications)

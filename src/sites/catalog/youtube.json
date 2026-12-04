@@ -1,0 +1,20 @@
+{
+  "id": "youtube",
+  "name": "YouTube",
+  "category": "watch",
+  "order": 1,
+  "start": "https://www.youtube.com/",
+  "stays": [
+    "youtube.com",
+    "*.youtube.com",
+    "youtu.be"
+  ],
+  "signIn": [
+    "accounts.google.com",
+    "accounts.youtube.com"
+  ],
+  "needs": [
+    "autoplay"
+  ],
+  "caption": ""
+}

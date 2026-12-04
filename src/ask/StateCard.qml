@@ -1,0 +1,73 @@
+import QtQuick
+import Ferrix.Ui
+
+// When the assistant can't answer at all: not installed, off, no model yet,
+// or broken. The assistant's drawing, what's going on in plain words, and the
+// way to Control Panel › AI Assistant.
+Item {
+    id: card
+    // absent | off | nomodel | broken
+    property string kind: "off"
+    property string why: ""
+    signal openSettings()
+    implicitHeight: col.implicitHeight
+
+    readonly property var words: ({
+        absent: [qsTr("The assistant isn’t installed on this computer"),
+                 qsTr("This copy of Ferrix came without the AI service, so there’s nothing to ask. Past answers stay readable in History.")],
+        off: [qsTr("The assistant is off"),
+              qsTr("It answers questions here on this computer, with no internet. Turn it on and choose a model in Control Panel › AI Assistant.")],
+        nomodel: [qsTr("No model on this computer yet"),
+                  qsTr("The assistant is on, but it needs a model to answer with. Choose one that fits this computer in Control Panel › AI Assistant.")],
+        broken: [qsTr("The assistant can’t start"),
+                 qsTr("Something stops it from starting. Control Panel › AI Assistant says more.")]
+    })
+
+    Column {
+        id: col
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(parent.width - 40, 420)
+        spacing: 12
+        Item {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 112; height: 112
+            Rectangle {
+                anchors.centerIn: parent
+                width: 112; height: 112; radius: Look.square ? 0 : 56
+                color: Look.mono ? Look.paper : Look.aiSoft
+                border.width: 1; border.color: Look.mono ? Look.ink : Look.aiLine
+                opacity: card.kind === "off" || card.kind === "absent" ? 0.6 : 1
+            }
+            FxIcon {
+                id: fx
+                anchors.centerIn: parent
+                size: 64; iconId: "ai"
+                opacity: card.kind === "off" || card.kind === "absent" ? 0.55 : 1
+            }
+            Sparkle { anchors.centerIn: parent; visible: !fx.available; size: 52; color: Look.aiInk }
+        }
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: (card.words[card.kind] || card.words.off)[0]
+            color: Look.ink; font.family: Theme.t.font; font.pixelSize: Theme.fs(17); font.weight: Font.DemiBold
+        }
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: card.kind === "broken" && card.why !== "" ? card.why : (card.words[card.kind] || card.words.off)[1]
+            color: Look.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(13)
+            lineHeight: 1.15
+        }
+        Item { width: 1; height: 4 }
+        PushButton {
+            visible: card.kind !== "absent"
+            anchors.horizontalCenter: parent.horizontalCenter
+            primary: true
+            text: qsTr("Open Control Panel › AI Assistant")
+            onClicked: card.openSettings()
+        }
+    }
+}

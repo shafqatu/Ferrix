@@ -10,6 +10,7 @@
 //   ferrix-whiteboard --selftest DIR      tests without a screen (developers)
 #include "app.h"
 #include "board.h"
+#include "appactivation.h"
 #include "ferrixapp.h"
 #include "selftest.h"
 
@@ -82,6 +83,8 @@ int main(int argc, char *argv[])
     // A copy is running: hand it the work
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (bus.isConnected() && bus.interface()->isServiceRegistered("org.ferrix.Whiteboard")) {
+        // The token from the person's click brings the open window forward
+        ferrix::activateRunning(QStringLiteral("org.ferrix.Whiteboard"), QStringLiteral("/org/ferrix/Whiteboard"));
         QDBusInterface running("org.ferrix.Whiteboard", "/org/ferrix/Whiteboard", "org.ferrix.Whiteboard", bus);
         bool ok = true;
         if (fresh) running.call("NewBoard");

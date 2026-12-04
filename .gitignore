@@ -43,6 +43,23 @@ target/
 .env
 .env.*
 *.pem
+# ... but a public key the image ships is committed (sealed Ferrix's PCR
+# signing key's public part and the development ML-DSA key's, made by
+# scripts/build.sh)
+!/mkosi/mkosi.profiles/sealed/mkosi.extra/usr/lib/systemd/tpm2-pcr-public-key.pem
+!/mkosi/mkosi.profiles/sealed/mkosi.extra/usr/lib/ferrix/mldsa.d/ferrix.pem
+# ... and the release keys' public parts (scripts/release-keys.sh export).
+# The private ones live only in the encrypted key image, never here: no
+# .key, .asc, keyring or disk image in the repository at all, and a TEST
+# RELEASE key set's public parts aren't committed either.
+!/keys/release/*.pem
+/keys/release-test/
+*.asc
+secring.*
+private-keys-v1.d/
+*.dmg
+*.sparseimage
+*.sparsebundle
 *.key
 *.p12
 id_rsa*

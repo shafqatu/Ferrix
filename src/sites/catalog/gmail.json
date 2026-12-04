@@ -1,0 +1,19 @@
+{
+  "id": "gmail",
+  "name": "Gmail",
+  "category": "work",
+  "order": 9,
+  "start": "https://mail.google.com/",
+  "stays": [
+    "mail.google.com"
+  ],
+  "signIn": [
+    "accounts.google.com",
+    "accounts.youtube.com"
+  ],
+  "needs": [
+    "notifications",
+    "files"
+  ],
+  "caption": ""
+}

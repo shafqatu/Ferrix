@@ -5,10 +5,23 @@
 // install it here.
 //
 //   Debian packages   dpkg-deb -f for the fields; the data archive is read
-//                     in one pass for the app's .desktop entry and its icon
+//                     in one pass for the app's .desktop entry, its icon, its
+//                     AppStream ids and what it would add to the system
+//                     (kernel modules, system services, setuid helpers…),
+//                     and its maintainer scripts are read for the same
+//   RPM packages      the header is read here (no rpm tools on Ferrix): name,
+//                     version, files with their modes, scripts; the payload
+//                     (libarchive, when built with it) for the .desktop entry
+//                     and icon
 //   single-file apps  ELF + "AI\x02"; the name comes from the file name
 //                     (it would have to run to tell more)
 //   others            the name from the file name (or a Flatpak reference's Title)
+//
+// Packages no longer install into Ferrix's own system: Debian packages and
+// single-file apps go into the person's Debian apps box, RPM packages into a
+// Fedora box (Lockers' rootless Podman; see src/lockers/appsbox.h). check()
+// refuses a package that needs the system itself, since a sealed system
+// can't take it and a box can't hold it, and says which other way fits.
 //
 // Results are cached by path, modification time and size: in memory, and
 // under ~/.cache/ferrix/packages/<SHA-256 of those>/ (info.json and the
@@ -40,6 +53,18 @@ struct PackageInfo
     // Debian fields, for the installer's checks
     QString depends, preDepends, conflicts, breaks, replaces, provides;
     bool essential = false, protectedPackage = false;
+    QString homepage, summary, section;
+    QStringList desktopIds;    // every app entry's id inside ("org.example.Tally")
+    QStringList metainfoIds;   // AppStream component ids it ships
+
+    // What it would add to the system itself (read from its files and
+    // scripts): codes kernel, firmware, service, init, setuid, pam, printer,
+    // scanner, script; needsWhat is the kind of thing it is, for the other
+    // way: vpn, printer, scanner, graphics, virt, server, system
+    QStringList needs;
+    QString needsWhat;
+    QStringList needsDetails;   // a few of the paths or lines that showed it
+    QString box;                // where it goes: "debian" or "fedora" (after check())
 
     // From check(): can it be installed here, for whom, and if not, why
     bool checked = false;

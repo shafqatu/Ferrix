@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Effects
 
 // An app's icon for the current theme. Ferrix's own apps show their
@@ -6,12 +7,18 @@ import QtQuick.Effects
 // each theme paints), so the dock and launcher look designed in every theme.
 // Other apps keep their own icon on a tinted tile; Mono shows it in black and
 // white and Unix Classic in muted colours, so it doesn't shout over the rest.
+// Web apps (org.ferrix.Site.*, Control Panel › Web Apps) show the site's own
+// icon whole and exactly as the site made it, in every theme; one with no icon
+// of its own has a Ferrix letter tile (letter.svg), which is toned like ours.
 Item {
     id: tile
     property string appId: ""
     property string icon: ""
     property int size: 48
     property int radius: Theme.t.tileRadius
+    // An app from a Linux box (Lockers): the box's letter and colour in the corner
+    property string badge: ""
+    property color badgeColor: "#64748B"
     readonly property var t: Theme.t
     width: size; height: size
 
@@ -20,12 +27,14 @@ Item {
         "org.ferrix.Files": "files", "org.ferrix.Notes": "notes", "org.ferrix.Terminal": "terminal",
         "org.ferrix.ControlPanel": "controlpanel", "org.ferrix.TaskManager": "taskmanager", "org.ferrix.Console": "console",
         "org.ferrix.DiskUsage": "diskusage", "org.ferrix.Calculator": "calculator", "org.ferrix.Mail": "mail",
-        "org.ferrix.Passwords": "passwords", "org.ferrix.PDFMason": "pdfmason", "org.ferrix.Installer": "installer",
-        "org.ferrix.NetworkMonitor": "netmonitor", "org.ferrix.Downloads": "downloadmanager", "org.ferrix.Screenshot": "screenshot", "org.ferrix.Whiteboard": "whiteboard", "user-trash": "trash", "user-trash-full": "trash", "trash": "trash"
+        "org.ferrix.Passwords": "passwords", "org.ferrix.PDF": "pdf", "org.ferrix.Installer": "installer",
+        "org.ferrix.NetworkMonitor": "netmonitor", "org.ferrix.Downloads": "downloadmanager", "org.ferrix.Screenshot": "screenshot", "org.ferrix.Whiteboard": "whiteboard", "org.ferrix.Paint": "paint", "org.ferrix.Lockers": "containers", "org.ferrix.Pictures": "imageviewer", "org.ferrix.Video": "videoplayer", "org.ferrix.Audio": "audioplayer", "org.ferrix.Recorder": "recorder", "org.ferrix.Nearby": "nearby", "org.ferrix.Store": "store", "org.ferrix.Jobs": "jobs", "org.ferrix.Workflows": "workflows", "org.ferrix.Ask": "ai", "org.ferrix.FilePicker": "files", "user-trash": "trash", "user-trash-full": "trash", "trash": "trash"
     })
     readonly property string drawing: drawings[appId.replace(/\.desktop$/, "")] || drawings[icon] || ""
     // True when the illustrated drawing shows (a Ferrix app, and the picture is installed)
     readonly property bool illustrated: fx.available
+    readonly property bool site: appId.replace(/\.desktop$/, "").startsWith("org.ferrix.Site.")
+    readonly property bool siteLetter: site && icon.endsWith("/letter.svg")
 
     FxIcon {
         id: fx
@@ -45,6 +54,7 @@ Item {
         anchors.fill: parent
         visible: !fx.available
         Rectangle {
+            visible: !tile.site
             anchors.fill: parent
             radius: tile.radius
             color: tile.t.iconMono ? "#FFFFFF" : (tile.t.dark ? Qt.rgba(1, 1, 1, 0.14) : tile.tint(tile.appId))
@@ -67,17 +77,34 @@ Item {
         Image {
             id: picture
             anchors.centerIn: parent
-            width: Math.round(tile.size * 0.62); height: width
+            width: tile.site ? tile.size : Math.round(tile.size * 0.62); height: width
             source: tile.icon !== "" ? "image://themeicon/" + tile.icon : ""   // every Ferrix program registers this provider
-            sourceSize: Qt.size(width * 2, height * 2)
+            sourceSize: Qt.size(width * Math.max(2, Screen.devicePixelRatio), height * Math.max(2, Screen.devicePixelRatio))   // sharp at 300% too
             smooth: true
             asynchronous: true
-            readonly property bool toned: tile.t.style === "mono" || tile.t.style === "unix"
+            readonly property bool toned: (tile.t.style === "mono" || tile.t.style === "unix") && (!tile.site || tile.siteLetter)
             layer.enabled: toned
             layer.effect: MultiEffect {
                 saturation: tile.t.style === "mono" ? -1 : -0.45
                 contrast: tile.t.style === "mono" ? 0.55 : 0
             }
+        }
+    }
+
+    Rectangle {
+        visible: tile.badge !== ""
+        z: 5
+        width: Math.max(12, Math.round(tile.size * 0.36)); height: width
+        x: tile.size - width * 0.8; y: tile.size - width * 0.8
+        radius: tile.t.appRadius === 0 ? 0 : Math.round(width * 0.28)
+        color: tile.t.style === "mono" ? "#000000" : tile.badgeColor
+        border.width: Math.max(1.5, tile.size / 32)
+        border.color: tile.t.style === "mono" ? "#FFFFFF" : (tile.t.dark ? "#26262A" : "#FFFFFF")
+        Text {
+            anchors.centerIn: parent
+            text: tile.badge
+            color: "#FFFFFF"
+            font.family: tile.t.font; font.weight: Font.Black; font.pixelSize: Math.round(parent.width * 0.58)
         }
     }
 }

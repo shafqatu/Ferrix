@@ -8,6 +8,7 @@
 //   ferrix-passwords --view export         or a sheet: new, edit, export, import; or locked
 //   ferrix-passwords --view all --select Gitforge --reveal     (for the design's states and snapshots)
 //   ferrix-passwords "Passwords 30 Nov 2026.ferrixpasswords"  the Import sheet with that file
+#include "appactivation.h"
 #include "ferrixapp.h"
 #include "fullframes.h"
 #include "passwordsapp.h"
@@ -77,6 +78,8 @@ int main(int argc, char *argv[])
 
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (bus.isConnected() && bus.interface()->isServiceRegistered("org.ferrix.Passwords")) {
+        // The token from the person's click brings the open window forward
+        ferrix::activateRunning("org.ferrix.Passwords", "/org/ferrix/Passwords");
         QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.Passwords", "/org/ferrix/Passwords", "org.ferrix.Passwords",
                                                         importFile.isEmpty() ? "Show" : "Import");
         m.setArguments({importFile.isEmpty() ? startView : importFile});
@@ -99,7 +102,8 @@ int main(int argc, char *argv[])
 
     PasswordsBus object;
     if (bus.isConnected()) {
-        bus.registerObject("/org/ferrix/Passwords", &object, QDBusConnection::ExportAllSlots);
+        new ferrix::AppActivation(&object);   // org.freedesktop.Application: a second start's token
+        bus.registerObject("/org/ferrix/Passwords", &object, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAdaptors);
         bus.registerService("org.ferrix.Passwords");
     }
     return app.exec();

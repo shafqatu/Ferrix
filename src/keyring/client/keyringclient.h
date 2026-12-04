@@ -19,6 +19,7 @@
 //   keyring.unlock("open", {}, [](bool allowed, Error) { … });
 //   keyring.secrets(id, "copy", [](Secrets s, Error e) { …; s.wipe(); });
 #include <QDateTime>
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -35,14 +36,24 @@ namespace ferrix::keyring
 /** A Passwords item, without secrets. */
 struct Entry
 {
-    QString id, kind, title, username;   // kind: login, note, code
+    QString id, kind, title, username;   // kind: login, note, code, passkey
     QStringList sites;                   // hosts: "github.com"
     bool hasPassword = false, hasNotes = false, hasCode = false;
     int strength = 0;                    // 0 (very weak) … 4 (strong)
     bool weak = false, reused = false;
     QDateTime created, modified, lastUsed;
     QDateTime deleted, purgeAt;          // set for Recently deleted
+    // Passkeys only: the site's RP ID, the account's display name, the app it was saved in
+    QString rpId, userDisplayName, madeIn;
     static Entry fromMap(const QVariantMap &map);
+};
+
+/** A passkey offered for a site (PasskeysFor): no key, no secrets. */
+struct PasskeyListing
+{
+    QString id;                          // the credential id (base64url): what the site knows it by
+    QString title, username, displayName;
+    QDateTime lastUsed;
 };
 
 /** An item's secrets. Call wipe() when done with them. */
@@ -90,7 +101,7 @@ struct Status
 
 struct Counts
 {
-    int all = 0, logins = 0, codes = 0, notes = 0, security = 0, deleted = 0;
+    int all = 0, logins = 0, codes = 0, notes = 0, security = 0, deleted = 0, passkeys = 0;
 };
 
 struct ImportResult
@@ -130,7 +141,7 @@ struct Error
     bool cancelled() const;
 };
 
-enum class Group { All, Logins, Codes, Notes, Security, Deleted };
+enum class Group { All, Logins, Codes, Notes, Security, Deleted, Passkeys };
 
 class Client : public QObject
 {
@@ -191,6 +202,16 @@ class Client : public QObject
     void importFrom(const QString &path, QString passphrase, Callback<ImportResult> done);
     /** A CSV from another browser or manager. Offer to move it to the Trash afterwards. */
     void importCsv(const QString &path, Callback<ImportResult> done);
+
+    // ---- passkeys (the Firefox add-on's bridge); requests and results as in org.ferrix.Keyring.xml
+    /** The passkeys a page from origin may use for rpId ("" = its host). No prompt. */
+    void passkeysFor(const QString &origin, const QString &rpId, Callback<QList<PasskeyListing>> done);
+    /** navigator.credentials.create(): the keyring's Save sheet; the result is what the page gets. */
+    void passkeyCreate(const QJsonObject &request, Callback<QJsonObject> done);
+    /** navigator.credentials.get(): the Sign in sheet (or none with the five minutes and a pick). */
+    void passkeyGet(const QJsonObject &request, Callback<QJsonObject> done);
+    /** Close the sheet of a request the page gave up on. */
+    void passkeyCancel(const QString &token);
 
   signals:
     /** The passwords changed: list again. */

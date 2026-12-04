@@ -1,23 +1,37 @@
 #pragma once
 // The installer's side of the window: the package (ferrix::PackageInfo), the
-// one question, and the install itself.
+// store's copy when it has one, the one question, and the install itself.
 //
-//   Debian packages   for everyone: pkexec /usr/libexec/ferrix/ferrix-software-helper
-//                     install FILE SHA256 (polkit action org.ferrix.software.install;
-//                     the shell's agent asks for the administrator's password). The
-//                     helper installs only the exact file that was checked here.
-//   single-file apps  for you: copied to ~/Applications/NAME.AppImage, with an entry
-//                     ~/.local/share/applications/ferrix-app-ID.desktop
-//                     (X-Ferrix-Installed=appimage, so uninstalling knows it)
-//   Flatpak           for you, with flatpak itself, only when flatpak is installed
+// Ferrix's own system is sealed, so packages never go into it. Every kind
+// goes into a Linux box of the person's own (src/lockers/appsbox.cpp,
+// /usr/libexec/ferrix/ferrix-apps-box, which asks polkit for the
+// administrator's password, org.ferrix.software.box, before it changes
+// anything):
+//
+//   Debian packages   the Debian apps box (Debian 13), with apt there fetching what it needs
+//   RPM packages      the Fedora box, made the first time after a question with its size
+//   single-file apps  open once in the Debian apps box (no password), or kept in Apps (password)
+//   Flatpak           for you, with flatpak itself, as before
+//
+// Before any of that, a .deb or .rpm is looked up in Ferrix Store's checked
+// Flathub data (storematch.h): when it clearly has the same app, the store's
+// walled copy is offered first. A package that needs the system itself
+// (kernel drivers, system services, setuid helpers…) is refused with the
+// reason and the other way (Network › VPN, Printers, Drivers, Lockers).
+//
+// Where the package came from is read from the marks Downloads and browsers
+// put on a download (user.xdg.origin.url, user.ferrix.downloaded, .via,
+// .checksum): "Downloaded from example.com today by Firefox · checksum
+// matches". A locked package (Downloads found its checksum didn't match, and
+// took every permission away) isn't read at all: the window says why, with
+// the site from Downloads (About, on its D-Bus name), and offers Downloads.
 //
 // Nothing is installed by opening a package: only install() does, after the question.
+#include <QElapsedTimer>
 #include <QObject>
 #include <QTimer>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
-
-#include <atomic>
 
 class QProcess;
 
@@ -26,7 +40,9 @@ class Installer : public QObject
     Q_OBJECT
     QML_NAMED_ELEMENT(Installer)
     QML_SINGLETON
-    // "package" (the package's window), "ask" (the question), "busy", "done"
+    // "package" (the package's window), "store" (the store has it), "ask"
+    // (the question), "cant" (needs the system), "locked" (its checksum
+    // didn't match: not installed), "busy", "done"
     Q_PROPERTY(QString state READ state NOTIFY changed)
     // PackageInfo::toMap(), plus "checked" once the package has been looked at in full
     Q_PROPERTY(QVariantMap info READ info NOTIFY changed)
@@ -35,6 +51,23 @@ class Installer : public QObject
     Q_PROPERTY(double fraction READ fraction NOTIFY changed)   // < 0: not known
     Q_PROPERTY(bool startedAsking READ startedAsking CONSTANT)   // --install: the question came first
     Q_PROPERTY(QString userName READ userName CONSTANT)
+    // The store's copy: { id, name, developer, summary, icon } or {}
+    Q_PROPERTY(QVariantMap store READ store NOTIFY changed)
+    // The box it goes into: { system, title, os, letter, hue, here, size, sizeText, apps, made, metered }
+    Q_PROPERTY(QVariantMap box READ box NOTIFY changed)
+    // While busy: the steps, [{ key, label, sub, state: done|now|wait }], and whether the box is being made
+    Q_PROPERTY(QVariantList stages READ stages NOTIFY changed)
+    Q_PROPERTY(bool making READ making NOTIFY changed)
+    Q_PROPERTY(bool waitingForPassword READ waitingForPassword NOTIFY changed)
+    Q_PROPERTY(QString timeLeft READ timeLeft NOTIFY changed)
+    // What was installed: the apps in Apps now, [{ id, name }]
+    Q_PROPERTY(QVariantList doneApps READ doneApps NOTIFY changed)
+    // A package with no window: its commands in Ferrix Terminal
+    Q_PROPERTY(QStringList doneCommands READ doneCommands NOTIFY changed)
+    // A single-file app is being opened once (not kept)
+    Q_PROPERTY(bool once READ once NOTIFY changed)
+    // Where it came from: { known, line, check, tone ("ok", "warn", ""), site, locked }
+    Q_PROPERTY(QVariantMap origin READ origin NOTIFY changed)
   public:
     explicit Installer(QObject *parent = nullptr);
 
@@ -48,33 +81,62 @@ class Installer : public QObject
     double fraction() const { return m_fraction; }
     bool startedAsking() const;
     QString userName() const;
+    QVariantMap store() const { return m_store; }
+    QVariantMap box() const { return m_box; }
+    QVariantList stages() const { return m_stages; }
+    bool making() const { return m_making; }
+    bool waitingForPassword() const { return m_waitingForPassword; }
+    QString timeLeft() const { return m_timeLeft; }
+    QVariantList doneApps() const { return m_doneApps; }
+    QStringList doneCommands() const { return m_doneCommands; }
+    bool once() const { return m_once; }
+    QVariantMap origin() const { return m_origin; }
 
     /** The app was dragged to Applications (or Install… pressed): the question. */
     Q_INVOKABLE void ask();
     /** Back from the question to the package's window. */
     Q_INVOKABLE void back();
-    Q_INVOKABLE void install(bool forEveryone);
+    Q_INVOKABLE void install();
+    /** A single-file app, run once in the Debian apps box. */
+    Q_INVOKABLE void openOnce();
+    /** Ferrix Store at the store's copy. */
+    Q_INVOKABLE bool getFromStore();
+    /** "The other way" for a package that needs the system (a Control Panel page, Lockers). */
+    Q_INVOKABLE bool openOtherWay();
     /** Start the installed app. */
     Q_INVOKABLE bool openApp();
+    /** The window was hidden while installing: say so when it's done. */
+    Q_INVOKABLE void carryOnHidden();
+    /** A locked package: Downloads, with its download chosen. */
+    Q_INVOKABLE bool openDownloads();
 
   signals:
     void changed();
+    /** Show the window again (an error after it was hidden). */
+    void raiseRequested();
 
   private:
     void setState(const QString &s, const QString &error = {});
-    void installSystem();
-    void installForMe();
-    void installFlatpak();
+    void runBox(const QStringList &args);
+    void readBoxOutput();
+    void boxEvent(const QVariantMap &e);
+    void setStage(const QString &key, const QString &state, const QString &sub = {});
     void finished(bool ok, const QString &message);
-    void readHelperOutput();
+    void notify(const QString &title, const QString &body);
+    void afterChecked();
+    void lookUpBox();
+    void sample(const QString &show);
+    void askDownloads();
     QString m_path;
     QString m_state;
-    QVariantMap m_info;
-    QString m_error, m_progress;
+    QVariantMap m_info, m_store, m_box, m_origin;
+    QString m_error, m_progress, m_timeLeft;
     double m_fraction = -1;
-    QString m_doneAppId;
+    QVariantList m_stages, m_doneApps;
+    QStringList m_doneCommands;
+    bool m_making = false, m_waitingForPassword = false, m_hidden = false, m_once = false;
+    bool m_checked = false, m_storeLooked = false;
     QProcess *m_process = nullptr;
-    QByteArray m_output;
-    std::atomic<double> m_copied{-1};
-    QTimer m_poll;
+    QByteArray m_output, m_lastWords;
+    QElapsedTimer m_clock;
 };

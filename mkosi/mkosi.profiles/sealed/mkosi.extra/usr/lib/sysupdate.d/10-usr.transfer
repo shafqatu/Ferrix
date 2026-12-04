@@ -1,0 +1,24 @@
+# Sealed Ferrix: /usr (erofs, verified by dm-verity) goes into the spare copy:
+# a usr partition labelled _empty, or the one with the older version, never
+# the running one. The partition gets the label ferrix_<version> and the UUID
+# from the file's name (derived from the root hash, which is how the start-up
+# finds it from the UKI's usrhash=).
+[Transfer]
+# The running version is never replaced (the other copy is)
+ProtectVersion=%A
+# Only files listed in SHA256SUMS, signed with Ferrix's key
+# (/usr/lib/systemd/import-pubring.gpg)
+Verify=yes
+
+[Source]
+Type=url-file
+Path=@URL@
+MatchPattern=ferrix_@v.usr-%a.@u.raw.xz
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=ferrix_@v
+MatchPartitionType=usr
+ReadOnly=yes
+InstancesMax=2

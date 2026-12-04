@@ -1,0 +1,18 @@
+{
+  "id": "whatsapp",
+  "name": "WhatsApp",
+  "category": "talk",
+  "order": 12,
+  "start": "https://web.whatsapp.com/",
+  "stays": [
+    "web.whatsapp.com",
+    "whatsapp.com"
+  ],
+  "signIn": [],
+  "needs": [
+    "microphone",
+    "notifications",
+    "files"
+  ],
+  "caption": "Links to your phone with a code"
+}

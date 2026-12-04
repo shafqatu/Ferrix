@@ -49,6 +49,7 @@ Window {
     readonly property real leftWidth: 6 + 34 + 2 + 32 + (Shell.focused.name !== undefined ? 2 + appName.width + 34 : 0)
     // (less the recording or sharing light, which always shows in full)
     readonly property real room: width - leftWidth - 24 - (captureLight.width > 0 ? captureLight.width + 5 : 0)
+                                 - (castLight.width > 0 ? castLight.width + 5 : 0)
     readonly property int level: m0.implicitWidth <= room ? 0 : m1.implicitWidth <= room ? 1 : m2.implicitWidth <= room ? 2 : 3
 
     Repainter { id: repaint }
@@ -145,6 +146,17 @@ Window {
             level: win.level
             onAct: (action) => win.act(action)
         }
+        // An update waits for a restart: a dot on the power button, the last
+        // item (where StatusRow puts a cell's badge; updates.cpp)
+        Rectangle {
+            visible: SystemUpdates.ready
+            anchors { right: status.right; rightMargin: -1; top: status.top; topMargin: 1 }
+            width: 8; height: 8
+            radius: win.t.style === "unix" || win.t.style === "gray" || win.t.style === "mono" ? 2 : 4
+            color: win.t.style === "mono" ? "#000000" : "#F59E0B"
+            border.width: 1
+            border.color: win.t.style === "mono" ? "#FFFFFF" : win.t.barSolid
+        }
         // The red light while something records or shares the screen, just
         // left of them (beside remote desktop's "Screen shared")
         CaptureLight {
@@ -152,6 +164,20 @@ Window {
             anchors { right: status.left; rightMargin: width > 0 ? 5 : 0; verticalCenter: parent.verticalCenter }
             sz: status.sz
             pal: status.pal
+            onAct: (action) => win.act(action)
+        }
+        // The rose light while something is cast to a TV (CastLight.qml)
+        CastLight {
+            id: castLight
+            anchors { right: captureLight.left; rightMargin: width > 0 ? 5 : 0; verticalCenter: parent.verticalCenter }
+            sz: status.sz
+            onAct: (action) => win.act(action)
+        }
+        // Now playing, from whichever app plays (MediaLight.qml, media.cpp)
+        MediaLight {
+            anchors { right: castLight.left; rightMargin: width > 0 ? 6 : 0; verticalCenter: parent.verticalCenter }
+            sz: status.sz
+            compact: win.level >= 2
             onAct: (action) => win.act(action)
         }
     }

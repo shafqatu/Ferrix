@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 
 // One of Ferrix's illustrated icons, drawn for the current theme
 // (branding/icons, rendered to /usr/share/ferrix/icons/<theme>/<id>.png by
@@ -16,7 +17,8 @@ Item {
         id: pic
         anchors.fill: parent
         source: icon.iconId ? "file:///usr/share/ferrix/icons/" + icon.themeKey + "/" + icon.iconId + ".png" : ""
-        sourceSize: Qt.size(128, 128)
+        // At the screen's own pixels (the pictures are 256 pixels; see mkosi.build.chroot)
+        sourceSize: Qt.size(Math.min(256, Math.ceil(icon.size * Math.max(1, Screen.devicePixelRatio))), Math.min(256, Math.ceil(icon.size * Math.max(1, Screen.devicePixelRatio))))
         smooth: true
         mipmap: true
     }

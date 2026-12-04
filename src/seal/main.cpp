@@ -1,0 +1,438 @@
+// ferrix-seal: starts one of Ferrix's walled apps behind walls that Ferrix's
+// kernel (Debian's 6.12) really enforces (docs/design.md, "Sealed apps").
+//
+//   ferrix-seal SPEC -- ARGS…     start SPEC's program with ARGS behind its walls
+//
+// Why: AppArmor's file and network rules hold on 6.12, but its unix-socket and
+// D-Bus rules don't (they came upstream later), so a taken-over Ferrix PDF or
+// Mail could still connect to the session bus or systemd's private socket and
+// have any program started. Here those sockets are simply not there:
+//
+//   - a user namespace (the person's own number mapped to itself, nothing
+//     else; no rights outside it) and a mount namespace of the app's own, in
+//     which /run/user/<uid> is the app's own folder
+//     (/run/user/<uid>/ferrix-apps/<spec>, shared by its copies, so a second
+//     start still finds the first's socket) showing only what its spec names:
+//     the Wayland socket, ferrix-open's socket, its own folders. No session
+//     bus, no systemd, no keys agents, no PipeWire, no Podman;
+//   - a /tmp of its own (other programs' sockets live in the shared one);
+//   - the system bus, seatd, sshd's local socket and systemd's credentials
+//     service covered over; without network also systemd-resolved (names can
+//     carry data out) and Avahi;
+//   - for specs without network: a network namespace of its own, with nothing
+//     in it (no network, and no abstract sockets at all); for all, an IPC
+//     namespace (no other programs' System V shared memory or queues);
+//   - Landlock (ABI 6): no abstract unix sockets made outside the app, no
+//     signals to processes outside it;
+//   - a seccomp filter: no new namespaces (so no undoing the above), no
+//     mounts, ptrace, BPF, keys, io_uring or kernel modules.
+//
+// The app's AppArmor profile still applies as before (ferrix-seal starts it
+// with px, so the profile attaches to the program as usual). The app runs
+// with no capabilities: the person's number isn't 0 in the namespace, so the
+// kernel drops the namespace's rights at exec.
+//
+// Apps call it themselves first thing (src/common/seal.h): a start that
+// isn't sealed yet comes here and starts again, sealed. Anything that fails
+// stops the start (exit 70): an app is never started without its walls.
+#include <cctype>
+#include <cerrno>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <fcntl.h>
+#include <linux/audit.h>
+#include <linux/filter.h>
+#include <linux/landlock.h>
+#include <linux/seccomp.h>
+#include <sched.h>
+#include <sys/ioctl.h>
+#include <sys/mount.h>
+#include <sys/prctl.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <termios.h>
+#include <unistd.h>
+
+#if defined(__x86_64__)
+#define SEAL_AUDIT_ARCH AUDIT_ARCH_X86_64
+#elif defined(__aarch64__)
+#define SEAL_AUDIT_ARCH AUDIT_ARCH_AARCH64
+#else
+#error "ferrix-seal's seccomp filter is written for x86_64 and aarch64"
+#endif
+
+#ifndef __NR_mount_setattr
+#define __NR_mount_setattr -1
+#endif
+#ifndef __NR_open_tree_attr
+#define __NR_open_tree_attr -1
+#endif
+#ifndef __NR_kexec_file_load
+#define __NR_kexec_file_load -1
+#endif
+#ifndef __NR_lookup_dcookie
+#define __NR_lookup_dcookie -1
+#endif
+#ifndef __NR_nfsservctl
+#define __NR_nfsservctl -1
+#endif
+
+namespace
+{
+constexpr int kFailed = 70;
+
+// ---- What each app may see -------------------------------------------------------
+
+// An entry of /run/user/<uid> shown to the app at the same place
+struct Shown
+{
+    const char *name;
+    bool writable;   // otherwise read only
+    bool make;       // a folder made (0700) when it isn't there yet, so it's shared once it is
+};
+
+struct Spec
+{
+    const char *name;      // as the app asks for it
+    const char *program;   // what is started, by its full path
+    bool screen;           // the Wayland socket ($WAYLAND_DISPLAY)
+    bool network;          // false: a network namespace of its own, with nothing in it
+    std::vector<Shown> shown;
+};
+
+// ferrix-open: the opener's socket (ferrix-open.socket), so links and Files
+// work. ferrix-print-jobs: the shell's printing card. ferrix-mail: the
+// attachments Mail opened, which the others are asked to show.
+const std::vector<Spec> &specs()
+{
+    static const std::vector<Spec> all{
+        // Ferrix PDF: no network (scanning's network part runs as its own
+        // service: ferrix-pdf-scan.socket); its folder, shared with that helper
+        {"pdf", "/usr/bin/ferrix-pdf", true, false,
+         {{"ferrix-pdf", true, true}, {"ferrix-pdf-scan", false, false}, {"ferrix-open", false, false},
+          {"ferrix-print-jobs", true, true}, {"ferrix-mail", false, true}}},
+        // Mail: the network, and the keyring's own socket for account passwords
+        {"mail", "/usr/bin/ferrix-mail", true, true,
+         {{"ferrix-mail", true, true}, {"ferrix-keyring", false, false}, {"ferrix-open", false, false}, {"ferrix-print-jobs", true, true}}},
+        // Ferrix Pictures: no network
+        {"pictures", "/usr/bin/ferrix-pictures", true, false,
+         {{"ferrix-open", false, false}, {"ferrix-print-jobs", true, true}, {"ferrix-mail", false, true}}},
+        // Files' previews of rare picture kinds and of videos: no screen, no
+        // network, nothing but the folder the preview is written to
+        {"pictures-preview", "/usr/bin/ferrix-pictures", false, false, {{"ferrix-files-previews", true, true}}},
+        {"video-preview", "/usr/bin/ferrix-video", false, false, {{"ferrix-files-previews", true, true}}},
+    };
+    return all;
+}
+
+const Spec *findSpec(const char *name)
+{
+    for (const Spec &s : specs())
+        if (std::strcmp(s.name, name) == 0) return &s;
+    return nullptr;
+}
+
+// Covered over for every app: the system bus (the services that let "the person
+// at the computer" act without a password), seatd (input and screens), sshd's
+// local socket, systemd's credentials service. Without network also the name
+// lookup (a name looked up carries data out) and Avahi.
+const char *const kHiddenFolders[] = {"/run/dbus", "/run/ssh-unix-local", "/run/pcscd"};
+const char *const kHiddenSockets[] = {"/run/seatd.sock", "/run/systemd/io.systemd.Credentials"};
+const char *const kHiddenFoldersOffline[] = {"/run/systemd/resolve", "/run/avahi-daemon"};
+
+// ---- Small helpers ----------------------------------------------------------------
+
+[[noreturn]] void fail(const std::string &what, int err = errno)
+{
+    std::fprintf(stderr, "ferrix-seal: %s%s%s\n", what.c_str(), err ? ": " : "", err ? std::strerror(err) : "");
+    std::exit(kFailed);
+}
+
+bool writeFile(const std::string &path, const std::string &text)
+{
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    const bool ok = ::write(fd, text.data(), text.size()) == ssize_t(text.size());
+    ::close(fd);
+    return ok;
+}
+
+bool isDir(const struct stat &st) { return S_ISDIR(st.st_mode); }
+
+// A plain name: no slashes, no dot names
+bool plainName(const char *s)
+{
+    if (!s || !*s || std::strlen(s) > 64 || std::strcmp(s, ".") == 0 || std::strcmp(s, "..") == 0) return false;
+    for (const char *p = s; *p; ++p)
+        if (!(std::isalnum(static_cast<unsigned char>(*p)) || *p == '-' || *p == '_' || *p == '.')) return false;
+    return true;
+}
+
+void mkdirOwn(const std::string &path)
+{
+    if (::mkdir(path.c_str(), 0700) != 0 && errno != EEXIST) fail("can't make " + path);
+    struct stat st{};
+    if (::lstat(path.c_str(), &st) != 0 || !isDir(st) || st.st_uid != ::getuid()) fail(path + " isn't the person's own folder", 0);
+}
+
+// The place an entry is shown at in the app's folder: a folder for a folder,
+// an empty file for anything else (a socket is bound over it)
+void placeholder(const std::string &path, bool dir)
+{
+    struct stat st{};
+    if (::lstat(path.c_str(), &st) == 0) {
+        if (isDir(st) == dir && !S_ISLNK(st.st_mode)) return;
+        // Something else is in the way (left by a copy of the app): put it right
+        if (isDir(st)) ::rmdir(path.c_str());
+        else ::unlink(path.c_str());
+    }
+    if (dir) {
+        if (::mkdir(path.c_str(), 0700) != 0 && errno != EEXIST) fail("can't make " + path);
+        return;
+    }
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) fail("can't make " + path);
+    ::close(fd);
+}
+
+void bind(const std::string &from, const std::string &to, unsigned long extra = 0)
+{
+    if (::mount(from.c_str(), to.c_str(), nullptr, MS_BIND | extra, nullptr) != 0) fail("can't show " + from + " at " + to);
+}
+
+void readOnly(const std::string &path)
+{
+    // Only the read-only flag changes: the other flags of the place it came
+    // from (nosuid, nodev) are locked in a user namespace and must stay
+    struct mount_attr attr{};
+    attr.attr_set = MOUNT_ATTR_RDONLY;
+    if (::syscall(__NR_mount_setattr, AT_FDCWD, path.c_str(), 0, &attr, sizeof attr) != 0) fail("can't make " + path + " read only");
+}
+
+void coverFolder(const char *path)
+{
+    struct stat st{};
+    if (::stat(path, &st) != 0 || !isDir(st)) return;   // not on this computer
+    if (::mount("ferrix-seal", path, "tmpfs", MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC, "size=4k,nr_inodes=1,mode=0755") != 0)
+        fail(std::string("can't cover ") + path);
+}
+
+void coverSocket(const char *path)
+{
+    struct stat st{};
+    if (::lstat(path, &st) != 0 || isDir(st) || S_ISLNK(st.st_mode)) return;
+    // A connect() to a character device is refused (ECONNREFUSED)
+    bind("/dev/null", path);
+}
+
+// ---- Landlock: no abstract sockets or signals across its edge ------------------
+
+bool landlockScope()
+{
+#ifdef LANDLOCK_SCOPE_SIGNAL
+    const long abi = ::syscall(__NR_landlock_create_ruleset, nullptr, 0, LANDLOCK_CREATE_RULESET_VERSION);
+    if (abi < 6) {
+        std::fprintf(stderr, "ferrix-seal: this kernel's Landlock (ABI %ld) can't scope abstract sockets and signals\n", abi < 0 ? 0 : abi);
+        return true;   // the namespaces still hold; 6.12 has ABI 6
+    }
+    landlock_ruleset_attr attr{};
+    attr.scoped = LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET | LANDLOCK_SCOPE_SIGNAL;
+    const int fd = int(::syscall(__NR_landlock_create_ruleset, &attr, offsetof(landlock_ruleset_attr, scoped) + sizeof attr.scoped, 0));
+    if (fd < 0) return false;
+    // Allowed without no_new_privs: it holds CAP_SYS_ADMIN in its own user
+    // namespace. The app keeps the right to change AppArmor profiles at exec
+    // (no_new_privs would stop Ferrix PDF starting its reader under its own).
+    const long rc = ::syscall(__NR_landlock_restrict_self, fd, 0);
+    ::close(fd);
+    return rc == 0;
+#else
+    return true;
+#endif
+}
+
+// ---- seccomp ------------------------------------------------------------------------
+
+struct Program
+{
+    std::vector<sock_filter> f;
+    void stmt(__u16 code, __u32 k) { f.push_back(sock_filter{code, 0, 0, k}); }
+    void jump(__u16 code, __u32 k, __u8 jt, __u8 jf) { f.push_back(sock_filter{code, jt, jf, k}); }
+    void loadNr() { stmt(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)); }
+    void loadArg(int i) { stmt(BPF_LD | BPF_W | BPF_ABS, __u32(offsetof(seccomp_data, args) + 8 * i)); }
+    void ret(__u32 v) { stmt(BPF_RET | BPF_K, v); }
+    void refuse(int nr, int err = EPERM)
+    {
+        if (nr < 0) return;
+        jump(BPF_JMP | BPF_JEQ | BPF_K, __u32(nr), 0, 1);
+        ret(SECCOMP_RET_ERRNO | __u32(err));
+    }
+    void refuseIfAnyBit(int nr, int arg, __u32 mask)
+    {
+        jump(BPF_JMP | BPF_JEQ | BPF_K, __u32(nr), 0, 4);
+        loadArg(arg);
+        jump(BPF_JMP | BPF_JSET | BPF_K, mask, 0, 1);
+        ret(SECCOMP_RET_ERRNO | EPERM);
+        loadNr();
+    }
+    void refuseIfEqual(int nr, int arg, std::initializer_list<__u32> values)
+    {
+        const int n = int(values.size());
+        jump(BPF_JMP | BPF_JEQ | BPF_K, __u32(nr), 0, __u8(n + 3));
+        loadArg(arg);
+        int k = 0;
+        for (__u32 v : values) {
+            jump(BPF_JMP | BPF_JEQ | BPF_K, v, __u8(n - k - 1), k == n - 1 ? 1 : 0);
+            ++k;
+        }
+        ret(SECCOMP_RET_ERRNO | EPERM);
+        loadNr();
+    }
+};
+
+// What the apps never need and a taken-over app would use to undo the walls
+// or reach past them. Everything else is allowed (AppArmor still applies).
+std::vector<sock_filter> filter()
+{
+    Program p;
+    p.stmt(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, arch));
+    p.jump(BPF_JMP | BPF_JEQ | BPF_K, SEAL_AUDIT_ARCH, 1, 0);
+    p.ret(SECCOMP_RET_KILL_PROCESS);
+    p.loadNr();
+#if defined(__x86_64__)
+    p.jump(BPF_JMP | BPF_JGE | BPF_K, 0x40000000 /* __X32_SYSCALL_BIT */, 0, 1);
+    p.ret(SECCOMP_RET_KILL_PROCESS);
+#endif
+    // Namespaces, mounts and the root: the walls stay as they are
+    for (int nr : {__NR_unshare, __NR_setns, __NR_mount, __NR_umount2, __NR_mount_setattr, __NR_move_mount, __NR_open_tree,
+                   __NR_open_tree_attr, __NR_fsopen, __NR_fsconfig, __NR_fsmount, __NR_fspick, __NR_pivot_root, __NR_chroot})
+        p.refuse(nr);
+    // Other processes, the kernel's riskier parts, the machine
+    for (int nr : {__NR_ptrace, __NR_process_vm_readv, __NR_process_vm_writev, __NR_kcmp, __NR_pidfd_getfd, __NR_bpf,
+                   __NR_perf_event_open, __NR_userfaultfd, __NR_io_uring_setup, __NR_io_uring_enter, __NR_io_uring_register,
+                   __NR_keyctl, __NR_add_key, __NR_request_key, __NR_kexec_load, __NR_kexec_file_load, __NR_init_module,
+                   __NR_finit_module, __NR_delete_module, __NR_open_by_handle_at, __NR_name_to_handle_at, __NR_syslog, __NR_reboot,
+                   __NR_acct, __NR_swapon, __NR_swapoff, __NR_quotactl, __NR_lookup_dcookie, __NR_nfsservctl, __NR_vhangup,
+                   __NR_settimeofday, __NR_clock_settime, __NR_clock_adjtime, __NR_adjtimex, __NR_sethostname, __NR_setdomainname})
+        p.refuse(nr);
+#if defined(__x86_64__)
+    for (int nr : {__NR_iopl, __NR_ioperm, __NR_modify_ldt, __NR_uselib, __NR__sysctl})
+        p.refuse(nr);
+#endif
+    // clone3's flags can't be looked at: "not here", so the C library uses clone
+    p.refuse(__NR_clone3, ENOSYS);
+    p.refuseIfAnyBit(__NR_clone, 0,
+                     CLONE_NEWNS | CLONE_NEWCGROUP | CLONE_NEWUTS | CLONE_NEWIPC | CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNET | CLONE_NEWTIME);
+    // No typing into a terminal
+    p.refuseIfEqual(__NR_ioctl, 1, {TIOCSTI, TIOCLINUX});
+    p.ret(SECCOMP_RET_ALLOW);
+    return p.f;
+}
+
+bool seccomp()
+{
+    std::vector<sock_filter> f = filter();
+    sock_fprog prog{static_cast<unsigned short>(f.size()), f.data()};
+    // Without no_new_privs, as Landlock above (CAP_SYS_ADMIN in its namespace)
+    return ::syscall(__NR_seccomp, SECCOMP_SET_MODE_FILTER, 0, &prog) == 0;
+}
+
+int usage()
+{
+    std::fprintf(stderr, "usage: ferrix-seal SPEC -- ARGS…   (SPEC:");
+    for (const Spec &s : specs()) std::fprintf(stderr, " %s", s.name);
+    std::fprintf(stderr, ")\n");
+    return 2;
+}
+}
+
+int main(int argc, char *argv[])
+{
+    if (argc < 3 || std::strcmp(argv[2], "--") != 0) return usage();
+    const Spec *spec = findSpec(argv[1]);
+    if (!spec) return usage();
+
+    // Nothing the caller left open goes in (a bus connection, another app's socket)
+    ::close_range(3, ~0U, 0);
+
+    const uid_t uid = ::getuid();
+    const gid_t gid = ::getgid();
+    if (uid == 0) fail("not for root", 0);
+    const std::string run = "/run/user/" + std::to_string(uid);
+    struct stat st{};
+    if (::lstat(run.c_str(), &st) != 0 || !isDir(st) || st.st_uid != uid) fail(run + " isn't the person's runtime folder", 0);
+
+    // ---- The app's folder and what it may see, before anything is hidden --------
+    const std::string apps = run + "/ferrix-apps";
+    const std::string own = apps + '/' + spec->name;
+    mkdirOwn(apps);
+    mkdirOwn(own);
+    struct Bind
+    {
+        std::string from, to;
+        bool writable;
+    };
+    std::vector<Bind> binds;
+    if (spec->screen) {
+        // (None for runs without a screen: self-tests, previews over SSH)
+        const char *display = std::getenv("WAYLAND_DISPLAY");
+        if (display && *display && !plainName(display)) fail("WAYLAND_DISPLAY isn't a plain name", 0);
+        const std::string from = run + '/' + (display && *display ? display : "wayland-0");
+        if (::lstat(from.c_str(), &st) == 0 && S_ISSOCK(st.st_mode) && st.st_uid == uid) {
+            const std::string to = own + from.substr(run.size());
+            placeholder(to, false);
+            binds.push_back({from, to, true});
+        }
+    }
+    for (const Shown &e : spec->shown) {
+        const std::string from = run + '/' + e.name;
+        if (e.make) mkdirOwn(from);
+        if (::lstat(from.c_str(), &st) != 0 || S_ISLNK(st.st_mode)) continue;   // not here (yet): nothing to show
+        if (st.st_uid != uid) continue;
+        placeholder(own + '/' + e.name, isDir(st));
+        binds.push_back({from, own + '/' + e.name, e.writable});
+    }
+
+    // ---- Namespaces --------------------------------------------------------------
+    // IPC too: System V shared memory and message queues of other programs (X11's
+    // shared pictures, say) aren't the app's to attach to
+    int flags = CLONE_NEWUSER | CLONE_NEWNS | CLONE_NEWIPC;
+    if (!spec->network) flags |= CLONE_NEWNET;
+    if (::unshare(flags) != 0) fail("can't make the app's namespaces");
+    if (!writeFile("/proc/self/setgroups", "deny") || !writeFile("/proc/self/uid_map", std::to_string(uid) + ' ' + std::to_string(uid) + " 1")
+        || !writeFile("/proc/self/gid_map", std::to_string(gid) + ' ' + std::to_string(gid) + " 1"))
+        fail("can't map the person's number");
+    // Nothing done here reaches the rest of the system, and nothing from there arrives
+    if (::mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr) != 0) fail("can't make the mounts private");
+
+    for (const Bind &b : binds) {
+        bind(b.from, b.to);
+        if (!b.writable) readOnly(b.to);
+    }
+    // The app's folder, with what it may see, becomes its /run/user/<uid>
+    bind(own, run, MS_REC);
+    // Its own /tmp (others' sockets live in the shared one: X11, tmux, ssh agents)
+    if (::mount("ferrix-seal", "/tmp", "tmpfs", MS_NOSUID | MS_NODEV, "mode=0700") != 0) fail("can't make the app's /tmp");
+    for (const char *f : kHiddenFolders) coverFolder(f);
+    for (const char *s : kHiddenSockets) coverSocket(s);
+    if (!spec->network)
+        for (const char *f : kHiddenFoldersOffline) coverFolder(f);
+
+    if (!landlockScope()) fail("Landlock refused the app's scope");
+    if (!seccomp()) fail("seccomp refused the app's filter");
+
+    // ---- Start the app -----------------------------------------------------------
+    ::unsetenv("DBUS_SESSION_BUS_ADDRESS");   // there's no bus in here
+    if (!spec->screen) ::unsetenv("WAYLAND_DISPLAY");
+    ::setenv("FERRIX_SEALED", spec->name, 1);
+    std::vector<char *> args;
+    args.push_back(const_cast<char *>(spec->program));
+    for (int i = 3; i < argc; ++i) args.push_back(argv[i]);
+    args.push_back(nullptr);
+    ::execv(spec->program, args.data());
+    fail(std::string("can't start ") + spec->program);
+}

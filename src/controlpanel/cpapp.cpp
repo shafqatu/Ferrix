@@ -244,6 +244,27 @@ QString ControlPanelApp::openApp(const QString &desktopId)
     return tr("%1 isn't installed on this computer.").arg(ferrix::appName(desktopId));
 }
 
+QString ControlPanelApp::openAppWith(const QString &desktopId, const QStringList &args, const QString &program)
+{
+    if (ferrix::launchApp(desktopId, args)) return {};
+    const QString exe = program.isEmpty() ? QString() : QStandardPaths::findExecutable(program);
+    if (!exe.isEmpty() && ferrix::launchDetached(QStringList{exe} + args, desktopId)) return {};
+    return tr("%1 isn't installed on this computer.").arg(ferrix::appName(desktopId));
+}
+
+double ControlPanelApp::memoryInUse() const
+{
+    QFile f(QStringLiteral("/proc/meminfo"));
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return 0;
+    qint64 total = 0, available = 0;
+    for (const QByteArray &line : f.readAll().split('\n')) {
+        const qint64 kb = line.mid(line.indexOf(':') + 1).trimmed().split(' ').value(0).toLongLong();
+        if (line.startsWith("MemTotal:")) total = kb;
+        else if (line.startsWith("MemAvailable:")) available = kb;
+    }
+    return total > available ? double(total - available) / (1024.0 * 1024.0) : 0;
+}
+
 void ControlPanelApp::openFolder(const QString &path)
 {
     if (!ferrix::launchApp("org.ferrix.Files", {path})) ferrix::openDocument(path);

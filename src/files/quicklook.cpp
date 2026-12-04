@@ -1,5 +1,6 @@
 #include "quicklook.h"
 #include "fileops.h"
+#include "pdfpreview.h"
 #include "folder.h"
 #include "archives.h"
 
@@ -14,42 +15,15 @@
 #include <QUrl>
 #include <QtConcurrent>
 #include <memory>
-#ifdef FERRIX_HAVE_POPPLER
-#include <poppler-qt6.h>
-#endif
 
 namespace
 {
 constexpr qint64 kTextLimit = 192 * 1024;   // the start of a long text file
 
-#ifdef FERRIX_HAVE_POPPLER
-std::unique_ptr<Poppler::Document> openPdf(const QString &path)
-{
-    static const bool quiet = [] { Poppler::setDebugErrorFunction([](const QString &, const QVariant &) {}, QVariant()); return true; }();
-    Q_UNUSED(quiet);
-    std::unique_ptr<Poppler::Document> doc = Poppler::Document::load(path);
-    if (!doc || doc->isLocked()) return {};
-    doc->setRenderHint(Poppler::Document::Antialiasing);
-    doc->setRenderHint(Poppler::Document::TextAntialiasing);
-    return doc;
-}
-#endif
-
+// A PDF's page, from Ferrix's safe reader (Files parses no PDF itself)
 QImage renderPage(const QString &path, int number, int width)
 {
-#ifdef FERRIX_HAVE_POPPLER
-    std::unique_ptr<Poppler::Document> doc = openPdf(path);
-    if (!doc || number < 0 || number >= doc->numPages()) return {};
-    std::unique_ptr<Poppler::Page> page = doc->page(number);
-    if (!page) return {};
-    const QSizeF points = page->pageSizeF();
-    if (points.isEmpty()) return {};
-    const double dpi = std::min(300.0, 72.0 * width / points.width());
-    return page->renderToImage(dpi, dpi);
-#else
-    Q_UNUSED(path) Q_UNUSED(number) Q_UNUSED(width)
-    return {};
-#endif
+    return pdfpreview::page(path, number, width, true);
 }
 
 class PageResponse : public QQuickImageResponse
@@ -93,6 +67,14 @@ QQuickImageResponse *PageProvider::requestImageResponse(const QString &id, const
     return new PageResponse(path, page, width);
 }
 
+// Pictures Files doesn't read itself: Quick Look shows them through Ferrix
+// Pictures' walled reader (image://thumb at 1600 px), never inside Files
+static bool walledKind(const QString &mime)
+{
+    static const QStringList everyday{"image/jpeg", "image/png", "image/gif", "image/bmp", "image/webp", "image/x-icon", "image/vnd.microsoft.icon"};
+    return mime.startsWith(QLatin1String("image/")) && !everyday.contains(mime) && mime != QLatin1String("image/svg+xml");
+}
+
 QVariantMap FileOps::peek(const QString &path) const
 {
     const QFileInfo info(path);
@@ -103,11 +85,13 @@ QVariantMap FileOps::peek(const QString &path) const
     const QString name = mime.name();
     QString kind = "other";
     if (info.isDir()) kind = "folder";
-    else if (name.startsWith("image/") && QImageReader::supportedMimeTypes().contains(name.toUtf8())) kind = "image";
+    else if (name.startsWith("image/") && (QImageReader::supportedMimeTypes().contains(name.toUtf8()) || walledKind(name))) kind = "image";
     else if (name == QLatin1String("application/pdf")) kind = "pdf";
     else if (name.startsWith("video/")) kind = "video";
     else if (name.startsWith("audio/")) kind = "audio";
     out.insert("mime", mime.comment());
+    out.insert("walled", kind == "image" && walledKind(name));
+    out.insert("mtime", info.lastModified().toMSecsSinceEpoch());
     out.insert("modified", QLocale().toString(info.lastModified(), QLocale::ShortFormat));
     out.insert("sizeText", info.isDir() ? QString() : FolderModel::sizeText(info.size()));
 
@@ -116,13 +100,9 @@ QVariantMap FileOps::peek(const QString &path) const
         out.insert("archive", archives::list(path, 400));
     }
     if (kind == "pdf") {
-#ifdef FERRIX_HAVE_POPPLER
-        std::unique_ptr<Poppler::Document> doc = openPdf(path);
-        out.insert("pages", doc ? doc->numPages() : 0);
-        if (!doc) kind = "other";
-#else
-        kind = "other";
-#endif
+        const pdfpreview::Info pdf = pdfpreview::info(path);
+        out.insert("pages", pdf.pages);
+        if (!pdf.ok || pdf.pages < 1) kind = "other";   // locked, damaged, or one that stopped the reader
     }
     // Text: anything that reads as text (a script is shown, never run)
     if (kind == "other" && !info.isDir() && info.isReadable() && info.size() < 64LL * 1024 * 1024) {

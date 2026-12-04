@@ -622,6 +622,14 @@ Window {
         if (archive) list.splice(1, 0, { id: "unpack", label: qsTr("Unpack") })
         if (!archive) list.push({ id: "compress", label: selection.length === 1 ? qsTr("Compress to Zip") : qsTr("Compress %1 Items to Zip").arg(selection.length), enabled: !FileOps.busy })
         if (picture) list.push({ id: "wallpaper", label: qsTr("Set as Wallpaper") })
+        // Workflows ›: the ones that take these files (Ferrix Workflows), asked for now, filled in when known
+        workflowFiles = FileWorkflows.filesFor(selection)
+        if (workflowFiles.length) {
+            FileWorkflows.ask(workflowFiles)
+            list.push({ id: "workflows", label: qsTr("Workflows"), icon: flowMark, submenu: workflowMenu() })
+        }
+        // To a phone or computer nearby (Nearby Share, LocalSend's protocol)
+        if (folder.path.startsWith("/")) list.push({ id: "nearby", label: qsTr("Send to a Nearby Device…") })
         menu.openAt(x, y, list.concat([
             { separator: true },
             { id: "copy", label: qsTr("Copy"), shortcut: "Ctrl+C" },
@@ -634,6 +642,31 @@ Window {
             { separator: true },
             { id: "trash", label: qsTr("Move to Trash"), shortcut: "Delete" } ]))
     }
+    // ---- Workflows › (Ferrix Workflows that start from "Right-click in Files") ----
+    readonly property string flowMark: "M3 5h7v5H3z M14 14h7v5h-7z M10 7.5c4 0 0 9 4 9"
+    property var workflowFiles: []      // the files (no folders) the open menu's workflows would get
+    function workflowMenu() {
+        const rows = []
+        const found = FileWorkflows.list
+        if (FileWorkflows.asking) {
+            rows.push({ id: "wf-wait", label: qsTr("Looking for workflows…"), enabled: false })
+        } else if (!found.length) {
+            rows.push({ id: "wf-none", label: qsTr("No workflow takes these"), enabled: false })
+        } else {
+            const kind = FileWorkflows.kind
+            rows.push({ heading: kind === "pictures" ? qsTr("Workflows that take pictures")
+                               : kind === "pdf" ? qsTr("Workflows that take PDFs")
+                               : kind === "text" ? qsTr("Workflows that take text files")
+                               : qsTr("Workflows that take these files") })
+            for (const w of found)
+                rows.push({ id: "wf:" + w.id, label: w.name, tile: w.hue, icon: flowMark,
+                            detail: w.takes === "pictures" ? qsTr("Takes pictures") : w.takes === "pdf" ? qsTr("Takes PDFs")
+                                  : w.takes === "text" ? qsTr("Takes text files") : qsTr("Takes any file") })
+        }
+        rows.push({ separator: true }, { id: "wf-new", label: qsTr("New workflow from these…"), icon: "M12 5v14 M5 12h14" })
+        return rows
+    }
+    Connections { target: FileWorkflows; function onListChanged() { menu.setSubmenu("workflows", win.workflowMenu()) } }
     // ---- colour tags ----
     function tagColor(key) {
         for (const c of FileOps.tagColors) if (c.key === key) return c.color
@@ -698,6 +731,7 @@ Window {
         if (id.startsWith("crumb:")) { toolbar.clearSearch(); folder.path = id.slice(6); return }
         if (id.startsWith("drive:")) { driveAction(id, menuDrive); return }
         if (id.startsWith("tag:")) { toggleTag(id.slice(4)); return }
+        if (id.startsWith("wf:")) { const why = FileWorkflows.run(id.slice(3), workflowFiles); if (why) toast(why); return }
         switch (id) {
         case "open": openRow(selectedRow); break
         case "reveal": showInFolder(selection[0]); break
@@ -715,6 +749,8 @@ Window {
         case "unpack": { const why = FileOps.unpack(selection[0]); if (why) toast(why); break }
         case "compress": { const why = FileOps.compress(selection); if (why) toast(why); break }
         case "openwith": openWith.ask(selection[0]); break
+        case "nearby": { const why = FileOps.sendNearby(selection); if (why) toast(why); break }
+        case "wf-new": { const why = FileWorkflows.create(workflowFiles); if (why) toast(why); break }
         case "newtab": newTab(selection[0]); break
         case "copyother": { const why = FileOps.copyTo(selection, sidePane.folder.path); if (why) toast(why); break }
         case "moveother": { const why = FileOps.moveTo(selection, sidePane.folder.path); if (why) toast(why); break }

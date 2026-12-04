@@ -1,0 +1,127 @@
+#pragma once
+// Install Ferrix's side of the window: what this computer is (power, Secure
+// Boot, the security chip, the stick it runs from), its disks as the root
+// helper sees them, and the install or repair itself.
+//
+//   pkexec /usr/libexec/ferrix/ferrix-install-helper list-disks
+//   pkexec … install DISK erase|beside BYTES CODE      (CODE: the one-time code for MokManager)
+//   pkexec … repair DISK [CODE]
+//   pkexec … copy-files DISK PARTITION   (standard input: the recovery key or start-up password)
+//
+// The helper prints JSON lines (src/admin/install-helper.cpp); this reads
+// them as they come. Nothing on a disk changes until install() or repair().
+// For pictures of each step there's a demo computer (--demo), with the
+// design board's Samsung SSD beside Windows 11 and the SanDisk stick. For
+// development, FERRIX_INSTALL_HELPER names a program run in place of pkexec
+// and the helper (a wrapper around a test build, say).
+#include <QElapsedTimer>
+#include <QObject>
+#include <QTimer>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
+
+class QProcess;
+
+class Setup : public QObject
+{
+    Q_OBJECT
+    QML_NAMED_ELEMENT(Setup)
+    QML_SINGLETON
+    // The disks: list-disks' JSON as maps (see the helper)
+    Q_PROPERTY(QVariantList disks READ disks NOTIFY disksChanged)
+    Q_PROPERTY(bool loading READ loading NOTIFY disksChanged)
+    Q_PROPERTY(QString disksError READ disksError NOTIFY disksChanged)
+    // {battery: {present, percent, charging, onPower}, uefi, secureBoot, secureBootCapable (the
+    //  firmware has Secure Boot, on or off), mokEnrolled (Ferrix's key is trusted here already),
+    //  tpm, tpmVersion, version (Ferrix on the stick), stick (its model), sealed (running from an install stick)}
+    Q_PROPERTY(QVariantMap facts READ facts NOTIFY factsChanged)
+    Q_PROPERTY(QString code READ code CONSTANT)            // six digits, for the blue screen
+    Q_PROPERTY(QString startStep READ startStep CONSTANT)  // --step, for pictures
+    Q_PROPERTY(bool demo READ demo CONSTANT)
+
+    // The install or repair, once started
+    Q_PROPERTY(QString runKind READ runKind NOTIFY runChanged)   // "", install, repair, copy
+    Q_PROPERTY(bool running READ running NOTIFY runChanged)
+    Q_PROPERTY(bool finished READ finished NOTIFY runChanged)    // it worked
+    Q_PROPERTY(QString stage READ stage NOTIFY runChanged)       // prepare, copy, check, bootsetup, done
+    Q_PROPERTY(int pct READ pct NOTIFY runChanged)
+    Q_PROPERTY(int stagePct READ stagePct NOTIFY runChanged)
+    Q_PROPERTY(QString message READ message NOTIFY runChanged)
+    Q_PROPERTY(QString error READ error NOTIFY runChanged)
+    Q_PROPERTY(int elapsed READ elapsed NOTIFY runChanged)       // seconds
+    Q_PROPERTY(int secondsLeft READ secondsLeft NOTIFY runChanged)   // -1: not known yet
+    Q_PROPERTY(QString version READ version NOTIFY runChanged)   // what was installed
+    // Ferrix's Secure Boot key after an install or repair: queued (the blue screen asks at the
+    // next start), enrolled (trusted already), none (no Secure Boot here), nokey
+    Q_PROPERTY(QString mok READ mok NOTIFY runChanged)
+    Q_PROPERTY(QString errorKind READ errorKind NOTIFY runChanged)   // wrongkey, busy, space
+    // Copying files off: {files, bytes, skipped, skippedNames, folder, people, target}
+    Q_PROPERTY(QVariantMap copied READ copied NOTIFY runChanged)
+
+  public:
+    explicit Setup(QObject *parent = nullptr);
+
+    /** Before the window: --demo (the board's computer) and --step (a step, for pictures). */
+    static void configure(bool demo, const QString &step);
+
+    QVariantList disks() const { return m_disks; }
+    bool loading() const { return m_loading; }
+    QString disksError() const { return m_disksError; }
+    QVariantMap facts() const { return m_facts; }
+    QString code() const { return m_code; }
+    QString startStep() const;
+    bool demo() const;
+    QString runKind() const { return m_runKind; }
+    bool running() const { return m_running; }
+    bool finished() const { return m_finished; }
+    QString stage() const { return m_stage; }
+    int pct() const { return m_pct; }
+    int stagePct() const { return m_stagePct; }
+    QString message() const { return m_message; }
+    QString error() const { return m_error; }
+    int elapsed() const;
+    int secondsLeft() const;
+    QString version() const { return m_version; }
+    QString mok() const { return m_mok; }
+    QString errorKind() const { return m_errorKind; }
+    QVariantMap copied() const { return m_copied; }
+
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE void install(const QString &disk, const QString &mode, double bytesForFerrix);
+    Q_INVOKABLE void repair(const QString &disk);
+    /** Repair's "Copy your files": SECRET (the recovery key or start-up password) goes to the
+        helper's standard input, never on a command line, and isn't kept here */
+    Q_INVOKABLE void copyFiles(const QString &disk, const QString &partition, const QString &secret);
+    /** Back to choosing, after an error */
+    Q_INVOKABLE void reset();
+    Q_INVOKABLE void restart();
+    /** "512 GB", "8.6 GB": sizes as disks are sold */
+    Q_INVOKABLE QString gb(double bytes) const;
+
+  signals:
+    void disksChanged();
+    void factsChanged();
+    void runChanged();
+
+  private:
+    void readFacts();
+    void loadDemo();
+    void startHelper(const QString &kind, const QStringList &args, const QByteArray &input = {});
+    void readHelper();
+    void helperDone(int exitCode);
+    QVariantList m_disks;
+    bool m_loading = false;
+    QString m_disksError;
+    QVariantMap m_facts;
+    QString m_code;
+    QString m_runKind, m_stage, m_message, m_error, m_version, m_mok, m_errorKind;
+    QVariantMap m_copied;
+    bool m_running = false, m_finished = false;
+    int m_pct = 0, m_stagePct = 0, m_demoElapsed = -1;
+    QElapsedTimer m_clock;
+    qint64 m_doneMs = -1;
+    QTimer m_tick;
+    QProcess *m_helper = nullptr;
+    QByteArray m_buffer;
+};

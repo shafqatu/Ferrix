@@ -5,21 +5,158 @@ import Ferrix.App
 import Ferrix.ControlPanel
 import "Paint.js" as Paint
 
-// Control Panel › Updates & Recovery (the canvas board "Control Panel:
-// hardware and system"): this version of Ferrix; the two copies of Ferrix
-// that will make every update undoable, drawn (the update system comes in a
-// coming version, and the page says so rather than pretend); and the ways to
-// recover: a repair console at the next start (works now), resetting the
-// computer (with the update system: it needs Ferrix as it came), and the
-// recovery key (with disk encryption).
+// Control Panel › Updates & Recovery (the canvas board "Updates: downloaded
+// quietly, switched to when you restart"). Ferrix keeps two copies of
+// itself: an update is downloaded into the copy not in use, and a restart
+// switches over; a version that doesn't start three times sends the computer
+// back to the other copy by itself. One page whose top card follows where
+// that stands (up to date, downloading, ready, updated, went back by itself),
+// the two copies drawn below it, and the ways to recover; "All history…"
+// opens every version this computer ran. It all comes from Ferrix's update
+// service (UpdatesInfo, src/updated). A build without it (not sealed) gets a
+// calm page saying updates come with the sealed Ferrix; recovery mode works
+// either way. The ways to recover: recovery mode, "Save a report…" (what an
+// update or a start looked like, names left out, saved where the person picks:
+// ReportDialog), "Reset this computer…" (Ferrix installed on a disk: every
+// account and file erased, Welcome again: ResetDialog) and "Recovery key…".
 Column {
     id: page
     property var host
     spacing: 14
     readonly property var t: Theme.t
     readonly property var c: Theme.c
+    readonly property bool dark: Paint.isDark(c)
+    readonly property bool mono: c.mono
     readonly property var hue: Paint.hue("#10B981", t, c)
     readonly property var about: ControlPanel.about
+
+    // ---- colours ---------------------------------------------------------------------------
+    // The deep top cards: green, or amber when an update didn't start
+    readonly property color greenHue: t.style === "unix" ? "#2F7D32" : t.style === "gray" ? "#1E7B1E" : "#0E9F6E"
+    readonly property color amberHue: t.style === "unix" ? "#A0620E" : "#C2610C"
+    readonly property color greenInk: Paint.mix(greenHue, "#0F172A", 0.5)
+    readonly property color amberInk: Paint.mix("#C2610C", "#0F172A", 0.5)
+    readonly property var greenDeep: Paint.deep(greenHue, t, c)
+    readonly property color acc: mono ? c.text : dark ? "#60A5FA" : c.accent
+    readonly property color link: mono ? c.text : c.accent
+    readonly property color tileColor: mono ? c.bg : dark ? Qt.rgba(1, 1, 1, 0.06) : t.style === "unix" ? "#D3D6DE" : "#FFFFFF"
+    readonly property color ringOff: mono ? c.text : dark ? Qt.rgba(1, 1, 1, 0.14) : t.style === "unix" ? "#5E6373" : t.style === "gray" ? "#888888" : Qt.rgba(0.06, 0.09, 0.16, 0.12)
+    readonly property color track: mono ? c.bg : dark ? Qt.rgba(1, 1, 1, 0.12) : t.style === "unix" ? "#9EA3B2" : t.style === "gray" ? "#CCCCCC" : Qt.rgba(0.06, 0.09, 0.16, 0.08)
+    readonly property color faintLine: mono ? c.text : dark ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(0.06, 0.09, 0.16, 0.15)
+    readonly property color dimDot: mono ? c.bg : dark ? Qt.rgba(1, 1, 1, 0.35) : "#CBD5E1"
+    // A status's colours: ok, warn, bad, info, none
+    function toneInk(kind) {
+        if (mono) return c.text
+        if (kind === "ok") return dark ? "#4ADE80" : t.style === "unix" ? "#2F7D32" : t.style === "gray" ? "#1E7B1E" : "#15803D"
+        if (kind === "warn") return dark ? "#FBBF24" : "#B45309"
+        if (kind === "bad") return dark ? "#F87171" : c.bad
+        if (kind === "info") return acc
+        return c.muted
+    }
+    function toneFill(kind) {
+        if (mono) return c.text
+        if (kind === "ok") return dark ? "#22C55E" : t.style === "unix" ? "#2F7D32" : "#16A34A"
+        if (kind === "warn") return "#F59E0B"
+        if (kind === "bad") return dark ? "#EF4444" : c.bad
+        if (kind === "info") return dark ? "#3B82F6" : c.accent
+        return dark ? Qt.rgba(1, 1, 1, 0.4) : "#94A3B8"
+    }
+    function toneSoft(kind) {
+        if (mono) return c.bg
+        if (kind === "ok") return Paint.alpha(dark ? "#4ADE80" : "#16A34A", dark ? 0.14 : 0.12)
+        if (kind === "warn") return Paint.alpha(dark ? "#FBBF24" : "#F59E0B", 0.14)
+        if (kind === "bad") return Paint.alpha(dark ? "#F87171" : c.bad, dark ? 0.12 : 0.08)
+        if (kind === "info") return Paint.alpha(acc, dark ? 0.16 : 0.1)
+        return dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0.06, 0.09, 0.16, 0.06)
+    }
+    function toneLine(kind) {
+        if (mono) return c.text
+        if (kind === "ok") return Paint.alpha(dark ? "#4ADE80" : "#16A34A", 0.4)
+        if (kind === "warn") return Paint.alpha(dark ? "#FBBF24" : "#D97706", 0.45)
+        if (kind === "info") return Paint.alpha(acc, 0.45)
+        return dark ? Qt.rgba(1, 1, 1, 0.3) : Qt.rgba(0.06, 0.09, 0.16, 0.25)
+    }
+
+    // ---- drawings ----------------------------------------------------------------------------
+    readonly property string shieldD: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"
+    readonly property string checkD: "M5 12.5l4.5 4.5L19 7.5"
+    readonly property string sparkD: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"
+    readonly property string undoD: "M9 14l-5-5 5-5 M4 9h10a6 6 0 0 1 0 12h-3"
+    readonly property string againD: "M20 12a8 8 0 1 1-2.3-5.6 M20 4v4.5h-4.5"
+    readonly property string pauseD: "M8 5v14 M16 5v14"
+    readonly property string powerD: "M12 3v8 M6.4 6.4a8 8 0 1 0 11.2 0"
+    readonly property string clockD: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 7v5l3 2"
+    // A rectangle with round corners, as an SVG path
+    function box(x, y, w, h, r) {
+        if (r <= 0) return `M${x} ${y}h${w}v${h}h${-w}z`
+        r = Math.min(r, w / 2, h / 2)
+        return `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${-(w - 2 * r)}a${r} ${r} 0 0 1 ${-r} ${-r}v${-(h - 2 * r)}a${r} ${r} 0 0 1 ${r} ${-r}z`
+    }
+
+    // ---- where updates stand (the service's Status()) ----------------------------------------
+    readonly property var s: UpdatesInfo.status
+    readonly property string current: s.Current || page.about.version || ""
+    readonly property string previous: s.Previous || ""
+    readonly property string available: s.Available || ""
+    readonly property string ready: s.Ready || ""
+    readonly property string uState: s.State || "idle"          // idle | checking | downloading | ready | error
+    readonly property string wentBack: s.WentBack || ""
+    readonly property string userWentBack: s.UserWentBack || ""
+    readonly property int progress: Math.max(0, Math.min(100, Math.round(s.Progress || 0)))
+    readonly property real size: s.Size || 0
+    readonly property var notes: s.Notes || []
+    readonly property var hist: s.History || []
+    readonly property var skipped: s.Skipped || []
+    readonly property var tryList: s.WentBackTries || []
+    readonly property var trial: s.Trial || null
+    // An update downloaded but waiting for its system add-ons (e.g. the NVIDIA
+    // driver for that version): { version, addons: [names], since, security, size }
+    readonly property var held: s.Held || ({})
+    readonly property var heldTitles: {
+        Addons.list
+        return (held.addons || []).map(n => (Addons.get(n).title || n))
+    }
+    readonly property bool heldMany: heldTitles.length > 1
+    readonly property string heldWhat: heldTitles.length === 1 ? qsTr("the %1 add-on").arg(heldTitles[0]) : qsTr("%1 add-ons").arg(heldTitles.length)
+    readonly property int heldDays: held.since ? Math.max(0, Math.floor((now / 1000 - held.since) / 86400)) : 0
+    // A copy's add-on line: "NVIDIA driver add-on for 0.6.1: in use"
+    function addonLine(sl, isMine) {
+        const known = Addons.list   // (read again once the add-ons' titles are in)
+        const list = sl.addons || []
+        if (!list.length || !sl.version) return null
+        const a = list[0], title = (Addons.get(a.name).title || a.name).replace(/ driver$/, "")   // "NVIDIA"
+        // (the copy's version is on the line above)
+        if (!a.here) return { text: qsTr("%1 add-on: not yet").arg(title), ok: false }
+        return { text: qsTr("%1 add-on: %2").arg(title).arg(isMine ? qsTr("in use") : qsTr("here")), ok: true }
+    }
+    readonly property bool checking: uState === "checking" || UpdatesInfo.pending === "check"
+    readonly property bool failed: uState === "error" && (s.Error || "") !== ""
+
+    property double now: Date.now()
+    Timer { interval: 30000; running: true; repeat: true; onTriggered: page.now = Date.now() }
+    // "All history…": every version, with the ways to recover (Control Panel opened at "updates/history" goes there too)
+    property bool showHistory: false
+    onHostChanged: if (host && host.subPage === "history") showHistory = true
+    property bool askingBack: false        // Updated: "Go back to …?" is open
+
+    // none (no update service), loading, uptodate, downloading, ready, wentback, updated
+    readonly property string mode: {
+        if (!UpdatesInfo.service) return UpdatesInfo.loaded ? "none" : "loading"
+        if (uState === "downloading") return "downloading"
+        if (uState === "ready" || ready !== "") return "ready"
+        // Downloaded, but waiting for its system add-ons (Drivers)
+        if (held.version) return "held"
+        if (wentBack !== "" && UpdatesInfo.dismissedWentBack !== wentBack) return "wentback"
+        if ((s.UpdatedAt || 0) > 0 && now / 1000 - s.UpdatedAt < 3 * 86400 && available === "" && userWentBack === "" && uState !== "error")
+            return "updated"
+        return "uptodate"
+    }
+    readonly property string view: showHistory && UpdatesInfo.service ? "history" : mode
+    onModeChanged: {
+        if (mode !== "updated") askingBack = false
+        if (mode !== "downloading") dlFrom = 0
+        else if (dlFrom === 0) { dlFrom = Date.now(); dlFromPct = progress }
+    }
 
     Connections {
         target: UpdatesInfo
@@ -31,189 +168,2222 @@ Column {
         }
     }
 
-    component Slot: Rectangle {
-        id: slot
-        property string letter
-        property string name
-        property string sub
-        property string pill
-        property bool live
-        width: 260; height: 70
-        radius: page.c.itemRadius
-        color: page.c.mono ? page.c.bg : page.c.card
-        border.width: live ? 2 : 1.5
-        border.color: live ? (page.c.mono ? page.c.text : page.c.ok) : page.hue.line
-        Rectangle {
-            x: 12; anchors.verticalCenter: parent.verticalCenter
-            width: 34; height: 40; radius: page.c.square ? 0 : 6
-            color: slot.live ? (page.c.mono ? page.c.text : Paint.alpha(page.c.ok, 0.15)) : "transparent"
-            border.width: slot.live ? 0 : 1.5; border.color: page.hue.mid
-            Text { anchors.centerIn: parent; text: slot.letter; color: slot.live ? (page.c.mono ? page.c.bg : page.c.ok) : page.hue.ink; font.family: page.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.Bold }
+    // ---- words -------------------------------------------------------------------------------
+    function fx(v) { return qsTr("Ferrix %1").arg(v) }
+    function clock(sec) { return new Date(sec * 1000).toLocaleTimeString(Qt.locale(), "HH:mm") }
+    function dayStart(ms) { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime() }
+    function shortDate(sec) { return new Date(sec * 1000).toLocaleDateString(Qt.locale(), "d MMM") }        // 24 Nov
+    function longDate(sec) { return new Date(sec * 1000).toLocaleDateString(Qt.locale(), "ddd d MMM") }    // Tue 24 Nov
+    // 08:12 today, 24 Nov before
+    function clockOrDate(sec) { return sec * 1000 >= dayStart(now) ? clock(sec) : shortDate(sec) }
+    // "2 hours ago"
+    function ago(sec) {
+        const x = Math.max(0, now / 1000 - sec)
+        if (x < 90) return qsTr("just now")
+        const m = Math.round(x / 60)
+        if (m < 60) return qsTr("%1 minutes ago").arg(m)
+        const h = Math.round(m / 60)
+        if (h < 24) return h === 1 ? qsTr("an hour ago") : qsTr("%1 hours ago").arg(h)
+        const d = Math.round(h / 24)
+        return d === 1 ? qsTr("yesterday") : qsTr("%1 days ago").arg(d)
+    }
+    // "this morning", "yesterday", "on Monday"
+    function dayWord(sec) {
+        const ms = sec * 1000, today0 = dayStart(now)
+        if (ms >= today0) {
+            const h = new Date(ms).getHours()
+            return h < 12 ? qsTr("this morning") : h < 18 ? qsTr("this afternoon") : qsTr("this evening")
         }
-        Column {
-            x: 58; anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - 58 - pillBox.width - 20
-            Text { width: parent.width; elide: Text.ElideRight; text: slot.name; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold }
-            Text { width: parent.width; elide: Text.ElideRight; text: slot.sub; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11) }
+        if (ms >= today0 - 86400000) return qsTr("yesterday")
+        if (ms >= today0 - 6 * 86400000) return qsTr("on %1").arg(new Date(ms).toLocaleDateString(Qt.locale(), "dddd"))
+        return qsTr("on %1").arg(shortDate(sec))
+    }
+    // "at 08:12", "on Monday at 08:12"
+    function atWords(sec) {
+        if (sec * 1000 >= dayStart(now)) return qsTr("at %1").arg(clock(sec))
+        return qsTr("%1 at %2").arg(dayWord(sec)).arg(clock(sec))
+    }
+    function capital(text) { return text ? text.charAt(0).toUpperCase() + text.slice(1) : text }
+
+    // ---- the top card's words ----------------------------------------------------------------
+    readonly property var up: {
+        const size = page.size > 0 ? UpdatesInfo.bytes(page.size) : ""
+        if (available !== "") {
+            let sub
+            if (failed) sub = s.Error
+            else if (s.AutoDownload === true && s.WaitOnMetered === true && s.Metered === "yes")
+                sub = qsTr("It downloads by itself once this computer is off the metered connection.")
+            else if (s.AutoDownload === true) sub = qsTr("It downloads by itself, quietly, while you work.")
+            else sub = (size ? size + ". " : "") + qsTr("It goes into the second copy of Ferrix, so nothing changes until you restart.")
+            return { kicker: s.Security === true ? qsTr("UPDATE AVAILABLE · SECURITY FIX") : qsTr("UPDATE AVAILABLE"),
+                     title: qsTr("Ferrix %1 is available").arg(available), sub: sub,
+                     button: failed ? qsTr("Try again") : qsTr("Download"), act: "download", tick: false }
         }
-        Rectangle {
-            id: pillBox
-            anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
-            width: pillText.implicitWidth + 16; height: 20; radius: page.c.square ? 0 : 10
-            color: slot.live ? (page.c.mono ? page.c.bg : Paint.alpha(page.c.ok, 0.14)) : (page.c.mono ? page.c.bg : Paint.alpha(page.c.text, 0.06))
-            border.width: page.c.mono ? 1 : 0; border.color: page.c.text
-            Text { id: pillText; anchors.centerIn: parent; text: slot.pill; color: slot.live && !page.c.mono ? page.c.ok : page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
+        if (failed)
+            return { kicker: qsTr("COULDN’T CHECK"), title: qsTr("Ferrix %1 is running").arg(current), sub: s.Error,
+                     button: qsTr("Try again"), act: "check", tick: false }
+        const looked = checking ? qsTr("Looking for updates…")
+                     : (s.LastCheck || 0) > 0 ? qsTr("Checked %1. Ferrix looks again tonight; updates come about once a week.").arg(ago(s.LastCheck))
+                     : qsTr("Not checked yet. Ferrix looks by itself tonight; updates come about once a week.")
+        if (userWentBack !== "")
+            return { kicker: qsTr("WENT BACK"), title: qsTr("Ferrix %1 is running").arg(current),
+                     sub: qsTr("You went back from %1. It stays in the second copy until the next update, so you can come back to it.").arg(userWentBack),
+                     button: checking ? qsTr("Checking…") : qsTr("Check now"), act: "check", tick: false }
+        return { kicker: qsTr("UP TO DATE"), title: qsTr("Ferrix %1 is up to date").arg(current), sub: looked,
+                 button: checking ? qsTr("Checking…") : qsTr("Check now"), act: "check", tick: true }
+    }
+
+    // Downloading: how much, and about how long (from how fast it went since this page saw it start)
+    property double dlFrom: 0
+    property int dlFromPct: 0
+    onProgressChanged: if (mode === "downloading" && dlFrom === 0) { dlFrom = Date.now(); dlFromPct = progress }
+    Component.onCompleted: {
+        if (mode === "downloading") { dlFrom = Date.now(); dlFromPct = progress }
+        // Tests only: a dialog open from the start, for its picture
+        if (DiskKey.testDialog === "report") Qt.callLater(() => reportDialog.show())
+        else if (DiskKey.testDialog === "reset") Qt.callLater(() => resetDialog.show())
+    }
+    readonly property string leftWords: {
+        if (mode !== "downloading" || dlFrom === 0) return ""
+        const done = progress - dlFromPct, secs = (Date.now() - dlFrom) / 1000
+        if (done < 2 || secs < 15) return ""
+        const m = Math.round(secs * (100 - progress) / done / 60)
+        if (m <= 1) return qsTr("about a minute left")
+        if (m < 60) return qsTr("about %1 minutes left").arg(m)
+        return qsTr("about %1 h %2 min left").arg(Math.floor(m / 60)).arg(m % 60)
+    }
+    readonly property string dlWords: {
+        const parts = [size > 0 ? qsTr("%1 of %2").arg(UpdatesInfo.bytes(size * progress / 100)).arg(UpdatesInfo.bytes(size)) : qsTr("%1% done").arg(progress)]
+        if (leftWords) parts.push(leftWords)
+        return parts.join(" · ")
+    }
+
+    // ---- the two copies ----------------------------------------------------------------------
+    readonly property var slotList: s.Slots || []
+    readonly property var mine: {
+        for (let i = 0; i < slotList.length; ++i) if (slotList[i].state === "in-use") return slotList[i]
+        return { letter: "A", version: current, state: "in-use" }
+    }
+    readonly property var other: {
+        for (let i = 0; i < slotList.length; ++i) if (slotList[i].letter !== mine.letter) return slotList[i]
+        return { letter: mine.letter === "B" ? "A" : "B", version: "", state: "empty" }
+    }
+    // When the running version started: since the update, or since it was installed
+    readonly property double sinceCurrent: {
+        if ((s.UpdatedAt || 0) > 0) return s.UpdatedAt
+        for (let i = 0; i < hist.length; ++i) if (hist[i].version === current && hist[i].time > 0) return hist[i].time
+        return 0
+    }
+    readonly property double backAt: {
+        for (let i = tryList.length - 1; i >= 0; --i) if (tryList[i].result === "back") return tryList[i].time
+        return 0
+    }
+    // { letter, where, name, sub, pill, kind: use | kept | next | fill | bad | empty, pct }
+    function slotInfo(sl, isMine) {
+        const v = sl.version || ""
+        const out = { letter: sl.letter || (isMine ? "A" : "B"), where: isMine ? qsTr("This copy") : qsTr("Second copy"), name: v ? fx(v) : qsTr("Empty"), pct: 0 }
+        const inPlaceOf = previous !== "" && previous !== v ? previous : ""
+        switch (sl.state) {
+        case "in-use":
+            out.pill = qsTr("In use"); out.kind = "use"
+            if (mode === "downloading" || mode === "ready") out.sub = qsTr("Running now · not touched")
+            else if (mode === "wentback" && backAt > 0) out.sub = qsTr("Running again · since %1").arg(clockOrDate(backAt))
+            else if (sinceCurrent > 0) out.sub = qsTr("Running now · since %1").arg(clockOrDate(sinceCurrent))
+            else out.sub = qsTr("Running now")
+            break
+        case "kept":
+            out.sub = qsTr("Kept, to go back to"); out.pill = qsTr("Kept"); out.kind = "kept"
+            break
+        case "writing":
+            out.name = v ? qsTr("Ferrix %1 going in").arg(v) : qsTr("The update going in")
+            out.sub = inPlaceOf ? qsTr("In place of %1 · %2%").arg(inPlaceOf).arg(progress) : qsTr("%1% written").arg(progress)
+            out.pill = qsTr("Writing"); out.kind = "fill"; out.pct = progress
+            break
+        case "ready":
+            out.sub = inPlaceOf ? qsTr("Ready, in place of %1").arg(inPlaceOf) : qsTr("Ready")
+            out.pill = qsTr("At restart"); out.kind = "next"
+            break
+        case "skipped":
+            out.sub = qsTr("Didn’t start · skipped"); out.pill = qsTr("Skipped"); out.kind = "bad"
+            break
+        case "waiting":
+            out.sub = qsTr("Downloaded · goes in when its add-on is ready"); out.pill = qsTr("Waiting"); out.kind = "next"
+            break
+        case "failed":
+            out.sub = qsTr("Didn’t start"); out.pill = qsTr("Didn’t start"); out.kind = "bad"
+            break
+        default:
+            out.name = qsTr("Empty"); out.sub = qsTr("The next update goes here"); out.pill = qsTr("Empty"); out.kind = "empty"
+        }
+        out.addon = addonLine(sl, isMine)
+        return out
+    }
+    function slotTone(kind) { return kind === "use" ? "ok" : kind === "bad" ? "warn" : kind === "next" || kind === "fill" ? "info" : "none" }
+    readonly property var mineInfo: mode === "none" || mode === "loading"
+                                    ? { letter: "A", where: qsTr("This copy"), name: page.about.os || "Ferrix", sub: qsTr("Running now"), pill: qsTr("In use"), kind: "use", pct: 0 }
+                                    : slotInfo(mine, true)
+    readonly property var otherInfo: mode === "none" || mode === "loading"
+                                     ? { letter: "B", where: qsTr("Second copy"), name: qsTr("The next version"), sub: qsTr("Comes with the sealed Ferrix"), pill: qsTr("Later"), kind: "empty", pct: 0 }
+                                     : slotInfo(other, false)
+    readonly property int failedTries: tryList.filter((x) => x.result !== "back").length
+    readonly property var arrowWords: {
+        switch (view) {
+        case "downloading": return [qsTr("Writing the spare copy"), qsTr("Yours isn’t touched")]
+        case "ready": return [qsTr("Restart switches"), qsTr("Back by itself if it fails")]
+        case "held": return [heldMany ? qsTr("Waits for its add-ons") : qsTr("Waits for its add-on"), qsTr("Then a restart switches")]
+        case "updated": return [qsTr("Switched %1").arg(dayWord(s.UpdatedAt || 0)), qsTr("Go back any time")]
+        case "wentback": return [failedTries > 0 ? qsTr("%1 tried %2 times").arg(wentBack).arg(failedTries) : qsTr("%1 didn’t start").arg(wentBack), qsTr("Went back by itself")]
+        case "none": case "loading": return [qsTr("A restart switches"), qsTr("Back by itself if it fails")]
+        default: return [qsTr("The next update goes here"), qsTr("Restart switches over")]
         }
     }
 
+    // ---- went back by itself: the tries --------------------------------------------------------
+    readonly property int triesOf: tryList.length > 0 && tryList[0].of > 0 ? tryList[0].of : 3
+    readonly property var tries: {
+        const out = []
+        let n = 0
+        for (let i = 0; i < tryList.length; ++i) {
+            const x = tryList[i]
+            if (x.result === "back") {
+                out.push({ time: x.time, name: qsTr("Back on %1").arg(current), sub: qsTr("by itself, as it was"), ok: true })
+            } else {
+                ++n
+                const k = x.try || n, of = x.of || triesOf
+                out.push({ time: x.time, name: k === 1 ? qsTr("Tried %1").arg(wentBack) : k >= of ? qsTr("Last try") : qsTr("Tried again"),
+                           sub: qsTr("didn’t start · %1 of %2").arg(k).arg(of), ok: false })
+            }
+        }
+        return out
+    }
+
+    // ---- what's new --------------------------------------------------------------------------
+    function noteGlyph(kind) { return kind === "security" ? shieldD : kind === "fixes" ? checkD : sparkD }
+    function noteHue(kind) { return kind === "security" ? "#DC2626" : kind === "fixes" ? "#10B981" : "#3B82F6" }
+    readonly property string newsVersion: ready || incoming || current
+    // The version being downloaded (the service says Available; the copy being written, failing that)
+    readonly property string incoming: available || (other.state === "writing" ? other.version || "" : "")
+
+    // ---- history -----------------------------------------------------------------------------
+    // { name, date, what, kind (the dot), pill, pillKind }
+    function histInfo(h) {
+        const v = h.version || ""
+        let kind = "none", pill = qsTr("Replaced"), pillKind = "none"
+        if (h.event === "went-back") { kind = "warn"; pill = qsTr("Went back"); pillKind = "warn" }
+        else if (v === current) { kind = "ok"; pill = qsTr("In use"); pillKind = "ok" }
+        else if (h.event === "skipped" || skipped.indexOf(v) >= 0) { kind = "warn"; pill = qsTr("Skipped"); pillKind = "warn" }
+        else if (other.version === v && other.state === "kept") pill = qsTr("Kept")
+        else if (other.version === v && other.state === "ready") { pill = qsTr("At restart"); pillKind = "info" }
+        return { name: fx(v), date: h.time > 0 ? longDate(h.time) : "", what: h.text || eventText(h.event), kind: kind, pill: pill, pillKind: pillKind }
+    }
+    function eventText(e) {
+        if (e === "installed") return qsTr("Installed.")
+        if (e === "updated") return qsTr("Installed by an update.")
+        if (e === "went-back") return qsTr("Didn’t start on this computer, so it went back by itself.")
+        if (e === "gone-back") return qsTr("You went back to the version before.")
+        if (e === "skipped") return qsTr("Skipped.")
+        if (e === "tried-again") return qsTr("Tried again.")
+        return ""
+    }
+    function eventShort(e) {
+        if (e === "installed") return qsTr("Installed")
+        if (e === "updated") return qsTr("Updated")
+        if (e === "went-back") return qsTr("Went back by itself")
+        if (e === "gone-back") return qsTr("You went back")
+        if (e === "skipped") return qsTr("Skipped")
+        if (e === "tried-again") return qsTr("Tried again")
+        return ""
+    }
+
+    // ---- recovery ----------------------------------------------------------------------------
+    readonly property var recoveryItems: [
+        { id: "recovery", name: qsTr("Start in recovery…"),
+          sub: UpdatesInfo.busy ? qsTr("Waiting for the administrator’s password…") : qsTr("Restarts once into a repair console"),
+          d: "M4 5h16v14H4z M7 10l3 2-3 2 M12 15h5", tone: "link", on: !UpdatesInfo.busy },
+        { id: "report", name: qsTr("Save a report…"),
+          sub: UpdatesInfo.reportBusy ? qsTr("Making it…") : qsTr("For whoever helps with a problem"),
+          d: "M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6", tone: "link", on: !UpdatesInfo.reportBusy },
+        { id: "reset", name: qsTr("Reset this computer…"),
+          sub: page.keyEncrypted ? qsTr("Erases everything; Ferrix starts as new")
+                                 : qsTr("Ferrix installed on a disk can be reset; this one isn’t"),
+          d: "M3 12a9 9 0 1 0 3-6.7 M3 4v5h5", tone: page.keyEncrypted ? "bad" : "text", on: page.keyEncrypted },
+        { id: "key", name: qsTr("Recovery key…"),
+          sub: !page.keyEncrypted ? qsTr("None: this disk isn’t encrypted")
+             : DiskKey.status.hasRecoveryKey === true ? qsTr("A new one; the one you have stops working")
+             : qsTr("None made yet: make one"),
+          d: "M15 3a6 6 0 1 1-5.2 9L3 18.8V21h3v-2h2v-2h2l1.3-1.3 M16 7h.01", tone: page.keyEncrypted ? "link" : "text", on: page.keyEncrypted }]
+    // The disk is encrypted (ferrix-disk-helper's status, else what / is mounted from)
+    readonly property bool keyEncrypted: DiskKey.status.known === true ? DiskKey.status.encrypted === true : UpdatesInfo.encrypted
+    // The recovery rows that do something when clicked
+    function recoveryAct(id) {
+        if (id === "recovery") UpdatesInfo.prepareRecovery()
+        else if (id === "key" && keyEncrypted) keyDialog.show()
+        else if (id === "report") reportDialog.show()
+        else if (id === "reset" && keyEncrypted) resetDialog.show()
+    }
+    function recoveryActs(item) { return item.id === "recovery" || item.id === "report" || ((item.id === "key" || item.id === "reset") && item.on) }
+
+    // ---- actions -----------------------------------------------------------------------------
+    function heroAct(what) {
+        if (what === "download") UpdatesInfo.download()
+        else UpdatesInfo.check()
+    }
+    function askRestart() {
+        if (!host) { UpdatesInfo.restartToUpdate(); return }
+        host.confirm.ask(qsTr("Restart now?"),
+                         qsTr("This computer restarts into Ferrix %1. Save your work in other apps first.").arg(ready),
+                         qsTr("Restart now"), () => UpdatesInfo.restartToUpdate(), { danger: false })
+    }
+    function askWithoutAddons() {
+        const v = held.version || ""
+        if (!host) { Addons.updateWithout(v); return }
+        host.confirm.ask(qsTr("Update now, with simple graphics?"),
+                         (heldMany ? qsTr("This computer restarts into Ferrix %1 for its security fix. Until %2 for %1 are ready, the free driver runs the screen: games and 3D are slow. They come by themselves once they’re ready. Save your work first.")
+                                   : qsTr("This computer restarts into Ferrix %1 for its security fix. Until %2 for %1 is ready, the free driver runs the screen: games and 3D are slow. It comes by itself once it’s ready. Save your work first.")).arg(v).arg(heldWhat),
+                         qsTr("Update now"), () => Addons.updateWithout(v), { danger: false })
+    }
+    function askTryAgain(v) {
+        if (!host) return
+        host.confirm.ask(qsTr("Try Ferrix %1 again?").arg(v),
+                         qsTr("This computer restarts into %1 once more. If it doesn’t start properly, it comes back to %2 by itself. Save your work first.").arg(v).arg(current),
+                         qsTr("Restart into %1").arg(v), () => UpdatesInfo.tryAgain(v), { danger: false })
+    }
+    function openHistory(on) {
+        showHistory = on
+        if (host) Qt.callLater(() => { if (page.host) page.host.scrollToItem(page) })
+    }
+
+    // ---- pieces ------------------------------------------------------------------------------
+    component LinkText: Text {
+        id: lt
+        signal clicked()
+        color: page.link
+        opacity: enabled ? 1 : 0.5
+        font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.Medium
+        font.underline: page.mono || ltMouse.containsMouse
+        Accessible.role: Accessible.Link
+        Accessible.name: text
+        Accessible.onPressAction: lt.clicked()
+        MouseArea { id: ltMouse; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lt.clicked() }
+    }
+    // A title, and a word about it beside it
+    component CardTitle: Item {
+        id: ct
+        property string title
+        property string sub: ""
+        width: parent ? parent.width : 0
+        height: Math.max(ctTitle.implicitHeight, ctSub.y + ctSub.implicitHeight)
+        Text {
+            id: ctTitle
+            text: ct.title
+            color: page.c.text
+            font.family: page.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold
+            Accessible.role: Accessible.Heading
+            Accessible.name: text
+        }
+        Text {
+            id: ctSub
+            x: ctTitle.implicitWidth + 10
+            width: Math.max(0, parent.width - x)
+            anchors.baseline: ctTitle.baseline
+            wrapMode: Text.Wrap
+            text: ct.sub
+            color: page.c.muted
+            font.family: page.t.font; font.pixelSize: Theme.fs(12)
+        }
+    }
+    component SmallCaps: Text {
+        color: page.c.muted
+        font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold; font.letterSpacing: 0.5
+    }
+    component Pill: Rectangle {
+        id: pl
+        property string text
+        property string kind: "none"      // ok | warn | info | none
+        width: plText.implicitWidth + 16
+        height: 20
+        radius: page.c.square ? 0 : 10
+        color: page.toneSoft(kind)
+        border.width: page.mono ? 1 : 0
+        border.color: page.c.text
+        Text {
+            id: plText
+            anchors.centerIn: parent
+            text: pl.text
+            color: page.toneInk(pl.kind)
+            font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold
+        }
+    }
+    // A dashed outline (the copies that aren't in use)
+    component DashedBox: Shape {
+        id: db
+        property color stroke: "black"
+        property real r: 0
+        property real lw: 1.5
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+            strokeColor: db.stroke
+            strokeWidth: db.lw
+            fillColor: "transparent"
+            strokeStyle: ShapePath.DashLine
+            dashPattern: [3, 2.5]
+            PathSvg { path: page.box(db.lw / 2, db.lw / 2, Math.max(0, db.width - db.lw), Math.max(0, db.height - db.lw), db.r) }
+        }
+    }
+    // A small turning ring, while something's on its way
+    component Spinner: Item {
+        id: sp
+        property color ink: "black"
+        width: 14; height: 14
+        Shape {
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: sp.ink; strokeWidth: 2; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                PathAngleArc { centerX: 7; centerY: 7; radiusX: 5.5; radiusY: 5.5; startAngle: 0; sweepAngle: 270 }
+            }
+            RotationAnimator on rotation { from: 0; to: 360; duration: 900; loops: Animation.Infinite; running: sp.visible && !Theme.reduceMotion }
+        }
+    }
+
+    // -- on the deep top cards --
+    // The faint rings behind, for depth
+    component Rings: Item {
+        id: rg
+        property var deep: page.greenDeep
+        property real pad: 20
+        property bool two: true
+        anchors.fill: parent
+        Rectangle {
+            x: parent.width + rg.pad + 60 - 260; y: -rg.pad - 90
+            width: 260; height: 260; radius: 130
+            color: "transparent"; border.width: 26; border.color: rg.deep.soft
+        }
+        Rectangle {
+            visible: rg.two
+            x: parent.width + rg.pad - 130 - 200; y: parent.height + rg.pad + 130 - 200
+            width: 200; height: 200; radius: 100
+            color: "transparent"; border.width: 18; border.color: rg.deep.soft
+        }
+    }
+    // The picture on its tile (or a line drawing), with a tick when all is well
+    component HeroTile: Rectangle {
+        id: ht
+        property var deep: page.greenDeep
+        property bool tick: false
+        property string glyph: ""
+        width: 70; height: 70
+        radius: page.c.square ? 0 : 10
+        color: deep.chip
+        border.width: 1
+        border.color: deep.chipBorder
+        FxIcon { id: htPicture; visible: ht.glyph === ""; anchors.centerIn: parent; size: 50; iconId: "updates" }
+        PathIcon {
+            visible: ht.glyph !== "" || !htPicture.available
+            anchors.centerIn: parent
+            size: 38; lineWidth: 2
+            color: ht.deep.text
+            path: ht.glyph !== "" ? ht.glyph : page.againD
+        }
+        Rectangle {
+            visible: ht.tick
+            x: parent.width - 20; y: parent.height - 20
+            width: 26; height: 26
+            radius: page.c.square ? 0 : 13
+            color: page.mono ? page.c.bg : "#FFFFFF"
+            border.width: page.mono ? 2 : 0
+            border.color: page.c.text
+            PathIcon { anchors.centerIn: parent; size: 14; lineWidth: 3.2; color: page.mono ? page.c.text : "#047857"; path: page.checkD }
+        }
+    }
+    component Kicker: Text {
+        font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Bold; font.letterSpacing: 0.8
+        wrapMode: Text.Wrap
+    }
+    // The white button
+    component GoButton: Rectangle {
+        id: gb
+        property string text
+        property color ink: page.greenInk
+        property bool spinning: false
+        signal clicked()
+        implicitWidth: gbRow.implicitWidth + 36
+        implicitHeight: 34
+        radius: page.t.pRadius
+        color: page.mono ? page.c.bg : "#FFFFFF"
+        border.width: page.mono ? 2 : 0
+        border.color: page.c.bg
+        opacity: enabled ? 1 : 0.65
+        activeFocusOnTab: enabled
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Accessible.onPressAction: if (gb.enabled) gb.clicked()
+        Keys.onSpacePressed: if (enabled) clicked()
+        Keys.onReturnPressed: if (enabled) clicked()
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            color: gbMouse.pressed ? Qt.rgba(0, 0, 0, 0.12) : gbMouse.containsMouse ? Qt.rgba(0, 0, 0, 0.05) : "transparent"
+        }
+        Rectangle {   // keyboard focus
+            visible: gb.activeFocus
+            anchors.fill: parent; anchors.margins: -3
+            radius: parent.radius + 3
+            color: "transparent"; border.width: 2; border.color: page.mono ? page.c.bg : "#FFFFFF"
+        }
+        Row {
+            id: gbRow
+            anchors.centerIn: parent
+            spacing: 7
+            Spinner { visible: gb.spinning; anchors.verticalCenter: parent.verticalCenter; ink: gbLabel.color }
+            Text {
+                id: gbLabel
+                anchors.verticalCenter: parent.verticalCenter
+                text: gb.text
+                color: page.mono ? page.c.text : gb.ink
+                font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+            }
+        }
+        MouseArea { id: gbMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: gb.clicked() }
+    }
+    // The quiet button beside it
+    component GhostButton: Rectangle {
+        id: gh
+        property string text
+        property var deep: page.greenDeep
+        property string glyph: ""
+        property bool filled: false
+        signal clicked()
+        implicitWidth: ghRow.implicitWidth + 32
+        implicitHeight: 32
+        radius: page.t.pRadius
+        color: filled ? deep.chip : "transparent"
+        border.width: 1
+        border.color: deep.chipBorder
+        opacity: enabled ? 1 : 0.55
+        activeFocusOnTab: enabled
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Accessible.onPressAction: if (gh.enabled) gh.clicked()
+        Keys.onSpacePressed: if (enabled) clicked()
+        Keys.onReturnPressed: if (enabled) clicked()
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            color: ghMouse.containsMouse ? gh.deep.soft : "transparent"
+        }
+        Rectangle {
+            visible: gh.activeFocus
+            anchors.fill: parent; anchors.margins: -3
+            radius: parent.radius + 3
+            color: "transparent"; border.width: 2; border.color: gh.deep.text
+        }
+        Row {
+            id: ghRow
+            anchors.centerIn: parent
+            spacing: 7
+            PathIcon { visible: gh.glyph !== ""; anchors.verticalCenter: parent.verticalCenter; size: 14; lineWidth: 2.6; color: gh.deep.text; path: gh.glyph }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: gh.text
+                color: gh.deep.text
+                font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: gh.filled ? Font.DemiBold : Font.Normal
+            }
+        }
+        MouseArea { id: ghMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: gh.clicked() }
+    }
+    // What's new, as small chips on the card
+    component NewsChips: Flow {
+        id: nc
+        property var deep: page.greenDeep
+        property string label
+        spacing: 6
+        Text {
+            height: 22
+            verticalAlignment: Text.AlignVCenter
+            text: nc.label
+            color: nc.deep.muted
+            font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+        }
+        Repeater {
+            model: page.notes
+            delegate: Rectangle {
+                required property var modelData
+                width: ncRow.implicitWidth + 18
+                height: 22
+                radius: page.c.square ? 0 : 11
+                color: nc.deep.chip
+                border.width: 1
+                border.color: nc.deep.chipBorder
+                Row {
+                    id: ncRow
+                    anchors.centerIn: parent
+                    spacing: 5
+                    PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; lineWidth: 2.2; color: nc.deep.text; path: page.noteGlyph(modelData.kind) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.title || ""; color: nc.deep.text; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                }
+            }
+        }
+    }
+
+    // -- on the page --
+    // A copy of Ferrix: its letter, its version, what it's for
+    component SlotTile: Rectangle {
+        id: st
+        property var info: ({})
+        property bool compact: false
+        readonly property string kind: info.kind || "empty"
+        readonly property bool dashed: kind !== "use" && kind !== "kept"
+        readonly property color edge: kind === "use" ? page.toneLine("ok") : kind === "bad" ? page.toneLine("warn")
+                                    : kind === "kept" ? (page.mono ? page.c.text : page.c.cardBorder) : kind === "empty" ? page.toneLine("none") : page.toneLine("info")
+        height: compact ? 48 : Math.max(70, stText.implicitHeight + 22) + (stBar.visible ? 14 : 0)
+        radius: page.c.square ? 0 : 10
+        color: page.tileColor
+        border.width: dashed ? 0 : kind === "use" ? (page.mono ? 2 : 1.5) : 1
+        border.color: edge
+        Accessible.role: Accessible.StaticText
+        Accessible.name: [info.where, info.name, info.sub, info.pill].join(", ")
+        DashedBox { visible: st.dashed; anchors.fill: parent; stroke: st.edge; r: parent.radius; lw: page.mono ? 1 : 1.5 }
+        Item {
+            id: stTop
+            width: parent.width
+            height: parent.height - (stBar.visible ? 14 : 0)
+            Rectangle {
+                id: stLetter
+                x: st.compact ? 10 : 13
+                anchors.verticalCenter: parent.verticalCenter
+                width: st.compact ? 26 : 34; height: st.compact ? 30 : 40
+                radius: page.c.square ? 0 : 6
+                color: st.kind === "use" ? (page.mono ? page.c.text : page.toneSoft("ok")) : "transparent"
+                DashedBox {
+                    visible: st.kind !== "use"
+                    anchors.fill: parent
+                    r: parent.radius; lw: page.mono ? 1 : 1.5
+                    stroke: st.kind === "bad" ? page.toneLine("warn") : st.kind === "kept" || st.kind === "empty" ? page.toneLine("none") : page.toneLine("info")
+                }
+                Text {
+                    anchors.centerIn: parent
+                    text: st.info.letter || ""
+                    color: st.kind === "use" ? (page.mono ? page.c.bg : page.toneInk("ok")) : st.kind === "bad" ? page.toneInk("warn")
+                         : st.kind === "kept" || st.kind === "empty" ? page.c.muted : page.toneInk("info")
+                    font.family: page.t.font; font.pixelSize: Theme.fs(st.compact ? 12 : 15); font.weight: Font.Bold
+                }
+            }
+            Column {
+                id: stText
+                x: stLetter.x + stLetter.width + 11
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - x - stPill.width - 20
+                spacing: 1
+                Text {
+                    visible: !st.compact
+                    width: parent.width; elide: Text.ElideRight
+                    text: st.info.where || ""
+                    color: page.c.muted
+                    font.family: page.t.font; font.pixelSize: Theme.fs(10.5); font.weight: Font.DemiBold; font.letterSpacing: 0.3
+                }
+                Text {
+                    width: parent.width; elide: Text.ElideRight
+                    text: st.info.name || ""
+                    color: page.c.text
+                    font.family: page.t.font; font.pixelSize: Theme.fs(st.compact ? 12.5 : 13.5); font.weight: Font.DemiBold
+                }
+                Text {
+                    width: parent.width; elide: Text.ElideRight
+                    text: (st.compact ? st.info.where : st.info.sub) || ""
+                    color: page.c.muted
+                    font.family: page.t.font; font.pixelSize: Theme.fs(11)
+                }
+                // The system add-on this copy has (or still needs)
+                Row {
+                    visible: !st.compact && !!st.info.addon
+                    width: parent.width
+                    spacing: 5
+                    PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; lineWidth: 2.6; color: st.info.addon && st.info.addon.ok ? page.toneInk("ok") : page.toneInk("warn"); path: st.info.addon && st.info.addon.ok ? page.checkD : page.clockD }
+                    Text {
+                        width: parent.width - 17; elide: Text.ElideRight
+                        text: st.info.addon ? st.info.addon.text : ""
+                        color: st.info.addon && st.info.addon.ok ? page.toneInk("ok") : page.toneInk("warn")
+                        font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold
+                    }
+                }
+            }
+            Pill {
+                id: stPill
+                anchors.right: parent.right; anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                text: st.info.pill || ""
+                kind: page.slotTone(st.kind)
+            }
+        }
+        // Writing: the copy filling up
+        Rectangle {
+            id: stBar
+            visible: st.kind === "fill" && !st.compact
+            x: 13; y: parent.height - 18
+            width: parent.width - 26; height: 6
+            radius: page.c.square ? 0 : 3
+            clip: true
+            color: page.track
+            border.width: page.mono ? 1 : 0
+            border.color: page.c.text
+            Rectangle {
+                width: parent.width * Math.min(1, (st.info.pct || 0) / 100)
+                height: parent.height
+                color: page.mono ? page.c.text : page.toneFill("info")
+                Behavior on width { NumberAnimation { duration: Theme.durSlow } }
+            }
+        }
+    }
+    // Between the two copies: forward on a restart, back by itself
+    component Handover: Item {
+        id: ho
+        property string upper
+        property string lower
+        width: 170; height: 88
+        Shape {
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: page.mono ? page.c.text : page.hue.mid; strokeWidth: 2; fillColor: "transparent"
+                capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                PathSvg { path: "M12 24 C 52 4, 118 4, 156 22 M147 13l10 9-12 4" }
+            }
+            ShapePath {
+                strokeColor: page.mono ? page.c.text : page.dark ? Qt.rgba(1, 1, 1, 0.4) : "#94A3B8"; strokeWidth: 2; fillColor: "transparent"
+                strokeStyle: ShapePath.DashLine; dashPattern: [2, 2]
+                PathSvg { path: "M158 64 C 118 84, 52 84, 14 66" }
+            }
+            ShapePath {
+                strokeColor: page.mono ? page.c.text : page.dark ? Qt.rgba(1, 1, 1, 0.4) : "#94A3B8"; strokeWidth: 2; fillColor: "transparent"
+                capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                PathSvg { path: "M23 75l-10-9 12-4" }
+            }
+        }
+        Text {
+            y: 27; width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            text: ho.upper
+            color: page.mono ? page.c.text : page.hue.ink
+            font.family: page.t.font; font.pixelSize: Theme.fs(10.5); font.weight: Font.DemiBold
+        }
+        Text {
+            y: 45; width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            text: ho.lower
+            color: page.c.muted
+            font.family: page.t.font; font.pixelSize: Theme.fs(10.5)
+        }
+    }
+    // A line icon on a small tile
+    component IconBox: Rectangle {
+        id: ib
+        property string glyph
+        property color ink: page.c.text
+        property color tint: page.toneSoft("none")
+        property int px: 32
+        width: px; height: px
+        radius: page.c.square ? 0 : 6
+        color: page.mono ? page.c.bg : tint
+        border.width: page.mono ? 1 : 0
+        border.color: page.c.text
+        PathIcon { anchors.centerIn: parent; size: Math.round(ib.px / 2); lineWidth: 2; color: page.mono ? page.c.text : ib.ink; path: ib.glyph }
+    }
+    // What happens next, after going back
+    component NextCard: Rectangle {
+        id: nx
+        property string title
+        property string sub
+        property string glyph
+        property string kind: "none"
+        readonly property real need: nxText.implicitHeight + 26
+        radius: page.c.radius
+        color: page.c.card
+        border.width: 1; border.color: page.c.cardBorder
+        IconBox { x: 16; y: 12; glyph: nx.glyph; ink: page.toneInk(nx.kind); tint: page.toneSoft(nx.kind) }
+        Column {
+            id: nxText
+            x: 60; y: 12
+            width: parent.width - x - 16
+            spacing: 2
+            Text { width: parent.width; wrapMode: Text.Wrap; text: nx.title; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+            Text { width: parent.width; wrapMode: Text.Wrap; text: nx.sub; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12); lineHeight: 1.1 }
+        }
+    }
+    // One thing that's new
+    component NewsItem: Item {
+        id: ni
+        property var note: ({})
+        readonly property var tone: Paint.hue(page.noteHue(note.kind), page.t, page.c)
+        height: Math.max(32, niText.implicitHeight)
+        IconBox {
+            anchors.verticalCenter: parent.verticalCenter
+            glyph: page.noteGlyph(ni.note.kind)
+            ink: ni.tone.ink
+            tint: page.dark ? Paint.alpha(page.noteHue(ni.note.kind), 0.2) : ni.tone.soft
+        }
+        Column {
+            id: niText
+            x: 42
+            width: parent.width - x
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 1
+            Text { width: parent.width; wrapMode: Text.Wrap; text: ni.note.title || ""; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+            Text { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; text: ni.note.text || ""; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11) }
+        }
+    }
+    // A switch with its words, in a card of them
+    component SwitchRow: Item {
+        id: sr
+        property string title
+        property string sub
+        property string note: ""
+        property bool checked: false
+        property bool first: false
+        property bool busy: false
+        signal toggled(bool on)
+        width: parent ? parent.width : 0
+        height: srText.implicitHeight + 24
+        Rectangle { visible: !sr.first; width: parent.width; height: 1; color: page.c.divider }
+        Column {
+            id: srText
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - srToggle.width - 12
+            spacing: 2
+            Text { width: parent.width; wrapMode: Text.Wrap; text: sr.title; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+            Text { width: parent.width; wrapMode: Text.Wrap; text: sr.sub; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+            Text { visible: sr.note !== ""; width: parent.width; wrapMode: Text.Wrap; text: sr.note; color: page.c.muted; opacity: 0.85; font.family: page.t.font; font.pixelSize: Theme.fs(11); font.italic: true }
+        }
+        Toggle {
+            id: srToggle
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            name: sr.title
+            checked: sr.checked
+            enabled: !sr.busy
+            onToggled: (on) => sr.toggled(on)
+        }
+    }
+    // Stable or Beta
+    component ChannelCard: Rectangle {
+        id: cc
+        property string name
+        property string sub
+        property string glyph
+        property bool on: false
+        signal picked()
+        readonly property real need: ccText.implicitHeight + 22
+        radius: page.c.square ? 0 : 10
+        color: on ? page.toneSoft("info") : page.tileColor
+        border.width: on ? 2 : 1
+        border.color: on ? page.acc : page.ringOff
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: name
+        Accessible.checked: on
+        Accessible.onPressAction: if (!cc.on) cc.picked()
+        Column {
+            id: ccText
+            x: 12; y: 11
+            width: parent.width - 24
+            spacing: 6
+            Item {
+                width: parent.width
+                height: 20
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 16; height: 16
+                    radius: page.c.square ? 0 : 8
+                    color: cc.on ? (page.mono ? page.c.bg : "#FFFFFF") : "transparent"
+                    border.width: cc.on ? 5 : 1.5
+                    border.color: cc.on ? page.acc : page.ringOff
+                }
+                Text {
+                    x: 24
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: cc.name
+                    color: page.c.text
+                    font.family: page.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold
+                }
+                PathIcon { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; size: 18; lineWidth: 2; color: cc.on ? page.acc : page.c.muted; path: cc.glyph }
+            }
+            Text { width: parent.width; wrapMode: Text.Wrap; text: cc.sub; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5); lineHeight: 1.1 }
+        }
+        MouseArea {
+            anchors.fill: parent
+            enabled: !cc.on && UpdatesInfo.pending !== "channel"
+            cursorShape: Qt.PointingHandCursor
+            onClicked: cc.picked()
+        }
+    }
+
+    // Where updates come from and the switches (up to date); what's new beside
+    // the switches (downloading)
+    component SettingsRow: Row {
+        id: settingsRow
+        spacing: 12
+        readonly property bool news: page.view === "downloading" && page.notes.length > 0
+        readonly property bool hasLeft: page.view === "uptodate" || news
+        readonly property real leftWidth: !hasLeft ? 0 : news ? (width - spacing) * 1.3 / 2.3 : (width - spacing) / 2
+        readonly property real cardHeight: Math.max(channelCard.visible ? channelCard.implicitHeight : 0, newsCard.visible ? newsCard.implicitHeight : 0, switchCard.need)
+        Card {
+            id: channelCard
+            visible: page.view === "uptodate"
+            width: settingsRow.leftWidth
+            height: settingsRow.cardHeight
+            padding: 15
+            spacing: 10
+            Text {
+                text: qsTr("Updates come from")
+                color: page.c.text
+                font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
+            }
+            Row {
+                id: channels
+                width: parent.width
+                spacing: 10
+                readonly property real cardHeight: Math.max(stableCard.need, betaCard.need)
+                ChannelCard {
+                    id: stableCard
+                    width: (parent.width - parent.spacing) / 2
+                    height: channels.cardHeight
+                    name: qsTr("Stable")
+                    sub: qsTr("Tested in Beta first, then sent out in waves")
+                    glyph: page.shieldD
+                    on: page.s.Channel !== "beta"
+                    onPicked: UpdatesInfo.setChannel("stable")
+                }
+                ChannelCard {
+                    id: betaCard
+                    width: (parent.width - parent.spacing) / 2
+                    height: channels.cardHeight
+                    name: qsTr("Beta")
+                    sub: qsTr("New things first, about weekly. Goes back like any update.")
+                    glyph: "M9 3h6 M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3 M7.5 15h9"
+                    on: page.s.Channel === "beta"
+                    onPicked: UpdatesInfo.setChannel("beta")
+                }
+            }
+            Text {
+                visible: UpdatesInfo.pending === "channel"
+                text: qsTr("Waiting for the administrator’s password…")
+                color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+            }
+        }
+        Card {
+            id: newsCard
+            visible: settingsRow.news
+            width: settingsRow.leftWidth
+            height: settingsRow.cardHeight
+            padding: 15
+            spacing: 10
+            Text {
+                text: qsTr("What’s new in %1").arg(page.newsVersion)
+                color: page.c.text
+                font.family: page.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
+            }
+            Grid {
+                width: parent.width
+                columns: 2
+                columnSpacing: 14
+                rowSpacing: 10
+                Repeater {
+                    model: page.notes
+                    delegate: NewsItem { required property var modelData; width: (newsCard.width - 30 - 14) / 2; note: modelData }
+                }
+            }
+        }
+        Card {
+            id: switchCard
+            // (the switches' own height; the card may be taller, beside a taller one)
+            readonly property real need: autoSwitch.height + meteredSwitch.height + 8
+            width: settingsRow.hasLeft ? parent.width - settingsRow.leftWidth - parent.spacing : parent.width
+            height: settingsRow.cardHeight
+            implicitHeight: need
+            padding: 0
+            Item {
+                width: parent.width
+                height: switchCard.height
+                Column {
+                    x: 16
+                    width: parent.width - 32
+                    anchors.verticalCenter: parent.verticalCenter
+                    SwitchRow {
+                        id: autoSwitch
+                        first: true
+                        title: qsTr("Download updates by themselves")
+                        sub: qsTr("Quietly, while you work")
+                        checked: page.s.AutoDownload === true
+                        busy: UpdatesInfo.pending === "auto"
+                        onToggled: (on) => UpdatesInfo.setAutoDownload(on)
+                    }
+                    SwitchRow {
+                        id: meteredSwitch
+                        title: qsTr("Wait while on a metered connection")
+                        sub: qsTr("Phone hotspots and paid Wi-Fi")
+                        note: page.s.Metered === "yes" || page.s.Metered === "no" ? "" : qsTr("Ferrix can’t tell metered networks apart yet.")
+                        checked: page.s.WaitOnMetered === true
+                        busy: UpdatesInfo.pending === "metered"
+                        onToggled: (on) => UpdatesInfo.setWaitOnMetered(on)
+                    }
+                }
+            }
+        }
+    }
+
+
+    // ================= what went wrong =================
     Text {
         visible: UpdatesInfo.error !== ""
         width: parent.width; wrapMode: Text.Wrap
         text: UpdatesInfo.error
         color: page.c.bad; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
     }
+    Text {
+        visible: page.mode === "loading"
+        text: qsTr("Asking Ferrix’s update service…")
+        color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+    }
 
-    // ---- This version --------------------------------------------------------
+    // ================= no update service: this version, and what's to come =================
     PageHero {
-        id: hero
+        id: noneHero
+        visible: page.mode === "none"
         width: parent.width
         hue: "#10B981"
         deep: true
         padding: 20
         Item {
-            width: parent.width; height: heroRow.implicitHeight
-        // Rings, for depth
-        Rectangle { visible: !page.c.mono; x: parent.width - 190; y: -130; width: 260; height: 260; radius: 130; color: "transparent"; border.width: 26; border.color: hero.d.soft }
-        Rectangle { visible: !page.c.mono; x: parent.width - 360; y: 50; width: 200; height: 200; radius: 100; color: "transparent"; border.width: 18; border.color: hero.d.soft }
-        Row {
-            id: heroRow
             width: parent.width
-            spacing: 18
-            Rectangle {
-                width: 68; height: 68
-                radius: page.c.square ? 0 : 14
-                color: hero.d.chip; border.width: 1; border.color: hero.d.chipBorder
-                FxIcon { anchors.centerIn: parent; size: 50; iconId: "updates" }
-            }
-            Column {
-                width: parent.width - 68 - 18
-                spacing: 4
-                Text { text: qsTr("THIS VERSION"); color: hero.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Bold; font.letterSpacing: 0.8 }
-                Text { text: page.about.os || "Ferrix"; color: hero.text; font.family: page.t.font; font.pixelSize: Theme.fs(22); font.weight: Font.DemiBold }
-                Text {
-                    width: parent.width; wrapMode: Text.Wrap
-                    text: [page.about.version ? qsTr("Version %1").arg(page.about.version) : "", UpdatesInfo.built ? qsTr("built %1").arg(UpdatesInfo.built) : "", qsTr("from Debian 13")].filter((x) => x).join(" · ")
-                    color: hero.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12)
+            height: noneRow.implicitHeight
+            Rings { deep: noneHero.d; pad: 20 }
+            Row {
+                id: noneRow
+                width: parent.width
+                spacing: 18
+                Rectangle {
+                    width: 68; height: 68
+                    radius: page.c.square ? 0 : 14
+                    color: noneHero.d.chip; border.width: 1; border.color: noneHero.d.chipBorder
+                    FxIcon { anchors.centerIn: parent; size: 50; iconId: "updates" }
                 }
-                Text {
-                    width: parent.width; wrapMode: Text.Wrap; topPadding: 4
-                    text: qsTr("Updates come with Ferrix’s update system, in a coming version. It keeps two copies of Ferrix, so any update can be undone.")
-                    color: hero.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
-                }
-                Flow {
-                    width: parent.width; topPadding: 6
-                    spacing: 6
-                    Text { height: 22; verticalAlignment: Text.AlignVCenter; text: qsTr("Coming:"); color: hero.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
-                    Repeater {
-                        model: [qsTr("Updates while you work"), qsTr("Signed by Ferrix"), qsTr("Going back in one click"), qsTr("Firmware updates")]
-                        delegate: Rectangle {
-                            required property string modelData
-                            width: chipText.implicitWidth + 18; height: 22; radius: page.c.square ? 0 : 11
-                            color: hero.d.chip; border.width: 1; border.color: hero.d.chipBorder
-                            Text { id: chipText; anchors.centerIn: parent; text: modelData; color: hero.text; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                Column {
+                    width: parent.width - 68 - 18
+                    spacing: 4
+                    Kicker { width: parent.width; text: qsTr("THIS VERSION"); color: noneHero.muted }
+                    Text { width: parent.width; wrapMode: Text.Wrap; text: page.about.os || "Ferrix"; color: noneHero.text; font.family: page.t.font; font.pixelSize: Theme.fs(22); font.weight: Font.DemiBold }
+                    Text {
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: [page.about.version ? qsTr("Version %1").arg(page.about.version) : "", UpdatesInfo.built ? qsTr("built %1").arg(UpdatesInfo.built) : "", qsTr("from Debian 13")].filter((x) => x).join(" · ")
+                        color: noneHero.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                    Text {
+                        width: parent.width; wrapMode: Text.Wrap; topPadding: 4
+                        text: qsTr("Updates come with the sealed Ferrix. It keeps two copies of Ferrix, so any update can be undone. This build isn’t sealed, so it doesn’t update itself.")
+                        color: noneHero.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+                    }
+                    Flow {
+                        width: parent.width; topPadding: 6
+                        spacing: 6
+                        Text { height: 22; verticalAlignment: Text.AlignVCenter; text: qsTr("With it:"); color: noneHero.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                        Repeater {
+                            model: [qsTr("Updates while you work"), qsTr("Signed by Ferrix"), qsTr("Going back in one click"), qsTr("Back by itself if one fails")]
+                            delegate: Rectangle {
+                                required property string modelData
+                                width: chipText.implicitWidth + 18; height: 22; radius: page.c.square ? 0 : 11
+                                color: noneHero.d.chip; border.width: 1; border.color: noneHero.d.chipBorder
+                                Text { id: chipText; anchors.centerIn: parent; text: modelData; color: noneHero.text; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    // ================= up to date (or one is available, or it couldn't look) =================
+    PageHero {
+        id: upHero
+        visible: page.view === "uptodate"
+        width: parent.width
+        hue: page.greenHue
+        deep: true
+        padding: 20
+        Accessible.role: Accessible.Grouping
+        Accessible.name: page.up.title
+        Item {
+            width: parent.width
+            height: Math.max(70, upWords.implicitHeight, upActs.implicitHeight)
+            Rings { deep: upHero.d; pad: 20 }
+            HeroTile { id: upTile; anchors.verticalCenter: parent.verticalCenter; deep: upHero.d; tick: page.up.tick }
+            Column {
+                id: upWords
+                x: upTile.width + 20
+                width: parent.width - x - upActs.width - 20
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+                Kicker { width: parent.width; text: page.up.kicker; color: upHero.muted }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: page.up.title
+                    color: upHero.text
+                    font.family: page.t.font; font.pixelSize: Theme.fs(23); font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: text
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: page.up.sub
+                    color: page.failed ? upHero.text : upHero.muted
+                    font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+                }
+            }
+            Column {
+                id: upActs
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+                GoButton {
+                    text: page.up.button
+                    spinning: page.checking && page.up.act === "check"
+                    enabled: !(page.checking && page.up.act === "check") && UpdatesInfo.pending !== "download"
+                    onClicked: page.heroAct(page.up.act)
+                }
+                GhostButton {
+                    visible: page.userWentBack !== "" && page.available === ""
+                    deep: upHero.d
+                    text: qsTr("Back to %1…").arg(page.userWentBack)
+                    enabled: UpdatesInfo.pending !== "tryagain"
+                    onClicked: page.askTryAgain(page.userWentBack)
+                }
+            }
         }
     }
 
-    // ---- Two copies ------------------------------------------------------------
-    Card {
+    // ================= downloading =================
+    PageHero {
+        id: dlHero
+        visible: page.view === "downloading"
         width: parent.width
-        padding: 16
-        spacing: 12
-        Row {
-            spacing: 10
-            Text { id: copiesTitle; text: qsTr("Two copies of Ferrix"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
-            Text { anchors.baseline: copiesTitle.baseline; text: qsTr("An update never touches the copy you’re using."); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12) }
-        }
-        Row {
+        hue: page.greenHue
+        deep: true
+        padding: 20
+        Accessible.role: Accessible.Grouping
+        Accessible.name: qsTr("Downloading Ferrix %1: %2%").arg(page.incoming).arg(page.progress)
+        Item {
             width: parent.width
-            Slot { width: (parent.width - 176) / 2; letter: "A"; live: true; name: page.about.os || "Ferrix"; sub: qsTr("Running now"); pill: qsTr("In use") }
-            // How the two hand over: forward on a restart, back by itself
+            height: Math.max(100, dlWords.implicitHeight, pauseButton.height)
+            Rings { deep: dlHero.d; pad: 20; two: false }
             Item {
-                width: 176; height: 86
+                id: dlRing
+                width: 100; height: 100
                 anchors.verticalCenter: parent.verticalCenter
+                Accessible.role: Accessible.ProgressBar
+                Accessible.name: qsTr("%1% downloaded").arg(page.progress)
                 Shape {
                     anchors.fill: parent
                     preferredRendererType: Shape.CurveRenderer
-                    ShapePath { strokeColor: page.c.mono ? page.c.text : page.hue.mid; strokeWidth: 2; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                                PathSvg { path: "M12 24 C 54 4, 122 4, 162 22 M153 13 L163 22 L151 26" } }
-                    ShapePath { strokeColor: page.c.mono ? page.c.text : "#94A3B8"; strokeWidth: 2; fillColor: "transparent"; strokeStyle: ShapePath.DashLine; dashPattern: [2, 2]
-                                PathSvg { path: "M164 62 C 122 82, 54 82, 14 64" } }
-                    ShapePath { strokeColor: page.c.mono ? page.c.text : "#94A3B8"; strokeWidth: 2; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                                PathSvg { path: "M23 73 L13 64 L25 60" } }
+                    ShapePath {
+                        strokeColor: dlHero.d.track; strokeWidth: 10; fillColor: "transparent"
+                        PathAngleArc { centerX: 50; centerY: 50; radiusX: 40; radiusY: 40; startAngle: 0; sweepAngle: 360 }
+                    }
+                    ShapePath {
+                        strokeColor: page.mono ? page.c.bg : "#FFFFFF"; strokeWidth: 10; fillColor: "transparent"
+                        capStyle: page.c.square ? ShapePath.FlatCap : ShapePath.RoundCap
+                        PathAngleArc { centerX: 50; centerY: 50; radiusX: 40; radiusY: 40; startAngle: -90; sweepAngle: 3.6 * Math.max(0.5, page.progress) }
+                    }
                 }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 26; text: qsTr("A restart switches"); color: page.hue.ink; font.family: page.t.font; font.pixelSize: Theme.fs(10.5); font.weight: Font.DemiBold }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 44; text: qsTr("back by itself if it fails"); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10.5) }
+                Text {
+                    anchors.centerIn: parent
+                    text: qsTr("%1%").arg(page.progress)
+                    color: dlHero.text
+                    font.family: page.t.font; font.pixelSize: Theme.fs(22); font.weight: Font.DemiBold
+                    font.features: { "tnum": 1 }
+                }
             }
-            Slot { width: (parent.width - 176) / 2; letter: "B"; live: false; name: qsTr("The next version"); sub: qsTr("Goes here, while you work"); pill: qsTr("Coming") }
+            Column {
+                id: dlWords
+                x: dlRing.width + 22
+                width: parent.width - x - pauseButton.width - 20
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+                Kicker { width: parent.width; text: qsTr("DOWNLOADING · IN THE BACKGROUND"); color: dlHero.muted }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: page.incoming ? page.fx(page.incoming) : qsTr("An update for Ferrix")
+                    color: dlHero.text
+                    font.family: page.t.font; font.pixelSize: Theme.fs(23); font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: text
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: page.dlWords
+                    color: dlHero.muted
+                    font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+                    font.features: { "tnum": 1 }
+                }
+                Item { width: 1; height: 2 }
+                Rectangle {
+                    width: Math.min(parent.width, calmRow.implicitWidth + 20)
+                    height: 24
+                    radius: page.c.square ? 0 : 12
+                    color: dlHero.d.chip
+                    border.width: 1; border.color: dlHero.d.chipBorder
+                    Row {
+                        id: calmRow
+                        anchors.centerIn: parent
+                        spacing: 6
+                        PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 13; lineWidth: 2.2; color: dlHero.text; path: page.shieldD }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Nothing changes until you restart."); color: dlHero.text; font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                    }
+                }
+            }
+            GhostButton {
+                id: pauseButton
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                deep: dlHero.d
+                filled: true
+                glyph: page.pauseD
+                text: UpdatesInfo.pending === "pause" ? qsTr("Pausing…") : qsTr("Pause")
+                enabled: UpdatesInfo.pending !== "pause"
+                onClicked: UpdatesInfo.pause()
+            }
         }
     }
 
-    // ---- Recovery ----------------------------------------------------------------
-    Card {
+    // ================= ready to install =================
+    PageHero {
+        id: readyHero
+        visible: page.view === "ready"
         width: parent.width
-        padding: 0
-        Text { x: 16; topPadding: 14; bottomPadding: 4; text: qsTr("RECOVERY"); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold; font.letterSpacing: 0.5 }
-        Repeater {
-            model: [
-                { id: "recovery", name: qsTr("Start in recovery mode…"), sub: qsTr("Restarts once into a repair console, as the administrator. Asks for an administrator’s password first."),
-                  d: "M4 5h16v14H4z M7 10l3 2-3 2 M12 15h5", tone: "accent", enabled: true },
-                { id: "reset", name: qsTr("Reset this computer"), sub: qsTr("As it came, keeping your files or removing everything. Comes with the update system: it needs the copy of Ferrix as it came."),
-                  d: "M3 12a9 9 0 1 0 3-6.7 M3 4v5h5", tone: "bad", enabled: false },
-                { id: "key", name: qsTr("Recovery key"), sub: UpdatesInfo.encrypted ? qsTr("This disk is encrypted. Its recovery key is shown in Security Center › Encryption.")
-                                                                                     : qsTr("None: this disk isn’t encrypted. With disk encryption, the key to get back in shows here."),
-                  d: "M15 3a6 6 0 1 1-5.2 9L3 18.8V21h3v-2h2v-2h2l1.3-1.3 M16 7h.01", tone: "muted", enabled: false }]
-            delegate: Item {
-                id: rec
-                required property var modelData
-                required property int index
-                width: parent.width; height: Math.max(56, recText.implicitHeight + 22)
-                Rectangle { visible: rec.index > 0; x: 16; width: parent.width - 32; height: 1; color: page.c.divider }
-                readonly property color tone: modelData.tone === "accent" ? page.c.accent : modelData.tone === "bad" ? page.c.bad : page.c.muted
-                Rectangle {
-                    x: 16; anchors.verticalCenter: parent.verticalCenter
-                    width: 34; height: 34; radius: page.c.itemRadius
-                    color: page.c.mono ? page.c.bg : Paint.alpha(rec.tone, 0.1)
-                    border.width: page.c.mono ? 1 : 0; border.color: page.c.text
-                    opacity: rec.modelData.enabled || rec.modelData.id === "key" ? 1 : 0.55
-                    Shape {
-                        anchors.centerIn: parent; width: 18; height: 18
-                        ShapePath { scale: Qt.size(0.75, 0.75); strokeColor: page.c.mono ? page.c.text : rec.tone; strokeWidth: 2.4; fillColor: "transparent"; capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                                    PathSvg { path: rec.modelData.d } }
+        hue: page.greenHue
+        deep: true
+        padding: 18
+        Accessible.role: Accessible.Grouping
+        Accessible.name: qsTr("Ferrix %1 is ready to install").arg(page.ready)
+        Item {
+            width: parent.width
+            height: Math.max(66, readyWords.implicitHeight, readyActs.implicitHeight)
+            Rings { deep: readyHero.d; pad: 18 }
+            HeroTile { id: readyTile; width: 66; height: 66; anchors.verticalCenter: parent.verticalCenter; deep: readyHero.d }
+            Column {
+                id: readyWords
+                x: readyTile.width + 18
+                width: parent.width - x - readyActs.width - 18
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+                Kicker { width: parent.width; text: qsTr("READY TO INSTALL"); color: readyHero.muted }
+                Row {
+                    width: parent.width
+                    spacing: 10
+                    Text {
+                        id: readyTitle
+                        width: Math.min(implicitWidth, parent.width - (secChip.visible ? secChip.width + 10 : 0))
+                        elide: Text.ElideRight
+                        text: page.fx(page.ready)
+                        color: readyHero.text
+                        font.family: page.t.font; font.pixelSize: Theme.fs(23); font.weight: Font.DemiBold
+                        Accessible.role: Accessible.Heading
+                        Accessible.name: text
+                    }
+                    // A security fix: said so, in amber
+                    Rectangle {
+                        id: secChip
+                        visible: page.s.Security === true
+                        anchors.verticalCenter: readyTitle.verticalCenter
+                        width: secRow.implicitWidth + 18; height: 22
+                        radius: page.c.square ? 0 : 11
+                        color: page.mono ? page.c.bg : "#FDE68A"
+                        Row {
+                            id: secRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; lineWidth: 2.4; color: page.mono ? page.c.text : "#78350F"; path: page.shieldD }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Security fix"); color: page.mono ? page.c.text : "#78350F"; font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.Bold }
+                        }
                     }
                 }
-                Column {
-                    id: recText
-                    x: 62; anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 62 - 16 - (actionButton.visible ? actionButton.width + 14 : 0)
-                    spacing: 2
-                    Text { width: parent.width; text: rec.modelData.name; color: rec.modelData.enabled || rec.modelData.id === "key" ? page.c.text : page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
-                    Text { width: parent.width; wrapMode: Text.Wrap; text: rec.modelData.sub; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: (page.size > 0 ? qsTr("%1, downloaded while you worked.").arg(UpdatesInfo.bytes(page.size)) : qsTr("Downloaded while you worked."))
+                          + " " + qsTr("It went into the second copy of Ferrix, so nothing changes until you restart.")
+                    color: readyHero.muted
+                    font.family: page.t.font; font.pixelSize: Theme.fs(12)
+                    lineHeight: 1.1
                 }
-                PushButton {
-                    id: actionButton
-                    visible: rec.modelData.id === "recovery"
-                    anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
-                    text: UpdatesInfo.busy ? qsTr("Waiting…") : qsTr("Start…")
-                    enabled: !UpdatesInfo.busy
-                    onClicked: UpdatesInfo.prepareRecovery()
+                Item { visible: page.notes.length > 0; width: 1; height: 2 }
+                NewsChips { visible: page.notes.length > 0; width: parent.width; deep: readyHero.d; label: qsTr("New:") }
+            }
+            Column {
+                id: readyActs
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+                readonly property real w: Math.max(restartNow.implicitWidth, laterButton.implicitWidth)
+                GoButton {
+                    id: restartNow
+                    width: readyActs.w
+                    text: UpdatesInfo.pending === "restart" ? qsTr("Restarting…") : qsTr("Restart now")
+                    enabled: UpdatesInfo.pending !== "restart"
+                    onClicked: page.askRestart()
+                }
+                GhostButton {
+                    id: laterButton
+                    width: readyActs.w
+                    deep: readyHero.d
+                    text: qsTr("Later")
+                    onClicked: if (page.host) page.host.toast(qsTr("Ferrix %1 goes in the next time this computer restarts.").arg(page.ready))
                 }
             }
         }
-        Item { width: 1; height: 6 }
     }
+
+    // ================= downloaded, waiting for its add-ons =================
+    PageHero {
+        id: heldHero
+        visible: page.view === "held"
+        width: parent.width
+        hue: page.greenHue
+        deep: true
+        padding: 18
+        Accessible.role: Accessible.Grouping
+        Accessible.name: qsTr("Ferrix %1 waits for %2").arg(page.held.version || "").arg(page.heldWhat)
+        Item {
+            width: parent.width
+            height: Math.max(66, heldWords.implicitHeight, heldActs.implicitHeight)
+            Rings { deep: heldHero.d; pad: 18 }
+            HeroTile { id: heldTile; width: 66; height: 66; anchors.verticalCenter: parent.verticalCenter; deep: heldHero.d }
+            Column {
+                id: heldWords
+                x: heldTile.width + 18
+                width: parent.width - x - heldActs.width - 18
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+                Kicker {
+                    width: parent.width; color: heldHero.muted
+                    text: page.heldTitles.length > 1 ? qsTr("DOWNLOADED · WAITING FOR %1 ADD-ONS").arg(page.heldTitles.length) : qsTr("DOWNLOADED · WAITING FOR ONE ADD-ON")
+                }
+                Row {
+                    width: parent.width
+                    spacing: 10
+                    Text {
+                        id: heldTitle
+                        text: page.fx(page.held.version || "")
+                        color: heldHero.text
+                        font.family: page.t.font; font.pixelSize: Theme.fs(23); font.weight: Font.DemiBold
+                        Accessible.role: Accessible.Heading
+                    }
+                    Rectangle {
+                        visible: page.held.security === true
+                        anchors.verticalCenter: heldTitle.verticalCenter
+                        width: heldSecRow.implicitWidth + 18; height: 22
+                        radius: page.c.square ? 0 : 11
+                        color: page.mono ? page.c.bg : "#FDE68A"
+                        Row {
+                            id: heldSecRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; lineWidth: 2.4; color: page.mono ? page.c.text : "#78350F"; path: page.shieldD }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Security fix"); color: page.mono ? page.c.text : "#78350F"; font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.Bold }
+                        }
+                    }
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: (page.held.size > 0 ? qsTr("%1, downloaded while you worked.").arg(UpdatesInfo.bytes(page.held.size)) : qsTr("Downloaded while you worked."))
+                          + " " + (page.held.security === true
+                                   ? (page.heldMany ? qsTr("It goes into the second copy of Ferrix once %1 for %2 are ready. It’s a security fix, so you can take it now, with simple graphics until the driver is ready.")
+                                                    : qsTr("It goes into the second copy of Ferrix once %1 for %2 is ready. It’s a security fix, so you can take it now, with simple graphics until the driver is ready.")).arg(page.heldWhat).arg(page.held.version)
+                                   : (page.heldMany ? qsTr("It goes into the second copy of Ferrix once %1 for %2 are ready, so your graphics keep working.")
+                                                    : qsTr("It goes into the second copy of Ferrix once %1 for %2 is ready, so your graphics keep working.")).arg(page.heldWhat).arg(page.held.version))
+                    color: heldHero.muted
+                    font.family: page.t.font; font.pixelSize: Theme.fs(12)
+                    lineHeight: 1.1
+                }
+            }
+            Column {
+                id: heldActs
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+                readonly property real w: Math.max(heldGo.implicitWidth, heldDetails.implicitWidth)
+                GoButton {
+                    id: heldGo
+                    width: heldActs.w
+                    // Only a security fix may go in without its add-ons
+                    text: page.held.security === true ? (Addons.pending !== "" ? qsTr("Restarting…") : qsTr("Update now")) : qsTr("Restart to update")
+                    enabled: page.held.security === true && Addons.pending === ""
+                    onClicked: page.askWithoutAddons()
+                }
+                GhostButton {
+                    id: heldDetails
+                    width: heldActs.w
+                    deep: heldHero.d
+                    text: qsTr("Drivers…")
+                    onClicked: if (page.host) page.host.open("drivers")
+                }
+            }
+        }
+    }
+    // The line this page gains: which add-on it waits for, and how long
+    Rectangle {
+        visible: page.view === "held"
+        width: parent.width
+        height: Math.max(60, heldLine.implicitHeight + 24)
+        radius: page.c.square ? 0 : 12
+        color: page.toneSoft("warn")
+        border.width: 1; border.color: page.toneLine("warn")
+        FxIcon { id: heldIcon; x: 16; anchors.verticalCenter: parent.verticalCenter; size: 36; iconId: "drivers" }
+        Column {
+            id: heldLine
+            anchors.left: heldIcon.right; anchors.leftMargin: 12
+            anchors.right: heldPill.left; anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+            Text {
+                width: parent.width; wrapMode: Text.Wrap
+                text: qsTr("Waiting for %1 for %2").arg(page.heldWhat).arg(page.held.version || "")
+                color: page.c.text
+                font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+            }
+            Text {
+                width: parent.width; wrapMode: Text.Wrap
+                text: page.heldMany ? qsTr("Ferrix builds each add-on for each version. These aren’t published yet; Ferrix checks every day and tells you when they’re ready.")
+                                    : qsTr("Ferrix builds each add-on for each version. This one isn’t published yet; Ferrix checks every day and tells you when it’s ready.")
+                color: page.c.muted
+                font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+            }
+        }
+        Rectangle {
+            id: heldPill
+            anchors.right: parent.right; anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            width: heldPillText.implicitWidth + 18; height: 22
+            radius: page.c.square ? 0 : 11
+            color: page.mono ? page.c.text : page.toneFill("warn")
+            Text {
+                id: heldPillText
+                anchors.centerIn: parent
+                text: page.heldDays === 0 ? qsTr("Waiting · since today") : page.heldDays === 1 ? qsTr("Waiting · 1 day") : qsTr("Waiting · %1 days").arg(page.heldDays)
+                color: page.mono ? page.c.bg : "#111827"
+                font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Bold
+            }
+        }
+    }
+
+    // ================= updated: the new version, and a way back =================
+    PageHero {
+        id: updHero
+        visible: page.view === "updated"
+        width: parent.width
+        hue: page.greenHue
+        deep: true
+        padding: 20
+        Accessible.role: Accessible.Grouping
+        Accessible.name: qsTr("Ferrix %1 is running").arg(page.current)
+        Item {
+            width: parent.width
+            height: Math.max(70, updWords.implicitHeight)
+            Rings { deep: updHero.d; pad: 20 }
+            HeroTile { id: updTile; anchors.verticalCenter: parent.verticalCenter; deep: updHero.d; tick: true }
+            Column {
+                id: updWords
+                x: updTile.width + 20
+                width: parent.width - x
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+                Kicker { width: parent.width; text: qsTr("UPDATED %1").arg(page.dayWord(page.s.UpdatedAt || 0)).toUpperCase(); color: updHero.muted }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: qsTr("Ferrix %1 is running").arg(page.current)
+                    color: updHero.text
+                    font.family: page.t.font; font.pixelSize: Theme.fs(23); font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: text
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: qsTr("Switched over when you restarted %1. Your files and settings came along.").arg(page.atWords(page.s.UpdatedAt || 0))
+                          + (page.trial && page.previous !== ""
+                             ? " " + qsTr("Until it has started properly, this computer goes back to %1 by itself if it doesn’t.").arg(page.previous) : "")
+                    color: updHero.muted
+                    font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+                }
+                Item { visible: page.notes.length > 0; width: 1; height: 3 }
+                NewsChips { visible: page.notes.length > 0; width: parent.width; deep: updHero.d; label: qsTr("What’s new:") }
+            }
+        }
+    }
+    Card {
+        id: goBackCard
+        visible: page.view === "updated" && page.previous !== ""
+        width: parent.width
+        padding: 14
+        spacing: 12
+        Item {
+            width: parent.width
+            height: Math.max(36, gbText.implicitHeight, goBackButton.height)
+            IconBox { anchors.verticalCenter: parent.verticalCenter; px: 36; glyph: page.undoD }
+            Column {
+                id: gbText
+                x: 48
+                width: parent.width - x - goBackButton.width - 14
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Something not right? Go back to %1").arg(page.previous); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Ferrix %1 is still on this computer, in the second copy, until the next update.").arg(page.previous); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12) }
+            }
+            PushButton {
+                id: goBackButton
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: 32
+                text: qsTr("Go back…")
+                enabled: !page.askingBack && UpdatesInfo.pending !== "goback"
+                onClicked: page.askingBack = true
+            }
+        }
+        // "Go back to …?", asked right here
+        Rectangle {
+            visible: page.askingBack
+            x: 48
+            width: parent.width - 48
+            height: Math.max(askBackText.implicitHeight, askBackButtons.height) + 28
+            radius: page.c.square ? 0 : 8
+            color: page.mono ? page.c.bg : page.dark ? "#2C2C30" : page.t.style === "unix" || page.t.style === "gray" ? page.t.popSolid : "#FFFFFF"
+            border.width: 1
+            border.color: page.mono ? page.c.text : page.dark ? Qt.rgba(1, 1, 1, 0.16) : page.t.style === "unix" ? "#2A2D38" : page.t.style === "gray" ? "#000000" : Qt.rgba(0.06, 0.09, 0.16, 0.12)
+            Accessible.role: Accessible.Dialog
+            Accessible.name: qsTr("Go back to Ferrix %1?").arg(page.previous)
+            Column {
+                id: askBackText
+                x: 16
+                width: parent.width - 32 - askBackButtons.width - 16
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Go back to Ferrix %1?").arg(page.previous); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: qsTr("This computer restarts into %1. Ferrix %2 stays until the next update, so you can come back to it.").arg(page.previous).arg(page.current)
+                    color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12); lineHeight: 1.1
+                }
+            }
+            Row {
+                id: askBackButtons
+                anchors.right: parent.right; anchors.rightMargin: 16
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+                PushButton { text: qsTr("Cancel"); fontSize: 12.5; onClicked: page.askingBack = false }
+                PushButton {
+                    primary: true
+                    fontSize: 12.5
+                    text: UpdatesInfo.pending === "goback" ? qsTr("Waiting…") : qsTr("Restart into %1").arg(page.previous)
+                    enabled: UpdatesInfo.pending !== "goback"
+                    onClicked: UpdatesInfo.goBack()
+                }
+            }
+        }
+    }
+
+    // ================= went back by itself =================
+    PageHero {
+        id: backHero
+        visible: page.view === "wentback"
+        width: parent.width
+        hue: page.amberHue
+        deep: true
+        padding: 20
+        Accessible.role: Accessible.Grouping
+        Accessible.name: backTitle.text
+        Item {
+            width: parent.width
+            height: Math.max(70, backWords.implicitHeight)
+            Rings { deep: backHero.d; pad: 20; two: false }
+            HeroTile { id: backTile; anchors.verticalCenter: parent.verticalCenter; deep: backHero.d; glyph: page.undoD }
+            Column {
+                id: backWords
+                x: backTile.width + 20
+                width: parent.width - x - 22
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 5
+                Kicker { width: parent.width; text: qsTr("WENT BACK BY ITSELF"); color: backHero.muted }
+                Text {
+                    id: backTitle
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: qsTr("Ferrix %1 didn’t start properly, so this computer went back to %2").arg(page.wentBack).arg(page.current)
+                    color: backHero.text
+                    font.family: page.t.font; font.pixelSize: Theme.fs(19); font.weight: Font.DemiBold
+                    lineHeight: 1.1
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: text
+                }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: qsTr("Nothing of yours was changed. Ferrix won’t offer %1 again; it waits for a fixed version.").arg(page.wentBack)
+                    color: backHero.muted
+                    font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+                }
+                Item { width: 1; height: 4 }
+                Flow {
+                    width: parent.width
+                    spacing: 8
+                    GoButton {
+                        height: 32
+                        ink: page.amberInk
+                        text: qsTr("Try %1 again").arg(page.wentBack)
+                        enabled: UpdatesInfo.pending !== "tryagain"
+                        onClicked: page.askTryAgain(page.wentBack)
+                    }
+                    // A report of the tries, for whoever helps
+                    GhostButton {
+                        deep: backHero.d
+                        text: qsTr("Save a report…")
+                        enabled: !UpdatesInfo.reportBusy
+                        onClicked: reportDialog.show()
+                    }
+                    Text {
+                        width: Math.min(implicitWidth, backWords.width)
+                        height: Math.max(32, implicitHeight)
+                        verticalAlignment: Text.AlignVCenter
+                        wrapMode: Text.Wrap
+                        text: qsTr("Nothing is sent: it’s saved where you choose.")
+                        color: backHero.muted
+                        font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+                    }
+                }
+            }
+            // Put this card away (it stays in the history)
+            Rectangle {
+                anchors.right: parent.right; anchors.rightMargin: -8
+                y: -8
+                width: 22; height: 22
+                radius: page.c.square ? 0 : 5
+                color: closeMouse.containsMouse ? backHero.d.soft : "transparent"
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Dismiss")
+                Accessible.onPressAction: UpdatesInfo.dismissWentBack(page.wentBack)
+                PathIcon { anchors.centerIn: parent; size: 12; lineWidth: 2.2; color: backHero.muted; path: "M6 6l12 12 M18 6L6 18" }
+                MouseArea { id: closeMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: UpdatesInfo.dismissWentBack(page.wentBack) }
+            }
+        }
+    }
+    // The tries, drawn
+    Card {
+        visible: page.view === "wentback" && page.tries.length > 0
+        width: parent.width
+        padding: 16
+        spacing: 14
+        CardTitle {
+            title: page.capital(page.dayWord(page.tries.length > 0 ? page.tries[0].time : 0))
+            sub: page.triesOf === 3 ? qsTr("Each try that didn’t reach the desktop counted; after three, the previous version started.")
+                                    : qsTr("Each try that didn’t reach the desktop counted; after %1, the previous version started.").arg(page.triesOf)
+        }
+        Item {
+            id: timeline
+            width: parent.width
+            height: childrenRect.height
+            readonly property int n: Math.max(1, page.tries.length)
+            readonly property real cell: width / n
+            Accessible.role: Accessible.List
+            Accessible.name: qsTr("The tries")
+            // The line between the tries
+            Repeater {
+                model: Math.max(0, page.tries.length - 1)
+                delegate: Rectangle {
+                    required property int index
+                    x: timeline.cell * (index + 0.5) + 18
+                    y: 13
+                    width: Math.max(0, timeline.cell - 36)
+                    height: 2
+                    color: page.faintLine
+                }
+            }
+            Repeater {
+                model: page.tries
+                delegate: Column {
+                    id: tryCol
+                    required property var modelData
+                    required property int index
+                    x: timeline.cell * index
+                    width: timeline.cell
+                    spacing: 4
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: [modelData.time > 0 ? page.clock(modelData.time) : "", modelData.name, modelData.sub].join(", ")
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 28; height: 28
+                        radius: page.c.square ? 0 : 14
+                        color: page.toneFill(tryCol.modelData.ok ? "ok" : "bad")
+                        PathIcon {
+                            anchors.centerIn: parent
+                            size: tryCol.modelData.ok ? 13 : 12; lineWidth: 3.4
+                            color: page.mono ? page.c.bg : "#FFFFFF"
+                            path: tryCol.modelData.ok ? page.checkD : "M6 6l12 12 M18 6L6 18"
+                        }
+                    }
+                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: tryCol.modelData.time > 0 ? page.clock(tryCol.modelData.time) : ""; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11); font.features: { "tnum": 1 } }
+                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: tryCol.modelData.name; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: tryCol.modelData.sub; color: page.toneInk(tryCol.modelData.ok ? "ok" : "bad"); font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                }
+            }
+        }
+    }
+
+    // ================= up to date: where updates come from, and how =================
+    SettingsRow { visible: page.view === "uptodate"; width: parent.width }
+
+    // ================= the two copies of Ferrix =================
+    Card {
+        visible: page.view !== "history" && page.view !== "loading"
+        width: parent.width
+        padding: 16
+        spacing: 10
+        CardTitle { title: qsTr("Two copies of Ferrix"); sub: qsTr("An update never touches the copy you’re using.") }
+        Item {
+            width: parent.width
+            height: Math.max(88, slotA.height, slotB.height)
+            SlotTile {
+                id: slotA
+                anchors.verticalCenter: parent.verticalCenter
+                width: (parent.width - handover.width) / 2
+                info: page.mineInfo
+            }
+            Handover {
+                id: handover
+                x: slotA.width
+                anchors.verticalCenter: parent.verticalCenter
+                upper: page.arrowWords[0]
+                lower: page.arrowWords[1]
+            }
+            SlotTile {
+                id: slotB
+                x: slotA.width + handover.width
+                anchors.verticalCenter: parent.verticalCenter
+                width: slotA.width
+                info: page.otherInfo
+            }
+        }
+    }
+
+    // ================= downloading: what's new, and the switches =================
+    SettingsRow { visible: page.view === "downloading"; width: parent.width }
+
+    // ================= ready: how Ferrix tells you =================
+    Card {
+        visible: page.view === "ready"
+        width: parent.width
+        padding: 16
+        spacing: 12
+        CardTitle { title: qsTr("How Ferrix tells you"); sub: qsTr("No countdown, and nothing restarts by itself.") }
+        Row {
+            id: tells
+            width: parent.width
+            spacing: 14
+            readonly property real unit: (width - 2 * spacing) / 2.9
+            readonly property color pop: page.mono ? page.c.bg : page.dark ? "#2C2C30" : page.t.style === "unix" || page.t.style === "gray" ? page.t.popSolid : "#FFFFFF"
+            readonly property color popLine: page.mono ? page.c.text : page.dark ? Qt.rgba(1, 1, 1, 0.14) : page.t.style === "unix" || page.t.style === "gray" ? page.t.popBorder : Qt.rgba(0.06, 0.09, 0.16, 0.1)
+            readonly property color dot: page.mono ? page.c.text : "#F59E0B"
+            Accessible.role: Accessible.Graphic
+            Accessible.name: qsTr("A dot on the power button and Restart to update in its menu; one notification; a security fix asks again after 3 days.")
+            // 1 · the power button
+            Column {
+                width: tells.unit * 0.8
+                spacing: 8
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("1 · A dot on the power button"); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
+                Rectangle {
+                    id: miniBar
+                    width: parent.width; height: 30
+                    radius: page.c.square ? 0 : 6
+                    readonly property color ink: page.mono ? page.c.text : page.dark ? "#FFFFFF" : page.t.barText
+                    color: page.mono ? page.c.bg : page.dark ? "#26262A" : page.t.barSolid
+                    border.width: 1
+                    border.color: page.mono ? page.c.text : page.dark ? Qt.rgba(1, 1, 1, 0.15) : page.t.style === "unix" || page.t.style === "gray" ? "#888888" : Qt.rgba(0.06, 0.09, 0.16, 0.12)
+                    Row {
+                        anchors.right: parent.right; anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 10
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: new Date(page.now).toLocaleTimeString(Qt.locale(), "HH:mm"); color: miniBar.ink; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                        Item {
+                            width: 24; height: 22
+                            anchors.verticalCenter: parent.verticalCenter
+                            PathIcon { anchors.centerIn: parent; size: 14; lineWidth: 2.4; color: miniBar.ink; path: page.powerD }
+                            Rectangle {
+                                x: parent.width - 10; y: 1
+                                width: 8; height: 8
+                                radius: page.c.square ? 0 : 4
+                                color: tells.dot
+                                border.width: 1.5
+                                border.color: page.mono ? page.c.bg : miniBar.color
+                            }
+                        }
+                    }
+                }
+                Item {
+                    width: parent.width
+                    height: miniMenu.height - 4
+                    Rectangle {
+                        id: miniMenu
+                        y: -4
+                        anchors.right: parent.right
+                        width: Math.min(176, parent.width)
+                        height: miniCol.implicitHeight + 10
+                        radius: page.c.square ? 0 : 8
+                        color: tells.pop
+                        border.width: 1; border.color: tells.popLine
+                        Column {
+                            id: miniCol
+                            x: 5; y: 5
+                            width: parent.width - 10
+                            spacing: 1
+                            Repeater {
+                                model: [{ label: qsTr("Lock"), on: false }, { label: qsTr("Restart to update"), on: true },
+                                        { label: qsTr("Restart"), on: false }, { label: qsTr("Shut down"), on: false }]
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    width: parent.width; height: 22
+                                    radius: page.c.square ? 0 : 4
+                                    color: modelData.on ? (page.mono ? page.c.text : page.toneSoft("info")) : "transparent"
+                                    Text {
+                                        id: miniLabel
+                                        x: 8; anchors.verticalCenter: parent.verticalCenter
+                                        text: modelData.label
+                                        color: modelData.on ? (page.mono ? page.c.bg : page.c.text) : page.c.muted
+                                        font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: modelData.on ? Font.DemiBold : Font.Normal
+                                    }
+                                    Rectangle {
+                                        visible: modelData.on
+                                        x: miniLabel.x + miniLabel.implicitWidth + 6
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 7; height: 7
+                                        radius: page.c.square ? 0 : 3.5
+                                        color: page.mono ? page.c.bg : tells.dot
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // 2 · one notification
+            Column {
+                width: tells.unit
+                spacing: 8
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("2 · One notification"); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
+                Rectangle {
+                    width: parent.width
+                    height: Math.max(26, noteText.implicitHeight) + 20
+                    radius: page.c.square ? 0 : 8
+                    color: tells.pop
+                    border.width: 1; border.color: tells.popLine
+                    FxIcon { id: notePicture; x: 12; y: 10; size: 26; iconId: "updates" }
+                    PathIcon { visible: !notePicture.available; x: 12; y: 10; size: 26; lineWidth: 2; color: page.hue.ink; path: page.againD }
+                    Column {
+                        id: noteText
+                        x: 48; y: 10
+                        width: parent.width - x - 12
+                        spacing: 2
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Ferrix %1 is ready").arg(page.ready); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Restart when it suits you."); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                    }
+                }
+            }
+            // 3 · a security fix, after three days
+            Column {
+                width: tells.unit * 1.1
+                spacing: 8
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("3 · A security fix, after 3 days"); color: page.toneInk("warn"); font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
+                Rectangle {
+                    width: parent.width
+                    height: Math.max(26, warnText.implicitHeight) + 20
+                    radius: page.c.square ? 0 : 8
+                    color: page.mono ? page.c.bg : page.dark ? Paint.alpha("#FBBF24", 0.12) : "#FFFBEB"
+                    border.width: page.mono ? 2 : 1
+                    border.color: page.toneLine("warn")
+                    IconBox { x: 12; y: 10; px: 26; glyph: page.shieldD + " M12 8v5 M12 16h.01"; ink: page.toneInk("warn"); tint: page.toneSoft("warn") }
+                    Column {
+                        id: warnText
+                        x: 48; y: 10
+                        width: parent.width - x - 12
+                        spacing: 6
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("A security fix has waited 3 days. Restart today?"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold; lineHeight: 1.1 }
+                        Row {
+                            spacing: 6
+                            Rectangle {
+                                width: rnText.implicitWidth + 20; height: 22
+                                radius: Math.min(page.t.pRadius, 11)
+                                color: page.mono ? page.c.text : "#D97706"
+                                Text { id: rnText; anchors.centerIn: parent; text: qsTr("Restart now"); color: page.mono ? page.c.bg : "#FFFFFF"; font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
+                            }
+                            Rectangle {
+                                width: tnText.implicitWidth + 20; height: 22
+                                radius: Math.min(page.t.pRadius, 11)
+                                color: page.c.sBg
+                                border.width: 1; border.color: page.c.sBorder
+                                Text { id: tnText; anchors.centerIn: parent; text: qsTr("Tonight"); color: page.c.sText; font.family: page.t.font; font.pixelSize: Theme.fs(11) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ================= went back: what happens next =================
+    Row {
+        visible: page.view === "wentback"
+        width: parent.width
+        spacing: 12
+        NextCard {
+            id: fixedCard
+            width: (parent.width - parent.spacing) / 2
+            height: Math.max(fixedCard.need, anywayCard.need)
+            title: qsTr("A fixed version")
+            sub: qsTr("Ferrix looks every night and offers it like any other update, downloaded quietly.")
+            glyph: page.againD
+            kind: "info"
+        }
+        NextCard {
+            id: anywayCard
+            width: (parent.width - parent.spacing) / 2
+            height: Math.max(fixedCard.need, anywayCard.need)
+            title: qsTr("Want %1 anyway?").arg(page.wentBack)
+            sub: qsTr("Try %1 again starts it once more. If it fails again, this computer comes back to %2 by itself.").arg(page.wentBack).arg(page.current)
+            glyph: page.undoD
+            kind: "warn"
+        }
+    }
+
+    // ================= updated: what's new, in full =================
+    Card {
+        id: updNews
+        visible: page.view === "updated" && page.notes.length > 0
+        width: parent.width
+        padding: 16
+        spacing: 10
+        Text {
+            text: qsTr("What’s new in %1").arg(page.current)
+            color: page.c.text
+            font.family: page.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold
+            Accessible.role: Accessible.Heading
+            Accessible.name: text
+        }
+        Grid {
+            width: parent.width
+            columns: 2
+            columnSpacing: 14
+            rowSpacing: 10
+            Repeater {
+                model: page.notes
+                delegate: NewsItem { required property var modelData; width: (updNews.width - 32 - 14) / 2; note: modelData }
+            }
+        }
+    }
+
+    // ================= recovery, in a row =================
+    Rectangle {
+        id: recoveryRow
+        visible: page.view !== "history" && page.view !== "loading"
+        width: parent.width
+        height: Math.max(recRowItems.height, recLabel.implicitHeight) + 24
+        radius: page.c.radius
+        color: page.c.card
+        border.width: 1; border.color: page.c.cardBorder
+        SmallCaps { id: recLabel; x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("RECOVERY") }
+        // Four in a row when there's room, else two rows of two
+        Grid {
+            id: recRowItems
+            x: recLabel.x + recLabel.implicitWidth + 18
+            width: parent.width - x - 16
+            anchors.verticalCenter: parent.verticalCenter
+            columns: width > 860 ? page.recoveryItems.length : 2
+            columnSpacing: 14
+            rowSpacing: 12
+            Repeater {
+                model: page.recoveryItems
+                delegate: Item {
+                    id: rr
+                    required property var modelData
+                    readonly property color tone: modelData.tone === "link" ? page.link : modelData.tone === "bad" ? page.toneInk("bad") : page.c.text
+                    width: (recRowItems.width - (recRowItems.columns - 1) * recRowItems.columnSpacing) / recRowItems.columns
+                    height: Math.max(30, rrText.implicitHeight)
+                    opacity: modelData.on || modelData.id === "key" ? 1 : 0.6
+                    Accessible.role: page.recoveryActs(modelData) ? Accessible.Button : Accessible.StaticText
+                    Accessible.name: modelData.name + ". " + modelData.sub
+                    Accessible.onPressAction: if (rr.modelData.on) page.recoveryAct(rr.modelData.id)
+                    IconBox {
+                        anchors.verticalCenter: parent.verticalCenter
+                        px: 30
+                        glyph: rr.modelData.d
+                        ink: rr.tone
+                        tint: rr.modelData.tone === "link" ? page.toneSoft("info") : rr.modelData.tone === "bad" ? page.toneSoft("bad") : page.toneSoft("none")
+                    }
+                    Column {
+                        id: rrText
+                        x: 40
+                        width: parent.width - x
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 1
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: rr.modelData.name
+                            color: rr.tone
+                            font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+                            font.underline: page.recoveryActs(rr.modelData) && (page.mono || rrMouse.containsMouse)
+                        }
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: rr.modelData.sub; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11) }
+                    }
+                    MouseArea {
+                        id: rrMouse
+                        anchors.fill: parent
+                        visible: page.recoveryActs(rr.modelData)
+                        enabled: rr.modelData.on
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.recoveryAct(rr.modelData.id)
+                    }
+                }
+            }
+        }
+    }
+
+    // ================= recent versions =================
+    Rectangle {
+        visible: (page.view === "uptodate" || page.view === "updated" || page.view === "wentback" || page.view === "ready" || page.view === "downloading") && page.hist.length > 0
+        width: parent.width
+        height: Math.max(recentItems.height, 20) + 24
+        radius: page.c.radius
+        color: page.c.card
+        border.width: 1; border.color: page.c.cardBorder
+        SmallCaps { id: recentLabel; x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("RECENT") }
+        Row {
+            id: recentItems
+            x: recentLabel.x + recentLabel.implicitWidth + 16
+            width: allHistory.x - x - 16
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 12
+            readonly property var items: page.hist.slice(0, 3)
+            Repeater {
+                model: recentItems.items
+                delegate: Item {
+                    id: rv
+                    required property var modelData
+                    readonly property string dotKind: modelData.event === "went-back" ? "warn" : modelData.version === page.current ? "ok" : "none"
+                    width: (recentItems.width - 2 * recentItems.spacing) / 3
+                    height: rvText.implicitHeight
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 10; height: 10
+                        radius: page.c.square ? 0 : 5
+                        color: rv.dotKind === "none" ? page.dimDot : page.toneFill(rv.dotKind)
+                        border.width: page.mono && rv.dotKind === "none" ? 1.5 : 0
+                        border.color: page.c.text
+                    }
+                    Column {
+                        id: rvText
+                        x: 19
+                        width: parent.width - x
+                        spacing: 1
+                        Text {
+                            width: parent.width; elide: Text.ElideRight
+                            textFormat: Text.StyledText
+                            text: "<b>" + page.fx(rv.modelData.version || "") + "</b>"
+                                  + (rv.modelData.time > 0 ? " <font color=\"" + page.c.muted + "\">· " + page.shortDate(rv.modelData.time) + "</font>" : "")
+                            color: page.c.text
+                            font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+                        }
+                        Text {
+                            width: parent.width; elide: Text.ElideRight
+                            text: page.eventShort(rv.modelData.event)
+                            color: rv.dotKind === "warn" ? page.toneInk("warn") : page.c.muted
+                            font.family: page.t.font; font.pixelSize: Theme.fs(11)
+                        }
+                    }
+                }
+            }
+        }
+        LinkText {
+            id: allHistory
+            anchors.right: parent.right; anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            text: qsTr("All history…")
+            onClicked: page.openHistory(true)
+        }
+    }
+
+    // ================= all history =================
+    LinkText {
+        visible: page.view === "history"
+        text: qsTr("‹ Updates")
+        onClicked: page.openHistory(false)
+    }
+    Grid {
+        id: historyView
+        visible: page.view === "history"
+        width: parent.width
+        readonly property bool wide: width >= 620
+        columns: wide ? 2 : 1
+        columnSpacing: 12
+        rowSpacing: 12
+        readonly property real leftWidth: wide ? (width - columnSpacing) * 1.35 / 2.35 : width
+        readonly property real rightWidth: wide ? width - columnSpacing - leftWidth : width
+        Card {
+            id: historyCard
+            width: historyView.leftWidth
+            padding: 16
+            spacing: 12
+            CardTitle { title: qsTr("History"); sub: qsTr("Every version this computer has run") }
+            Text {
+                visible: page.hist.length === 0
+                width: parent.width; wrapMode: Text.Wrap
+                text: qsTr("Nothing yet: versions show here as they come.")
+                color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12)
+            }
+            Column {
+                width: parent.width
+                Repeater {
+                    model: page.hist
+                    delegate: Item {
+                        id: hr
+                        required property var modelData
+                        required property int index
+                        readonly property var info: page.histInfo(modelData)
+                        width: parent.width
+                        height: hrText.implicitHeight + 14
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: [info.name, info.date, info.pill, info.what].join(". ")
+                        Rectangle {
+                            x: 1; y: 3
+                            width: 12; height: 12
+                            radius: page.c.square ? 0 : 6
+                            color: hr.info.kind === "none" ? page.dimDot : page.toneFill(hr.info.kind)
+                            border.width: page.mono && hr.info.kind === "none" ? 1.5 : 0
+                            border.color: page.c.text
+                        }
+                        Rectangle {
+                            visible: hr.index < page.hist.length - 1
+                            x: 6; y: 18
+                            width: 2; height: parent.height - 18
+                            color: page.faintLine
+                        }
+                        Column {
+                            id: hrText
+                            x: 26
+                            width: parent.width - x
+                            spacing: 3
+                            Item {
+                                width: parent.width
+                                height: Math.max(20, hrName.implicitHeight)
+                                Text {
+                                    id: hrName
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: hr.info.name
+                                    color: page.c.text
+                                    font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    x: hrName.implicitWidth + 8
+                                    width: Math.max(0, hrPill.x - x - 8)
+                                    anchors.baseline: hrName.baseline
+                                    elide: Text.ElideRight
+                                    text: hr.info.date
+                                    color: page.c.muted
+                                    font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+                                }
+                                Pill { id: hrPill; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: hr.info.pill; kind: hr.info.pillKind }
+                            }
+                            Text {
+                                visible: text !== ""
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: hr.info.what
+                                color: page.c.muted
+                                font.family: page.t.font; font.pixelSize: Theme.fs(12)
+                                lineHeight: 1.1
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Column {
+            width: historyView.rightWidth
+            spacing: 12
+            Card {
+                width: parent.width
+                padding: 16
+                spacing: 10
+                Text {
+                    text: qsTr("On this computer now")
+                    color: page.c.text
+                    font.family: page.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: text
+                }
+                SlotTile { width: parent.width; compact: true; info: page.mineInfo }
+                SlotTile { width: parent.width; compact: true; info: page.otherInfo }
+            }
+            Card {
+                width: parent.width
+                padding: 16
+                spacing: 4
+                SmallCaps { text: qsTr("RECOVERY"); bottomPadding: 4 }
+                Repeater {
+                    model: page.recoveryItems
+                    delegate: Item {
+                        id: rc
+                        required property var modelData
+                        readonly property color tone: modelData.tone === "link" ? page.link : modelData.tone === "bad" ? page.toneInk("bad") : page.c.text
+                        width: parent.width
+                        height: Math.max(32, rcText.implicitHeight) + 12
+                        opacity: modelData.on || modelData.id === "key" ? 1 : 0.6
+                        Accessible.role: page.recoveryActs(modelData) ? Accessible.Button : Accessible.StaticText
+                        Accessible.name: modelData.name + ". " + modelData.sub
+                        Accessible.onPressAction: if (rc.modelData.on) page.recoveryAct(rc.modelData.id)
+                        IconBox {
+                            anchors.verticalCenter: parent.verticalCenter
+                            glyph: rc.modelData.d
+                            ink: rc.tone
+                            tint: rc.modelData.tone === "link" ? page.toneSoft("info") : rc.modelData.tone === "bad" ? page.toneSoft("bad") : page.toneSoft("none")
+                        }
+                        Column {
+                            id: rcText
+                            x: 43
+                            width: parent.width - x
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 1
+                            Text {
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: rc.modelData.name
+                                color: rc.tone
+                                font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+                                font.underline: page.recoveryActs(rc.modelData) && (page.mono || rcMouse.containsMouse)
+                            }
+                            Text { width: parent.width; wrapMode: Text.Wrap; text: rc.modelData.sub; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                        }
+                        MouseArea {
+                            id: rcMouse
+                            anchors.fill: parent
+                            visible: page.recoveryActs(rc.modelData)
+                            enabled: rc.modelData.on
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: page.recoveryAct(rc.modelData.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // "Recovery key…": a new one (Security Center's disk tile opens the same)
+    RecoveryKeyDialog { id: keyDialog; host: page.host }
+    // "Save a report…" and "Reset this computer…"
+    ReportDialog { id: reportDialog; host: page.host }
+    ResetDialog { id: resetDialog; host: page.host }
 }

@@ -30,3 +30,10 @@ disable avahi-daemon.socket
 disable saned.socket
 # Start in recovery mode once, when Control Panel › Updates & Recovery asked
 enable ferrix-recovery.service
+# Ferrix Store: Flathub (checked publishers) for every account, set up at
+# start; store apps update in the background, never on a metered network
+enable ferrix-flathub.service
+enable ferrix-store-update.timer
+# The built-in AI: its service starts when someone uses it (D-Bus); at start-up
+# only when a model download waits (the resume unit checks for that)
+enable ferrix-aid-resume.service

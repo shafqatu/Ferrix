@@ -1,0 +1,475 @@
+{
+ "community": false,
+ "apps": [
+  {
+   "id": "com.example.LumenPhoto",
+   "name": "Lumen Photo",
+   "developer": "Lumen Labs",
+   "summary": "Edit photos with layers, masks and film looks. It sees only the pictures you open.",
+   "section": "create",
+   "hue": "#DB2777",
+   "glyph": "sparkle",
+   "metadata": "[Application]\nruntime=org.freedesktop.Platform/aarch64/24.08\n[Context]\nshared=ipc;\nsockets=wayland;fallback-x11;\ndevices=dri;\n",
+   "download": 86,
+   "installed": 240,
+   "rating": 4.6,
+   "reviews": 980,
+   "text": [
+    "Edit photos with layers, masks and film looks. It sees only the pictures you open.",
+    "It runs in its own walls: it sees only what you give it, and asks before it uses the camera.",
+    "• Works offline",
+    "• Light on the battery"
+   ],
+   "releases": [
+    {
+     "version": "2.1.3",
+     "daysAgo": 2,
+     "text": "Fixes saving large TIFF files"
+    },
+    {
+     "version": "2.1.2",
+     "daysAgo": 22,
+     "text": "Fixes."
+    }
+   ],
+   "installedVersion": "2.1.3"
+  },
+  {
+   "id": "com.example.StellarChat",
+   "name": "Stellar Chat",
+   "developer": "Stellar Systems Ltd.",
+   "summary": "Group chats and calls. It asks before it uses the camera.",
+   "section": "talk",
+   "hue": "#0284C7",
+   "glyph": "chat",
+   "metadata": "[Application]\nname=com.example.StellarChat\nruntime=org.freedesktop.Platform/aarch64/24.08\n[Context]\nshared=network;ipc;\nsockets=wayland;fallback-x11;pulseaudio;\ndevices=dri;\n[Session Bus Policy]\norg.freedesktop.Notifications=talk\n",
+   "download": 96,
+   "installed": 284,
+   "rating": 4.4,
+   "reviews": 212,
+   "text": [
+    "Group chats and calls. It asks before it uses the camera.",
+    "It runs in its own walls: it sees only what you give it, and asks before it uses the camera.",
+    "• Works offline",
+    "• Light on the battery"
+   ],
+   "releases": [
+    {
+     "version": "5.12",
+     "daysAgo": 4,
+     "text": "New: reactions to messages"
+    },
+    {
+     "version": "5.11",
+     "daysAgo": 24,
+     "text": "Fixes."
+    }
+   ],
+   "license": "LicenseRef-proprietary",
+   "installedVersion": "5.12"
+  },
+  {
+   "id": "com.example.TallyNotes",
+   "name": "Tally Notes",
+   "developer": "Tally Works",
+   "summary": "Notes and lists that sync through a folder you choose.",
+   "section": "work",
+   "hue": "#D97706",
+   "glyph": "pen",
+   "metadata": "[Application]\nruntime=org.freedesktop.Platform/aarch64/24.08\n[Context]\nshared=network;ipc;\nsockets=wayland;fallback-x11;\nfilesystems=xdg-documents;\n",
+   "download": 22,
+   "installed": 38,
+   "rating": 4.7,
+   "reviews": 340,
+   "text": [
+    "Notes and lists that sync through a folder you choose.",
+    "It runs in its own walls: it sees only what you give it, and asks before it uses the camera.",
+    "• Works offline",
+    "• Light on the battery"
+   ],
+   "releases": [
+    {
+     "version": "3.0",
+     "daysAgo": 1,
+     "text": "New: folders and pinned notes"
+    },
+    {
+     "version": "2.4",
+     "daysAgo": 21,
+     "text": "Fixes."
+    }
+   ],
+   "installedVersion": "3.0"
+  },
+  {
+   "id": "com.example.Cadence",
+   "name": "Cadence",
+   "developer": "Cadence Audio",
+   "summary": "Make music with loops, a piano roll and your own samples.",
+   "section": "media",
+   "hue": "#E11D48",
+   "glyph": "music",
+   "metadata": "[Application]\nruntime=org.freedesktop.Platform/aarch64/24.08\n[Context]\nshared=ipc;\nsockets=wayland;fallback-x11;pulseaudio;\ndevices=dri;\nfilesystems=xdg-music;\n",
+   "download": 118,
+   "installed": 236,
+   "rating": 4.5,
+   "reviews": 156,
+   "text": [
+    "Make music with loops, a piano roll and your own samples.",
+    "It runs in its own walls: it sees only what you give it, and asks before it uses the camera.",
+    "• Works offline",
+    "• Light on the battery"
+   ],
+   "releases": [
+    {
+     "version": "4.0",
+     "daysAgo": 6,
+     "text": "New: a drum sampler"
+    },
+    {
+     "version": "3.9",
+     "daysAgo": 26,
+     "text": "Fixes."
+    }
+   ],
+   "installedVersion": "4.0"
+  },
+  {
+   "id": "com.example.OrbitBrowser",
+   "name": "Orbit Browser",
+   "developer": "Orbit Software",
+   "summary": "A fast web browser with its own tracker blocking.",
+   "section": "tools",
+   "hue": "#4F46E5",
+   "glyph": "globe",
+   "metadata": "[Application]\nruntime=org.freedesktop.Platform/aarch64/24.08\n[Context]\nshared=network;ipc;\nsockets=wayland;fallback-x11;pulseaudio;pcsc;cups;\ndevices=dri;\nfilesystems=xdg-download;\n[Session Bus Policy]\norg.freedesktop.Notifications=talk\n",
+   "download": 92,
+   "installed": 228,
+   "rating": 4.3,
+   "reviews": 1450,
+   "text": [
+    "A fast web browser with its own tracker blocking.",
+    "It runs in its own walls: it sees only what you give it, and asks before it uses the camera.",
+    "• Works offline",
+    "• Light on the battery"
+   ],
+   "releases": [
+    {
+     "version": "128.1",
+     "daysAgo": 4,
+     "text": "Security fixes"
+    },
+    {
+     "version": "128.0",
+     "daysAgo": 24,
+     "text": "Fixes."
+    }
+   ],
+   "installedVersion": "128.1"
+  },
+  {
+   "id": "com.example.InkwellDraw",
+   "name": "Inkwell Draw",
+   "developer": "Inkwell Studio",
+   "summary": "Draw and paint with pressure, brushes and layers.",
+   "section": "create",
+   "hue": "#2563EB",
+   "glyph": "pen",
+   "metadata": "[Application]\nruntime=org.gnome.Platform/aarch64/47\n[Context]\nshared=ipc;\nsockets=wayland;fallback-x11;\ndevices=dri;\nfilesystems=xdg-pictures;\n",
+   "download": 40,
+   "installed": 96,
+   "rating": 4.2,
+   "reviews": 88,
+   "text": [
+    "Draw and paint with pressure, brushes and layers.",
+    "It runs in its own walls: it sees only what you give it, and asks before it uses the camera.",
+    "• Works offline",
+    "• Light on the battery"
+   ],
+   "releases": [
+    {
+     "version": "1.9",
+     "daysAgo": 11,
+     "text": "New: textured brushes"
+    },
+    {
+     "version": "1.8",
+     "daysAgo": 31,
+     "text": "Fixes."
+    }
+   ],
+   "installedVersion": "1.9"
+  },
+  {
+   "id": "com.example.FableReader",
+   "name": "Fable Reader",
+   "developer": "Fable Books",
+   "summary": "Read books and comics, with zoom into comic panels.",
+   "section": "learn",
+   "hue": "#B45309",
+   "glyph": "book",
+   "metadata": "[Application]\nruntime=org.gnome.Platform/aarch64/47\n[Context]\nshared=network;ipc;\nsockets=wayland;fallback-x11;\nfilesystems=xdg-documents:ro;\n",
+   "download": 24,
+   "installed": 61,
+   "rating": 4.6,
+   "reviews": 190,
+   "text": [
+    "Read books and comics, with zoom into comic panels.",
+    "It runs in its own walls: it sees only what you give it, and asks before it uses the camera.",
+    "• Works offline",
+    "• Light on the battery"
+   ],
+   "releases": [
+    {
+     "version": "3.3",
+     "daysAgo": 5,
+     "text": "New: zoom into comic panels"
+    },
+    {
+     "version": "3.2",
+     "daysAgo": 25,
+     "text": "Fixes."
+    }
+   ],
+   "installedVersion": "3.3",
+   "update": true
+  },
+  {
+   "id": "com.example.ArcadiaEmulator",
+   "name": "Arcadia Emulator",
+   "developer": "Arcadia Project",
+   "summary": "Play your old game cartridges and discs on this computer.",
+   "section": "play",
+   "hue": "#9333EA",
+   "glyph": "gamepad",
+   "metadata": "[Application]\nruntime=org.freedesktop.Platform/aarch64/24.08\n[Context]\nshared=network;ipc;\nsockets=wayland;fallback-x11;pulseaudio;\ndevices=all;\nfilesystems=home;host;\n",
+   "download": 64,
+   "installed": 190,
+   "rating": 4.2,
+   "reviews": 87,
+   "text": [
+    "Play your old game cartridges and discs on this computer.",
+    "It runs in its own walls: it sees only what you give it, and asks before it uses the camera.",
+    "• Works offline",
+    "• Light on the battery"
+   ],
+   "releases": [
+    {
+     "version": "2.6",
+     "daysAgo": 3,
+     "text": "Faster saving"
+    },
+    {
+     "version": "2.5",
+     "daysAgo": 23,
+     "text": "Fixes."
+    }
+   ]
+  },
+  {
+   "id": "com.example.Quill",
+   "name": "Quill Code",
+   "developer": "Quill Developers",
+   "summary": "A code editor with a terminal and Git built in.",
+   "section": "develop",
+   "hue": "#7C3AED",
+   "glyph": "code",
+   "metadata": "[Application]\nruntime=org.freedesktop.Platform/aarch64/24.08\n[Context]\nshared=network;ipc;\nsockets=wayland;fallback-x11;\nfilesystems=xdg-documents;\n",
+   "download": 70,
+   "installed": 210,
+   "rating": 4.5,
+   "reviews": 402,
+   "text": [
+    "A code editor with a terminal and Git built in.",
+    "It runs in its own walls: it sees only what you give it, and asks before it uses the camera.",
+    "• Works offline",
+    "• Light on the battery"
+   ],
+   "releases": [
+    {
+     "version": "1.95",
+     "daysAgo": 7,
+     "text": "Fixes and small improvements."
+    },
+    {
+     "version": "0.9",
+     "daysAgo": 27,
+     "text": "Fixes."
+    }
+   ]
+  },
+  {
+   "id": "com.example.Starfield",
+   "name": "Starfield Atlas",
+   "developer": "Atlas Team",
+   "summary": "Find planets and stars in tonight's sky.",
+   "section": "learn",
+   "hue": "#0891B2",
+   "glyph": "sparkle",
+   "metadata": "[Application]\nruntime=org.gnome.Platform/aarch64/47\n[Context]\nshared=network;ipc;\nsockets=wayland;fallback-x11;\nfilesystems=xdg-documents:ro;\n",
+   "download": 35,
+   "installed": 90,
+   "rating": 4.8,
+   "reviews": 77,
+   "text": [
+    "Find planets and stars in tonight's sky.",
+    "It runs in its own walls: it sees only what you give it, and asks before it uses the camera.",
+    "• Works offline",
+    "• Light on the battery"
+   ],
+   "releases": [
+    {
+     "version": "0.9",
+     "daysAgo": 9,
+     "text": "Fixes and small improvements."
+    },
+    {
+     "version": "0.9",
+     "daysAgo": 29,
+     "text": "Fixes."
+    }
+   ]
+  },
+  {
+   "id": "com.example.Ledger",
+   "name": "Ledger Books",
+   "developer": "Sam Lee",
+   "summary": "Keep your household accounts.",
+   "section": "work",
+   "hue": "#16A34A",
+   "glyph": "briefcase",
+   "metadata": "[Application]\nruntime=org.freedesktop.Platform/aarch64/24.08\n[Context]\nshared=network;ipc;\nsockets=wayland;fallback-x11;\nfilesystems=xdg-documents;\n",
+   "download": 18,
+   "installed": 44,
+   "rating": 4.1,
+   "reviews": 25,
+   "text": [
+    "Keep your household accounts.",
+    "It runs in its own walls: it sees only what you give it, and asks before it uses the camera.",
+    "• Works offline",
+    "• Light on the battery"
+   ],
+   "releases": [
+    {
+     "version": "1.2",
+     "daysAgo": 14,
+     "text": "Fixes and small improvements."
+    },
+    {
+     "version": "0.9",
+     "daysAgo": 34,
+     "text": "Fixes."
+    }
+   ],
+   "community": true
+  },
+  {
+   "id": "com.example.Meadow",
+   "name": "Meadow Video",
+   "developer": "Meadow",
+   "summary": "Watch videos and films, with subtitles.",
+   "section": "media",
+   "hue": "#059669",
+   "glyph": "music",
+   "metadata": "[Application]\nruntime=org.freedesktop.Platform/aarch64/24.08\n[Context]\nshared=ipc;\nsockets=wayland;fallback-x11;pulseaudio;\ndevices=dri;\nfilesystems=xdg-music;\n",
+   "download": 30,
+   "installed": 80,
+   "rating": 4.4,
+   "reviews": 301,
+   "text": [
+    "Watch videos and films, with subtitles.",
+    "It runs in its own walls: it sees only what you give it, and asks before it uses the camera.",
+    "• Works offline",
+    "• Light on the battery"
+   ],
+   "releases": [
+    {
+     "version": "3.1",
+     "daysAgo": 8,
+     "text": "Fixes and small improvements."
+    },
+    {
+     "version": "0.9",
+     "daysAgo": 28,
+     "text": "Fixes."
+    }
+   ]
+  }
+ ],
+ "runtimes": [
+  {
+   "ref": "runtime/org.freedesktop.Platform/aarch64/24.08",
+   "id": "org.freedesktop.Platform",
+   "branch": "24.08",
+   "size": 640,
+   "users": 5
+  },
+  {
+   "ref": "runtime/org.gnome.Platform/aarch64/47",
+   "id": "org.gnome.Platform",
+   "branch": "47",
+   "size": 560,
+   "users": 2
+  }
+ ],
+ "history": {
+  "com.example.TallyNotes": [
+   {
+    "kind": "update",
+    "fromVersion": "2.4",
+    "toVersion": "3.0",
+    "when": 0.6,
+    "bytes": 31000000.0
+   }
+  ],
+  "com.example.LumenPhoto": [
+   {
+    "kind": "update",
+    "fromVersion": "2.1.2",
+    "toVersion": "2.1.3",
+    "when": 2
+   }
+  ],
+  "com.example.StellarChat": [
+   {
+    "kind": "update",
+    "fromVersion": "5.11",
+    "toVersion": "5.12",
+    "when": 4
+   }
+  ],
+  "com.example.OrbitBrowser": [
+   {
+    "kind": "update",
+    "fromVersion": "128.0",
+    "toVersion": "128.1",
+    "when": 4.1
+   }
+  ],
+  "com.example.InkwellDraw": [
+   {
+    "kind": "update",
+    "fromVersion": "1.8",
+    "toVersion": "1.9",
+    "when": 11
+   }
+  ]
+ },
+ "held": {},
+ "settings": {
+  "autoUpdate": true
+ },
+ "status": {
+  "week": [
+   2,
+   0,
+   1,
+   3,
+   2,
+   2,
+   1
+  ],
+  "lastCheck": 0.014,
+  "lastRefresh": 0.014
+ }
+}

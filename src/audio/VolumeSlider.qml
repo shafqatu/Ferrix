@@ -1,0 +1,40 @@
+import QtQuick
+import Ferrix.Ui
+import Ferrix.Audio
+import "AudioIcons.js" as Icons
+
+// The speaker (mute) and a short slider for the volume, 0–100.
+Row {
+    id: v
+    property var player
+    property color ink: Tokens.barInk
+    spacing: 4
+    IconButton {
+        anchors.verticalCenter: parent.verticalCenter
+        size: 30; iconSize: 17
+        ink: v.ink
+        icon: v.player.muted || v.player.volume <= 0 ? Icons.muted : v.player.volume < 50 ? Icons.volumeLow : Icons.volume
+        tip: v.player.muted ? qsTr("Sound on") : qsTr("Mute")
+        onClicked: v.player.toggleMute()
+    }
+    Item {
+        anchors.verticalCenter: parent.verticalCenter
+        width: 64; height: 16
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width; height: 4
+            radius: Tokens.square ? 0 : 2
+            color: Tokens.track
+            Rectangle { width: parent.width * (v.player.muted ? 0 : v.player.volume / 100); height: parent.height; radius: parent.radius; color: Tokens.mono ? "#000000" : v.ink }
+        }
+        MouseArea {
+            anchors.fill: parent
+            anchors.topMargin: -6; anchors.bottomMargin: -6
+            cursorShape: Qt.PointingHandCursor
+            function set(x) { v.player.setVolume(Math.round(Math.max(0, Math.min(1, x / width)) * 100)) }
+            onPressed: (e) => set(e.x)
+            onPositionChanged: (e) => { if (pressed) set(e.x) }
+            onWheel: (w) => v.player.setVolume(v.player.volume + (w.angleDelta.y > 0 ? 5 : -5))
+        }
+    }
+}

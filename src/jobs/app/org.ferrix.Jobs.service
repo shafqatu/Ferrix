@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.ferrix.Jobs
+Exec=/usr/bin/ferrix-jobs

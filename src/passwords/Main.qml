@@ -58,6 +58,11 @@ Window {
         if (id === "edit") itemSheet.openEdit(d, false)
         else if (id === "strong") itemSheet.openEdit(d, true)
         else if (id === "fill" || id === "site") Passwords.openSite((d.sites || [])[0] || "")
+        else if (id === "deletePasskey")
+            confirmDialog.ask(qsTr("Delete the passkey for %1?").arg(d.site || d.title),
+                              qsTr("You can’t sign in to %1 with it from this computer anymore. %2 It waits in Recently deleted for 30 days.")
+                                  .arg(d.site || d.title).arg(d.deleteNote || ""),
+                              qsTr("Delete"), () => Passwords.remove(d.id))
         else if (id === "recover") Passwords.restore(d.id)
         else if (id === "purge")
             confirmDialog.ask(qsTr("Delete “%1” now?").arg(d.title),
@@ -65,7 +70,7 @@ Window {
                               qsTr("Delete now"), () => Passwords.purge(d.id))
     }
     function showView(view) {
-        if (["all", "codes", "notes", "wifi", "security", "deleted"].indexOf(view) >= 0) Passwords.group = view
+        if (["all", "passkeys", "codes", "notes", "wifi", "security", "deleted"].indexOf(view) >= 0) Passwords.group = view
         else if (view === "new") pendingSheet = "new"
         else if (view === "edit") pendingSheet = "edit"
         else if (view === "export") exportSheet.open()
@@ -128,7 +133,7 @@ Window {
     Shortcut { sequence: "Ctrl+Q"; onActivated: win.close() }
     Shortcut {
         sequence: "Ctrl+E"
-        enabled: win.open && !win.anySheet && !!Passwords.detail.id && !Passwords.detail.deleted
+        enabled: win.open && !win.anySheet && !!Passwords.detail.id && !Passwords.detail.deleted && Passwords.detail.kind !== "passkey"
         onActivated: itemSheet.openEdit(Passwords.detail, false)
     }
     Shortcut {
@@ -139,7 +144,8 @@ Window {
     Shortcut {
         sequence: StandardKey.Delete
         enabled: win.open && !win.anySheet && !!Passwords.detail.id && list.view.activeFocus
-        onActivated: Passwords.detail.deleted ? win.detailAction("purge") : Passwords.remove(Passwords.detail.id)
+        onActivated: Passwords.detail.deleted ? win.detailAction("purge")
+                     : Passwords.detail.kind === "passkey" ? win.detailAction("deletePasskey") : Passwords.remove(Passwords.detail.id)
     }
 
     // ---- window ----------------------------------------------------------------------------------

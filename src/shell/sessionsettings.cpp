@@ -137,6 +137,10 @@ QString SessionSettings::effective(const QString &key) const
 void SessionSettings::applyOption(const QString &key, const QString &value)
 {
     if (!m_ipc->connected()) return;
+    // Only what changed: every option sent makes Wayfire reload all of its
+    // settings (src/capture/guard.cpp)
+    if (m_sent.contains(key) && m_sent.value(key) == value) return;
+    m_sent.insert(key, value);
     m_ipc->call(QStringLiteral("wayfire/set-config-options"), QJsonObject{{key, value}}, [key](const QJsonObject &r) {
         if (r.contains(QLatin1String("error"))) qWarning() << "ferrix-shell: compositor option" << key << ":" << r;
     });
@@ -146,6 +150,7 @@ void SessionSettings::applyAll()
 {
     qInfo("ferrix-shell: applying this person's session settings (%d options)", int(m_options.size()));
     if (!m_ipc->connected()) return;
+    m_sent.clear();   // a new connection may be a new Wayfire: send everything again
     // A new connection: whatever was registered before is unregistered first
     // (registerApps), so nothing is bound twice
     for (auto it = m_options.begin(); it != m_options.end(); ++it) applyOption(it.key(), it.value().toString());
@@ -295,9 +300,15 @@ void SessionSettings::setPower(const QString &key, int value)
 
 void SessionSettings::setBattery(bool present, bool onBattery)
 {
-    if (present == m_hasBattery && onBattery == m_onBattery) return;
+    // On battery only when there is one. A desktop or a virtual machine has
+    // none and is "not charging" every time it's asked, which used to count
+    // as a change every 5 seconds: the idle option went to Wayfire again,
+    // Wayfire reloaded its settings, and every screen went back to its own
+    // resolution at 100%.
+    const bool on = present && onBattery;
+    if (present == m_hasBattery && on == m_onBattery) return;
     m_hasBattery = present;
-    m_onBattery = present && onBattery;
+    m_onBattery = on;
     applyIdle();
 }
 

@@ -7,14 +7,21 @@
 //   ferrix-downloads --resume    at login (the session's autostart): if downloads were left
 //                                unfinished, start the background service; otherwise do nothing
 //
+// The background service is also started by ferrix-downloads-others.path when
+// an app in a Linux box, or a store app, saved a big file into Downloads
+// (otherapps.h): it lists it, checks its checksum, and goes.
+//
 // One copy runs at a time: a second one hands its window request to the first over D-Bus.
+#include "appactivation.h"
 #include "app.h"
 #include "conditions.h"
 #include "engine.h"
 #include "ferrixapp.h"
 #include "fullframes.h"
+#include "otherapps.h"
 #include "service.h"
 #include "settings.h"
+#include "themeicon.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -110,6 +117,8 @@ int main(int argc, char *argv[])
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (bus.interface() && bus.interface()->isServiceRegistered(QStringLiteral("org.ferrix.Downloads"))) {
         if (background) return 0;
+        // The token from the person's click brings the open window forward
+        ferrix::activateRunning(QStringLiteral("org.ferrix.Downloads"), QStringLiteral("/org/ferrix/Downloads"));
         QDBusInterface running(QStringLiteral("org.ferrix.Downloads"), QStringLiteral("/org/ferrix/Downloads"),
                                QStringLiteral("org.ferrix.Downloads"), bus);
         running.call(QStringLiteral("ShowLinks"), links);
@@ -129,6 +138,9 @@ int main(int argc, char *argv[])
         return 0;
     }
     engine.load();
+    // Other apps' big downloads, as the security service saw them
+    OtherApps others(&engine);
+    others.readNotes();
 
     // Stopped by the session ending, or a shutdown: save first (the engine does, as it goes)
     if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sigFd) == 0) {
@@ -139,13 +151,34 @@ int main(int argc, char *argv[])
         std::signal(SIGHUP, onSignal);
     }
 
+    // The window is made only when it's first shown: started in the background
+    // (Firefox's hand-over, the security service's notes, Resume at login),
+    // Downloads answers on D-Bus at once instead of after building a window
+    // nobody sees, which took most of 27 s on a slow computer
     QQmlApplicationEngine qml;
     ferrix::registerAppTypes(qml);
-    qml.loadFromModule("Ferrix.Downloads", "Main");
-    if (qml.rootObjects().isEmpty()) return 1;
-    ferrix::paintWholeFramesForAllWindows();
-    if (!background) downloads.show(links);
-    ferrix::snapshotIfAsked();
+    qml.addImageProvider(QStringLiteral("themeicon"), new ferrix::ThemeIconProvider);   // other apps' icons
+    bool windowMade = false;
+    auto makeWindow = [&] {
+        if (windowMade) return;
+        windowMade = true;
+        qml.loadFromModule("Ferrix.Downloads", "Main");
+        if (qml.rootObjects().isEmpty()) {
+            qWarning("ferrix-downloads: its window couldn't be made");
+            QGuiApplication::exit(1);
+            return;
+        }
+        ferrix::paintWholeFramesForAllWindows();
+    };
+    QObject::connect(&downloads, &App::windowShownChanged, &app, [&] {
+        if (downloads.windowShown()) makeWindow();
+    });
+    if (!background) {
+        makeWindow();
+        if (qml.rootObjects().isEmpty()) return 1;
+        downloads.show(links);
+        ferrix::snapshotIfAsked();
+    }
 
     // Without a window and with nothing left to do, it goes (and the dock's icon with it)
     QTimer idle;

@@ -68,7 +68,8 @@ QHash<int, QByteArray> DownloadList::roleNames() const
             {SectionRole, "section"}, {SortRole, "sortKey"}, {TagRole, "tag"}, {TagToneRole, "tagTone"}, {SubRole, "sub"},
             {SpeedRole, "speed"}, {LeftRole, "timeLeft"}, {LeftToneRole, "leftTone"}, {RegionsRole, "regions"},
             {HasBarRole, "hasBar"}, {BarToneRole, "barTone"}, {ActionRole, "action"}, {ActionLabelRole, "actionLabel"},
-            {StateRole, "state"}};
+            {StateRole, "state"}, {WatchedRole, "watched"}, {AppNameRole, "appName"}, {AppIconRole, "appIcon"},
+            {AppBadgeRole, "appBadge"}, {AppHueRole, "appHue"}};
 }
 
 QVariant DownloadList::data(const QModelIndex &index, int role) const
@@ -109,8 +110,71 @@ QVariantMap DownloadList::counts() const
     return m;
 }
 
+// Another app's download: that app fetches it, so the row says so, with
+// the app and its home; no bar of pieces, no pause, no time left
+QVariant DownloadList::otherValue(const Download *d, int role) const
+{
+    const QString site = host(d);
+    const QString sum = d->sumResult == QLatin1String("match") ? (d->sumAlgo == QLatin1String("sha512") ? tr("SHA-512 matches") : tr("SHA-256 matches")) : QString();
+    switch (role) {
+    case TagRole:
+        switch (d->state) {
+        case Download::Active: return d->appName;
+        case Download::Checking: return tr("Checking");
+        case Download::Done: return d->sumResult == QLatin1String("match") ? tr("Checked") : d->sumResult == QLatin1String("kept") ? tr("Kept anyway") : QString();
+        case Download::Mismatch: return tr("Doesn’t match");
+        default: return tr("Stopped");
+        }
+    case TagToneRole:
+        switch (d->state) {
+        case Download::Active: return "accent";
+        case Download::Done: return d->sumResult == QLatin1String("kept") ? "warn" : "ok";
+        case Download::Mismatch: case Download::Failed: return "bad";
+        default: return "muted";
+        }
+    case SubRole:
+        switch (d->state) {
+        case Download::Active:
+            return joined({d->doneBytes() > 0 ? tr("%1 so far").arg(dl::size(d->doneBytes())) : QString(), site,
+                           tr("%1 downloads it itself").arg(d->appName)});
+        case Download::Checking: return joined({dl::size(d->size), site, tr("by %1").arg(d->appName)});
+        case Download::Done: return joined({dl::size(d->size), site, tr("by %1").arg(d->appName), sum});
+        case Download::Mismatch: return joined({dl::size(d->size), site, tr("by %1").arg(d->appName), d->error.isEmpty() ? tr("locked until you decide") : d->error});
+        default: return joined({site, d->error});
+        }
+    case SpeedRole: return d->state == Download::Active && d->speed > 1000 ? dl::speed(d->speed) : QString();
+    case LeftRole:
+        if (d->state == Download::Active) return d->appHome;
+        if (d->state == Download::Checking) return tr("Checking checksum");
+        return when(d->finished.isValid() ? d->finished : d->added);
+    case LeftToneRole: return d->state == Download::Mismatch || d->state == Download::Failed ? "bad" : "muted";
+    case RegionsRole: return QVariantList();
+    case HasBarRole: return false;
+    case BarToneRole: return "run";
+    case ActionRole:
+        switch (d->state) {
+        case Download::Mismatch: case Download::Failed: return "problem";
+        case Download::Checking: return "none";
+        default: return "show";
+        }
+    case ActionLabelRole:
+        return d->state == Download::Mismatch || d->state == Download::Failed ? tr("What happened to %1").arg(d->name) : tr("Show %1 in Files").arg(d->name);
+    }
+    return {};   // the rest as for Downloads' own
+}
+
 QVariant DownloadList::value(const Download *d, int role) const
 {
+    switch (role) {
+    case WatchedRole: return d->watched;
+    case AppNameRole: return d->appName;
+    case AppIconRole: return d->appIcon;
+    case AppBadgeRole: return d->appKind == QLatin1String("box") ? d->appBadge : QString();
+    case AppHueRole: return d->appHue.isEmpty() ? QStringLiteral("#64748B") : d->appHue;
+    default: break;
+    }
+    if (d->watched)
+        if (const QVariant v = otherValue(d, role); v.isValid()) return v;
     const QString group = groupOf(d);
     const QString why = m_engine->waitReason(d);
     const qint64 done = d->doneBytes();

@@ -21,8 +21,11 @@ namespace ferrix {
 
 inline void paintWholeFrames(QQuickWindow *window)
 {
-    if (QQuickWindow::sceneGraphBackend() != QLatin1String("software"))
+    if (!window || QQuickWindow::sceneGraphBackend() != QLatin1String("software"))
         return;
+    // Once per window (the shell also asks for windows it makes later)
+    if (window->property("ferrixWholeFrames").toBool()) return;
+    window->setProperty("ferrixWholeFrames", true);
     QObject::connect(window, &QQuickWindow::beforeRendering, window, [window] {
         // The software render loop renders on the GUI thread, right after this signal.
         if (auto *renderer = dynamic_cast<QSGAbstractSoftwareRenderer *>(QQuickWindowPrivate::get(window)->renderer))

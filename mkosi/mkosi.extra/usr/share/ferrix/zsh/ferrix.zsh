@@ -89,6 +89,8 @@ esac
 # ---- yours, from Control Panel › Environment & Aliases ------------------------------
 # No folder twice in the search path, however often this file is read.
 typeset -U path PATH
+# Commands from Linux boxes: Lockers puts a small script for each in ~/.local/bin
+[[ -d $HOME/.local/bin ]] && path=($HOME/.local/bin $path)
 [[ -r ${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/environment.zsh ]] && source ${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/environment.zsh
 [[ -r ${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/aliases.zsh ]] && source ${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/aliases.zsh
 

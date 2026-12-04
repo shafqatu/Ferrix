@@ -10,6 +10,7 @@
 //                                                  … with "What is this?" open (for pictures of it)
 //   ferrix-network-monitor --range today           now, today or month
 //   FERRIX_NETMON_SAMPLE=sample.json ferrix-network-monitor   made-up data (see networkdata.h)
+#include "appactivation.h"
 #include "ferrixapp.h"
 #include "fullframes.h"
 #include "networkdata.h"
@@ -56,6 +57,8 @@ int main(int argc, char *argv[])
 
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (bus.isConnected() && bus.interface()->isServiceRegistered("org.ferrix.NetworkMonitor")) {
+        // The token from the person's click brings the open window forward
+        ferrix::activateRunning("org.ferrix.NetworkMonitor", "/org/ferrix/NetworkMonitor");
         QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.NetworkMonitor", "/org/ferrix/NetworkMonitor",
                                                         "org.ferrix.NetworkMonitor", "Show");
         m.setArguments({parser.value(appOption)});
@@ -78,7 +81,8 @@ int main(int argc, char *argv[])
 
     NetworkMonitorBus object;
     if (bus.isConnected()) {
-        bus.registerObject("/org/ferrix/NetworkMonitor", &object, QDBusConnection::ExportAllSlots);
+        new ferrix::AppActivation(&object);   // org.freedesktop.Application: a second start's token
+        bus.registerObject("/org/ferrix/NetworkMonitor", &object, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAdaptors);
         bus.registerService("org.ferrix.NetworkMonitor");
     }
     return app.exec();

@@ -1,0 +1,53 @@
+#!/bin/sh
+# ferrix-box: start a program from a Linux box (Lockers), or open a shell in
+# it. The apps and commands Lockers puts in search, on the dock and in
+# ~/.local/bin start through this.
+#
+#   ferrix-box run BOX PROGRAM [ARGUMENTS…]
+#   ferrix-box enter BOX
+#
+# A box is a rootless Podman container; this starts it if it was stopped,
+# and restarts it once if it was started before this session (its window
+# and sound sockets are the session's, made again at each login).
+set -eu
+
+usage() { echo "usage: ferrix-box run BOX PROGRAM [ARGUMENTS…] | ferrix-box enter BOX" >&2; exit 2; }
+[ $# -ge 2 ] || usage
+what=$1 box=$2
+shift 2
+
+if ! state=$(podman container inspect --format '{{.State.Status}} {{.State.StartedAt.Unix}} {{index .Config.Labels "org.ferrix.box"}}' "$box" 2>/dev/null); then
+    echo "ferrix-box: there is no box called $box" >&2
+    exit 1
+fi
+status=${state%% *}
+rest=${state#* }
+started=${rest%% *}
+label=${rest#* }
+if [ "$label" != 1 ]; then
+    echo "ferrix-box: $box is a container, not a Linux box" >&2
+    exit 1
+fi
+
+runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+sock="$runtime/${WAYLAND_DISPLAY:-wayland-1}"
+if [ "$status" = running ]; then
+    made=$(stat -c %Y "$sock" 2>/dev/null || echo 0)
+    if [ "$started" -lt "$made" ]; then
+        podman restart --time 2 "$box" >/dev/null
+    fi
+else
+    podman start "$box" >/dev/null
+fi
+
+tty=
+if [ -t 0 ] && [ -t 1 ]; then tty=-t; fi
+case $what in
+    run)
+        [ $# -ge 1 ] || usage
+        exec podman exec -i $tty --user "$(id -u)" --workdir "$HOME" "$box" "$@" ;;
+    enter)
+        exec podman exec -i $tty --user "$(id -u)" --workdir "$HOME" --env "TERM=${TERM:-xterm-256color}" "$box" \
+            sh -c 'if command -v bash >/dev/null 2>&1; then exec bash -l; else exec sh -l; fi' ;;
+    *) usage ;;
+esac

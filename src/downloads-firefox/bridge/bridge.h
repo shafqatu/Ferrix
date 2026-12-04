@@ -21,6 +21,7 @@
 #include <QSet>
 
 #include <functional>
+#include <memory>
 
 namespace ferrix::downloads
 {
@@ -29,10 +30,13 @@ class Bridge : public QObject
   public:
     static constexpr int kProtocol = 1;
     static constexpr int kMaxPending = 16;
-    /** Downloads may be started by D-Bus activation on the first call: wait for it. */
+    /** One call to Downloads waits this long (D-Bus activation's own limit is about the same). */
     static constexpr int kCallTimeoutMs = 25 * 1000;
+    /** Downloads still starting (a slow computer): it's waited for this long in all, then asked again. */
+    static constexpr int kStartWaitMs = 100 * 1000;
 
-    Bridge(Framing &io, ferrix::passwords::LookWatcher &look, int timeoutMs = kCallTimeoutMs, QObject *parent = nullptr);
+    Bridge(Framing &io, ferrix::passwords::LookWatcher &look, int timeoutMs = kCallTimeoutMs, int startWaitMs = kStartWaitMs,
+           QObject *parent = nullptr);
 
     void handle(QByteArray &json);
     void oversized(quint32 length);
@@ -46,8 +50,15 @@ class Bridge : public QObject
     void reject(qint64 id, const QString &code);
     void write(const QJsonObject &message);
 
-    /** One call to Downloads; `then` gets the reply, errors are answered here. */
-    void call(qint64 id, const QString &method, const QVariantList &args, std::function<void(const QDBusMessage &)> then);
+    /** One call to Downloads; `then` gets the reply, errors are answered here. `args` is asked for
+     *  each attempt (with the time it must be answered by); a call that isn't answered because
+     *  Downloads is still starting is made again once it's on the bus, within kStartWaitMs. */
+    void call(qint64 id, const QString &method, std::function<QVariantList(qint64 deadline)> args,
+              std::function<void(const QDBusMessage &)> then);
+    void attempt(qint64 id, const QString &method, const std::shared_ptr<std::function<QVariantList(qint64)>> &args,
+                 const std::shared_ptr<std::function<void(const QDBusMessage &)>> &then, qint64 until);
+    void waitForDownloads(qint64 id, const QString &method, const std::shared_ptr<std::function<QVariantList(qint64)>> &args,
+                          const std::shared_ptr<std::function<void(const QDBusMessage &)>> &then, qint64 until);
 
     void settings(qint64 id);
     void handOver(qint64 id, const QJsonObject &request);
@@ -57,6 +68,7 @@ class Bridge : public QObject
     Framing &m_io;
     ferrix::passwords::LookWatcher &m_look;
     int m_timeoutMs;
+    int m_startWaitMs;
     QDBusConnection m_bus;
     QSet<qint64> m_open;   // requests not answered yet
 };

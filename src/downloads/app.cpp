@@ -77,7 +77,7 @@ QVariantMap App::counts() const { return m_source->counts(); }
 bool App::anythingToPause() const
 {
     for (const Download *d : m_engine->downloads())
-        if (d->hasWork()) return true;
+        if (d->hasWork() && !d->watched) return true;
     return false;
 }
 
@@ -88,12 +88,25 @@ bool App::anythingPaused() const
     return false;
 }
 
+// What's left to fetch, in words: "60 MB left", "60 MB to download" when
+// nothing has arrived yet, or "" when no size is known (never "0 bytes left")
+QString App::leftText() const
+{
+    qint64 left = 0, done = 0;
+    for (const Download *d : m_engine->downloads()) {
+        if (d->watched || !(d->hasWork() || d->state == Download::Paused) || d->size <= 0) continue;
+        left += qMax<qint64>(0, d->size - d->doneBytes());
+        done += d->doneBytes();
+    }
+    if (left <= 0) return {};
+    return done > 0 ? tr("%1 left").arg(dl::size(left)) : tr("%1 to download").arg(dl::size(left));
+}
+
 QString App::summary() const
 {
     const QVariantMap c = counts();
     const int downloading = c.value("downloading").toInt();
-    const qint64 left = m_engine->bytesLeft();
-    const QString leftText = left > 0 ? tr("%1 left").arg(dl::size(left)) : QString();
+    const QString leftText = this->leftText();
     auto with = [&](const QString &first) { return leftText.isEmpty() ? first : first + QStringLiteral(" · ") + leftText; };
     if (downloading > 0) return with(tr("%1 downloading").arg(downloading) + QStringLiteral(" · ") + dl::speed(m_engine->totalSpeed()));
     QString why;
@@ -126,16 +139,17 @@ QVariantMap App::banner() const
         const QString w = m_engine->waitReason(d);
         if (w == QLatin1String("metered") || w == QLatin1String("battery") || w == QLatin1String("schedule")) { why = w; break; }
     }
-    const QString left = dl::size(m_engine->bytesLeft());
+    const QString left = leftText();
+    const QString lead = left.isEmpty() ? QString() : left + QStringLiteral(". ");
     if (why == QLatin1String("metered")) {
         const QString net = m_conditions->networkName().isEmpty() ? tr("This network") : QStringLiteral("“%1”").arg(m_conditions->networkName());
         return {{"kind", "metered"}, {"title", tr("Paused: %1 is a metered network").arg(net)},
-                {"text", tr("%1 left. Downloads waits for a network that isn’t metered, or for you. Nothing already downloaded is lost.").arg(left)},
+                {"text", lead + tr("Downloads waits for a network that isn’t metered, or for you. Nothing already downloaded is lost.")},
                 {"action", tr("Download anyway")}};
     }
     if (why == QLatin1String("battery"))
         return {{"kind", "battery"}, {"title", tr("Paused: the battery is at %1%").arg(m_conditions->batteryPercent())},
-                {"text", tr("%1 left. Downloads carries on when the computer is plugged in.").arg(left)}, {"action", QString()}};
+                {"text", lead + tr("Downloads carries on when the computer is plugged in.")}, {"action", QString()}};
     if (why == QLatin1String("schedule"))
         return {{"kind", "schedule"}, {"title", tr("Waiting for %1").arg(m_settings->scheduleFrom())},
                 {"text", tr("Downloads runs between %1 and %2. To fetch one now, use its row’s start button.").arg(m_settings->scheduleFrom(), m_settings->scheduleTo())},
@@ -234,7 +248,9 @@ void App::refreshSelected()
     const QString site = (d->finalUrl.isEmpty() ? d->url : d->finalUrl).host();
 
     QString line, tone = QStringLiteral("muted");
-    switch (d->state) {
+    if (d->watched && d->state == Download::Active) {
+        line = d->speed > 1000 ? tr("%1 so far · %2").arg(dl::size(done), dl::speed(d->speed)) : tr("%1 so far").arg(dl::size(done));
+    } else switch (d->state) {
     case Download::Done: line = QStringList{dl::size(d->size), tr("Finished %1").arg(d->finished.toString(QStringLiteral("d MMM HH:mm")))}.join(QStringLiteral(" · ")); break;
     case Download::Mismatch: line = tr("%1 · arrived, but doesn’t match").arg(dl::size(d->size)); tone = QStringLiteral("bad"); break;
     case Download::Failed: line = d->error; tone = QStringLiteral("bad"); break;
@@ -266,7 +282,7 @@ void App::refreshSelected()
     int finishedPieces = 0;
     for (const Piece &p : d->pieces)
         if (p.complete()) ++finishedPieces;
-    m["showLanes"] = d->state == Download::Active && why.isEmpty() && d->probed;
+    m["showLanes"] = d->state == Download::Active && why.isEmpty() && d->probed && !d->watched;
     m["lanesTitle"] = !d->ranges ? tr("One connection") : tr("%1 at once").arg(lanes.size());
     m["piecesNote"] = !d->ranges
         ? tr("This site sends the file only in one piece, so it comes on one connection. If it’s stopped, it starts over.")
@@ -277,35 +293,56 @@ void App::refreshSelected()
                   : why == QLatin1String("schedule") ? tr("Waits for the set hours, from %1.").arg(m_settings->scheduleFrom())
                   : QString();
 
+    // Another app's: the app, its home, and that it does the transfer itself
+    m["watched"] = d->watched;
+    m["appName"] = d->appName;
+    m["appIcon"] = d->appIcon;
+    m["appHome"] = d->appKind == QLatin1String("store") ? tr("From Ferrix Store, in its own walls") : tr("In the %1").arg(d->appHome);
+    m["appBadge"] = d->appKind == QLatin1String("box") ? d->appBadge : QString();
+    m["appHue"] = d->appHue.isEmpty() ? QStringLiteral("#64748B") : d->appHue;
+    m["appNote"] = d->watched ? tr("%1 does this download itself: Downloads doesn’t pause it, speed it up or carry it on after a restart. "
+                                   "It shows it here and checks its checksum when it’s done.").arg(d->appName) : QString();
+    m["canRetry"] = !d->watched;
+    m["watchingNow"] = d->watched && d->state == Download::Active;
+    m["hasLink"] = d->url.isValid();
+
     // Where from, where to, its checksum, and what a restart does to it
     QVariantList info;
     QString viaSub;
-    if (d->via == QLatin1String("firefox")) viaSub = tr("Handed over by Firefox: bigger than %1 MB").arg(m_settings->firefoxMinMB());
+    if (d->watched && site.isEmpty() && d->state == Download::Active) viaSub = tr("Browsers say so when they finish a file");
+    else if (d->watched) viaSub = site.isEmpty() ? tr("%1 didn’t say where it came from").arg(d->appName) : tr("Downloaded by %1").arg(d->appName);
+    else if (d->via == QLatin1String("firefox")) viaSub = tr("Handed over by Firefox: bigger than %1 MB").arg(m_settings->firefoxMinMB());
     else if (d->via == QLatin1String("you") || d->via.isEmpty() || d->via == QLatin1String("test")) viaSub = tr("Added by you");
     else viaSub = tr("Asked for by %1, and you said yes").arg(d->via);
-    info << QVariantMap{{"k", tr("From")}, {"v", site}, {"sub", viaSub}};
+    info << QVariantMap{{"k", tr("From")}, {"v", !site.isEmpty() ? site : d->watched && d->state == Download::Active ? tr("Not known yet") : tr("Not recorded")},
+                        {"sub", viaSub}};
     info << QVariantMap{{"k", tr("Saved to")}, {"v", QFileInfo(d->folder).fileName()},
                         {"sub", d->finalPath.isEmpty() ? tr("Takes its name there once it’s complete and checked") : tr("As %1").arg(QFileInfo(d->finalPath).fileName())}};
     QString sumV, sumSub;
     if (d->sumExpected.isEmpty()) {
         sumV = tr("None given");
         sumSub = m_settings->checksums() && !d->sumLookupDone ? tr("Looking next to the file") : tr("Paste one to check the file");
+        if (d->watched && d->state == Download::Active)
+            sumSub = d->url.isValid() && m_settings->checksums() ? tr("Looked for beside the file when %1 is done").arg(d->appName) : tr("Paste one to check it when it’s done");
+        else if (d->watched && !d->url.isValid())
+            sumSub = tr("Paste one to check the file");
     } else {
         const QString from = d->sumSource == QLatin1String("page") ? tr("from the download page")
                            : d->sumSource == QLatin1String("you") ? tr("you gave")
                            : tr("from %1").arg(d->sumSource);
         sumV = QStringLiteral("%1 %2").arg(algoName(d->sumAlgo), from);
         sumSub = d->sumResult == QLatin1String("match") ? tr("Matches") : d->sumResult == QLatin1String("mismatch") ? tr("Doesn’t match")
-               : d->sumResult == QLatin1String("kept") ? tr("Didn’t match; kept anyway") : tr("Checked when the last piece arrives");
+               : d->sumResult == QLatin1String("kept") ? tr("Didn’t match; kept anyway")
+               : d->watched ? tr("Checked when %1 is done").arg(d->appName) : tr("Checked when the last piece arrives");
     }
     info << QVariantMap{{"k", tr("Checksum")}, {"v", sumV}, {"sub", sumSub}};
-    if (d->hasWork() || d->state == Download::Paused) {
+    if ((d->hasWork() || d->state == Download::Paused) && !d->watched) {
         if (!d->probed) info << QVariantMap{{"k", tr("After a restart")}, {"v", tr("Carries on")}, {"sub", tr("Starts again where it can")}};
         else if (d->ranges) info << QVariantMap{{"k", tr("After a restart")}, {"v", tr("Carries on from where it stopped")}, {"sub", tr("This site allows resuming")}};
         else info << QVariantMap{{"k", tr("After a restart")}, {"v", tr("Starts over")}, {"sub", tr("This site sends files in one piece")}};
     }
     if (d->startedOver) info << QVariantMap{{"k", tr("Started over")}, {"v", tr("The file changed on its site")}, {"sub", tr("So it began again rather than mix two versions")}};
-    info << QVariantMap{{"k", tr("Added")}, {"v", d->added.toString(QStringLiteral("d MMM HH:mm"))}, {"sub", QString()}};
+    info << QVariantMap{{"k", d->watched ? tr("Started") : tr("Added")}, {"v", d->added.toString(QStringLiteral("d MMM HH:mm"))}, {"sub", QString()}};
     m["info"] = info;
     m["needsChecksum"] = d->sumExpected.isEmpty() && (d->state != Download::Failed);
 
@@ -318,7 +355,7 @@ void App::refreshSelected()
     m["site"] = site;
     m["failed"] = d->state == Download::Failed;
     m["error"] = d->error;
-    m["canPause"] = d->hasWork();
+    m["canPause"] = d->hasWork() && !d->watched;
     m["canResume"] = d->state == Download::Paused;
     m["done"] = d->state == Download::Done;
     m_selected = m;
@@ -464,6 +501,7 @@ int App::addChecked(const QString &folder, bool startNow)
         if (m.value("state") != QLatin1String("ok")) continue;
         Engine::NewDownload d;
         d.url = QUrl(m.value("url").toString());
+        d.size = m.value("size").toLongLong() > 0 ? m.value("size").toLongLong() : -1;   // as the check found it
         d.folder = folder;
         d.checksum = m.value("checksum").toString();
         d.checksumSource = m.value("checksumFound").toString().isEmpty() ? QStringLiteral("you") : m.value("checksumFound").toString();

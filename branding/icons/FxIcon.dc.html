@@ -79,7 +79,7 @@ body{margin:0}
   </svg>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"iconId":{"editor":"enum","options":["files","notes","terminal","controlpanel","taskmanager","console","diskusage","software","trash","nearby","cast","home","documents","downloads","pictures","mail","calculator","passwords","pdfmason","installer","netmonitor","downloadmanager","screenshot","whiteboard"],"default":"files"},"theme":{"editor":"enum","options":["Frosted","Glass","Gel","Unix Classic","Gray Classic","Mono"],"default":"Frosted"},"size":{"editor":"int","min":16,"max":256,"default":128},"$preview":{"width":160,"height":160}}'>
+<script type="text/x-dc" data-dc-script data-props='{"iconId":{"editor":"enum","options":["files","notes","terminal","controlpanel","taskmanager","console","diskusage","software","store","trash","nearby","cast","home","documents","downloads","pictures","mail","calculator","passwords","pdf","paint","installer","netmonitor","downloadmanager","screenshot","whiteboard","jobs","workflows"],"default":"files"},"theme":{"editor":"enum","options":["Frosted","Glass","Gel","Unix Classic","Gray Classic","Mono"],"default":"Frosted"},"size":{"editor":"int","min":16,"max":256,"default":128},"$preview":{"width":160,"height":160}}'>
 class Component extends DCLogic {
   mix(hex, other, amount) {
     const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -134,6 +134,12 @@ class Component extends DCLogic {
         ['line', 'M22 22v-6a10 10 0 0 1 20 0v6', 3.2],
         ['body', 'M10 22h44l-4 34a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3z'],
         ['markLine', 'M32 32v16 M24 40h16', 3.6]] },
+      store: { label: 'Ferrix Store', hue: '#0EA5E9', accent: '#2563EB', gloss: 'M12 24h40v8H12z', layers: [
+        ['line', 'M22 22v-6a10 10 0 0 1 20 0v6', 3.2],
+        ['body', 'M10 22h44l-4 34a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3z'],
+        ['markLine', 'M26 33v13 M19.5 39.5h13', 3.4],
+        ['accent', 'M45 35l9 3.4v6.4c0 5.2-3.8 9.3-9 10.2-5.2-.9-9-5-9-10.2v-6.4z'],
+        ['markLine', 'M41 45.5l3 3 5.5-6', 2.6]] },
       trash: { label: 'Trash', hue: '#64748B', accent: '#64748B', gloss: 'M18 20h28v8H18z', layers: [
         ['body2', 'M16 18h32l-3 37a3 3 0 0 1-3 3H22a3 3 0 0 1-3-3z'],
         ['line', 'M26 26v24 M32 26v24 M38 26v24', 2.4],
@@ -149,7 +155,8 @@ class Component extends DCLogic {
         ['dark', 'M6 10a4 4 0 0 1 4-4h44a4 4 0 0 1 4 4v30a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z'],
         ['body2', 'M10 10h44v30H10z'],
         ['line', 'M24 56h16 M32 44v12', 3],
-        ['accentLine', 'M14 36a6 6 0 0 1 6 6 M14 29a13 13 0 0 1 13 13 M14 22a20 20 0 0 1 20 20', 3]] },
+        ['accent', 'M30 16.5l15 8.5-15 8.5z'],
+        ['accentLine', 'M15 19.5h9 M13 25h11 M15 30.5h9', 3]] },
       home: { label: 'Home', hue: '#3B82F6', accent: '#3B82F6', gloss: folderGloss, layers: [folderBack, folderFront, ['markLine', 'M24 44l8-7 8 7 M27 42v8h10v-8', 2.6]] },
       documents: { label: 'Documents', hue: '#3B82F6', accent: '#3B82F6', gloss: folderGloss, layers: [folderBack, folderFront, ['markLine', 'M24 36h16 M24 41h16 M24 46h10', 2.4]] },
       downloads: { label: 'Downloads', hue: '#3B82F6', accent: '#3B82F6', gloss: folderGloss, layers: [folderBack, folderFront, ['markLine', 'M32 33v13 M26.5 40.5l5.5 5.5 5.5-5.5', 2.8]] },
@@ -170,11 +177,19 @@ class Component extends DCLogic {
         ['accent', 'M33 28h24v8h-4v6h-5v-6h-3v4h-5v-4h-7z'],
         ['body', 'M6 32a15 15 0 1 0 30 0a15 15 0 1 0-30 0z'],
         ['dark', 'M14 32a5 5 0 1 0 10 0a5 5 0 1 0-10 0z']] },
-      pdfmason: { label: 'PDFMason', hue: '#DC2626', accent: '#DC2626', gloss: 'M12 6h24v6H12z', layers: [
+      pdf: { label: 'Ferrix PDF', hue: '#DC2626', accent: '#DC2626', gloss: 'M12 6h24v6H12z', layers: [
         ['paper', 'M14 3h25l15 15v38a5 5 0 0 1-5 5H14a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5z'],
         ['body2', 'M39 3v11a4 4 0 0 0 4 4h11z'],
         ['line', 'M16 15h17 M16 22h28', 2.6],
         ['accent', 'M15 31h17v10H15z M35 31h13v10H35z M15 44h8v10h-8z M26 44h22v10H26z']] },
+      // Paint: a brush laying a stroke of paint across a canvas
+      paint: { label: 'Paint', hue: '#7C3AED', accent: '#F59E0B', gloss: 'M9 14h28v5H9z', layers: [
+        ['paper', 'M9 12h36a4 4 0 0 1 4 4v32a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V16a4 4 0 0 1 4-4z'],
+        ['body', 'M10 44c4-9 9-13 14-10s8 5 12-3c2 7-1 13-7 15s-11 0-14-2-4 1-5 0z'],
+        ['accent', 'M13.4 22.6a3.4 3.4 0 1 0 6.8 0a3.4 3.4 0 1 0-6.8 0z M23.6 18.4a2.1 2.1 0 1 0 4.2 0a2.1 2.1 0 1 0-4.2 0z'],
+        ['dark', 'M57.6 3.4a3 3 0 0 1 3 4.2L46 27l-5.6-5.6L54 4.6a3 3 0 0 1 3.6-1.2z'],
+        ['body2', 'M39 20l7 7-3.4 3.4-7-7z'],
+        ['accent', 'M34.6 24.4l7 7c-1.4 6.4-6.6 10.6-14.6 10.6 0-7.6 2.4-14 7.6-17.6z']] },
       installer: { label: 'Installer', hue: '#D97706', accent: '#0EA5E9', gloss: '', layers: [
         ['paper', 'M9 27l23-10 23 10-23 10z'],
         ['body', 'M9 27l23 10v24L9 51z'],
@@ -207,6 +222,39 @@ class Component extends DCLogic {
         ['paper', 'M10 11h44v34H10z'],
         ['accent', 'M37 15h13v13H37z'],
         ['accentLine', 'M15 38c4-9 8-11 12-6s7 3 9-5 M30 22l5 5 6-2', 3.2]] },
+      containers: { label: 'Lockers', hue: '#4F46E5', accent: '#F59E0B', gloss: 'M12 9h40v5H12z', layers: [
+        ['body', 'M11 5h42a6 6 0 0 1 6 6v42a6 6 0 0 1-6 6H11a6 6 0 0 1-6-6V11a6 6 0 0 1 6-6z'],
+        ['paper', 'M12 12h18v18H12z M34 12h18v18H34z M12 34h18v18H12z'],
+        ['accent', 'M34 34h18v18H34z'],
+        ['dark', 'M19 19.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0z M20.2 20.5h1.6v4.5h-1.6z M41 19.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0z M42.2 20.5h1.6v4.5h-1.6z M19 41.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0z M20.2 42.5h1.6v4.5h-1.6z'],
+        ['markLine', 'M37.5 38.5l4.5 4-4.5 4 M44 47h4.5', 2.6]] },
+      // Ferrix Pictures: a photo on a riveted iron plate (a ferrotype was a photo on thin iron)
+      imageviewer: { label: 'Ferrix Pictures', hue: '#2563EB', accent: '#F59E0B', gloss: 'M9 9h46v5H9z', layers: [
+        ['dark', 'M9 5h46a5 5 0 0 1 5 5v44a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V10a5 5 0 0 1 5-5z'],
+        ['body2', 'M12 13h40v34H12z'],
+        ['body', 'M12 47V39l11-12 8 8 6-6 15 14v4z'],
+        ['accent', 'M39 21a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0z'],
+        ['paper', 'M7.6 9a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0z M53.6 9a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0z M7.6 54a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0z M53.6 54a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0z M20 52h24v2.4H20z']] },
+      // Ferrix Video: a frame of film with a play button
+      videoplayer: { label: 'Ferrix Video', hue: '#E11D48', accent: '#F59E0B', gloss: 'M9 17h46v6H9z', layers: [
+        ['dark', 'M4 12a5 5 0 0 1 5-5h46a5 5 0 0 1 5 5v40a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z'],
+        ['paper', 'M9 10h4v4H9z M19 10h4v4h-4z M29 10h4v4h-4z M39 10h4v4h-4z M49 10h4v4h-4z M9 50h4v4H9z M19 50h4v4h-4z M29 50h4v4h-4z M39 50h4v4h-4z M49 50h4v4h-4z'],
+        ['body', 'M8 17h48v30H8z'],
+        ['paper', 'M8 44h48v3H8z'],
+        ['accent', 'M26 22.5v18l15-9z']] },
+      // Ferrix Audio (3 Dec): a record with its tonearm
+      audioplayer: { label: 'Ferrix Audio', hue: '#7C3AED', accent: '#F59E0B', gloss: 'M14 9h36v6H14z', layers: [
+        ['dark', 'M5 32a27 27 0 1 0 54 0a27 27 0 1 0-54 0z'],
+        ['markLine', 'M13.5 25a19.5 19.5 0 0 1 11-12 M50.5 39a19.5 19.5 0 0 1-11 12', 1.8],
+        ['body', 'M21 32a11 11 0 1 0 22 0a11 11 0 1 0-22 0z'],
+        ['paper', 'M30 32a2 2 0 1 0 4 0a2 2 0 1 0-4 0z M53.3 8h3.4v17.6l-7.9 11.9-2.8-1.9 7.3-11z'],
+        ['accent', 'M51.5 7.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0z M41.6 36.6l5.6 3.7-3.1 4.6-5.6-3.7z']] },
+      // Ferrix Recorder (3 Dec): a microphone with a red recording light
+      recorder: { label: 'Ferrix Recorder', hue: '#0D9488', accent: '#EF4444', gloss: 'M24 6h16v6H24z', layers: [
+        ['body', 'M24 12a8 8 0 0 1 16 0v18a8 8 0 0 1-16 0z'],
+        ['dark', 'M27 15.5h10v2.4H27z M27 20.5h10v2.4H27z M27 25.5h10v2.4H27z'],
+        ['paper', 'M15 29h4a13 13 0 0 0 26 0h4a17 17 0 0 1-15 16.9V52h8v4H22v-4h8v-6.1A17 17 0 0 1 15 29z'],
+        ['accent', 'M44 10a6 6 0 1 0 12 0a6 6 0 1 0-12 0z']] },
       // ---- Control Panel items ----
       appearance: { label: 'Appearance', hue: '#EC4899', accent: '#F59E0B', gloss: 'M12 10h36v8H12z', layers: [
         ['body', 'M32 7C17 7 6 17 6 30c0 13 10 22 22 22 4 0 6-2 6-5 0-3-2-4-2-7s2-5 6-5h8c8 0 12-5 12-11C58 14 46 7 32 7z'],
@@ -311,6 +359,31 @@ class Component extends DCLogic {
       ai: { label: 'AI Assistant', hue: '#9333EA', accent: '#F472B6', gloss: '', layers: [
         ['body', 'M27 5l5.5 16.5L49 27l-16.5 5.5L27 49l-5.5-16.5L5 27l16.5-5.5z'],
         ['accent', 'M48 36l3 8 8 3-8 3-3 8-3-8-8-3 8-3z']] },
+      // Web Apps (3 Dec): a browser window holding app tiles, one playing
+      webapps: { label: 'Web Apps', hue: '#A21CAF', accent: '#F59E0B', gloss: 'M8 9h48v6H8z', layers: [
+        ['dark', 'M4 12a5 5 0 0 1 5-5h46a5 5 0 0 1 5 5v40a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z'],
+        ['paper', 'M9 11h3v3H9z M15 11h3v3h-3z M21 11h3v3h-3z'],
+        ['body2', 'M8 18h48v35H8z'],
+        ['body', 'M12 22h18v12H12z M34 22h18v12H34z M12 37h18v12H12z'],
+        ['accent', 'M34 37h18v12H34z'],
+        ['paper', 'M40.5 39.5v7l6-3.5z']] },
+      // Ferrix Jobs (4 Dec): a clock whose job ran, with a green check
+      jobs: { label: 'Ferrix Jobs', hue: '#EA580C', accent: '#16A34A', gloss: 'M16 9h28v6H16z', layers: [
+        ['body', 'M4 32a26 26 0 1 0 52 0a26 26 0 1 0-52 0z'],
+        ['paper', 'M10.5 32a19.5 19.5 0 1 0 39 0a19.5 19.5 0 1 0-39 0z'],
+        ['dark', 'M28.9 15.5h2.2v4.5h-2.2z M28.9 44h2.2v4.5h-2.2z M14 30.9h4.5v2.2H14z M27.8 32a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0z'],
+        ['line', 'M30 32V21.5 M30 32l7 4', 3.4],
+        ['accent', 'M37 47a11 11 0 1 0 22 0a11 11 0 1 0-22 0z'],
+        ['markLine', 'M42.6 47.3l3.6 3.6 6.4-6.8', 3.2]] },
+      // Ferrix Workflows (4 Dec): two boxes wired into a third, a diagram on a board
+      workflows: { label: 'Ferrix Workflows', hue: '#0F766E', accent: '#F59E0B', gloss: 'M6 9h22v5H6z', layers: [
+        ['line', 'M27 17C35 17 31 32 37 32 M27 47C35 47 31 32 37 32', 3.4],
+        ['body', 'M4 12a4 4 0 0 1 4-4h15a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z'],
+        ['body2', 'M4 42a4 4 0 0 1 4-4h15a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z'],
+        ['paper', 'M9 15.5h13v3H9z M9 45.5h13v3H9z'],
+        ['accent', 'M37 27a5 5 0 0 1 5-5h13a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H42a5 5 0 0 1-5-5z'],
+        ['markLine', 'M43 32h10 M49 28.2l4 3.8-4 3.8', 3],
+        ['dark', 'M24.6 17a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0-4.8 0z M24.6 47a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0-4.8 0z']] },
     };
   }
 

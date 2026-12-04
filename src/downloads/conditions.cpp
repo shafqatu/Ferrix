@@ -4,6 +4,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QStandardPaths>
 #include <QTime>
 
@@ -32,6 +34,18 @@ void Conditions::refresh()
     if (!runtime.isEmpty() && QFileInfo::exists(mark)) {
         metered = true;
         network = readLine(mark);   // the network's name, when the writer gives it
+    }
+    // Ferrix's security service says what the network is (Control Panel ›
+    // Network: metered or not, guessed for phone hotspots)
+    if (!metered) {
+        QFile f(QStringLiteral("/run/ferrix-net/network.json"));
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+            if (o.value(QLatin1String("metered")).toBool()) {
+                metered = true;
+                network = o.value(QLatin1String("name")).toString();
+            }
+        }
     }
 
     // Power: any mains or USB supply online means plugged in; batteries' charge averaged

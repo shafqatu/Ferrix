@@ -7,6 +7,7 @@
 #include <QDBusMetaType>
 #include <QDBusPendingCallWatcher>
 #include <QDBusVariant>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -70,6 +71,20 @@ SecurityAgent::SecurityAgent(QObject *parent) : QObject(parent)
     bus.connect(QStringLiteral("org.usbguard1"), QStringLiteral("/org/usbguard1/Devices"), QStringLiteral("org.usbguard.Devices1"),
                 QStringLiteral("DevicePresenceChanged"), this, SLOT(onUsbPresence(uint,uint,uint,QString,QMap<QString,QString>)));
 
+    // For pictures: made-up questions from a file (a JSON list, as Questions() gives)
+    if (const QString sample = qEnvironmentVariable("FERRIX_SECURITY_SAMPLE"); !sample.isEmpty()) {
+        QFile f(sample);
+        if (f.open(QIODevice::ReadOnly)) {
+            m_sample = true;
+            const qint64 now = QDateTime::currentSecsSinceEpoch();
+            for (const QVariant &v : QJsonDocument::fromJson(f.readAll()).toVariant().toList()) {
+                QVariantMap q = v.toMap();
+                if (!q.contains(QStringLiteral("source"))) q.insert(QStringLiteral("source"), QStringLiteral("net"));
+                if (q.contains(QStringLiteral("deadlineIn"))) q.insert(QStringLiteral("deadline"), now + q.take(QStringLiteral("deadlineIn")).toLongLong());
+                addQuestion(q);
+            }
+        }
+    }
     // Questions asked before the shell started
     auto *w = new QDBusPendingCallWatcher(bus.asyncCall(method(QStringLiteral("Questions"))), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
@@ -203,6 +218,30 @@ void SecurityAgent::answer(const QString &id, const QVariantMap &a)
         bus.asyncCall(m);
     }
     removeQuestion(id);
+}
+
+void SecurityAgent::hold(const QString &id)
+{
+    if (id.startsWith(QLatin1String("usb-")) || id.startsWith(QLatin1String("screen-"))) return;
+    auto markHeld = [this, id] {
+        for (int i = 0; i < m_questions.size(); ++i) {
+            QVariantMap q = m_questions.at(i).toMap();
+            if (q.value(QStringLiteral("id")).toString() != id) continue;
+            q.insert(QStringLiteral("held"), true);
+            m_questions[i] = q;
+            emit questionsChanged();
+            return;
+        }
+    };
+    if (m_sample) { markHeld(); return; }
+    // An older service without Hold says no: the timer then runs on, and the card keeps counting
+    QDBusMessage m = method(QStringLiteral("Hold"));
+    m << id;
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [markHeld](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        if (w->reply().type() == QDBusMessage::ReplyMessage) markHeld();
+    });
 }
 
 void SecurityAgent::setOffline(bool on)

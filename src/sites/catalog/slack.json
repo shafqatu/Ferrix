@@ -1,0 +1,18 @@
+{
+  "id": "slack",
+  "name": "Slack",
+  "category": "work",
+  "order": 11,
+  "start": "https://app.slack.com/",
+  "stays": [
+    "slack.com",
+    "*.slack.com"
+  ],
+  "signIn": [],
+  "needs": [
+    "microphone",
+    "notifications",
+    "files"
+  ],
+  "caption": "Microphone for huddles"
+}

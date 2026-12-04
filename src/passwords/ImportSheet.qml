@@ -99,7 +99,7 @@ Sheet {
         checked: sheet.from === "ferrix"
         onPicked: sheet.from = "ferrix"
         head: qsTr("From a Ferrix export")
-        text: qsTr("The locked .ferrixpasswords file from your old install. Everything comes back; nothing is listed twice.")
+        text: qsTr("The locked .ferrixpasswords file from your old install: passwords, passkeys, codes and notes. Everything comes back; nothing is listed twice.")
         FileRow { visible: sheet.from === "ferrix"; path: sheet.ferrixPath }
         SheetField {
             id: passphrase
@@ -116,7 +116,7 @@ Sheet {
         checked: sheet.from === "csv"
         onPicked: sheet.from = "csv"
         head: qsTr("From another browser or password manager")
-        text: qsTr("A .csv file from Chrome, Firefox, Safari or Bitwarden. CSV files hold passwords in plain text, so after importing, Passwords offers to move the file to the Trash.")
+        text: qsTr("A .csv file from Chrome, Firefox, Safari or Bitwarden: passwords only, CSV files carry no passkeys (sites with a passkey there need a new one here). They hold passwords in plain text, so after importing, Passwords offers to move the file to the Trash.")
         FileRow { visible: sheet.from === "csv"; path: sheet.csvPath }
     }
 }

@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# Ferrix's update files (sealed Ferrix): what systemd-sysupdate on a Ferrix
+# computer downloads (mkosi/mkosi.profiles/sealed/mkosi.extra/usr/lib/sysupdate.d).
+# Runs inside the build VM, as root (scripts/build.sh calls it after a sealed
+# build; run it by hand to publish).
+#
+#   update-set.sh make TARGET VERSION [--security] [--note KIND:TITLE:TEXT]...
+#       out/TARGET/updates/VERSION/: /usr, its verity hashes and their
+#       signature (the partition files mkosi split out, xz-compressed), the
+#       UKI (.efi.xz), ferrix_VERSION.json (size, security fix, what's new),
+#       SHA256SUMS, SHA256SUMS.gpg and SHA256SUMS.mldsa.
+#   update-set.sh publish TARGET VERSION CHANNEL
+#       Adds VERSION to out/TARGET/updates/CHANNEL/ (stable or beta), the
+#       folder a server serves (BaseURL/CHANNEL/), and signs its SHA256SUMS.
+#   update-set.sh withdraw TARGET VERSION CHANNEL
+#       Takes VERSION out of that channel again.
+#   update-set.sh sign TARGET VERSION
+#       Signs out/TARGET/updates/VERSION/'s SHA256SUMS again (after
+#       scripts/build-addon.sh added a system add-on to it).
+#   update-set.sh withdraw-addon TARGET VERSION CHANNEL NAME
+#       Takes only the add-on NAME for VERSION out of that channel (an update
+#       whose add-on isn't ready yet: the computers that have the add-on wait
+#       for it before they switch).
+#
+# System add-ons (docs/design.md, "System add-ons") travel with their version:
+# addon-NAME_VERSION.raw.xz and addon-NAME_VERSION.json in the same folder,
+# listed in the same signed SHA256SUMS; publish adds them with the version.
+#
+# Every SHA256SUMS gets two signatures (docs/design.md, "Release builds, keys
+# and publishing"): SHA256SUMS.gpg (GnuPG, ed25519), which systemd-sysupdate
+# checks, and SHA256SUMS.mldsa (ML-DSA-65, context "ferrix-updates"), which
+# ferrix-updated checks as well before a version may start.
+#
+# Signing uses Ferrix's DEVELOPMENT keys, mkosi/mkosi.profiles/sealed/
+# updates-signing.key and mldsa-signing.key (made by scripts/build.sh, never
+# committed); their public parts are what the image trusts
+# (mkosi.extra/usr/lib/systemd/import-pubring.gpg and
+# mkosi.extra/usr/lib/ferrix/mldsa.d/ferrix.pem). A release build
+# (scripts/build.sh … --release) passes its own keys, which it keeps on a
+# tmpfs: FERRIX_UPDATES_KEY, FERRIX_MLDSA_KEY and FERRIX_GNUPG_TMP (where the
+# throwaway keyring goes); release folders (out/*-release*/) refuse the
+# development keys, and are published with scripts/publish.sh, not here.
+# FERRIX_MKOSI_OUTPUT: where mkosi's output is (default /var/tmp/ferrix/TARGET/mkosi.output).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+KEY="${FERRIX_UPDATES_KEY:-$ROOT/mkosi/mkosi.profiles/sealed/updates-signing.key}"
+MLKEY="${FERRIX_MLDSA_KEY:-$ROOT/mkosi/mkosi.profiles/sealed/mldsa-signing.key}"
+cmd="${1:-}"; target="${2:-}"; version="${3:-}"
+[ -n "$cmd" ] && [ -n "$target" ] && [ -n "$version" ] || { sed -n '2,45p' "$0" >&2; exit 1; }
+[[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "Version: digits and dots, like 0.1.1" >&2; exit 1; }
+UPDATES="$ROOT/out/$target/updates"
+# --- release ---
+case "$target" in
+    *-release|*-release-test)
+        [ -n "${FERRIX_UPDATES_KEY:-}" ] && [ -n "${FERRIX_MLDSA_KEY:-}" ] \
+            || { echo "out/$target is a release folder: it's signed only with the release keys (scripts/build.sh … --release)" >&2; exit 1; }
+        case "$cmd" in publish|withdraw|withdraw-addon) echo "Release versions are published with scripts/publish.sh" >&2; exit 1 ;; esac ;;
+esac
+# --- end release ---
+
+# SHA256SUMS of a folder's update files, signed (detached, binary) with the
+# update key in a throwaway keyring
+sign_folder() {
+    local dir="$1" home
+    (cd "$dir" && find . -maxdepth 1 -type f \( -name 'ferrix_*.xz' -o -name 'ferrix_*.json' -o -name 'addon-*.xz' -o -name 'addon-*.json' \) -printf '%f\n' | sort \
+        | xargs -r sha256sum > SHA256SUMS.new && mv SHA256SUMS.new SHA256SUMS)
+    home=$(mktemp -d -p "${FERRIX_GNUPG_TMP:-/tmp}"); chmod 700 "$home"
+    gpg --homedir "$home" --batch --quiet --import "$KEY"
+    gpg --homedir "$home" --batch --yes --detach-sign --output "$dir/SHA256SUMS.gpg" "$dir/SHA256SUMS"
+    gpgconf --homedir "$home" --kill all 2>/dev/null || true
+    rm -rf "$home"
+    # The post-quantum signature beside it (ML-DSA-65; the context string
+    # keeps it from being taken for an add-on's signature)
+    [ -s "$MLKEY" ] || { echo "No ML-DSA key $MLKEY (a sealed scripts/build.sh makes the development one)" >&2; exit 1; }
+    openssl pkeyutl -sign -inkey "$MLKEY" -rawin -in "$dir/SHA256SUMS" -out "$dir/SHA256SUMS.mldsa.new" \
+        -pkeyopt context-string:ferrix-updates
+    mv "$dir/SHA256SUMS.mldsa.new" "$dir/SHA256SUMS.mldsa"
+}
+
+case "$cmd" in
+make)
+    shift 3
+    security=false; notes=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --security) security=true ;;
+            --note) notes+=("$2"); shift ;;
+            *) echo "Unknown option $1" >&2; exit 1 ;;
+        esac
+        shift
+    done
+    OUTPUT="${FERRIX_MKOSI_OUTPUT:-/var/tmp/ferrix/$target/mkosi.output}"
+    dest="$UPDATES/$version"
+    rm -rf "$dest"; mkdir -p "$dest"
+    n=0
+    # The partition files: ferrix_<version>.usr-<arch>[-verity[-sig]].<uuid>.raw
+    # (repart's SplitName=%t.%U); the UUID in the name is the partition's,
+    # which sysupdate gives the partition it writes.
+    for f in "$OUTPUT/ferrix_$version".usr-*.raw; do
+        [ -f "$f" ] || continue
+        xz -T0 -3 -c "$f" > "$dest/$(basename "$f").xz"
+        n=$((n + 1))
+    done
+    [ "$n" = 3 ] || { echo "Expected 3 partition files for $version in $OUTPUT, found $n" >&2; exit 1; }
+    [ -f "$OUTPUT/ferrix_$version.efi" ] || { echo "No UKI ferrix_$version.efi in $OUTPUT" >&2; exit 1; }
+    xz -T0 -3 -c --check=crc64 "$OUTPUT/ferrix_$version.efi" > "$dest/ferrix_$version.efi.xz"
+    size=$(du -cb "$dest"/*.xz | tail -1 | cut -f1)
+    # The start file's SHA-256 as it lands on the ESP (uncompressed): with it
+    # in this signed list ferrix-updated checks the start file systemd-sysupdate
+    # wrote against both signatures (it pins /usr through usrhash=)
+    ukisum=$(sha256sum "$OUTPUT/ferrix_$version.efi" | cut -d' ' -f1)
+    # What the update is, for Control Panel: its download size, whether it
+    # carries a security fix, and what's new (KIND is security, feature or fixes)
+    {
+        printf '{"version":"%s","size":%s,"security":%s,"built":%s,"ukiSha256":"%s","notes":[' "$version" "$size" "$security" "$(date +%s)" "$ukisum"
+        first=1
+        for note in ${notes[@]+"${notes[@]}"}; do
+            IFS=: read -r kind title text <<< "$note"
+            [ $first = 1 ] || printf ','
+            first=0
+            printf '{"kind":"%s","title":"%s","text":"%s"}' "$kind" "${title//\"/\\\"}" "${text//\"/\\\"}"
+        done
+        printf ']}\n'
+    } > "$dest/ferrix_$version.json"
+    python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$dest/ferrix_$version.json"
+    sign_folder "$dest"
+    echo "Update set $version: $(du -sh "$dest" | cut -f1) in out/$target/updates/$version/"
+    ;;
+sign)
+    [ -d "$UPDATES/$version" ] || { echo "No update set $version" >&2; exit 1; }
+    sign_folder "$UPDATES/$version"
+    echo "Signed out/$target/updates/$version/SHA256SUMS: $(grep -c . "$UPDATES/$version/SHA256SUMS") files"
+    ;;
+withdraw-addon)
+    channel="${4:-}"; name="${5:-}"
+    case "$channel" in stable|beta) ;; *) echo "Channel: stable or beta" >&2; exit 1 ;; esac
+    [[ "$name" =~ ^[a-z0-9-]+$ ]] || { echo "Add-on name: lower-case letters, digits and -" >&2; exit 1; }
+    dir="$UPDATES/$channel"
+    rm -f "$dir/addon-${name}_$version".*
+    sign_folder "$dir"
+    echo "$channel no longer offers the add-on $name for $version"
+    ;;
+publish|withdraw)
+    channel="${4:-}"
+    case "$channel" in stable|beta) ;; *) echo "Channel: stable or beta" >&2; exit 1 ;; esac
+    dir="$UPDATES/$channel"
+    mkdir -p "$dir"
+    rm -f "$dir/ferrix_$version".* "$dir"/addon-*_"$version".*
+    if [ "$cmd" = publish ]; then
+        [ -d "$UPDATES/$version" ] || { echo "No update set $version (update-set.sh make first)" >&2; exit 1; }
+        for f in "$UPDATES/$version"/ferrix_* "$UPDATES/$version"/addon-*; do
+            [ -f "$f" ] || continue
+            ln "$f" "$dir/" 2>/dev/null || cp "$f" "$dir/"
+        done
+    fi
+    sign_folder "$dir"
+    echo "$channel now offers: $(find "$dir" -name 'ferrix_*.efi.xz' -printf '%f\n' | sed 's/^ferrix_//; s/\.efi\.xz$//' | sort -V | paste -sd' ')"
+    ;;
+*) sed -n '2,45p' "$0" >&2; exit 1 ;;
+esac

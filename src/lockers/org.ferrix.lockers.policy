@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Lockers: what its system helper does for the person (ferrix-vm-usb). -->
+<policyconfig>
+  <vendor>Ferrix</vendor>
+  <action id="org.ferrix.lockers.usb">
+    <description>Give a USB device to a virtual machine</description>
+    <message>Only the person at this computer can give its USB devices to a virtual machine.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

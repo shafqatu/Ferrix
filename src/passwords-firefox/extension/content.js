@@ -101,13 +101,22 @@
   async function offerLogins(field, form) {
     const token = ++showing;
     asking = field;
-    const r = await send({ type: "logins" });
+    // A passkey request as-you-type (navigator.credentials.get with mediation
+    // "conditional") is waiting in the page: its passkeys go first in the list.
+    const waitingKey = typeof FerrixPasskeys !== "undefined" ? FerrixPasskeys.conditional() : null;
+    const r = await send(waitingKey ? { type: "logins", passkeys: true, rpId: waitingKey.rpId } : { type: "logins" });
     if (asking === field) asking = null;
     if (token !== showing || !r || !r.ok || !hasFocus(field)) return;
-    if (!r.locked && !(r.logins && r.logins.length)) return;   // nothing saved here: stay out of the way
+    const passkeys = waitingKey && Array.isArray(r.passkeys) ? r.passkeys : [];
+    if (!r.locked && !(r.logins && r.logins.length) && !passkeys.length) return;   // nothing saved here: stay out of the way
     FerrixPanels.fillList({
       anchor: field, look: r.look, site: r.site, logins: r.logins || [], preferred: r.preferred,
-      insecure: r.insecure, crossSite: r.crossSite, locked: r.locked,
+      insecure: r.insecure, crossSite: r.crossSite, locked: r.locked, passkeys,
+      // Picking a passkey answers the page's request; nothing is typed into the page.
+      onPasskey: (key) => {
+        FerrixPanels.closeAnchored();
+        FerrixPasskeys.usePicked(key.id);
+      },
       onPick: (login, confirmed) => pick(field, form, login, confirmed),
       onOpen: () => {
         FerrixPanels.closeAnchored();
@@ -301,6 +310,33 @@
   window.addEventListener("scroll", reposition, true);
   window.addEventListener("resize", reposition, true);
   window.addEventListener("blur", () => FerrixPanels.closeAnchored());
+
+  // ---- "Other ways… › Use the password" (the keyring's passkey sheet) -------------------------------------
+  // The person chose the site's password instead of a passkey: open the fill
+  // list under the page's sign-in field, as a click there would.
+  function waitForFocus() {
+    if (document.hasFocus()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => { window.removeEventListener("focus", done, true); resolve(); };
+      window.addEventListener("focus", done, true);
+      setTimeout(done, 4000);
+    });
+  }
+  globalThis.FerrixFill = {
+    async offerHere() {
+      await waitForFocus();
+      for (const field of document.querySelectorAll("input")) {
+        if (!FerrixForms.visible(field) || !(FerrixForms.isPassword(field) || FerrixForms.isText(field))) continue;
+        const form = FerrixForms.analyze(field);
+        if (!form || !(form.kind === "login" || form.kind === "username")) continue;
+        if (field !== form.username && field !== form.current) continue;
+        quietUntil = performance.now() + 600;
+        field.focus();
+        offerLogins(field, form);
+        return;
+      }
+    }
+  };
 
   // ---- "Save this password?" (top frame only) -------------------------------------------------------------
   if (isTop) {

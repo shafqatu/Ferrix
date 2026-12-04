@@ -53,6 +53,8 @@ class WhiteboardApp : public QObject
     Q_INVOKABLE QVariantList picturesIn(const QString &folder) const;
     Q_INVOKABLE QVariantMap exportInfo(const QVariantMap &options) const;
     Q_INVOKABLE QVariantMap exportBoard(const QVariantMap &options);
+    /** Print: the board (or its frames, one to a page) on the print sheet's paper ({paper, landscape}); the PDF's path or "". */
+    Q_INVOKABLE QString printPdf(const QVariantMap &options);
     Q_INVOKABLE QString when(const QString &path) const;   // "Today, 15:10"
     Q_INVOKABLE void saveNow();
 

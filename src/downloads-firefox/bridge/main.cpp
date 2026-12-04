@@ -12,7 +12,9 @@
 //
 // Test builds (the ferrix-downloads-bridge-test target, never installed) also
 // read FERRIX_DOWNLOADS_TEST_PARENT (the program to accept as the parent) and
-// FERRIX_DOWNLOADS_TEST_TIMEOUT_MS. The installed program has neither.
+// FERRIX_DOWNLOADS_TEST_TIMEOUT_MS (one call's wait; then no waiting for a
+// slow start unless FERRIX_DOWNLOADS_TEST_WAIT_MS says how long). The
+// installed program has none of them.
 #include "bridge.h"
 #include "framing.h"
 #include "look.h"
@@ -69,6 +71,15 @@ int callTimeout()
 #endif
     return ferrix::downloads::Bridge::kCallTimeoutMs;
 }
+
+int startWait()
+{
+#ifdef FERRIX_DOWNLOADS_BRIDGE_TEST
+    if (const char *test = std::getenv("FERRIX_DOWNLOADS_TEST_WAIT_MS"); test && std::atoi(test) > 0) return std::atoi(test);
+    if (const char *test = std::getenv("FERRIX_DOWNLOADS_TEST_TIMEOUT_MS"); test && std::atoi(test) > 0) return std::atoi(test);
+#endif
+    return ferrix::downloads::Bridge::kStartWaitMs;
+}
 }
 
 int main(int argc, char *argv[])
@@ -99,7 +110,7 @@ int main(int argc, char *argv[])
 
     ferrix::downloads::Framing io(0, 1);
     ferrix::passwords::LookWatcher look;
-    ferrix::downloads::Bridge bridge(io, look, callTimeout());
+    ferrix::downloads::Bridge bridge(io, look, callTimeout(), startWait());
 
     io.onMessage = [&bridge](QByteArray &json) { bridge.handle(json); };
     io.onOversized = [&bridge](quint32 length) { bridge.oversized(length); };

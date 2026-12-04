@@ -1,0 +1,29 @@
+#!/bin/sh
+# Sealed Ferrix (ferrix-install-stick.service): is this the install stick?
+# Writes /run/ferrix/install-stick when it is, for the polkit rule that lets
+# the stick's person use Install Ferrix without a password
+# (50-ferrix-install-stick.rules) and for the stick's "Repair Ferrix" start
+# (ferrix-repair-start). A disk Install Ferrix set up carries its mark:
+# /loader/ferrix/installed on its start-up partition, which the initrd read
+# (ferrix-start-files: /run/ferrix-start/installed) and which made the data
+# partition encrypted. Any of these says "installed": the mark as the initrd
+# read it, the mark on the start-up partition, or an encrypted data partition.
+set -u
+F=/run/ferrix/install-stick
+installed() {
+    [ -e /run/ferrix-start/installed ] && return 0
+    for d in $(bootctl --print-esp-path 2>/dev/null) $(bootctl --print-boot-path 2>/dev/null); do
+        [ -e "$d/loader/ferrix/installed" ] && return 0
+    done
+    src=$(findmnt -n -o SOURCE / 2>/dev/null)
+    [ -n "$src" ] && [ "$(lsblk -n -d -o TYPE "$src" 2>/dev/null)" = crypt ] && return 0
+    return 1
+}
+mkdir -p /run/ferrix
+if installed; then
+    rm -f "$F"
+else
+    echo "This Ferrix runs from the install stick (ferrix-install-stick.service)." > "$F.new"
+    chmod 644 "$F.new"
+    mv "$F.new" "$F"
+fi

@@ -23,6 +23,8 @@ namespace
 const char *const capture_programs[] = {
     "/usr/bin/ferrix-screenshot",
     "/usr/libexec/xdg-desktop-portal-ferrix",
+    // Cast: the screen or one window on a TV, started by the shell only
+    "/usr/libexec/ferrix-cast-mirror",
 };
 
 #ifdef FERRIX_CAPTURE_DEV_CLIENT

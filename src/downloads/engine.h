@@ -74,6 +74,14 @@ struct Download
     int hostLimit = 0;         // connections the site took, once it refused more (0 = none seen)
     int failures = 0;          // in a row, without a byte arriving
 
+    // Another app's download (an app in a Linux box, or a store app), as the
+    // security service saw it being saved into Downloads (otherapps.h). That
+    // app fetches it itself: Downloads lists it and checks its checksum, and
+    // never fetches, pauses or carries it on.
+    bool watched = false;
+    QString watchKey;          // the file's device and inode, "dev:ino"
+    QString appName, appIcon, appHome, appBadge, appHue, appKind;   // "Orbit Browser", its icon, "Debian apps box", "D", "#BE123C", "box" | "store"
+
     // Not saved
     int fd = -1;
     Worker *probe = nullptr;   // the first connection, until the size is known
@@ -81,6 +89,7 @@ struct Download
     double speed = 0;
     qint64 lastSave = 0;
     bool dirty = false;
+    qint64 settleAt = 0;       // another app's file: looked at once its renames are over
 
     qint64 doneBytes() const;
     bool hasWork() const { return state == Queued || state == Active; }
@@ -120,6 +129,19 @@ class Engine : public QObject
         bool paused = false;
     };
     QString add(const NewDownload &n);
+
+    /** Another app's big download, from the security service's note (otherapps.cpp). */
+    struct OtherApp
+    {
+        QString event;      // "start" (being written, already big), "done" (written), "moved", "gone"
+        QString path;       // the file now
+        QString key;        // "dev:ino"
+        qint64 size = -1;
+        QString appName, appIcon, appHome, appBadge, appHue, appKind;
+    };
+    void otherApp(const OtherApp &o);
+    /** The download whose file is (or was going to be) this one. */
+    Download *findByFile(const QString &path) const;
 
     void pause(const QString &id);
     void resume(const QString &id);
@@ -181,6 +203,9 @@ class Engine : public QObject
     bool openPart(Download *d, bool truncate);
     void closePart(Download *d);
     void lookupChecksum(Download *d);
+    void checkOther(Download *d);
+    void hashThen(Download *d, const std::function<void(Download *, const QString &)> &then);
+    void markOther(Download *d, const QString &result);
     void findChecksum(const QUrl &url, const QStringList &names, const QByteArray &userAgent,
                       const std::function<void(const QString &, const QString &, const QString &)> &done);
     void save(bool force = false);

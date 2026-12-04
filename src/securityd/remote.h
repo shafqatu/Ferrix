@@ -49,6 +49,8 @@ public:
 
     // The ports to open on this network
     QList<quint16> ports(const QString &networkId) const;
+    // The same, on a network counted as trusted (a tailnet the person let in)
+    QList<quint16> portsTrusted() const;
     // A listening socket that belongs to remote desktop (the shell's door, port
     // 5900 of the person who set it up), so it isn't asked about like an app
     // accepting connections

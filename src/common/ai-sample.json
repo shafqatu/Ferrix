@@ -1,0 +1,329 @@
+{
+ "present": true,
+ "on": true,
+ "level": "standard",
+ "model": "qwen3-8b",
+ "recommended": "qwen3-8b",
+ "state": "asleep",
+ "brokenWhy": "",
+ "pausedUntil": 0,
+ "working": {},
+ "wallsChecked": 1796373360,
+ "idleMinutes": 5,
+ "sees": {
+  "selection": true,
+  "files": true,
+  "explain": true
+ },
+ "gpu": "auto",
+ "engine": {
+  "unit": "",
+  "usesGpu": false
+ },
+ "hardware": {
+  "memGB": 16,
+  "cores": 8,
+  "gpu": {
+   "name": "Intel Arc graphics",
+   "driver": "xe",
+   "usable": true,
+   "vramGB": 0,
+   "vulkan": true
+  }
+ },
+ "models": [
+  {
+   "id": "granite-4.0-350m",
+   "name": "Granite 4.0 350M",
+   "by": "IBM",
+   "tier": "Tiny",
+   "license": "Apache 2.0",
+   "what": "Short answers, very quick. For older computers.",
+   "repo": "ibm-granite/granite-4.0-350m-GGUF",
+   "revision": "e9eb7109c8415b16669bb0a2207c151babc4d18a",
+   "file": "granite-4.0-350m-Q4_K_M.gguf",
+   "bytes": 236985760,
+   "sha256": "771c588a49607f274a2bba3185733607ebe6f74b996ab90e2d6bee0d98bcec52",
+   "needGB": 1,
+   "memText": "4 GB",
+   "speed": 5,
+   "smart": 1,
+   "ctx": 8192,
+   "installed": false,
+   "inUse": false,
+   "since": "",
+   "fits": true,
+   "recommended": false
+  },
+  {
+   "id": "granite-4.0-micro",
+   "name": "Granite 4.0 Micro",
+   "by": "IBM",
+   "tier": "Small",
+   "license": "Apache 2.0",
+   "what": "Good at short tasks and following steps.",
+   "repo": "ibm-granite/granite-4.0-h-micro-GGUF",
+   "revision": "4a3531463f3d8d2294ee6f629e2f691f15f8f5c3",
+   "file": "granite-4.0-h-micro-Q4_K_M.gguf",
+   "bytes": 1942564512,
+   "sha256": "bcc78b9b25450101d1ad90d4b9a264e1bac892f534dfb76066f4eec792fdf023",
+   "needGB": 3,
+   "memText": "8 GB",
+   "speed": 4,
+   "smart": 2,
+   "ctx": 8192,
+   "installed": false,
+   "inUse": false,
+   "since": "",
+   "fits": true,
+   "recommended": false
+  },
+  {
+   "id": "qwen3-4b",
+   "name": "Qwen3 4B",
+   "by": "Qwen team",
+   "tier": "Small",
+   "license": "Apache 2.0",
+   "what": "The best fit for 8 GB computers.",
+   "repo": "Qwen/Qwen3-4B-GGUF",
+   "revision": "bc640142c66e1fdd12af0bd68f40445458f3869b",
+   "file": "Qwen3-4B-Q4_K_M.gguf",
+   "bytes": 2497280256,
+   "sha256": "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+   "needGB": 3.5,
+   "memText": "8 GB",
+   "speed": 4,
+   "smart": 3,
+   "ctx": 8192,
+   "noThink": true,
+   "installed": true,
+   "inUse": false,
+   "since": "2026-11-30",
+   "fits": true,
+   "recommended": false
+  },
+  {
+   "id": "qwen3-8b",
+   "name": "Qwen3 8B",
+   "by": "Qwen team",
+   "tier": "Medium",
+   "license": "Apache 2.0",
+   "what": "Clearer, longer answers.",
+   "repo": "Qwen/Qwen3-8B-GGUF",
+   "revision": "7c41481f57cb95916b40956ab2f0b139b296d974",
+   "file": "Qwen3-8B-Q4_K_M.gguf",
+   "bytes": 5027783488,
+   "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+   "needGB": 6,
+   "memText": "16 GB, or an 8 GB graphics card",
+   "speed": 3,
+   "smart": 4,
+   "ctx": 8192,
+   "noThink": true,
+   "installed": true,
+   "inUse": true,
+   "since": "2026-12-01",
+   "fits": true,
+   "recommended": true
+  },
+  {
+   "id": "gpt-oss-20b",
+   "name": "gpt-oss-20b",
+   "by": "OpenAI (file by the llama.cpp project)",
+   "tier": "Large",
+   "license": "Apache 2.0",
+   "what": "The most capable. Needs a big computer.",
+   "repo": "ggml-org/gpt-oss-20b-GGUF",
+   "revision": "41e8a94d15d62070b36cf4553a0250717ecf46b8",
+   "file": "gpt-oss-20b-MXFP4.gguf",
+   "bytes": 12109566624,
+   "sha256": "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
+   "needGB": 13,
+   "memText": "32 GB, or a 16 GB graphics card",
+   "speed": 2,
+   "smart": 5,
+   "ctx": 8192,
+   "reasoning": "low",
+   "installed": false,
+   "inUse": false,
+   "since": "",
+   "fits": false,
+   "recommended": false
+  }
+ ],
+ "download": {},
+ "metered": false,
+ "disk": {
+  "modelsBytes": 7525063744,
+  "freeBytes": 212000000000,
+  "totalBytes": 512000000000
+ },
+ "today": {
+  "date": "2026-12-03",
+  "answers": 24,
+  "ms": 86400,
+  "hours": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   2,
+   5,
+   3,
+   1,
+   4,
+   6,
+   2,
+   1,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "queue": 0,
+ "sampleLog": [
+  {
+   "t": 1796373480,
+   "uid": 1000,
+   "who": "Alex Lee",
+   "source": "Security",
+   "kind": "security",
+   "purpose": "explain",
+   "handed": [
+    {
+     "kind": "security",
+     "label": "Stellar Chat → sync.stellar.example.com, port 443",
+     "size": 3
+    }
+   ],
+   "chars": 96,
+   "model": "qwen3-8b",
+   "ms": 2800,
+   "suggestions": 0
+  },
+  {
+   "t": 1796373060,
+   "uid": 1000,
+   "who": "Alex Lee",
+   "source": "Notes",
+   "kind": "text",
+   "purpose": "chat",
+   "handed": [
+    {
+     "kind": "text",
+     "label": "Selected in Notes",
+     "size": 214
+    }
+   ],
+   "chars": 276,
+   "model": "qwen3-8b",
+   "ms": 3200,
+   "suggestions": 2
+  },
+  {
+   "t": 1796373070,
+   "uid": 1000,
+   "who": "Alex Lee",
+   "used": "Copy as a list"
+  },
+  {
+   "t": 1796373000,
+   "uid": 1000,
+   "who": "Alex Lee",
+   "source": "Ask Ferrix",
+   "kind": "file",
+   "purpose": "chat",
+   "handed": [
+    {
+     "kind": "file",
+     "label": "packing-list.txt",
+     "size": 3012
+    }
+   ],
+   "chars": 3100,
+   "model": "qwen3-8b",
+   "ms": 3200,
+   "suggestions": 0
+  },
+  {
+   "t": 1796367720,
+   "uid": 1000,
+   "who": "Alex Lee",
+   "source": "Ask Ferrix",
+   "kind": "typed",
+   "purpose": "chat",
+   "handed": [],
+   "chars": 48,
+   "model": "qwen3-8b",
+   "ms": 4100,
+   "suggestions": 3
+  },
+  {
+   "t": 1796363220,
+   "uid": 1001,
+   "who": "Sam Lee",
+   "source": "Mail",
+   "kind": "text",
+   "purpose": "chat",
+   "handed": [
+    {
+     "kind": "text",
+     "label": "Selected in Mail",
+     "size": 1108
+    }
+   ],
+   "chars": 1150,
+   "model": "qwen3-8b",
+   "ms": 6000,
+   "suggestions": 1
+  },
+  {
+   "t": 1796354100,
+   "uid": 1001,
+   "who": "Sam Lee",
+   "source": "Ask Ferrix",
+   "kind": "typed",
+   "purpose": "chat",
+   "handed": [],
+   "chars": 22,
+   "model": "qwen3-8b",
+   "ms": 1900,
+   "suggestions": 0
+  },
+  {
+   "t": 1796173680,
+   "uid": 1000,
+   "who": "Alex Lee",
+   "event": "installed",
+   "model": "qwen3-8b"
+  },
+  {
+   "t": 1796173620,
+   "uid": 1000,
+   "who": "Alex Lee",
+   "event": "use",
+   "model": "qwen3-8b"
+  }
+ ],
+ "sampleUsedGB": 5.2,
+ "samplePeople": [
+  {
+   "name": "alex",
+   "fullName": "Alex Lee"
+  },
+  {
+   "name": "sam",
+   "fullName": "Sam Lee"
+  }
+ ],
+ "comment": "Made-up status for pictures (FERRIX_AI_SAMPLE). Set state to off, nomodel, starting, working or paused; download {id, state, done, total, rate} for the other steps. sampleUsedGB and samplePeople stand in for this computer's memory in use and its accounts."
+}

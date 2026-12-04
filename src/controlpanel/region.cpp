@@ -1,4 +1,5 @@
 #include "region.h"
+#include "passwordwait.h"
 #include "cpapp.h"
 
 #include <QCollator>
@@ -360,7 +361,8 @@ void Region::setTimeZone(const QString &zone)
     m.setInteractiveAuthorizationAllowed(true);
     m_busy = true;
     emit changed();
-    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 120000), this);
+    // timedated waits as long for the password (its drop-in, passwordwait.h)
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, FerrixPassword::kCallerWaitMs), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this, w] {
         m_busy = false;
         const bool ok = !w->isError();
@@ -380,7 +382,7 @@ void Region::setNtp(bool on)
     QDBusMessage m = QDBusMessage::createMethodCall(kTimedate, kTimedatePath, kTimedate, QStringLiteral("SetNTP"));
     m << on << true;
     m.setInteractiveAuthorizationAllowed(true);
-    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 120000), this);
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, FerrixPassword::kCallerWaitMs), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this, w] {
         if (w->isError()) m_error = tr("Setting the time by itself couldn’t be changed: %1").arg(w->error().message());
         w->deleteLater();

@@ -170,7 +170,7 @@ Window {
                     width: scroller.width - 60
                     spacing: 16
 
-                    PageHeader { width: parent.width; item: win.current }
+                    PageHeader { width: parent.width; item: win.current; tools: pageLoader.item && pageLoader.item.headerTools ? pageLoader.item.headerTools : null }
 
                     Loader {
                         id: pageLoader
@@ -187,7 +187,8 @@ Window {
                                             screenshot: "ScreenshotPage.qml",
                                             desktop: "DesktopPage.qml", notifications: "NotificationsPage.qml", language: "LanguagePage.qml",
                                             accessibility: "AccessibilityPage.qml", updates: "UpdatesPage.qml", privacy: "PrivacyPage.qml",
-                                            printers: "PrintersPage.qml", backup: "BackupPage.qml" }
+                                            printers: "PrintersPage.qml", backup: "BackupPage.qml",
+                                            webapps: "WebAppsPage.qml", ai: "AiPage.qml" }
                             if (files[win.page]) return files[win.page]
                             return "PlannedPage.qml"
                         }

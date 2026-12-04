@@ -56,6 +56,19 @@
         "updates_disabled": true,
         "default_area": "navbar",
         "private_browsing": false
+      },
+      "webapps@ferrix": {
+        "installation_mode": "force_installed",
+        "install_url": "file:///usr/share/ferrix/firefox/ferrix-webapps.xpi",
+        "updates_disabled": true,
+        "private_browsing": false
+      },
+      "nearby@ferrix": {
+        "installation_mode": "force_installed",
+        "install_url": "file:///usr/share/ferrix/firefox/ferrix-nearby.xpi",
+        "updates_disabled": true,
+        "default_area": "navbar",
+        "private_browsing": false
       }
     }
   }

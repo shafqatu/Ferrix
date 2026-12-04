@@ -8,6 +8,7 @@
 
 #include <QImage>
 #include <QList>
+#include <QPageLayout>
 #include <QRectF>
 #include <QString>
 
@@ -34,5 +35,8 @@ QImage render(const Board &board, const Options &o, qreal scale);
 QByteArray withBoard(const QByteArray &png, const QByteArray &boardJson);
 // Writes the file; "" when it worked, or what went wrong
 QString write(const Board &board, const Options &o, const QString &path);
+// Print: a PDF on the print sheet's paper (src/common/print), one page per frame (in slide
+// order) or the whole board, each fitted inside the margins on white paper; "" or what went wrong
+QString writePrint(const Board &board, const Options &o, const QString &path, const QPageLayout &paper);
 }
 }

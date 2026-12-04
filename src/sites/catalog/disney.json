@@ -1,0 +1,22 @@
+{
+  "id": "disney",
+  "name": "Disney+",
+  "category": "watch",
+  "order": 5,
+  "start": "https://www.disneyplus.com/",
+  "stays": [
+    "disneyplus.com",
+    "*.disneyplus.com"
+  ],
+  "signIn": [
+    "*.go.com",
+    "*.disney.com",
+    "*.disneyplus.com",
+    "*.bamgrid.com"
+  ],
+  "needs": [
+    "protectedVideo",
+    "autoplay"
+  ],
+  "caption": ""
+}

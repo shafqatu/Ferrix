@@ -1,0 +1,73 @@
+# Ferrix's built-in AI (docs/design.md, "Built-in AI"): the service
+# (ferrix-aid), the engine's wall check, the engine itself (Debian's
+# llama-server, built here from Debian's source package, llama.cpp/), its
+# units, the list of models, the bus and polkit files.
+include(ExternalProject)
+include(GNUInstallDirs)
+find_package(Qt6 REQUIRED COMPONENTS Network)
+find_program(PATCH_EXE patch REQUIRED)   # used by llama.cpp/apply-debian.sh
+
+# ---- the engine: Debian's llama.cpp 1.0.0, against Debian's ggml (trixie-backports)
+set(LLAMA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp)
+set(LLAMA_LIBDIR ${CMAKE_INSTALL_FULL_LIBDIR}/llama)
+# Its own compile runs beside the rest: one job per 2 GB of free memory, as
+# mkosi.build.chroot does (an emulated x86-64 build needs the room)
+cmake_host_system_information(RESULT _mem QUERY AVAILABLE_PHYSICAL_MEMORY)
+math(EXPR LLAMA_JOBS "${_mem} / 2000")
+if(LLAMA_JOBS LESS 1)
+    set(LLAMA_JOBS 1)
+endif()
+ExternalProject_Add(llama-cpp
+    URL ${LLAMA_DIR}/llama.cpp_1.0.0+dfsg.orig.tar.xz
+    URL_HASH SHA256=100a15f3fc669cbefcceb24c4ea15fc83ff5854976aec9d4fa2837301589a6a1
+    DOWNLOAD_EXTRACT_TIMESTAMP OFF
+    # Debian's packaging and its patches, in its order
+    PATCH_COMMAND ${CMAKE_COMMAND} -E env CMAKE=${CMAKE_COMMAND} sh ${LLAMA_DIR}/apply-debian.sh ${LLAMA_DIR}/llama.cpp_1.0.0+dfsg-1.debian.tar.xz
+    CMAKE_ARGS
+        -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_INSTALL_PREFIX=/usr
+        -DCMAKE_INSTALL_RPATH=${LLAMA_LIBDIR}
+        -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
+        -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=OFF
+        -DLLAMA_USE_SYSTEM_GGML=ON
+        -DLLAMA_BUILD_COMMIT=Debian
+        -DLLAMA_BUILD_NUMBER=12359
+        -DLLAMA_BUILD_IS_DEV=OFF
+        -DLLAMA_BUILD_TESTS=OFF
+        -DLLAMA_BUILD_EXAMPLES=OFF
+        -DLLAMA_BUILD_TOOLS=ON
+        -DLLAMA_BUILD_SERVER=ON
+        -DLLAMA_BUILD_APP=OFF
+        -DLLAMA_BUILD_UI=OFF
+        -DLLAMA_USE_PREBUILT_UI=OFF
+        -DLLAMA_OPENSSL=OFF
+        -DLLAMA_SUBPROCESS=OFF
+        -DLLAMA_CONNECT=OFF
+        -G Ninja
+    BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target llama-server --parallel ${LLAMA_JOBS}
+    INSTALL_COMMAND ""
+    BUILD_BYPRODUCTS <BINARY_DIR>/bin/llama-server)
+ExternalProject_Get_Property(llama-cpp BINARY_DIR)
+install(PROGRAMS ${BINARY_DIR}/bin/llama-server DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/ferrix)
+install(DIRECTORY ${BINARY_DIR}/bin/ DESTINATION ${CMAKE_INSTALL_LIBDIR}/llama USE_SOURCE_PERMISSIONS
+        FILES_MATCHING PATTERN "lib*.so*")
+# Without their debugging information (the libraries are ~250 MB with it)
+install(CODE "
+    file(GLOB _llama \"\$ENV{DESTDIR}${LLAMA_LIBDIR}/lib*.so*\")
+    foreach(_f \${_llama} \"\$ENV{DESTDIR}/usr/${CMAKE_INSTALL_LIBEXECDIR}/ferrix/llama-server\")
+        if(NOT IS_SYMLINK \"\${_f}\")
+            execute_process(COMMAND ${CMAKE_STRIP} --strip-unneeded \"\${_f}\")
+        endif()
+    endforeach()")
+
+# ---- the service and the wall check
+add_executable(ferrix-aid aid/main.cpp aid/aid.cpp aid/aid.h aid/engine.cpp aid/engine.h)
+target_link_libraries(ferrix-aid PRIVATE Qt6::Core Qt6::DBus Qt6::Network)
+add_executable(ferrix-ai-wallcheck wallcheck.cpp)
+set_target_properties(ferrix-ai-wallcheck PROPERTIES AUTOMOC OFF)
+install(TARGETS ferrix-aid ferrix-ai-wallcheck RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/ferrix)
+install(FILES ferrix-aid.service ferrix-aid-resume.service ferrix-ai-engine.service ferrix-ai-engine-gpu.service DESTINATION lib/systemd/system)
+install(FILES org.ferrix.AI.conf DESTINATION share/dbus-1/system.d)
+install(FILES org.ferrix.AI.service DESTINATION share/dbus-1/system-services)
+install(FILES org.ferrix.ai.policy DESTINATION share/polkit-1/actions)
+install(FILES models.json DESTINATION share/ferrix/ai)

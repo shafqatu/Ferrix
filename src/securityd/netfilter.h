@@ -12,6 +12,11 @@ namespace netfilter {
 bool setOffline(bool on);
 // The ports apps may accept connections on, on the network you're on now
 bool setOpenPorts(const QList<quint16> &tcp, const QList<quint16> &udp);
+// Tailscale: whether the tailnet may reach this computer, and what answers
+// there then (tailnet_if, tailnet_tcp, tailnet_udp)
+bool setTailnet(bool reach, const QList<quint16> &tcp, const QList<quint16> &udp);
+// Cast: these screens may reach these ports, and only they (cast_peers)
+bool setCastPeers(const QList<QPair<QString, quint16>> &peers);
 // New connections from outside the firewall blocked since it started
 qint64 blockedIn();
 // Count each connection's bytes (/proc/net/nf_conntrack), for Network Monitor

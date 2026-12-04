@@ -7,6 +7,7 @@ pkg_check_modules(QALCULATE REQUIRED IMPORTED_TARGET libqalculate)
 qt_add_executable(ferrix-calculator
     main.cpp
     ${CMAKE_SOURCE_DIR}/common/ferrixapp.cpp ${CMAKE_SOURCE_DIR}/common/ferrixapp.h
+    ${CMAKE_SOURCE_DIR}/common/appactivation.cpp ${CMAKE_SOURCE_DIR}/common/appactivation.h ${CMAKE_SOURCE_DIR}/common/activation.h ${CMAKE_SOURCE_DIR}/common/launchtoken.h
 )
 qt_add_qml_module(ferrix-calculator
     URI Ferrix.Calculator

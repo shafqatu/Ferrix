@@ -5,9 +5,15 @@
 //   ShowLinks(as links)          the window, with links in the Add sheet (nothing starts by itself)
 //   Resume(b atLogin)            carry on with saved downloads (the session's autostart, at login)
 //   FirefoxSettings() → a{sv}    {enabled, minBytes} for the Firefox add-on
-//   HandOver(a{sv}) → (s, s)     a download from Firefox, through ferrix-downloads-bridge only
+//   HandOver(a{sv}) → (s, s)     a download from Firefox, through ferrix-downloads-bridge only;
+//                                declined after its "deadline" (ms since the epoch), when the bridge
+//                                had stopped waiting and Firefox kept its own copy
 //   TakeBack(s id) → b           "Keep in Firefox": drop it again
 //   Request(s url, s name) → s   any other app asking for a download: the person is asked first
+//   ShowFile(s path)             the window, with the download of that file chosen (the Installer's
+//                                "Open Downloads" for a locked package)
+//   About(s path) → a{sv}        Ferrix's Files and Installer only: where a file Downloads finished
+//                                came from (a locked one can't say it itself)
 //
 // Downloads only fetches what the person starts, or what Firefox hands over
 // (checked by the caller's program: the bridge, started by Firefox). Anything
@@ -46,6 +52,8 @@ class Service : public QObject, protected QDBusContext
     Q_SCRIPTABLE QString HandOver(const QVariantMap &item, QString &id);
     Q_SCRIPTABLE bool TakeBack(const QString &id);
     Q_SCRIPTABLE QString Request(const QString &url, const QString &name);
+    Q_SCRIPTABLE void ShowFile(const QString &path);
+    Q_SCRIPTABLE QVariantMap About(const QString &path);
 
   private slots:
     void onAction(uint id, const QString &key);

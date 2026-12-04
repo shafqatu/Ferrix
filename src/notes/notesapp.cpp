@@ -1,5 +1,6 @@
 #include "notesapp.h"
 #include "fullframes.h"
+#include "printservice.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -111,6 +112,11 @@ QString NotesApp::displayPath(const QString &path) const
 }
 
 QString NotesApp::folderOf(const QString &path) const { return QFileInfo(path).path(); }
+
+QString NotesApp::printPdf(const QString &text, const QVariantMap &options, const QString &title) const
+{
+    return PrintService::textPdf(text, options, title, {}, monospace());
+}
 
 void NotesApp::showInFiles(const QString &path) const
 {

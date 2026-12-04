@@ -12,6 +12,8 @@ The harness stands in for Firefox: the bridge is its child, and a .desktop
 file in the test HOME names the harness's interpreter "Firefox", so the
 keyring's prompt should say "Firefox wants to fill your password for …".
 """
+import base64
+import hashlib
 import json
 import os
 import re
@@ -320,6 +322,87 @@ check(len(prompts()) > asked and prompts()[asked].get("kind") == "unlock", "the 
 m = b.call("logins", origin=SITE)
 check(m and m["ok"] and len(m["logins"]) == 2, "logins after unlocking", m)
 
+# ---- passkeys: the Save sheet (always asks), the list, the Sign in sheet, the five minutes, other sites ----
+def b64u(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def unb64u(text):
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def site_verifies(cred, spki, challenge, kind):
+    """What a site checks: the client data, the RP ID hash, the flags and (for sign-ins) the signature."""
+    client = unb64u(cred["clientDataJSON"])
+    auth = unb64u(cred["authenticatorData"])
+    cd = json.loads(client)
+    if cd != {"type": kind, "challenge": challenge, "origin": SITE, "crossOrigin": False}:
+        return False
+    if auth[:32] != hashlib.sha256(b"fieldnote.example").digest() or auth[32] & 0x05 != 0x05:
+        return False
+    if kind == "webauthn.create":
+        return True
+    with tempfile.TemporaryDirectory() as d:
+        for name, data in (("pub.der", spki), ("sig.der", unb64u(cred["signature"])), ("data", auth + hashlib.sha256(client).digest())):
+            with open(os.path.join(d, name), "wb") as f:
+                f.write(data)
+        r = subprocess.run(["openssl", "dgst", "-sha256", "-keyform", "DER", "-verify", os.path.join(d, "pub.der"),
+                            "-signature", os.path.join(d, "sig.der"), os.path.join(d, "data")], capture_output=True, text=True)
+        return r.returncode == 0
+
+
+CHAL = b64u(os.urandom(32))
+NEW = dict(origin=SITE, rpName="Fieldnote Roastery", userId=b64u(b"alex-0001"), userName="alex@example.com",
+           userDisplayName="Alex Morgan", challenge=CHAL, algs=[-7, -257])
+answer("cancel")
+asked = len(prompts())
+m = b.call("passkeyCreate", timeout=30, token="tok00000001", **NEW)
+check(m and not m["ok"] and m["error"] == "cancelled", "passkey: Cancel in the Save sheet", m)
+sheet = prompts()[asked] if len(prompts()) > asked else {}
+check(sheet.get("kind") == "passkeySave" and sheet.get("title") == "Save a passkey for fieldnote.example?"
+      and sheet.get("fields") == ["password"], "passkey: the Save sheet asks the login password", sheet)
+check(sheet.get("detail") == "Asked by Firefox, through the Ferrix Passwords add-on", "passkey: the sheet names Firefox and the add-on", sheet)
+answer(f"password {LOGIN_PW}")
+m = b.call("passkeyCreate", timeout=30, **NEW)
+check(m and m["ok"] and set(m["credential"]) >= {"credentialId", "clientDataJSON", "attestationObject", "authenticatorData", "publicKey"},
+      "passkey: saved", m)
+cred = m["credential"] if m and m.get("ok") else {}
+CRED, SPKI = cred.get("credentialId", ""), unb64u(cred.get("publicKey", ""))
+check(cred and site_verifies(cred, SPKI, CHAL, "webauthn.create"), "passkey: the registration is what the site expects", cred)
+check("BEGIN" not in json.dumps(m) and len(json.dumps(m)) < 2000, "passkey: no private key in the answer")
+m = b.call("passkeys", origin=SITE)
+check(m and m["ok"] and [p["id"] for p in m["passkeys"]] == [CRED] and m["passkeys"][0]["username"] == "alex@example.com",
+      "passkey: listed for its site, without a prompt", m)
+m = b.call("passkeys", origin="https://otherfield.example", rpId="fieldnote.example")
+check(m and not m["ok"] and m["error"] == "badSite", "passkey: another site can't list it", m)
+# Within the five minutes: the Sign in sheet without the password, then a signature the site accepts
+answer(f"pick {CRED}")
+asked = len(prompts())
+m = b.call("passkeyGet", timeout=30, origin=SITE, challenge=CHAL, mediation="modal", token="tok00000002")
+check(m and m["ok"] and site_verifies(m["credential"], SPKI, CHAL, "webauthn.get"), "passkey: signed in", m)
+check(m and m["ok"] and unb64u(m["credential"].get("userHandle", "")) == b"alex-0001", "passkey: the user handle comes back", m)
+sheet = prompts()[asked] if len(prompts()) > asked else {}
+check(sheet.get("kind") == "passkeySignin" and sheet.get("fields") == [], "passkey: within the five minutes, no password", sheet)
+asked = len(prompts())
+m = b.call("passkeyGet", timeout=30, origin=SITE, challenge=CHAL, mediation="conditional", picked=CRED)
+check(m and m["ok"] and len(prompts()) == asked, "passkey: a pick in the fill list signs at once within the five minutes", m)
+m = b.call("passkeyGet", timeout=30, origin="https://otherfield.example", rpId="fieldnote.example", challenge=CHAL)
+check(m and not m["ok"] and m["error"] == "badSite" and len(prompts()) == asked, "passkey: another site can't sign in with it", m)
+m = b.call("passkeyGet", timeout=30, origin=SITE, challenge=CHAL, allow=[b64u(b"a security key's id")])
+check(m and not m["ok"] and m["error"] == "notFound" and len(prompts()) == asked, "passkey: a security key's request goes back to Firefox", m)
+answer("other", "usekey")
+m = b.call("passkeyGet", timeout=30, origin=SITE, challenge=CHAL)
+check(m and not m["ok"] and m["error"] == "useBrowser", "passkey: Other ways… › Use a security key", m)
+m = b.call("passkeyCancel", token="tok00000003")
+check(m and m["ok"], "passkey: cancel", m)
+# After the five minutes: the password again
+time.sleep(GRACE + 0.5)
+answer(f"pick {CRED} {LOGIN_PW}")
+asked = len(prompts())
+m = b.call("passkeyGet", timeout=30, origin=SITE, challenge=CHAL, mediation="conditional", picked=CRED)
+sheet = prompts()[asked] if len(prompts()) > asked else {}
+check(m and m["ok"] and sheet.get("fields") == ["password"], "passkey: after the five minutes, the password", sheet)
+
 # ---- malformed, wrong types, too large ---------------------------------------------------------------------
 def bad(payload, want, what, rid=None):
     b.frame(payload if isinstance(payload, bytes) else json.dumps(payload).encode())
@@ -368,6 +451,19 @@ bad({"v": 1, "id": 9, "type": "save", "origin": SITE, "username": "alex", "passw
 bad({"v": 1, "id": 9, "type": "generate", "maxLength": 3}, "badRequest", "maxLength too small", 9)
 bad({"v": 1, "id": 9, "type": "generate", "maxLength": 12.5}, "badRequest", "a fractional maxLength", 9)
 bad({"v": 1, "id": 9, "type": "generate", "maxLength": "12"}, "badRequest", "maxLength as a string", 9)
+PK = {"v": 1, "id": 10, "type": "passkeyGet", "origin": SITE, "challenge": CHAL}
+for what, change in [("a challenge that isn't base64url", {"challenge": "ab+/="}), ("no challenge", {"challenge": None}),
+                     ("mediation silent", {"mediation": "silent"}), ("a short token", {"token": "abc"}),
+                     ("crossOrigin as text", {"crossOrigin": "yes"}), ("an allow list of numbers", {"allow": [1, 2]}),
+                     ("65 credential ids", {"allow": [CHAL] * 65}), ("a picked id with dots", {"picked": "a.b"}),
+                     ("an origin with a path", {"origin": SITE + "/x"}), ("an rpId with a newline", {"rpId": "a\nb"})]:
+    req = {**PK, **change}
+    bad({k: v for k, v in req.items() if v is not None}, "badRequest", f"passkeyGet: {what}", 10)
+bad({"v": 1, "id": 11, "type": "passkeyCreate", "origin": SITE, "challenge": CHAL}, "badRequest", "passkeyCreate: no user id", 11)
+bad({"v": 1, "id": 11, "type": "passkeyCreate", "origin": SITE, "challenge": CHAL, "userId": CHAL, "algs": ["ES256"]}, "badRequest",
+    "passkeyCreate: algorithms as names", 11)
+bad({"v": 1, "id": 11, "type": "passkeyCreate", "origin": SITE, "challenge": CHAL, "userId": CHAL, "privateKey": "x"}, "badRequest",
+    "passkeyCreate: an unexpected key", 11)
 
 # Too large: the declared length is skipped without being kept, and the bridge goes on.
 big = b"x" * 70000

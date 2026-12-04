@@ -78,9 +78,10 @@ Row {
                 width: inner.implicitWidth + grp.padH * 2
                 height: area.sz.cap
                 radius: area.capRadius()
-                color: area.capColor(grp.g)
-                border.width: area.capBorder(grp.g) === "transparent" ? 0 : 1
-                border.color: area.capBorder(grp.g)
+                // (a group may bring its own colours: the AI light's lit capsule)
+                color: grp.g.bg !== undefined ? grp.g.bg : area.capColor(grp.g)
+                border.width: (grp.g.border !== undefined ? grp.g.border : area.capBorder(grp.g)) === "transparent" ? 0 : 1
+                border.color: grp.g.border !== undefined ? grp.g.border : area.capBorder(grp.g)
                 // Gel's capsules are glossy: lighter at the top
                 Rectangle {
                     visible: area.t.style === "gel" && grp.g.kind !== "island"

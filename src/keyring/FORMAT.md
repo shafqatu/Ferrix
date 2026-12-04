@@ -153,6 +153,26 @@ Secret fields: `value` (the password, or an app's secret), and for
 `passwords` items always also `notes` and `otp` (an `otpauth://totp/…` link),
 sealed even when empty so the file doesn't show which items have them.
 
+### Passkeys (kind `passkey`)
+
+A passkey is an item of `passwords` with `kind: "passkey"`, `title` (the
+site's name), `sites` ([the RP ID]), `username`, and a `passkey` object:
+`rpId`, `rpName`, `credentialId` and `userHandle` (base64url), `userDisplayName`,
+`alg` (-7, ES256), `publicKey` (SPKI DER, base64url), `origin`
+(the page it was made on), `madeIn` (the app), `discoverable` (true). Its
+private key is a fourth secret field, `passkey`: the P-256 key as PKCS#8 DER,
+sealed to the collection's public key like any secret (so making a passkey
+needs only the meta key, and signing needs the re-ask's key). `value`,
+`notes` and `otp` are there and empty. The file shows that an item has four
+fields, so that it is a passkey, but not for which site.
+
+The key is read only inside the daemon, to sign; no method returns it,
+`GetSecrets` and `Update` refuse passkeys, and the Secret Service view can't
+change them. It leaves only in the export file, inside its sealed data, like
+everything else. Two passkeys are the same (import) when their RP ID,
+credential id and key are. The signature counter is always 0, so none is
+kept (a `signCount` from an earlier version is dropped at the next sign-in).
+
 ## Export file
 
 ```json
@@ -190,6 +210,9 @@ the daemon never writes outside its folder.
   suspending, `Lock()`, or the last grace ending wipes the key.
 * **Saving** a new login never asks (it's sealed to the public key);
   replacing the password of an existing login asks (it overwrites a secret).
+* **Passkeys:** saving one always asks for the login password in the Save
+  sheet (and gives the program its five minutes); signing in needs the
+  passwords' key, so it follows the re-ask and the grace like filling.
 
 ## Login hand-off
 

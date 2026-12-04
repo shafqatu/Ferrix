@@ -14,6 +14,9 @@ Item {
     required property var host
     required property FolderModel folder
     property alias searchText: input.text
+    // The file picker other apps get (src/portal/apps/Picker.qml) uses this bar
+    // too: there, no Copy Path, Side by Side or Details
+    property bool picker: false
     signal escapePressed()
     readonly property var t: Theme.t
     readonly property var c: Theme.c
@@ -279,7 +282,7 @@ Item {
     // Copy Path: this folder's path, as text
     ToolButton {
         id: copyPath
-        visible: bar.canEditPath && bar.width >= 560
+        visible: bar.canEditPath && bar.width >= 560 && !bar.picker
         anchors.right: tools.left; anchors.rightMargin: 8
         anchors.verticalCenter: parent.verticalCenter
         iconSize: 16
@@ -463,7 +466,7 @@ Item {
         }
         ToolButton {
             anchors.verticalCenter: parent.verticalCenter
-            visible: bar.width >= 600
+            visible: bar.width >= 600 && !bar.picker
             icon: "M4 5h7v14H4z M13 5h7v14h-7z"
             label: qsTr("Side by Side (F3)")
             checkable: true; checked: bar.host.sideBySide
@@ -471,7 +474,7 @@ Item {
         }
         ToolButton {
             anchors.verticalCenter: parent.verticalCenter
-            visible: !bar.host.sideBySide
+            visible: !bar.host.sideBySide && !bar.picker
             icon: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M14.5 5v14"
             label: qsTr("Details")
             checkable: true; checked: bar.host.detailsOn

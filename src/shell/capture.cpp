@@ -13,6 +13,8 @@ CaptureMonitor *s_instance = nullptr;
 // What the plugin lets capture, by program (its allowlist is compiled in)
 const QString kScreenshot = QStringLiteral("ferrix-screenshot");
 const QString kPortal = QStringLiteral("xdg-desktop-portal-ferrix");
+// Cast's mirror (src/cast/mirror): its own rose light in the top bar (CastLight.qml)
+const QString kCastMirror = QStringLiteral("ferrix-cast-mirror");
 
 // A Stop with no answer wanted, and never starting the program just to stop nothing
 void send(QDBusMessage m)
@@ -93,7 +95,8 @@ void CaptureMonitor::read(const QJsonObject &reply)
         const QString exe = s.value(QLatin1String("exe")).toString();
         const QString program = QFileInfo(exe).fileName();
         const QString kind = program == kScreenshot ? QStringLiteral("recording")
-                           : program == kPortal ? QStringLiteral("sharing") : QStringLiteral("other");
+                           : program == kPortal ? QStringLiteral("sharing")
+                           : program == kCastMirror ? QStringLiteral("casting") : QStringLiteral("other");
         QString label = s.value(QLatin1String("label")).toString().trimmed();
         if (label.isEmpty()) label = kind == QLatin1String("sharing") ? tr("an app") : program;
         const qint64 since = qint64(s.value(QLatin1String("since")).toDouble());

@@ -1,0 +1,19 @@
+{
+  "id": "hbomax",
+  "name": "HBO Max",
+  "category": "watch",
+  "order": 4,
+  "start": "https://www.hbomax.com/",
+  "stays": [
+    "hbomax.com",
+    "*.hbomax.com",
+    "max.com",
+    "*.max.com"
+  ],
+  "signIn": [],
+  "needs": [
+    "protectedVideo",
+    "autoplay"
+  ],
+  "caption": ""
+}

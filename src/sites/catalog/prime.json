@@ -1,0 +1,31 @@
+{
+  "id": "prime",
+  "name": "Prime Video",
+  "category": "watch",
+  "order": 2,
+  "start": "https://www.primevideo.com/",
+  "stays": [
+    "primevideo.com",
+    "*.primevideo.com"
+  ],
+  "signIn": [
+    "*.amazon.com",
+    "*.amazon.co.uk",
+    "*.amazon.de",
+    "*.amazon.fr",
+    "*.amazon.it",
+    "*.amazon.es",
+    "*.amazon.ca",
+    "*.amazon.com.au",
+    "*.amazon.co.jp",
+    "*.amazon.in",
+    "*.amazon.com.br",
+    "*.amazon.com.mx",
+    "*.amazon.nl"
+  ],
+  "needs": [
+    "protectedVideo",
+    "autoplay"
+  ],
+  "caption": "Plays in standard definition"
+}

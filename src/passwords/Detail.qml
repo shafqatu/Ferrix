@@ -19,6 +19,7 @@ Item {
     readonly property bool shown: Passwords.revealed !== ""
     readonly property color warnInk: c.warn
     readonly property color okInk: c.ok
+    readonly property bool passkey: d.kind === "passkey"
 
     Flickable {
         id: flick
@@ -42,8 +43,106 @@ Item {
             width: flick.width - 56
             spacing: 14
 
+            // ---- a passkey: the card, what it is, and Delete ----
+            PasskeyCard {
+                visible: pane.passkey
+                width: parent.width
+            }
+            Row {
+                visible: pane.passkey && (pane.d.buttons || []).length > 0
+                spacing: 8
+                Repeater {
+                    model: pane.passkey ? (pane.d.buttons || []) : []
+                    delegate: PushButton {
+                        required property var modelData
+                        text: modelData.label
+                        primary: modelData.primary
+                        onClicked: pane.action(modelData.id)
+                    }
+                }
+            }
+            Rectangle {
+                visible: pane.passkey
+                width: parent.width
+                height: factsColumn.implicitHeight - 1
+                radius: pane.c.radius
+                color: pane.c.card
+                border.width: 1; border.color: pane.c.cardBorder
+                clip: true
+                Accessible.role: Accessible.Grouping
+                Accessible.name: qsTr("Details")
+                Column {
+                    id: factsColumn
+                    width: parent.width
+                    Repeater {
+                        model: pane.passkey ? (pane.d.facts || []) : []
+                        delegate: Item {
+                            id: factRow
+                            required property var modelData
+                            width: factsColumn.width
+                            height: Math.max(46, factValue.implicitHeight + 20)
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: modelData.label + ": " + modelData.value
+                            Text {
+                                x: 16; width: 140
+                                anchors.verticalCenter: parent.verticalCenter
+                                elide: Text.ElideRight
+                                text: factRow.modelData.label
+                                color: pane.c.muted
+                                font.family: pane.t.font; font.pixelSize: Theme.fs(13)
+                            }
+                            Column {
+                                id: factValue
+                                x: 168; width: parent.width - x - 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 2
+                                Text {
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: factRow.modelData.value
+                                    color: pane.c.text
+                                    font.family: pane.t.font; font.pixelSize: Theme.fs(13)
+                                }
+                                Text {
+                                    visible: (factRow.modelData.sub || "") !== ""
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: factRow.modelData.sub || ""
+                                    color: pane.c.muted
+                                    font.family: pane.t.font; font.pixelSize: Theme.fs(11.5)
+                                }
+                            }
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: pane.c.divider }
+                        }
+                    }
+                }
+            }
+            // Deleting: the site keeps its lock until it's removed there too
+            Item {
+                visible: pane.passkey && !pane.d.deleted
+                width: parent.width
+                height: Math.max(deleteNote.implicitHeight, 30)
+                Text {
+                    id: deleteNote
+                    anchors.left: parent.left; anchors.right: passkeyButtons.left; anchors.rightMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    wrapMode: Text.Wrap
+                    text: pane.d.deleteNote || ""
+                    color: pane.c.muted
+                    font.family: pane.t.font; font.pixelSize: Theme.fs(12)
+                    lineHeight: 1.15
+                }
+                Row {
+                    id: passkeyButtons
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+                    PushButton { text: qsTr("Go to the site"); onClicked: pane.action("site") }
+                    PushButton { text: qsTr("Delete…"); danger: true; onClicked: pane.action("deletePasskey") }
+                }
+            }
+
             // Title, when it changed, Edit
             Item {
+                visible: !pane.passkey
                 width: parent.width
                 height: Math.max(56, headText.implicitHeight)
                 SiteTile {
@@ -95,6 +194,7 @@ Item {
 
             // The fields
             Rectangle {
+                visible: !pane.passkey
                 width: parent.width
                 height: fields.implicitHeight - 1   // the last row's divider falls outside
                 radius: pane.c.radius
@@ -165,6 +265,7 @@ Item {
             // What the check found
             Rectangle {
                 id: noteCard
+                visible: !pane.passkey || !!pane.d.deleted
                 readonly property var n: pane.d.note || ({})
                 readonly property string tone: n.tone || "ok"
                 width: parent.width
@@ -219,7 +320,7 @@ Item {
             }
 
             Text {
-                visible: text !== ""
+                visible: text !== "" && !pane.passkey
                 width: parent.width
                 wrapMode: Text.Wrap
                 text: pane.d.foot || ""
@@ -251,7 +352,8 @@ Item {
             PathIcon {
                 anchors.centerIn: parent
                 size: 28; lineWidth: 1.8
-                path: Passwords.group === "wifi" ? Icons.wifi : (Passwords.group === "security" ? Icons.shield : Icons.key)
+                path: Passwords.group === "wifi" ? Icons.wifi : (Passwords.group === "security" ? Icons.shield
+                      : Passwords.group === "passkeys" ? Icons.passkey : Icons.key)
                 color: pane.c.mono ? Theme.t.cText : "#FFFFFF"
             }
         }
@@ -273,6 +375,7 @@ Item {
                   ? qsTr("When Ferrix’s network settings are ready, the networks this computer joins keep their passwords here, so you can look one up or share it.")
                   : Passwords.group === "security" && Passwords.search === ""
                   ? qsTr("None is weak or used twice. The check runs on this computer; nothing is sent anywhere.")
+                  : Passwords.group === "passkeys" ? qsTr("Pick a passkey in the list to see it here.")
                   : qsTr("Pick a password in the list to see it here.")
             color: pane.c.muted
             font.family: pane.t.font; font.pixelSize: Theme.fs(13)
@@ -364,6 +467,126 @@ Item {
             text: ring.secondsLeft
             color: pane.c.text
             font.family: pane.t.font; font.pixelSize: 9
+        }
+    }
+
+    // A passkey's card, as on the board: deep indigo, the site's tile, who it
+    // signs in, and where the key lives; the key's outline behind
+    component PasskeyCard: Rectangle {
+        id: pc
+        readonly property string style: pane.t.style
+        function mix(a, b, amount) {
+            function p(h) { return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)) }
+            const x = p(a), y = p(b)
+            return "#" + x.map((v, i) => ("0" + Math.round(v + (y[i] - v) * amount).toString(16)).slice(-2)).join("")
+        }
+        readonly property string hue: "#4F46E5"
+        readonly property color from: style === "mono" ? "#000000" : style === "unix" ? mix(hue, "#2A2D38", 0.55)
+                                       : style === "gray" ? mix(hue, "#000000", 0.35) : pane.t.dark ? mix(hue, "#18181B", 0.3) : mix(hue, "#0F172A", 0.18)
+        readonly property color to: style === "mono" ? "#000000" : style === "unix" ? mix(hue, "#2A2D38", 0.55)
+                                     : style === "gray" ? mix(hue, "#000000", 0.35) : pane.t.dark ? mix(hue, "#18181B", 0.68) : mix(hue, "#0F172A", 0.55)
+        height: Math.max(132, cardText.implicitHeight + 40)
+        radius: pane.c.radius
+        border.width: style === "mono" || style === "unix" || style === "gray" ? 1 : (pane.t.dark ? 1 : 0)
+        border.color: pane.t.dark ? Qt.rgba(1, 1, 1, 0.14) : "#000000"
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: pc.from }
+            GradientStop { position: 1; color: pc.to }
+        }
+        clip: true
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("Passkey for %1, %2").arg(pane.d.site || "").arg(pane.d.username || "")
+        // The key's outline, large and faint
+        PathIcon {
+            anchors.right: parent.right; anchors.rightMargin: -18
+            anchors.verticalCenter: parent.verticalCenter
+            size: 150; lineWidth: 1.2
+            path: Icons.passkey
+            color: Qt.rgba(1, 1, 1, pc.style === "mono" ? 0.3 : 0.14)
+        }
+        // Unix Classic: its bevel
+        Item {
+            visible: pc.style === "unix"
+            anchors.fill: parent
+            Rectangle { width: parent.width; height: 2; color: Qt.rgba(1, 1, 1, 0.3) }
+            Rectangle { width: 2; height: parent.height; color: Qt.rgba(1, 1, 1, 0.3) }
+            Rectangle { y: parent.height - 2; width: parent.width; height: 2; color: Qt.rgba(0, 0, 0, 0.35) }
+            Rectangle { x: parent.width - 2; width: 2; height: parent.height; color: Qt.rgba(0, 0, 0, 0.35) }
+        }
+        Rectangle {
+            id: bigTile
+            x: 20; anchors.verticalCenter: parent.verticalCenter
+            width: 60; height: 60
+            radius: pane.c.square ? 0 : 12
+            color: pc.style === "mono" ? "#FFFFFF" : (pane.d.color || "#2563EB")
+            border.width: 2; border.color: pc.style === "mono" ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.35)
+            Text {
+                anchors.centerIn: parent
+                text: pane.d.letter || ""
+                color: pc.style === "mono" ? "#000000" : "#FFFFFF"
+                font.family: pane.t.font; font.pixelSize: 26; font.weight: Font.Bold
+            }
+        }
+        Column {
+            id: cardText
+            anchors.left: bigTile.right; anchors.leftMargin: 16
+            anchors.right: parent.right; anchors.rightMargin: 40
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 4
+            Text {
+                text: qsTr("PASSKEY")
+                color: Qt.rgba(1, 1, 1, 0.78)
+                font.family: pane.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold; font.letterSpacing: 1.2
+            }
+            Text {
+                width: parent.width; wrapMode: Text.Wrap
+                text: pane.d.title || ""
+                color: "#FFFFFF"
+                font.family: pane.t.font; font.pixelSize: Theme.fs(20); font.weight: Font.DemiBold
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
+            }
+            Text {
+                width: parent.width; elide: Text.ElideRight
+                text: (pane.d.username ? pane.d.username + " · " : "") + (pane.d.site || "")
+                color: Qt.rgba(1, 1, 1, 0.85)
+                font.family: pane.t.font; font.pixelSize: Theme.fs(13)
+            }
+            Flow {
+                width: parent.width
+                spacing: 6
+                topPadding: 4
+                Repeater {
+                    model: pane.d.deleted ? [pane.d.line] : (pane.d.chips || [])
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+                        width: chipRow.implicitWidth + 16; height: 22
+                        radius: pane.c.square ? 0 : 11
+                        color: pc.style === "mono" ? "transparent" : Qt.rgba(1, 1, 1, 0.16)
+                        border.width: 1; border.color: pc.style === "mono" ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.24)
+                        Row {
+                            id: chipRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            PathIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                size: 11; lineWidth: 2.2
+                                path: index === 0 ? Icons.globe : Icons.lock
+                                color: "#FFFFFF"
+                                visible: !pane.d.deleted
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modelData
+                                color: "#FFFFFF"
+                                font.family: pane.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

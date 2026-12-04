@@ -78,7 +78,7 @@ bool excluded(const QJsonArray &never, const QString &host)
 }
 
 FerrixApi::FerrixApi(Broker &broker, const QDBusConnection &bus, QObject *parent)
-    : QObject(parent), m_broker(broker), m_keyring(broker.keyring()), m_bus(bus)
+    : QObject(parent), m_broker(broker), m_keyring(broker.keyring()), m_passkeys(broker), m_bus(bus)
 {
     qDBusRegisterMetaType<QList<QVariantMap>>();
     m_watcher.setConnection(m_bus);
@@ -210,6 +210,14 @@ QVariantMap FerrixApi::itemMap(const Item &it, const QHash<QString, QStringList>
                     {"weak", m.value("weak").toBool()},
                     {"reused", groups.value(m.value("pwCheck").toString()).size() > 1}};
     if (deleted > 0) out.insert("purgeAt", deleted + qint64(Keyring::kDeletedDays) * 86400);
+    if (Keyring::isPasskey(it)) {
+        // What Passwords shows about a passkey; never the key, nor the ids the site knows it by.
+        const QJsonObject pk = m.value("passkey").toObject();
+        out.insert("rpId", pk.value("rpId").toString());
+        out.insert("userDisplayName", pk.value("userDisplayName").toString());
+        out.insert("madeIn", pk.value("madeIn").toString());
+        out.insert("alg", pk.value("alg").toInt());
+    }
     return out;
 }
 
@@ -290,11 +298,13 @@ QVariantMap FerrixApi::Counts()
     if (!needLogin()) return {};
     const Collection *c = m_keyring.collection(Keyring::kPasswords);
     const auto groups = passwordGroups();
-    int all = 0, logins = 0, codes = 0, notes = 0, security = 0, deleted = 0;
+    int all = 0, logins = 0, codes = 0, notes = 0, security = 0, deleted = 0, passkeys = 0;
     if (c)
         for (const Item &it : c->items) {
             const QJsonObject &m = it.meta;
             if (m.value("deleted").toInteger() > 0) { ++deleted; continue; }
+            // Passkeys have a group of their own (All is passwords and notes, as on the board).
+            if (Keyring::isPasskey(it)) { ++passkeys; continue; }
             ++all;
             if (m.value("kind").toString() == "login") ++logins;
             if (m.value("kind").toString() == "note") ++notes;
@@ -302,7 +312,8 @@ QVariantMap FerrixApi::Counts()
             if (m.value("hasPassword").toBool() && (m.value("weak").toBool() || groups.value(m.value("pwCheck").toString()).size() > 1))
                 ++security;
         }
-    return {{"all", all}, {"logins", logins}, {"codes", codes}, {"notes", notes}, {"security", security}, {"deleted", deleted}};
+    return {{"all", all}, {"logins", logins}, {"codes", codes}, {"notes", notes}, {"security", security}, {"deleted", deleted},
+            {"passkeys", passkeys}};
 }
 
 bool FerrixApi::Unlock(const QString &purpose, const QString &itemId)
@@ -327,6 +338,7 @@ QList<QVariantMap> FerrixApi::List(const QString &group, const QString &search)
         const bool isDeleted = m.value("deleted").toLongLong() > 0;
         if ((group == "deleted") != isDeleted) continue;
         const QString kind = m.value("kind").toString();
+        if ((group == "passkeys") != (kind == "passkey") && group != "deleted") continue;
         if (group == "logins" && kind != "login") continue;
         if (group == "notes" && kind != "note") continue;
         if (group == "codes" && !m.value("hasCode").toBool()) continue;
@@ -363,6 +375,8 @@ QByteArray FerrixApi::GetSecrets(const QDBusObjectPath &path, const QString &id,
     if (!s) { fail("NoSession", tr("No such session: open one first")); return {}; }
     if (!needLogin()) return {};
     if (!entry(id)) { fail("NotFound", tr("No such item")); return {}; }
+    // A passkey has no password to show, and its key never leaves the keyring.
+    if (Keyring::isPasskey(*entry(id))) { fail("InvalidArgs", tr("A passkey has nothing to show")); return {}; }
     const QString p = QStringList{"show", "copy", "fill", "edit"}.contains(purpose) ? purpose : QStringLiteral("show");
     withReask(p, id, [this, s, id, p](const Later &l) {
         Collection *c = m_keyring.collection(Keyring::kPasswords);
@@ -450,6 +464,7 @@ void FerrixApi::Update(const QDBusObjectPath &path, const QString &id, const QVa
     if (!unseal(path, sealedSecrets, "Update", &secrets)) return;
     if (!needLogin()) return;
     if (!entry(id)) { fail("NotFound", tr("No such item")); return; }
+    if (Keyring::isPasskey(*entry(id))) { fail("InvalidArgs", tr("Passkeys can’t be edited: make a new one on the site")); return; }
     auto e = std::make_shared<EntryChanges>();
     QString why;
     const bool ok = fromFields(fields, secrets, e.get(), &why);
@@ -753,6 +768,46 @@ QVariantMap FerrixApi::Import(const QDBusObjectPath &path, const QDBusUnixFileDe
     });
     return {};
 }
+
+// ---- passkeys ------------------------------------------------------------------------------------------------------------
+QList<QVariantMap> FerrixApi::PasskeysFor(const QString &origin, const QString &rpId)
+{
+    if (!needLogin()) return {};
+    QString why;
+    const QList<QVariantMap> out = m_passkeys.listFor(origin, rpId, &why);
+    if (!why.isEmpty()) fail("BadSite", why);
+    return out;
+}
+
+QByteArray FerrixApi::PasskeyCreate(const QDBusObjectPath &path, const QByteArray &sealedRequest)
+{
+    QJsonObject request;
+    if (!unseal(path, sealedRequest, "PasskeyCreate", &request)) return {};
+    const auto s = session(path);
+    const Caller c = who();
+    const Later l = later();
+    m_passkeys.create(c, request, [this, s, l](const Passkeys::Outcome &o) {
+        if (!o.error.isEmpty()) l.error(kErr + o.error, o.message);
+        else l.reply({seal(s, o.result, "PasskeyCreate")});
+    });
+    return {};
+}
+
+QByteArray FerrixApi::PasskeyGet(const QDBusObjectPath &path, const QByteArray &sealedRequest)
+{
+    QJsonObject request;
+    if (!unseal(path, sealedRequest, "PasskeyGet", &request)) return {};
+    const auto s = session(path);
+    const Caller c = who();
+    const Later l = later();
+    m_passkeys.get(c, request, [this, s, l](const Passkeys::Outcome &o) {
+        if (!o.error.isEmpty()) l.error(kErr + o.error, o.message);
+        else l.reply({seal(s, o.result, "PasskeyGet")});
+    });
+    return {};
+}
+
+void FerrixApi::PasskeyCancel(const QString &token) { m_passkeys.cancel(who(), token); }
 
 QVariantMap FerrixApi::ImportCsv(const QDBusUnixFileDescriptor &file)
 {

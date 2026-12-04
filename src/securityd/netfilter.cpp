@@ -59,6 +59,26 @@ bool setOpenPorts(const QList<quint16> &tcp, const QList<quint16> &udp)
     return nft(script);
 }
 
+bool setTailnet(bool reach, const QList<quint16> &tcp, const QList<quint16> &udp)
+{
+    QByteArray script = "flush set inet ferrix tailnet_if\nflush set inet ferrix tailnet_tcp\nflush set inet ferrix tailnet_udp\n";
+    if (reach) {
+        script += "add element inet ferrix tailnet_if { \"tailscale0\" }\n";
+        if (!tcp.isEmpty()) script += "add element inet ferrix tailnet_tcp { " + portList(tcp) + " }\n";
+        if (!udp.isEmpty()) script += "add element inet ferrix tailnet_udp { " + portList(udp) + " }\n";
+    }
+    return nft(script);
+}
+
+bool setCastPeers(const QList<QPair<QString, quint16>> &peers)
+{
+    QByteArray script = "flush set inet ferrix cast_peers\n";
+    QByteArrayList parts;
+    for (const auto &p : peers) parts << p.first.toLatin1() + " . " + QByteArray::number(p.second);
+    if (!parts.isEmpty()) script += "add element inet ferrix cast_peers { " + parts.join(", ") + " }\n";
+    return nft(script);
+}
+
 qint64 blockedIn()
 {
     QByteArray out;

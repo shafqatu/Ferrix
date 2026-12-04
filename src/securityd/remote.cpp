@@ -153,6 +153,14 @@ QList<quint16> RemoteAccess::ports(const QString &networkId) const
     return out;
 }
 
+QList<quint16> RemoteAccess::portsTrusted() const
+{
+    QList<quint16> out;
+    if (m_login.on) out << kSshPort;
+    if (m_desktop.on) out << kVncPort;
+    return out;
+}
+
 QString RemoteAccess::fingerprint() const
 {
     if (m_fingerprint.isEmpty()) {

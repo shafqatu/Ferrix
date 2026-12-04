@@ -1,0 +1,1268 @@
+// ferrix-apps-box: the Debian apps box and the Fedora box, the Linux boxes
+// (Lockers, rootless Podman) that software packages install into. Ferrix's
+// own system is sealed (read-only /usr), so a .deb, an .rpm or a single-file
+// app (AppImage) never goes into it; it goes into a box of the person's own,
+// made by itself the first time.
+//
+// A box here is an ordinary Lockers box (label org.ferrix.box=1, its own home
+// in ~/Linux files/NAME), with label org.ferrix.box.apps=SYSTEM, made from the
+// plain distribution image (debian:13, fedora:45). It sees the visible
+// folders read and write (Desktop, Documents, Downloads, Music, Pictures,
+// Videos, at the same paths), never the dotfiles or other apps' data; it gets
+// the session's windows (Wayland), sound and microphone (PipeWire), the
+// cameras, the GPU and the network. The person has no sudo inside; packages
+// go in as the box's root (which is the person outside, through user
+// namespaces). Its apps are exported as Lockers does, as
+// ~/.local/share/applications/ferrix-box-BOX-APP.desktop with the box's badge
+// (X-Ferrix-Box*), plus X-Ferrix-Box-Package so removing knows what to take
+// out. What was installed is kept in ~/.local/share/ferrix/boxes/BOX/apps.json
+// (sizes, the parts each package brought, the repositories it added).
+//
+// Commands print one JSON object per line as they go
+//   {"stage": "auth|image|walls|package|apps|remove|update", "progress": 0..1, "text": …}
+// and end with {"done": true, …} (exit 0) or {"error": "…"} (exit 1):
+//
+//   ferrix-apps-box size SYSTEM            before making a box: its download size (asks the registry)
+//   ferrix-apps-box install FILE [--sha256 SUM] [--name NAME]
+//                                          .deb → Debian apps box, .rpm → Fedora box, AppImage → kept in
+//                                          the Debian apps box. Asks for an administrator's password first
+//                                          (polkit org.ferrix.software.box), makes the box if needed.
+//   ferrix-apps-box open-once FILE         an AppImage, run once in the Debian apps box (no password)
+//   ferrix-apps-box remove DESKTOP-ID      takes the app out of its box, with the parts only it needed;
+//                                          the box goes with its last app (its home stays)
+//   ferrix-apps-box update [SYSTEM]        apt/dnf upgrade in each apps box (the daily user timer;
+//                                          waits on metered networks unless --anyway)
+//   ferrix-apps-box list                   everything installed in apps boxes, with sizes (one JSON object)
+//   ferrix-apps-box walls SYSTEM --mic on|off   mic and camera for the box (Lockers' switch): the box is
+//                                          made again from a snapshot of itself, so nothing installed is lost
+//
+// FERRIX_APPS_BOX_SAMPLE=FILE: "list" prints that file instead (pictures without Podman).
+#include "registry.h"
+#include "unixhttp.h"
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QSet>
+#include <QStandardPaths>
+#include <QTimer>
+#include <QUrl>
+#include <QUrlQuery>
+#include <QUuid>
+
+#include <cstdio>
+#include <functional>
+#include <unistd.h>
+
+using namespace lockers;
+
+namespace
+{
+// ---- the two boxes ---------------------------------------------------------------------
+struct Kind
+{
+    QString key, box, title, os, image, letter, hue, pm;
+};
+const Kind &debian()
+{
+    static const Kind k{"debian", "debian-apps", "Debian apps box", "Debian 13", "docker.io/library/debian:13", "D", "#BE123C", "apt"};
+    return k;
+}
+const Kind &fedora()
+{
+    static const Kind k{"fedora", "fedora-apps", "Fedora box", "Fedora 45", "registry.fedoraproject.org/fedora:45", "F", "#2563EB", "dnf"};
+    return k;
+}
+const Kind *kindFor(const QString &key)
+{
+    if (key == "debian" || key == "debian-apps") return &debian();
+    if (key == "fedora" || key == "fedora-apps") return &fedora();
+    return nullptr;
+}
+
+// Single-file apps expect a desktop's usual libraries; the first one kept or
+// opened puts them in the Debian apps box
+const QStringList kAppImageBase{
+    "libgtk-3-0t64", "libnss3", "libasound2t64", "libgbm1", "libgl1", "libegl1", "libgl1-mesa-dri", "libxkbcommon0",
+    "libfontconfig1", "libx11-xcb1", "libxss1", "libsecret-1-0", "libnotify4", "libwayland-client0", "libwayland-egl1",
+    "libwayland-cursor0", "libdbus-1-3", "libglib2.0-0t64", "libxtst6", "libdrm2", "libcups2t64", "libatk-bridge2.0-0t64",
+    "libgdk-pixbuf-2.0-0", "libpulse0", "zlib1g", "librsvg2-common", "ca-certificates"};
+
+// ---- output -------------------------------------------------------------------------------
+void say(const QJsonObject &o)
+{
+    std::fputs(QJsonDocument(o).toJson(QJsonDocument::Compact).constData(), stdout);
+    std::fputc('\n', stdout);
+    std::fflush(stdout);
+}
+int fail(const QString &why)
+{
+    say({{"error", why}});
+    return 1;
+}
+void stage(const QString &name, double progress, const QString &text, QJsonObject extra = {})
+{
+    extra.insert("stage", name);
+    if (progress >= 0) extra.insert("progress", qBound(0.0, progress, 1.0));
+    if (!text.isEmpty()) extra.insert("text", text);
+    say(extra);
+}
+QString tr(const char *s) { return QCoreApplication::translate("AppsBox", s); }
+
+QString niceSize(qint64 b)
+{
+    if (b < 1000 * 1000) return tr("%1 kB").arg(qMax<qint64>(1, b / 1000));
+    if (b < 1000LL * 1000 * 1000) return tr("%1 MB").arg(qRound64(b / 1e6));
+    return tr("%1 GB").arg(QString::number(b / 1e9, 'f', 1));
+}
+
+// ---- running things --------------------------------------------------------------------
+struct Ran
+{
+    int code = -1;
+    QByteArray out, err;
+};
+Ran run(const QString &program, const QStringList &args, int timeoutMs = -1)
+{
+    Ran r;
+    QProcess p;
+    p.start(program, args);
+    if (!p.waitForStarted(10000)) { r.err = "couldn't start " + program.toUtf8(); return r; }
+    p.closeWriteChannel();
+    if (!p.waitForFinished(timeoutMs)) { p.kill(); p.waitForFinished(2000); r.err = "timed out"; return r; }
+    r.code = p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
+    r.out = p.readAllStandardOutput();
+    r.err = p.readAllStandardError();
+    return r;
+}
+Ran podman(const QStringList &args, int timeoutMs = -1) { return run("podman", args, timeoutMs); }
+// As root inside the box (the person outside)
+Ran inBox(const Kind &k, const QString &script, int timeoutMs = -1)
+{
+    return podman({"exec", "--user", "root", k.box, "sh", "-c", script}, timeoutMs);
+}
+
+// Runs and hands each line of standard output to onLine as it comes; returns the exit code
+int runLines(const QString &program, const QStringList &args, const std::function<void(const QByteArray &)> &onLine, QByteArray *err = nullptr)
+{
+    QProcess p;
+    p.start(program, args);
+    if (!p.waitForStarted(10000)) return -1;
+    p.closeWriteChannel();
+    QByteArray pending;
+    while (p.state() != QProcess::NotRunning || p.bytesAvailable()) {
+        if (!p.bytesAvailable()) p.waitForReadyRead(500);
+        pending += p.readAllStandardOutput();
+        if (err) *err += p.readAllStandardError();
+        int nl;
+        while ((nl = pending.indexOf('\n')) >= 0) {
+            onLine(pending.left(nl));
+            pending.remove(0, nl + 1);
+        }
+        if (p.state() == QProcess::NotRunning && !p.bytesAvailable()) break;
+    }
+    p.waitForFinished(-1);
+    pending += p.readAllStandardOutput();
+    if (err) *err += p.readAllStandardError();
+    for (const QByteArray &l : pending.split('\n'))
+        if (!l.isEmpty()) onLine(l);
+    return p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
+}
+
+QString lastWords(const QByteArray &text, int lines = 3)
+{
+    QStringList out;
+    for (const QByteArray &l : text.split('\n'))
+        if (!l.trimmed().isEmpty()) out << QString::fromUtf8(l.trimmed());
+    return out.mid(qMax(0, int(out.size()) - lines)).join('\n');
+}
+
+QString shellQuote(const QString &s)
+{
+    QString q = s;
+    q.replace('\'', "'\\''");
+    return '\'' + q + '\'';
+}
+
+// ---- where things are --------------------------------------------------------------------
+QString appsDir() { return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/applications"; }
+QString boxData(const Kind &k) { return QDir::homePath() + "/.local/share/ferrix/boxes/" + k.box; }
+QString boxHome(const Kind &k) { return QDir::homePath() + "/Linux files/" + k.box; }
+QString recordPath(const Kind &k) { return boxData(k) + "/apps.json"; }
+
+QJsonObject loadRecord(const Kind &k)
+{
+    QFile f(recordPath(k));
+    if (!f.open(QIODevice::ReadOnly) || f.size() > 4 * 1024 * 1024) return {};
+    return QJsonDocument::fromJson(f.readAll()).object();
+}
+void saveRecord(const Kind &k, const QJsonObject &o)
+{
+    QDir().mkpath(boxData(k));
+    QSaveFile f(recordPath(k));
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
+    f.commit();
+}
+
+QHash<QString, QString> parseEntry(const QByteArray &text)
+{
+    QHash<QString, QString> kv;
+    bool in = false;
+    for (const QByteArray &raw : text.split('\n')) {
+        const QString line = QString::fromUtf8(raw).trimmed();
+        if (line.startsWith('[')) { in = line == "[Desktop Entry]"; continue; }
+        if (!in || line.isEmpty() || line.startsWith('#')) continue;
+        const int eq = line.indexOf('=');
+        if (eq > 0 && !kv.contains(line.left(eq).trimmed())) kv.insert(line.left(eq).trimmed(), line.mid(eq + 1).trimmed());
+    }
+    return kv;
+}
+QHash<QString, QString> readEntryFile(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly) || f.size() > 256 * 1024) return {};
+    return parseEntry(f.readAll());
+}
+
+QString desktopIdFor(const QString &box, const QString &appKey)
+{
+    QString key = appKey;
+    key.replace(QRegularExpression("[^A-Za-z0-9_.-]"), "_");
+    return "ferrix-box-" + box + '-' + key;
+}
+
+void setPinned(const QString &desktopId, bool on)
+{
+    QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.Shell", "/org/ferrix/Shell", "org.ferrix.Shell", "SetPinned");
+    m.setArguments({desktopId, on});
+    QDBusConnection::sessionBus().call(m, QDBus::Block, 3000);
+}
+
+// The network: metered? (written by the security service; no file: not metered)
+QString meteredName()
+{
+    QFile f(qEnvironmentVariable("FERRIX_NET_FILE", QStringLiteral("/run/ferrix-net/network.json")));
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QJsonObject o = QJsonDocument::fromJson(f.read(64 * 1024)).object();
+    if (!o.value("metered").toBool(false)) return {};
+    if (!o.value("waits").toObject().value("downloads").toBool(true)) return {};
+    const QString name = o.value("name").toString();
+    return name.isEmpty() ? tr("This network") : name;
+}
+
+// ---- the box itself --------------------------------------------------------------------
+struct BoxState
+{
+    bool exists = false, running = false;
+    QString imageId;
+    QStringList uses;
+    QString made;
+};
+BoxState inspect(const Kind &k)
+{
+    BoxState s;
+    const Ran r = podman({"container", "inspect", k.box});
+    if (r.code != 0) return s;
+    const QJsonObject c = QJsonDocument::fromJson(r.out).array().at(0).toObject();
+    const QJsonObject labels = c.value("Config").toObject().value("Labels").toObject();
+    if (labels.value("org.ferrix.box").toString() != "1") return s;   // something else has the name
+    s.exists = true;
+    s.running = c.value("State").toObject().value("Running").toBool();
+    s.imageId = c.value("Image").toString();
+    s.uses = labels.value("org.ferrix.box.uses").toString().split(',', Qt::SkipEmptyParts);
+    s.made = c.value("Created").toString();
+    return s;
+}
+
+// Starts it (or restarts it once when it was started before this login: its
+// window and sound sockets are the session's), the way ferrix-box does
+bool startBox(const Kind &k)
+{
+    const Ran r = run("ferrix-box", {"run", k.box, "true"}, 120000);
+    return r.code == 0;
+}
+
+bool pullImage(const Kind &k)
+{
+    if (podman({"image", "exists", k.image}).code == 0) {
+        stage("image", 1, tr("%1 is here already").arg(k.os));
+        return true;
+    }
+    stage("image", 0, tr("Getting %1…").arg(k.os));
+    QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (runtime.isEmpty()) runtime = "/run/user/" + QString::number(getuid());
+    const QString sock = runtime + "/podman/podman.sock";
+    if (!QFileInfo::exists(sock)) {
+        const Ran r = podman({"pull", "--quiet", k.image});
+        if (r.code != 0) { say({{"error", tr("Couldn't get %1: %2").arg(k.os, lastWords(r.err, 1))}}); return false; }
+        stage("image", 1, tr("%1 is here").arg(k.os));
+        return true;
+    }
+    // Docker's create-image call reports each part's bytes as they arrive
+    const ImageRef ref = ImageRef::parse(k.image);
+    QUrlQuery q;
+    q.addQueryItem("fromImage", ref.registry + '/' + ref.repo);
+    q.addQueryItem("tag", ref.tag);
+    QEventLoop loop;
+    QHash<QString, QPair<qint64, qint64>> parts;
+    QString error;
+    bool ok = false;
+    QElapsedTimer lastSaid;
+    lastSaid.start();
+    auto *h = new UnixHttp(sock);
+    QObject::connect(h, &UnixHttp::line, [&](const QByteArray &line) {
+        const QJsonObject o = QJsonDocument::fromJson(line).object();
+        if (o.contains("error")) { error = o.value("error").toString(); return; }
+        const QString id = o.value("id").toString(), status = o.value("status").toString();
+        const QJsonObject d = o.value("progressDetail").toObject();
+        if (id.size() >= 8) {
+            auto &p = parts[id];
+            if (d.contains("total")) p.second = qint64(d.value("total").toDouble());
+            if (d.contains("current")) p.first = qint64(d.value("current").toDouble());
+            if ((status.contains("complete", Qt::CaseInsensitive) || status.contains("exists", Qt::CaseInsensitive)) && p.second) p.first = p.second;
+        }
+        qint64 cur = 0, total = 0;
+        for (const auto &p : std::as_const(parts)) { cur += p.first; total += p.second; }
+        if (total > 0 && lastSaid.elapsed() > 300) {
+            lastSaid.restart();
+            stage("image", double(cur) / total, tr("Getting %1: %2 of %3").arg(k.os, niceSize(cur), niceSize(total)),
+                  {{"bytes", double(cur)}, {"total", double(total)}});
+        }
+    });
+    QObject::connect(h, &UnixHttp::finished, [&](int status, const QByteArray &body) {
+        if (status != 200 && error.isEmpty()) error = QString::fromUtf8(body).trimmed().left(200);
+        ok = error.isEmpty();
+        loop.quit();
+    });
+    QObject::connect(h, &UnixHttp::failed, [&](const QString &why) {
+        error = why;
+        loop.quit();
+    });
+    h->post("/images/create?" + q.toString(QUrl::FullyEncoded));
+    loop.exec();
+    if (!ok || podman({"image", "exists", k.image}).code != 0) {
+        say({{"error", tr("Couldn't get %1: %2").arg(k.os, error.isEmpty() ? tr("the download stopped") : error)}});
+        return false;
+    }
+    stage("image", 1, tr("%1 is here").arg(k.os));
+    return true;
+}
+
+// The visible folders, at the same paths, read and write
+QStringList visibleFolders()
+{
+    QStringList out;
+    for (const auto loc : {QStandardPaths::DesktopLocation, QStandardPaths::DocumentsLocation, QStandardPaths::DownloadLocation,
+                           QStandardPaths::MusicLocation, QStandardPaths::PicturesLocation, QStandardPaths::MoviesLocation}) {
+        const QString p = QStandardPaths::writableLocation(loc);
+        if (!p.isEmpty() && p != QDir::homePath() && QFileInfo(p).isDir() && !out.contains(p)) out << p;
+    }
+    return out;
+}
+
+QStringList createArgs(const Kind &k, const QString &image, bool mic)
+{
+    const QString home = QDir::homePath();
+    const QString uid = QString::number(getuid());
+    QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (runtime.isEmpty()) runtime = "/run/user/" + uid;
+    const QString inRun = "/run/user/" + uid;
+    QDir().mkpath(boxHome(k));
+    QStringList uses{"windows", "sound", "network"};
+    QStringList args{"create", "--name", k.box, "--hostname", k.box,
+                     "--label", "org.ferrix.box=1", "--label", "org.ferrix.box.system=" + k.os,
+                     "--label", "org.ferrix.box.home=" + boxHome(k), "--label", "org.ferrix.lockers=1",
+                     "--label", "org.ferrix.box.apps=" + k.key,
+                     "--annotation", "org.ferrix.box=1", "--annotation", "org.ferrix.box.system=" + k.os,
+                     "--userns", "keep-id", "--init",
+                     "--volume", boxHome(k) + ':' + home,
+                     "--env", "XDG_RUNTIME_DIR=" + inRun, "--env", "HOME=" + home,
+                     "--env", "LANG=" + qEnvironmentVariable("LANG", "C.UTF-8"), "--workdir", home};
+    for (const QString &f : visibleFolders()) args << "--volume" << f + ':' + f;
+    const QString wl = qEnvironmentVariable("WAYLAND_DISPLAY", "wayland-1");
+    const QString sock = wl.startsWith('/') ? wl : runtime + '/' + wl;
+    args << "--volume" << sock + ':' + inRun + "/wayland-0" << "--env" << "WAYLAND_DISPLAY=wayland-0"
+         << "--env" << "XDG_SESSION_TYPE=wayland" << "--env" << "QT_QPA_PLATFORM=wayland;xcb" << "--env" << "GDK_BACKEND=wayland"
+         << "--env" << "SDL_VIDEODRIVER=wayland" << "--env" << "MOZ_ENABLE_WAYLAND=1" << "--env" << "ELECTRON_OZONE_PLATFORM_HINT=wayland"
+         << "--volume" << "/usr/share/fonts:/usr/local/share/fonts/ferrix:ro";
+    // Sound. With the microphone off the box gets only Ferrix's sound door
+    // for boxes (pipewire-pulse's restricted address, where recording is
+    // blocked), never PipeWire itself
+    const QString nomic = runtime + "/pulse/ferrix-box";
+    if (mic) {
+        if (QFileInfo::exists(runtime + "/pipewire-0")) args << "--volume" << runtime + "/pipewire-0:" + inRun + "/pipewire-0";
+        if (QFileInfo::exists(runtime + "/pulse/native"))
+            args << "--volume" << runtime + "/pulse/native:" + inRun + "/pulse/native" << "--env" << "PULSE_SERVER=unix:" + inRun + "/pulse/native";
+        // Cameras, as they are now
+        for (const QFileInfo &v : QDir("/dev").entryInfoList({"video*"}, QDir::System))
+            args << "--device" << v.filePath();
+        uses << "mic";
+    } else if (QFileInfo::exists(nomic)) {
+        args << "--volume" << nomic + ':' + inRun + "/pulse/native" << "--env" << "PULSE_SERVER=unix:" + inRun + "/pulse/native";
+    }
+    if (QFileInfo::exists("/dev/dri")) { args << "--device" << "/dev/dri"; uses << "gpu"; }
+    args << "--label" << "org.ferrix.box.uses=" + uses.join(',');
+    args << image << "sleep" << "infinity";
+    return args;
+}
+
+// As the box's root, once: the person's runtime folder, quiet package
+// installs, the person's language, fresh package lists
+bool setUpBox(const Kind &k)
+{
+    stage("walls", 0.1, tr("Setting up the box: your visible folders, windows, sound"));
+    if (!startBox(k)) { say({{"error", tr("The box didn't start.")}}); return false; }
+    const QString lang = qEnvironmentVariable("LANG", "C.UTF-8");
+    const QString script = QStringLiteral(
+        "set -e\n"
+        "u=$(getent passwd %1 | cut -d: -f1)\n"
+        "[ -n \"$u\" ] || { echo 'Your account is missing in the box' >&2; exit 1; }\n"
+        "mkdir -p /run/user/%1 && chown %1:$(id -g \"$u\") /run/user/%1 && chmod 0700 /run/user/%1\n"
+        "echo %2 > /etc/hostname 2>/dev/null || true\n"
+        "mkdir -p /var/cache/ferrix-install && chmod 0700 /var/cache/ferrix-install\n")
+        .arg(getuid()).arg(k.box);
+    QString pm;
+    if (k.pm == "apt")
+        pm = QStringLiteral(
+                 "printf 'Dpkg::Options { \"--force-confdef\"; \"--force-confold\"; };\\nAPT::Get::Assume-Yes \"true\";\\n' > /etc/apt/apt.conf.d/50ferrix\n"
+                 "export DEBIAN_FRONTEND=noninteractive\n"
+                 "apt-get update -q >/dev/null\n"
+                 "case %1 in C|C.*|POSIX) ;; *) apt-get install -y -q --no-install-recommends locales >/dev/null &&"
+                 " { grep -q \"^%1 \" /etc/locale.gen || echo \"%1 UTF-8\" >> /etc/locale.gen; } && locale-gen >/dev/null || true ;; esac\n")
+                 .arg(lang);
+    else
+        pm = QStringLiteral("dnf -y -q makecache >/dev/null 2>&1 || true\n"
+                            "case %1 in C|C.*|POSIX) ;; *) dnf -y -q install glibc-langpack-%2 >/dev/null 2>&1 || true ;; esac\n")
+                 .arg(lang, lang.section('_', 0, 0).section('.', 0, 0));
+    stage("walls", 0.35, tr("Setting up the box: your visible folders, windows, sound"));
+    const Ran r = inBox(k, script + pm, 20 * 60 * 1000);
+    if (r.code != 0) { say({{"error", tr("Couldn't set the box up: %1").arg(lastWords(r.err, 2))}}); return false; }
+    stage("walls", 1, tr("The box is ready"));
+    return true;
+}
+
+// The box, made the first time
+bool ensureBox(const Kind &k, bool *made = nullptr)
+{
+    if (made) *made = false;
+    const BoxState s = inspect(k);
+    if (s.exists) {
+        if (!startBox(k)) { say({{"error", tr("The %1 didn't start.").arg(k.title)}}); return false; }
+        return true;
+    }
+    if (made) *made = true;
+    stage("making", -1, tr("Making the %1").arg(k.title), {{"box", k.title}, {"os", k.os}});
+    if (!pullImage(k)) return false;
+    stage("walls", 0, tr("Setting up the box: your visible folders, windows, sound"));
+    const QJsonObject rec = loadRecord(k);
+    const bool mic = rec.value("mic").toBool(true);
+    const Ran c = podman(createArgs(k, k.image, mic));
+    if (c.code != 0) { say({{"error", tr("Couldn't make the box: %1").arg(lastWords(c.err, 1))}}); return false; }
+    if (!setUpBox(k)) {
+        podman({"rm", "--force", k.box});
+        return false;
+    }
+    QJsonObject r = rec;
+    r.insert("system", k.key);
+    r.insert("made", QDateTime::currentDateTime().toString(Qt::ISODate));
+    if (!r.contains("apps")) r.insert("apps", QJsonArray());
+    saveRecord(k, r);
+    return true;
+}
+
+// ---- the administrator's password --------------------------------------------------------
+bool authorized(const QString &what)
+{
+    stage("auth", -1, tr("Waiting for an administrator’s password…"));
+    // polkit asks the session's agent (the shell) on this process's behalf
+    // (no details: polkit takes them only from root; the message names the action)
+    Q_UNUSED(what)
+    const Ran r = run("pkcheck", {"--action-id", "org.ferrix.software.box", "--process", QString::number(getpid()),
+                                  "--allow-user-interaction"},
+                      10 * 60 * 1000);
+    if (r.code == 0) return true;
+    if (r.code == 2 || r.code == 1) say({{"error", tr("Nothing was installed: the password wasn’t given.")}, {"auth", "no"}});
+    else say({{"error", tr("Nothing was installed: the password couldn’t be checked.")}, {"auth", "error"}});
+    return false;
+}
+
+// ---- exporting apps --------------------------------------------------------------------
+QString copyIcon(const Kind &k, const QString &iconName, const QString &hostRoot = {})
+{
+    if (iconName.isEmpty()) return {};
+    const QString iconDir = boxData(k) + "/icons";
+    QDir().mkpath(iconDir);
+    QString path;
+    if (iconName.startsWith('/')) {
+        path = iconName;
+    } else {
+        const Ran f = podman({"exec", k.box, "sh", "-c", QStringLiteral(
+            "for s in scalable 512x512 256x256 128x128 96x96 64x64 48x48; do\n"
+            "  for e in svg png; do f=/usr/share/icons/hicolor/$s/apps/%1.$e; [ -f \"$f\" ] && { echo \"$f\"; exit 0; }; done\n"
+            "done\n"
+            "for e in svg png xpm; do f=/usr/share/pixmaps/%1.$e; [ -f \"$f\" ] && { echo \"$f\"; exit 0; }; done\n"
+            "exit 1\n").arg(QString(iconName).remove(QRegularExpression("[^A-Za-z0-9_.+-]")))});
+        if (f.code != 0) return {};
+        path = QString::fromUtf8(f.out).trimmed();
+    }
+    const QString dest = iconDir + '/' + QFileInfo(path).fileName();
+    if (!hostRoot.isEmpty() && path.startsWith(QDir::homePath() + '/')) {
+        // Inside the box's home: that is a folder on this computer
+        QFile::remove(dest);
+        return QFile::copy(boxHome(k) + path.mid(QDir::homePath().size()), dest) ? dest : QString();
+    }
+    return podman({"cp", k.box + ':' + path, dest}).code == 0 ? dest : QString();
+}
+
+// Writes an app's entry the way Lockers does, with what removing needs
+QString writeEntry(const Kind &k, const QString &key, const QHash<QString, QString> &kv, const QString &exec, const QString &icon,
+                   const QString &package, const QString &kind)
+{
+    const QString id = desktopIdFor(k.box, key);
+    QStringList lines{"[Desktop Entry]", "Type=Application", "Name=" + kv.value("Name")};
+    for (auto it = kv.cbegin(); it != kv.cend(); ++it)
+        if (it.key().startsWith("Name[") || it.key().startsWith("Comment[") || it.key().startsWith("GenericName[")) lines << it.key() + '=' + it.value();
+    if (!kv.value("Comment").isEmpty()) lines << "Comment=" + kv.value("Comment");
+    if (!kv.value("GenericName").isEmpty()) lines << "GenericName=" + kv.value("GenericName");
+    lines << "Icon=" + (icon.isEmpty() ? QStringLiteral("application-x-executable") : icon)
+          << "Exec=ferrix-box run " + k.box + ' ' + exec
+          << "TryExec=ferrix-box"
+          << "Terminal=" + QString(kv.value("Terminal") == "true" ? "true" : "false");
+    for (const char *key2 : {"Categories", "MimeType", "Keywords"})
+        if (!kv.value(key2).isEmpty()) lines << QString::fromLatin1(key2) + '=' + kv.value(key2);
+    lines << "StartupWMClass=" + kv.value("StartupWMClass", key)
+          << "X-Ferrix-Box=" + k.box << "X-Ferrix-Box-App=" + key << "X-Ferrix-Box-System=" + k.os
+          << "X-Ferrix-Box-Letter=" + k.letter << "X-Ferrix-Box-Hue=" + k.hue
+          << "X-Ferrix-Box-Package=" + package << "X-Ferrix-Installed=" + kind;
+    QDir().mkpath(appsDir());
+    QSaveFile f(appsDir() + '/' + id + ".desktop");
+    if (!f.open(QIODevice::WriteOnly)) return {};
+    f.write((lines.join('\n') + '\n').toUtf8());
+    return f.commit() ? id : QString();
+}
+
+// The app entries a package put in the box, exported; returns their ids
+QJsonArray exportPackage(const Kind &k, const QString &package, bool pinFirst)
+{
+    const QString list = k.pm == "apt" ? "dpkg -L " + shellQuote(package) : "rpm -ql " + shellQuote(package);
+    const Ran r = podman({"exec", k.box, "sh", "-c",
+                          list + " 2>/dev/null | grep -E '^/usr/share/applications/[^/]+\\.desktop$' | while read -r f; do "
+                                 "[ -f \"$f\" ] && { echo \"@@ENTRY $f\"; cat \"$f\"; echo; }; done"});
+    QJsonArray out;
+    for (const QString &part : QString::fromUtf8(r.out).split("@@ENTRY ", Qt::SkipEmptyParts)) {
+        const QString path = part.section('\n', 0, 0).trimmed();
+        const QString key = QFileInfo(path).completeBaseName();
+        const QHash<QString, QString> kv = parseEntry(part.section('\n', 1).toUtf8());
+        if (kv.value("Type", "Application") != "Application" || kv.value("NoDisplay") == "true" || kv.value("Hidden") == "true") continue;
+        if (kv.value("Name").isEmpty() || kv.value("Exec").isEmpty()) continue;
+        const QString icon = copyIcon(k, kv.value("Icon"));
+        const QString id = writeEntry(k, key, kv, kv.value("Exec"), icon, package, k.pm == "apt" ? "deb" : "rpm");
+        if (id.isEmpty()) continue;
+        if (pinFirst && out.isEmpty()) setPinned(id, true);
+        out << QJsonObject{{"id", id}, {"name", kv.value("Name")}, {"icon", icon}};
+    }
+    return out;
+}
+
+// A package with no window of its own: its programs as commands in Ferrix
+// Terminal (~/.local/bin scripts, as Lockers writes them), never taking the
+// place of a command Ferrix has
+QJsonArray addCommands(const Kind &k, const QString &package)
+{
+    const QString list = k.pm == "apt" ? "dpkg -L " + shellQuote(package) : "rpm -ql " + shellQuote(package);
+    const Ran r = podman({"exec", k.box, "sh", "-c", list + " 2>/dev/null | grep -E '^/usr/bin/[^/]+$' | head -n 5"});
+    QJsonArray out;
+    const QString dir = QDir::homePath() + "/.local/bin";
+    QStringList path = qEnvironmentVariable("PATH", "/usr/local/bin:/usr/bin:/bin").split(':', Qt::SkipEmptyParts);
+    path.removeAll(dir);
+    for (const QString &file : QString::fromUtf8(r.out).split('\n', Qt::SkipEmptyParts)) {
+        const QString name = QFileInfo(file).fileName();
+        if (!QRegularExpression("^[A-Za-z0-9_.+-]+$").match(name).hasMatch()) continue;
+        if (!QStandardPaths::findExecutable(name, path).isEmpty()) continue;   // Ferrix has its own
+        const QString target = dir + '/' + name;
+        if (QFileInfo::exists(target)) {
+            QFile old(target);
+            if (!old.open(QIODevice::ReadOnly) || !QString::fromUtf8(old.read(4096)).contains("# ferrix-box ")) continue;
+        }
+        QDir().mkpath(dir);
+        QSaveFile f(target);
+        if (!f.open(QIODevice::WriteOnly)) continue;
+        f.write(QStringLiteral("#!/bin/sh\n# ferrix-box %1\n# %2 from the %3 (installed by Ferrix's Installer)\nexec ferrix-box run %1 %2 \"$@\"\n")
+                    .arg(k.box, name, k.title).toUtf8());
+        if (!f.commit()) continue;
+        QFile::setPermissions(target, QFile::permissions(target) | QFile::ExeOwner | QFile::ExeGroup | QFile::ExeOther);
+        out << name;
+    }
+    return out;
+}
+
+void removeCommands(const Kind &k, const QJsonArray &commands)
+{
+    for (const auto &c : commands) {
+        const QString path = QDir::homePath() + "/.local/bin/" + c.toString();
+        QFile f(path);
+        if (c.toString().contains('/') || !f.open(QIODevice::ReadOnly)) continue;
+        const bool ours = QString::fromUtf8(f.read(4096)).contains("# ferrix-box " + k.box + "\n");
+        f.close();
+        if (ours) QFile::remove(path);
+    }
+}
+
+// ---- package sizes ------------------------------------------------------------------------
+QHash<QString, qint64> installedSizes(const Kind &k)
+{
+    QHash<QString, qint64> out;
+    const Ran r = k.pm == "apt" ? podman({"exec", k.box, "dpkg-query", "-W", "-f", "${db:Status-Abbrev}\t${Package}\t${Installed-Size}\n"})
+                                : podman({"exec", k.box, "rpm", "-qa", "--qf", "ii \t%{NAME}\t%{SIZE}\n"});
+    for (const QByteArray &l : r.out.split('\n')) {
+        const QList<QByteArray> f = l.split('\t');
+        if (f.size() < 3 || !f.at(0).startsWith("ii")) continue;
+        out.insert(QString::fromUtf8(f.at(1)), f.at(2).toLongLong() * (k.pm == "apt" ? 1024 : 1));
+    }
+    return out;
+}
+QStringList repoFiles(const Kind &k)
+{
+    const Ran r = k.pm == "apt" ? podman({"exec", k.box, "sh", "-c", "ls /etc/apt/sources.list.d/ 2>/dev/null"})
+                                : podman({"exec", k.box, "sh", "-c", "ls /etc/yum.repos.d/ 2>/dev/null"});
+    return QString::fromUtf8(r.out).split('\n', Qt::SkipEmptyParts);
+}
+// The host of a repository file the package added ("code.example.com")
+QString repoHost(const Kind &k, const QString &file)
+{
+    const QString dir = k.pm == "apt" ? "/etc/apt/sources.list.d/" : "/etc/yum.repos.d/";
+    const Ran r = podman({"exec", k.box, "cat", dir + file});
+    static const QRegularExpression url("(https?)://([A-Za-z0-9.-]+)");
+    const auto m = url.match(QString::fromUtf8(r.out));
+    return m.hasMatch() ? m.captured(2) : QString();
+}
+
+// Updates sizes of every recorded app (and drops apps whose package is gone)
+void refreshSizes(const Kind &k, QJsonObject &rec)
+{
+    const QHash<QString, qint64> sizes = installedSizes(k);
+    QJsonArray apps;
+    for (const auto &v : rec.value("apps").toArray()) {
+        QJsonObject a = v.toObject();
+        if (a.value("kind").toString() == "appimage") {
+            qint64 b = 0;
+            const QString folder = boxHome(k) + '/' + a.value("folder").toString();
+            QProcess du;
+            du.start("du", {"-sb", folder});
+            du.waitForFinished(20000);
+            b = du.readAllStandardOutput().split('\t').value(0).toLongLong();
+            if (!QFileInfo(folder).isDir()) continue;
+            a.insert("bytes", double(b));
+        } else {
+            const QString pkg = a.value("package").toString();
+            if (!sizes.contains(pkg)) continue;
+            qint64 b = sizes.value(pkg);
+            for (const auto &p : a.value("parts").toArray())
+                b += sizes.value(p.toString());
+            a.insert("bytes", double(b));
+        }
+        apps << a;
+    }
+    rec.insert("apps", apps);
+}
+
+// ---- installing a package ----------------------------------------------------------------
+QString sha256Of(const QString &path)
+{
+    QFile f(path);
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    if (!f.open(QIODevice::ReadOnly) || !h.addData(&f)) return {};
+    return QString::fromLatin1(h.result().toHex());
+}
+
+// A private copy first: nobody can change it after it's checked
+QString privateCopy(const QString &file, const QString &sha, QString *why, const QString &ext)
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/ferrix/apps-box";
+    QDir().mkpath(dir);
+    QFile::setPermissions(dir, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    // (a name of Ferrix's own, ending as apt and dnf want: it goes into commands in the box)
+    const QString copy = dir + '/' + QUuid::createUuid().toString(QUuid::WithoutBraces) + '.' + ext;
+    if (!QFile::copy(file, copy)) { *why = tr("The package couldn’t be copied (is the disk full?)."); return {}; }
+    if (!sha.isEmpty() && sha256Of(copy) != sha) {
+        QFile::remove(copy);
+        *why = tr("The package changed after you looked at it, so nothing was installed.");
+        return {};
+    }
+    return copy;
+}
+
+int installPackage(const Kind &k, const QString &file, const QString &sha)
+{
+    QString why;
+    const QString copy = privateCopy(file, sha, &why, k.pm == "apt" ? QStringLiteral("deb") : QStringLiteral("rpm"));
+    if (copy.isEmpty()) return fail(why);
+    struct Gone { QString f; ~Gone() { QFile::remove(f); } } gone{copy};
+    QString package;
+    bool made = false;
+    if (!ensureBox(k, &made)) return 1;
+    const QString inside = "/var/cache/ferrix-install/" + QFileInfo(copy).fileName();
+    inBox(k, "mkdir -p /var/cache/ferrix-install && chmod 0700 /var/cache/ferrix-install");
+    if (podman({"cp", copy, k.box + ':' + inside}).code != 0) return fail(tr("The package couldn’t be put in the box."));
+    // Its name, read inside the box (the package is from anyone: nothing of
+    // it is parsed out here, unconfined)
+    package = QString::fromUtf8((k.pm == "apt" ? inBox(k, "dpkg-deb -f " + inside + " Package")
+                                               : inBox(k, "rpm -qp --qf '%{NAME}' " + inside)).out).trimmed();
+    if (!QRegularExpression("^[A-Za-z0-9][A-Za-z0-9+._-]*$").match(package).hasMatch()) package.clear();
+    if (package.isEmpty()) {
+        inBox(k, "rm -f " + inside);
+        return fail(tr("That isn’t a software package Ferrix can install."));
+    }
+    const QHash<QString, qint64> before = installedSizes(k);
+    const QStringList reposBefore = repoFiles(k);
+
+    int parts = 0;
+    int code = 0;
+    QByteArray err;
+    stage("package", 0, tr("Looking at what %1 needs…").arg(package));
+    if (k.pm == "apt") {
+        // Fresh lists, unless they're from the last few hours
+        inBox(k, "find /var/lib/apt/lists -maxdepth 1 -name '*Packages*' -mmin -360 | grep -q . || apt-get update -q >/dev/null 2>&1");
+        const Ran sim = inBox(k, "apt-get -s install " + inside);
+        for (const QByteArray &l : sim.out.split('\n'))
+            if (l.startsWith("Inst ")) ++parts;
+        parts = qMax(0, parts - 1);
+        stage("package", 0.02, parts ? tr("%1 and %2 parts it needs").arg(package).arg(parts) : package, {{"parts", parts}, {"package", package}});
+        double dl = 0, pm = 0;
+        const bool downloads = parts > 0;
+        QElapsedTimer lastSaid;
+        lastSaid.start();
+        code = runLines("podman",
+                        {"exec", "--user", "root", k.box, "sh", "-c",
+                         "export DEBIAN_FRONTEND=noninteractive; apt-get install -y -q -o APT::Status-Fd=3 " + inside +
+                             " 3>&1 >/var/cache/ferrix-install/apt.log 2>&1 || { r=$?; echo @@FAIL; tail -n 8 /var/cache/ferrix-install/apt.log; exit $r; }"},
+                        [&](const QByteArray &line) {
+                            const QList<QByteArray> f = line.split(':');
+                            if (line.startsWith("@@FAIL")) return;
+                            if (f.size() >= 4 && (f.at(0) == "dlstatus" || f.at(0) == "pmstatus")) {
+                                const double pct = f.at(2).toDouble() / 100.0;
+                                const QString text = QString::fromUtf8(line).section(QLatin1Char(':'), 3);
+                                if (f.at(0) == "dlstatus") dl = pct; else { pm = pct; dl = 1; }
+                                const double overall = downloads ? 0.5 * dl + 0.5 * pm : pm;
+                                if (lastSaid.elapsed() > 250) {
+                                    lastSaid.restart();
+                                    stage("package", 0.02 + 0.96 * overall, text, {{"parts", parts}});
+                                }
+                            } else if (!line.trimmed().isEmpty()) {
+                                err += line + '\n';
+                            }
+                        });
+    } else {
+        stage("package", 0.02, package, {{"package", package}});
+        int n = 0, total = 0;
+        static const QRegularExpression step("^\\[\\s*(\\d+)/(\\d+)\\]");
+        code = runLines("podman", {"exec", "--user", "root", k.box, "sh", "-c", "dnf -y install " + inside + " 2>&1"},
+                        [&](const QByteArray &line) {
+                            const QString l = QString::fromUtf8(line).trimmed();
+                            const auto m = step.match(l);
+                            if (m.hasMatch()) {
+                                n = m.captured(1).toInt();
+                                total = qMax(total, m.captured(2).toInt());
+                                if (!parts && total) {
+                                    parts = qMax(0, total - 1);
+                                }
+                                stage("package", 0.02 + 0.96 * (total ? double(n) / total : 0), l.section(']', 1).trimmed(), {{"parts", parts}});
+                            }
+                            err += line + '\n';
+                        });
+    }
+    inBox(k, "rm -f " + inside + (k.pm == "apt" ? QStringLiteral("; apt-get clean") : QStringLiteral("; dnf clean packages >/dev/null 2>&1")));
+    if (code != 0) {
+        const QString said = lastWords(err, 4);
+        return fail(tr("%1 couldn’t be installed in the box.").arg(package) + (said.isEmpty() ? QString() : '\n' + said));
+    }
+
+    stage("apps", 0.5, tr("Putting it in Apps…"));
+    const QHash<QString, qint64> after = installedSizes(k);
+    QJsonArray newParts;
+    for (auto it = after.cbegin(); it != after.cend(); ++it)
+        if (!before.contains(it.key()) && it.key() != package) newParts << it.key();
+    QString repo;
+    for (const QString &f : repoFiles(k))
+        if (!reposBefore.contains(f)) { repo = repoHost(k, f); if (!repo.isEmpty()) break; }
+    const QJsonArray apps = exportPackage(k, package, true);
+    const QJsonArray commands = apps.isEmpty() ? addCommands(k, package) : QJsonArray();
+
+    QJsonObject rec = loadRecord(k);
+    QJsonArray list;
+    QJsonObject old;
+    for (const auto &v : rec.value("apps").toArray()) {
+        if (v.toObject().value("package").toString() == package) old = v.toObject();
+        else list << v;
+    }
+    QJsonObject app{{"package", package}, {"kind", k.pm == "apt" ? "deb" : "rpm"}, {"file", QFileInfo(file).fileName()},
+                    {"installed", QDateTime::currentDateTime().toString(Qt::ISODate)}, {"apps", apps}};
+    // An update of an app already here keeps the parts it brought the first time
+    QJsonArray allParts = old.value("parts").toArray();
+    for (const auto &p : newParts) if (!allParts.contains(p)) allParts << p;
+    app.insert("parts", allParts);
+    app.insert("commands", commands);
+    if (apps.isEmpty()) app.insert("name", QFileInfo(file).completeBaseName().section('_', 0, 0));
+    app.insert("repo", repo.isEmpty() ? old.value("repo").toString() : repo);
+    if (!apps.isEmpty()) app.insert("name", apps.first().toObject().value("name"));
+    if (!apps.isEmpty()) app.insert("icon", apps.first().toObject().value("icon"));
+    const QString version = QString::fromUtf8(k.pm == "apt" ? podman({"exec", k.box, "dpkg-query", "-W", "-f", "${Version}", package}).out
+                                                             : podman({"exec", k.box, "rpm", "-q", "--qf", "%{VERSION}", package}).out).trimmed();
+    app.insert("version", version.section(':', -1).section('-', 0, 0));
+    list << app;
+    rec.insert("apps", list);
+    refreshSizes(k, rec);
+    saveRecord(k, rec);
+    say({{"done", true}, {"package", package}, {"apps", apps}, {"commands", commands}, {"made", made}, {"parts", parts}, {"repo", repo}, {"box", k.box}});
+    return 0;
+}
+
+// ---- single-file apps -------------------------------------------------------------------
+// What they expect of a desktop, in the Debian apps box (once)
+bool appImageBase(const Kind &k)
+{
+    const Ran have = inBox(k, "test -f /var/lib/ferrix-appimage-base");
+    if (have.code == 0) return true;
+    stage("package", 0.05, tr("Adding what single-file apps expect…"));
+    const Ran r = inBox(k, "export DEBIAN_FRONTEND=noninteractive; "
+                           "find /var/lib/apt/lists -maxdepth 1 -name '*Packages*' -mmin -360 | grep -q . || apt-get update -q >/dev/null 2>&1; "
+                           "apt-get install -y -q --no-install-recommends " + kAppImageBase.join(' ') + " >/var/cache/ferrix-install/base.log 2>&1 "
+                           "&& touch /var/lib/ferrix-appimage-base && apt-get clean || { tail -n 4 /var/cache/ferrix-install/base.log >&2; exit 1; }",
+                        30 * 60 * 1000);
+    if (r.code != 0) { say({{"error", tr("Couldn’t add what single-file apps need: %1").arg(lastWords(r.err, 2))}}); return false; }
+    return true;
+}
+
+QString safeName(const QString &name)
+{
+    QString out;
+    for (const QChar c : name) out += (c.isLetterOrNumber() || c == ' ' || c == '-' || c == '_' || c == '.') ? c : QChar('-');
+    out = out.trimmed();
+    while (out.startsWith('.')) out.remove(0, 1);
+    return out.isEmpty() ? QStringLiteral("App") : out.left(80);
+}
+
+int keepAppImage(const QString &file, const QString &sha, const QString &nameIn)
+{
+    const Kind &k = debian();
+    QString why;
+    const QString copy = privateCopy(file, sha, &why, QStringLiteral("AppImage"));
+    if (copy.isEmpty()) return fail(why);
+    struct Gone { QString f; ~Gone() { QFile::remove(f); } } gone{copy};
+    if (!ensureBox(k)) return 1;
+    if (!appImageBase(k)) return 1;
+    const QString name = safeName(nameIn.isEmpty() ? QFileInfo(file).completeBaseName() : nameIn);
+    stage("package", 0.5, tr("Unpacking %1…").arg(name));
+    // Into the box's own Applications folder (in its home), unpacked once
+    // there so it starts quickly; it runs inside the box, as you
+    const QString apps = boxHome(k) + "/Applications";
+    QDir().mkpath(apps);
+    const QString work = apps + "/.unpack-" + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
+    QDir().mkpath(work);
+    if (!QFile::copy(copy, work + "/app.AppImage")) return fail(tr("There isn’t enough space to copy it."));
+    QFile::setPermissions(work + "/app.AppImage", QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    const QString homeIn = QDir::homePath();
+    const QString workIn = homeIn + work.mid(boxHome(k).size());
+    const Ran x = podman({"exec", "--user", QString::number(getuid()), "--workdir", workIn, k.box, "./app.AppImage", "--appimage-extract"},
+                         10 * 60 * 1000);
+    QFile::remove(work + "/app.AppImage");
+    if (x.code != 0 || !QFileInfo(work + "/squashfs-root/AppRun").exists()) {
+        QDir(work).removeRecursively();
+        return fail(tr("%1 couldn’t be unpacked. It may be damaged.").arg(name));
+    }
+    const QString folder = apps + '/' + name;
+    QDir(folder).removeRecursively();
+    if (!QDir().rename(work + "/squashfs-root", folder)) {
+        QDir(work).removeRecursively();
+        return fail(tr("Couldn’t put %1 in Applications.").arg(name));
+    }
+    QDir(work).removeRecursively();
+    stage("apps", 0.8, tr("Putting it in Apps…"));
+    // Its own entry (in the unpacked folder's top), else one made here
+    QHash<QString, QString> kv;
+    for (const QFileInfo &fi : QDir(folder).entryInfoList({"*.desktop"}, QDir::Files)) {
+        kv = readEntryFile(fi.filePath());
+        if (!kv.value("Name").isEmpty()) break;
+    }
+    if (kv.value("Name").isEmpty()) kv.insert("Name", name);
+    QString icon;
+    const QString iconName = kv.value("Icon");
+    for (const QString &cand : {folder + '/' + iconName + ".png", folder + '/' + iconName + ".svg", folder + "/.DirIcon"}) {
+        const QFileInfo fi(cand);
+        if (!iconName.isEmpty() && fi.exists() && fi.size() < 4 * 1024 * 1024) {
+            QDir().mkpath(boxData(k) + "/icons");
+            const QString ext = fi.canonicalFilePath().endsWith(".svg") ? ".svg" : ".png";
+            const QString dest = boxData(k) + "/icons/" + safeName(name) + ext;
+            QFile::remove(dest);
+            if (QFile::copy(fi.canonicalFilePath(), dest)) { icon = dest; break; }
+        }
+    }
+    QString args = kv.value("Exec").section(' ', 1);   // its field codes (%U…)
+    const QString exec = '"' + homeIn + "/Applications/" + name + "/AppRun\"" + (args.isEmpty() ? QString() : ' ' + args);
+    const QString key = "appimage-" + name.toLower().replace(' ', '-');
+    const QString id = writeEntry(k, key, kv, exec, icon, QString(), "appimage");
+    if (id.isEmpty()) return fail(tr("Couldn’t add it to Apps."));
+    setPinned(id, true);
+    QJsonObject rec = loadRecord(k);
+    QJsonArray list;
+    for (const auto &v : rec.value("apps").toArray())
+        if (v.toObject().value("folder").toString() != "Applications/" + name) list << v;
+    list << QJsonObject{{"kind", "appimage"}, {"name", kv.value("Name")}, {"folder", "Applications/" + name}, {"file", QFileInfo(file).fileName()},
+                        {"installed", QDateTime::currentDateTime().toString(Qt::ISODate)}, {"icon", icon},
+                        {"apps", QJsonArray{QJsonObject{{"id", id}, {"name", kv.value("Name")}, {"icon", icon}}}}};
+    rec.insert("apps", list);
+    refreshSizes(k, rec);
+    saveRecord(k, rec);
+    say({{"done", true}, {"apps", QJsonArray{QJsonObject{{"id", id}, {"name", kv.value("Name")}}}}, {"box", k.box}});
+    return 0;
+}
+
+int openOnce(const QString &file)
+{
+    const Kind &k = debian();
+    if (!ensureBox(k)) return 1;
+    if (!appImageBase(k)) return 1;
+    // A copy inside the box, so the file in your folder isn't changed (it
+    // needs to be a program); it unpacks itself each time it starts
+    const QString inside = "/tmp/ferrix-once/" + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8) + ".AppImage";
+    // (copies from earlier days go)
+    inBox(k, QStringLiteral("mkdir -p /tmp/ferrix-once && chmod 1777 /tmp/ferrix-once && find /tmp/ferrix-once -name '*.AppImage' -mmin +720 -delete"));
+    if (podman({"cp", file, k.box + ':' + inside}).code != 0) return fail(tr("Couldn’t put it in the box."));
+    inBox(k, "chown " + QString::number(getuid()) + ' ' + inside + " && chmod 0700 " + inside);
+    stage("apps", 0.9, tr("Starting it…"));
+    const bool ok = QProcess::startDetached("ferrix-box", {"run", k.box, "env", "APPIMAGE_EXTRACT_AND_RUN=1", inside});
+    if (!ok) return fail(tr("It didn’t start."));
+    say({{"done", true}, {"started", true}, {"box", k.box}});
+    return 0;
+}
+
+// ---- removing ---------------------------------------------------------------------------
+int removeBoxIfEmpty(const Kind &k, QJsonObject &rec, bool *gone)
+{
+    *gone = false;
+    if (!rec.value("apps").toArray().isEmpty()) return 0;
+    // Apps someone added in Lockers keep it
+    if (!QDir(appsDir()).entryList({"ferrix-box-" + k.box + "-*.desktop"}, QDir::Files).isEmpty()) return 0;
+    stage("remove", 0.9, tr("The box goes with its last app…"));
+    const BoxState s = inspect(k);
+    podman({"rm", "--force", "--time", "3", k.box});
+    if (!s.imageId.isEmpty()) podman({"rmi", s.imageId});
+    podman({"image", "prune", "--force"});
+    QDir(boxData(k)).removeRecursively();
+    *gone = true;
+    return 0;
+}
+
+int removeApp(const QString &desktopIdIn)
+{
+    QString desktopId = desktopIdIn;
+    if (desktopId.endsWith(".desktop")) desktopId.chop(8);
+    if (desktopId.contains('/')) return fail(tr("That isn’t an app."));
+    QHash<QString, QString> kv;
+    // A package with no app entry: pkg:BOX:PACKAGE (Control Panel › Software)
+    if (desktopId.startsWith("pkg:")) {
+        kv.insert("X-Ferrix-Box", desktopId.section(':', 1, 1));
+        kv.insert("X-Ferrix-Box-Package", desktopId.section(':', 2));
+        desktopId.clear();
+    } else {
+        kv = readEntryFile(appsDir() + '/' + desktopId + ".desktop");
+    }
+    const QString box = kv.value("X-Ferrix-Box");
+    const Kind *kp = kindFor(box);
+    if (!kp || box != kp->box) return fail(tr("That app isn’t in an apps box."));
+    const Kind &k = *kp;
+    QJsonObject rec = loadRecord(k);
+    // Which recorded app it belongs to
+    QJsonObject app;
+    QJsonArray rest;
+    for (const auto &v : rec.value("apps").toArray()) {
+        bool mine = false;
+        for (const auto &a : v.toObject().value("apps").toArray())
+            if (a.toObject().value("id").toString() == desktopId) mine = true;
+        if (!mine && !kv.value("X-Ferrix-Box-Package").isEmpty() && v.toObject().value("package").toString() == kv.value("X-Ferrix-Box-Package"))
+            mine = true;
+        if (mine) app = v.toObject();
+        else rest << v;
+    }
+    QString package = app.value("package").toString();
+    if (package.isEmpty()) package = kv.value("X-Ferrix-Box-Package");
+    const qint64 freed = qint64(app.value("bytes").toDouble());
+    stage("remove", 0.1, tr("Taking it out of the box…"));
+    QStringList ids;
+    for (const auto &a : app.value("apps").toArray()) ids << a.toObject().value("id").toString();
+    if (!desktopId.isEmpty() && !ids.contains(desktopId)) ids << desktopId;
+    removeCommands(k, app.value("commands").toArray());
+    if (kv.value("X-Ferrix-Installed") == "appimage" || app.value("kind").toString() == "appimage") {
+        const QString folder = app.value("folder").toString();
+        if (folder.startsWith("Applications/") && !folder.contains("..")) QDir(boxHome(k) + '/' + folder).removeRecursively();
+    } else {
+        if (package.isEmpty() || !QRegularExpression("^[A-Za-z0-9][A-Za-z0-9+._-]*$").match(package).hasMatch())
+            return fail(tr("Ferrix doesn’t know which package that app came in."));
+        if (!startBox(k)) return fail(tr("The %1 didn’t start.").arg(k.title));
+        // Its package, and the parts only it needed
+        const QString script = k.pm == "apt"
+            ? "export DEBIAN_FRONTEND=noninteractive; apt-get purge -y -q " + package + " >/var/cache/ferrix-install/rm.log 2>&1 && "
+              "apt-get autoremove --purge -y -q >>/var/cache/ferrix-install/rm.log 2>&1 && apt-get clean || { tail -n 4 /var/cache/ferrix-install/rm.log >&2; exit 1; }"
+            : "dnf -y remove " + package + " >/tmp/ferrix-rm.log 2>&1 || { tail -n 4 /tmp/ferrix-rm.log >&2; exit 1; }";
+        const Ran r = inBox(k, "mkdir -p /var/cache/ferrix-install; " + script, 15 * 60 * 1000);
+        if (r.code != 0) return fail(tr("Couldn’t take %1 out of the box: %2").arg(package, lastWords(r.err, 2)));
+        // A repository it added goes too (apt keeps it after a purge)
+        if (k.pm == "apt" && !app.value("repo").toString().isEmpty())
+            inBox(k, "grep -l " + shellQuote(app.value("repo").toString()) + " /etc/apt/sources.list.d/* 2>/dev/null | xargs -r rm -f");
+    }
+    stage("remove", 0.7, tr("Taking it out of Apps…"));
+    // Every entry of that package in this box
+    for (const QFileInfo &fi : QDir(appsDir()).entryInfoList({"ferrix-box-" + k.box + "-*.desktop"}, QDir::Files)) {
+        const QHash<QString, QString> e = readEntryFile(fi.filePath());
+        if (ids.contains(fi.completeBaseName()) || (!package.isEmpty() && e.value("X-Ferrix-Box-Package") == package)) {
+            if (e.value("Icon").startsWith(boxData(k) + "/icons/")) QFile::remove(e.value("Icon"));
+            setPinned(fi.completeBaseName(), false);
+            QFile::remove(fi.filePath());
+        }
+    }
+    rec.insert("apps", rest);
+    bool gone = false;
+    if (!rest.isEmpty()) {
+        refreshSizes(k, rec);
+        saveRecord(k, rec);
+    } else {
+        saveRecord(k, rec);
+        removeBoxIfEmpty(k, rec, &gone);
+    }
+    say({{"done", true}, {"package", package}, {"freed", double(freed)}, {"boxGone", gone}, {"box", k.box}});
+    return 0;
+}
+
+// ---- updating ----------------------------------------------------------------------------
+int update(const QString &only, bool anyway)
+{
+    const QString metered = meteredName();
+    if (!metered.isEmpty() && !anyway) {
+        say({{"done", true}, {"skipped", "metered"}, {"text", tr("%1 is metered, so the boxes update later.").arg(metered)}});
+        return 0;
+    }
+    QJsonArray done;
+    for (const Kind *k : {&debian(), &fedora()}) {
+        if (!only.isEmpty() && kindFor(only) != k) continue;
+        const BoxState s = inspect(*k);
+        if (!s.exists) continue;
+        stage("update", -1, tr("Updating the %1…").arg(k->title), {{"box", k->box}});
+        if (!startBox(*k)) continue;
+        int count = 0;
+        Ran r;
+        if (k->pm == "apt") {
+            r = inBox(*k, "export DEBIAN_FRONTEND=noninteractive; mkdir -p /var/cache/ferrix-install; apt-get update -q >/dev/null 2>&1; "
+                          "apt-get -y -q full-upgrade >/var/cache/ferrix-install/up.log 2>&1; r=$?; tail -n 40 /var/cache/ferrix-install/up.log; "
+                          "apt-get clean; exit $r", 60 * 60 * 1000);
+            static const QRegularExpression n("(\\d+) upgraded");
+            const auto m = n.match(QString::fromUtf8(r.out));
+            if (m.hasMatch()) count = m.captured(1).toInt();
+        } else {
+            r = inBox(*k, "dnf -y upgrade --refresh >/tmp/ferrix-up.log 2>&1; r=$?; tail -n 40 /tmp/ferrix-up.log; dnf clean packages >/dev/null 2>&1; exit $r",
+                      60 * 60 * 1000);
+            static const QRegularExpression n("Upgrading\\s+(\\d+)\\s+package");
+            const auto m = n.match(QString::fromUtf8(r.out));
+            if (m.hasMatch()) count = m.captured(1).toInt();
+        }
+        QJsonObject rec = loadRecord(*k);
+        // Entries again: an update may rename an app or change its icon
+        for (const auto &v : rec.value("apps").toArray()) {
+            const QString pkg = v.toObject().value("package").toString();
+            if (!pkg.isEmpty()) exportPackage(*k, pkg, false);
+        }
+        refreshSizes(*k, rec);
+        rec.insert("lastUpdate", QDateTime::currentDateTime().toString(Qt::ISODate));
+        rec.insert("lastCount", count);
+        rec.insert("lastOk", r.code == 0);
+        saveRecord(*k, rec);
+        if (!s.running) podman({"stop", "--time", "3", k->box});
+        done << QJsonObject{{"box", k->box}, {"count", count}, {"ok", r.code == 0}};
+    }
+    say({{"done", true}, {"boxes", done}});
+    return 0;
+}
+
+// ---- listing -------------------------------------------------------------------------------
+int list()
+{
+    if (const QString sample = qEnvironmentVariable("FERRIX_APPS_BOX_SAMPLE"); !sample.isEmpty()) {
+        QFile f(sample);
+        if (f.open(QIODevice::ReadOnly)) std::fputs(f.readAll().constData(), stdout);
+        return 0;
+    }
+    QJsonArray boxes;
+    for (const Kind *k : {&debian(), &fedora()}) {
+        const BoxState s = inspect(*k);
+        const QJsonObject rec = loadRecord(*k);
+        if (!s.exists && rec.isEmpty()) continue;
+        qint64 total = 0;
+        if (s.exists) {
+            const Ran c = podman({"container", "inspect", "--size", "--format", "{{.SizeRw}} {{.SizeRootFs}}", k->box}, 60000);
+            const QStringList f = QString::fromUtf8(c.out).trimmed().split(' ');
+            total = f.value(1).toLongLong();
+            if (total <= 0) total = f.value(0).toLongLong();
+        }
+        QJsonArray apps;
+        qint64 appBytes = 0;
+        for (const auto &v : rec.value("apps").toArray()) {
+            QJsonObject a = v.toObject();
+            appBytes += qint64(a.value("bytes").toDouble());
+            apps << a;
+        }
+        // Apps someone exported from this box in Lockers
+        for (const QFileInfo &fi : QDir(appsDir()).entryInfoList({"ferrix-box-" + k->box + "-*.desktop"}, QDir::Files)) {
+            bool known = false;
+            for (const auto &a : std::as_const(apps))
+                for (const auto &e : a.toObject().value("apps").toArray())
+                    if (e.toObject().value("id").toString() == fi.completeBaseName()) known = true;
+            if (known) continue;
+            const QHash<QString, QString> e = readEntryFile(fi.filePath());
+            apps << QJsonObject{{"kind", "lockers"}, {"name", e.value("Name")}, {"icon", e.value("Icon")},
+                                {"apps", QJsonArray{QJsonObject{{"id", fi.completeBaseName()}, {"name", e.value("Name")}}}}};
+        }
+        QJsonArray folders;
+        for (const QString &f : visibleFolders()) folders << QFileInfo(f).fileName();
+        boxes << QJsonObject{{"system", k->key}, {"name", k->box}, {"title", k->title}, {"os", k->os}, {"letter", k->letter}, {"hue", k->hue},
+                             {"exists", s.exists}, {"running", s.running}, {"made", rec.value("made").toString(s.made)},
+                             {"bytes", double(total)}, {"baseBytes", double(qMax<qint64>(0, total - appBytes))},
+                             {"lastUpdate", rec.value("lastUpdate")}, {"lastCount", rec.value("lastCount")},
+                             {"mic", s.exists ? s.uses.contains("mic") : rec.value("mic").toBool(true)},
+                             {"home", boxHome(*k)}, {"folders", folders}, {"apps", apps}};
+    }
+    std::fputs(QJsonDocument(QJsonObject{{"boxes", boxes}}).toJson(QJsonDocument::Compact).constData(), stdout);
+    std::fputc('\n', stdout);
+    return 0;
+}
+
+int sizeOf(const Kind &k)
+{
+    const BoxState s = inspect(k);
+    QJsonObject out{{"system", k.key}, {"title", k.title}, {"os", k.os}, {"here", s.exists}, {"metered", meteredName()}};
+    if (s.exists) {
+        const QJsonObject rec = loadRecord(k);
+        out.insert("apps", rec.value("apps").toArray().size());
+        out.insert("made", rec.value("made").toString(s.made));
+        say(out);
+        return 0;
+    }
+    if (podman({"image", "exists", k.image}).code == 0) {
+        out.insert("size", 0);
+        out.insert("fits", true);
+        say(out);
+        return 0;
+    }
+    Registry reg;
+    QEventLoop loop;
+    QVariantMap facts;
+    reg.check(k.image, [&](QVariantMap m) { facts = m; loop.quit(); });
+    QTimer::singleShot(30000, &loop, &QEventLoop::quit);
+    loop.exec();
+    out.insert("size", facts.value("size").toDouble());
+    out.insert("fits", facts.value("fits", true).toBool());
+    if (!facts.value("ok", false).toBool()) out.insert("problem", facts.value("error").toString());
+    say(out);
+    return 0;
+}
+
+// Mic and camera: the box made again from a snapshot of itself
+int walls(const Kind &k, bool mic)
+{
+    QJsonObject rec = loadRecord(k);
+    rec.insert("mic", mic);
+    const BoxState s = inspect(k);
+    if (!s.exists) { saveRecord(k, rec); say({{"done", true}, {"mic", mic}}); return 0; }
+    if (s.uses.contains("mic") == mic) { saveRecord(k, rec); say({{"done", true}, {"mic", mic}}); return 0; }
+    stage("walls", 0.1, tr("Stopping the box…"));
+    podman({"stop", "--time", "5", k.box});
+    stage("walls", 0.3, tr("Keeping what's installed…"));
+    const QString snap = "localhost/ferrix-apps-box/" + k.box + ":current";
+    const QString oldSnap = QString::fromUtf8(podman({"image", "inspect", "--format", "{{.Id}}", snap}).out).trimmed();
+    const Ran c = podman({"commit", "--quiet", k.box, snap}, 30 * 60 * 1000);
+    if (c.code != 0) { startBox(k); return fail(tr("Couldn’t change the box: %1").arg(lastWords(c.err, 1))); }
+    stage("walls", 0.7, tr("Making the box again…"));
+    podman({"rm", "--force", k.box});
+    const Ran m = podman(createArgs(k, snap, mic));
+    if (m.code != 0) return fail(tr("Couldn’t make the box again: %1").arg(lastWords(m.err, 1)));
+    if (!oldSnap.isEmpty()) podman({"rmi", oldSnap});
+    startBox(k);
+    inBox(k, QStringLiteral("mkdir -p /run/user/%1 && chown %1 /run/user/%1 && chmod 0700 /run/user/%1").arg(getuid()));
+    if (!s.running) podman({"stop", "--time", "3", k.box});
+    saveRecord(k, rec);
+    say({{"done", true}, {"mic", mic}});
+    return 0;
+}
+
+int usage()
+{
+    std::fputs("usage: ferrix-apps-box size SYSTEM | install FILE [--sha256 SUM] [--name NAME] | open-once FILE\n"
+               "       ferrix-apps-box remove DESKTOP-ID | update [SYSTEM] [--anyway] | list | walls SYSTEM --mic on|off\n",
+               stderr);
+    return 2;
+}
+}   // namespace
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    app.setApplicationName("ferrix-apps-box");
+    QStringList args = app.arguments().mid(1);
+    auto option = [&](const QString &name) {
+        const int i = args.indexOf(name);
+        if (i < 0 || i + 1 >= args.size()) return QString();
+        const QString v = args.at(i + 1);
+        args.remove(i, 2);
+        return v;
+    };
+    auto flag = [&](const QString &name) { return args.removeAll(name) > 0; };
+    if (args.isEmpty()) return usage();
+    const QString cmd = args.takeFirst();
+    if (cmd == "list") return list();
+    if (cmd == "size" && args.size() == 1 && kindFor(args.first())) return sizeOf(*kindFor(args.first()));
+    if (cmd == "update") {
+        const bool anyway = flag("--anyway");
+        return update(args.value(0), anyway);
+    }
+    if (cmd == "remove" && args.size() == 1) return removeApp(args.first());
+    if (cmd == "walls") {
+        const QString mic = option("--mic");
+        if (args.size() != 1 || !kindFor(args.first()) || (mic != "on" && mic != "off")) return usage();
+        return walls(*kindFor(args.first()), mic == "on");
+    }
+    if (cmd == "install" || cmd == "open-once") {
+        const QString sha = option("--sha256");
+        const QString name = option("--name");
+        if (args.size() != 1) return usage();
+        const QString file = QFileInfo(args.first()).absoluteFilePath();
+        QFile f(file);
+        if (!f.open(QIODevice::ReadOnly)) return fail(tr("The package can’t be read."));
+        const QByteArray head = f.read(16);
+        f.close();
+        const bool deb = head.startsWith("!<arch>\n");
+        const bool rpm = head.startsWith("\xed\xab\xee\xdb");
+        const bool appimage = head.startsWith("\x7f" "ELF") && head.mid(8, 3) == QByteArray("AI\x02", 3);
+        if (cmd == "open-once") {
+            if (!appimage) return fail(tr("Only single-file apps can be opened once."));
+            return openOnce(file);
+        }
+        if (!deb && !rpm && !appimage) return fail(tr("That isn’t a software package Ferrix can install."));
+        const Kind &k = rpm ? fedora() : debian();
+        if (!authorized(k.title)) return 1;
+        if (appimage) return keepAppImage(file, sha, name);
+        return installPackage(k, file, sha);
+    }
+    return usage();
+}

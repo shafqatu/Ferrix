@@ -5,7 +5,10 @@ import Ferrix.Shell
 // The power button's menu, the last thing on the top bar (the canvas board
 // "Power menu"): who is signed in, then Lock and Sleep, which happen at once,
 // and Log out, Restart and Shut down, which ask once (Overlay.qml) and then
-// happen by themselves after a minute. Arrow keys move, Enter picks.
+// happen by themselves after a minute. While an update waits for a restart,
+// "Restart to update" (with the power button's dot) comes before Restart: the
+// update service restarts the computer into it (updates.cpp). Arrow keys
+// move, Enter picks.
 Item {
     id: menu
     readonly property var t: Theme.t
@@ -18,10 +21,12 @@ Item {
     readonly property var rows: [
         { label: qsTr("Lock"), hint: "Super+L", d: "M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3", act: () => Shell.lock() },
         { label: qsTr("Sleep"), hint: "", d: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z", act: () => Shell.suspend() },
-        { label: qsTr("Log out…"), hint: "", d: "M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10", act: () => Shell.askPower("logout"), gap: true },
-        { label: qsTr("Restart…"), hint: "", d: "M20 11a8 8 0 1 0-2.3 5.7 M20 5v6h-6", act: () => Shell.askPower("restart") },
-        { label: qsTr("Shut down…"), hint: "", d: "M12 3v8 M6.4 6.4a8 8 0 1 0 11.2 0", act: () => Shell.askPower("shutdown") }
-    ]
+        { label: qsTr("Log out…"), hint: "", d: "M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10", act: () => Shell.askPower("logout"), gap: true }
+    ].concat(
+        // An update waits for a restart (updates.cpp): with the top bar's dot
+        SystemUpdates.ready ? [{ label: qsTr("Restart to update"), hint: "", d: "M12 3v10 M8 9l4 4 4-4 M4 15v4h16v-4", act: () => SystemUpdates.restartToUpdate(), dot: true }] : [],
+        [{ label: qsTr("Restart…"), hint: "", d: "M20 11a8 8 0 1 0-2.3 5.7 M20 5v6h-6", act: () => Shell.askPower("restart") },
+         { label: qsTr("Shut down…"), hint: "", d: "M12 3v8 M6.4 6.4a8 8 0 1 0 11.2 0", act: () => Shell.askPower("shutdown") }])
     Keys.onDownPressed: current = (current + 1) % rows.length
     Keys.onUpPressed: current = (current + rows.length - 1) % rows.length
     Keys.onReturnPressed: if (current >= 0) rows[current].act()
@@ -80,11 +85,21 @@ Item {
                             path: row.modelData.d
                         }
                         Text {
+                            id: rowLabel
                             width: col.width - 120
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.modelData.label
                             color: rowBg.lit && menu.t.style === "mono" ? menu.t.popSolid : menu.t.text
-                            font.family: menu.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium
+                            font.family: menu.t.font; font.pixelSize: Theme.fs(13); font.weight: row.modelData.dot === true ? Font.DemiBold : Font.Medium
+                            // The update's dot, as on the power button
+                            Rectangle {
+                                visible: row.modelData.dot === true
+                                x: Math.min(rowLabel.contentWidth, rowLabel.width) + 7
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 7; height: 7
+                                radius: menu.square || menu.t.style === "mono" ? 1 : 3.5
+                                color: menu.t.style === "mono" ? (rowBg.lit ? menu.t.popSolid : menu.t.text) : "#F59E0B"
+                            }
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter

@@ -28,6 +28,7 @@ var FerrixPanels = (() => {
   const SVG = "http://www.w3.org/2000/svg";
   const ICONS = {
     key: "M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7z M16 9h.01",
+    passkey: "M8 14a4 4 0 1 1 3.5-6h9.5v3h-2v3h-3v-3h-4.5A4 4 0 0 1 8 14z M6.5 10h.01",
     lock: "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3",
     warn: "M12 4l9 16H3z M12 10v4 M12 17h.01"
   };
@@ -182,7 +183,8 @@ var FerrixPanels = (() => {
   /**
    * o: { anchor, look, site, logins: [{id, username, title, site, lastUsed}], preferred,
    *      insecure, crossSite (the page's site when the form is from another), locked,
-   *      onPick(login, confirmed), onOpen(), onUnlock(), onClose() }
+   *      passkeys: [{id, username, lastUsed}] (when the page waits for one as you type),
+   *      onPick(login, confirmed), onPasskey(passkey), onOpen(), onUnlock(), onClose() }
    */
   function fillList(o) {
     closeAnchored();
@@ -205,6 +207,8 @@ var FerrixPanels = (() => {
     let sel = -1;
     let confirming = null;
     const logins = o.logins.slice();
+    const allKeys = Array.isArray(o.passkeys) ? o.passkeys.slice() : [];
+    const keys = allKeys.slice();
     if (o.preferred) {
       const i = logins.findIndex((l) => l.id === o.preferred);
       if (i > 0) logins.unshift(logins.splice(i, 1)[0]);
@@ -230,6 +234,15 @@ var FerrixPanels = (() => {
       return el("span", { width: "28px", height: "28px", "flex-shrink": "0", "box-sizing": "border-box", "border-radius": tk.ir + "px",
                           background: t.bg, border: t.border, color: t.ink, display: "flex", "align-items": "center",
                           "justify-content": "center", "font-weight": "700" }, letter);
+    }
+    // A passkey's tile: the key on indigo, as in Passwords' Passkeys group
+    function keyTile() {
+      const bg = tk.mono ? "#FFFFFF" : tk.dark ? "rgba(79,70,229,0.32)" : "#E0E7FF";
+      const ink = tk.mono ? "#000000" : tk.dark ? "#C7D2FE" : "#3730A3";
+      return el("span", { width: "28px", height: "28px", "flex-shrink": "0", "box-sizing": "border-box", "border-radius": tk.ir + "px",
+                          background: bg, border: tk.mono ? "1px solid #000000" : "none", display: "flex",
+                          "align-items": "center", "justify-content": "center" },
+                icon("passkey", 16, ink));
     }
     function iconTile(name, color) {
       const bg = tk.mono ? "#FFFFFF" : color;
@@ -268,15 +281,22 @@ var FerrixPanels = (() => {
         body.append(node);
         item(node, () => o.onUnlock());
       } else {
+        for (const key of keys) {
+          const used = key.lastUsed > 0 ? note(key.lastUsed, { site: o.site }, o.site) : "Not used yet";
+          const node = row(keyTile(), key.username || "(no user name)", "Passkey · " + used.charAt(0).toLowerCase() + used.slice(1));
+          body.append(node);
+          item(node, () => o.onPasskey(key));
+        }
         for (const login of logins) {
+          const n = note(login.lastUsed, login, o.site);
           const node = row(letterTile(login.title || login.site || o.site), login.username || "(no user name)",
-                           note(login.lastUsed, login, o.site));
+                           keys.length ? "Password · " + n.charAt(0).toLowerCase() + n.slice(1) : n);
           body.append(node);
           item(node, () => pick(login));
         }
       }
       item(footer, () => o.onOpen());
-      select(o.preferred && !o.locked ? 0 : -1);
+      select((o.preferred || keys.length) && !o.locked ? 0 : -1);
       fit();
     }
 
@@ -331,8 +351,10 @@ var FerrixPanels = (() => {
       if (o.locked || confirming) return;
       const t = String(text || "").toLowerCase();
       const shown = o.logins.filter((l) => (l.username || "").toLowerCase().startsWith(t));
-      if (!shown.length) { close(); return; }
+      const shownKeys = allKeys.filter((k) => (k.username || "").toLowerCase().startsWith(t));
+      if (!shown.length && !shownKeys.length) { close(); return; }
       logins.splice(0, logins.length, ...shown);
+      keys.splice(0, keys.length, ...shownKeys);
       showRows();
     }
 

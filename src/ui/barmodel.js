@@ -22,13 +22,25 @@ var PALETTES = {
     gray:    { sec: "#008000", warn: "#808000", wifi: "#000080", sound: "#800080", bt: "#000080", bat: "#008000", low: "#808000", crit: "#FF0000", bell: "#800000", upd: "#008080", cam: "#008000", mic: "#800000", red: "#FF0000", cpu: "#000080", gpu: "#800080", mem: "#008080", swap: "#008000", cal: "#000080", tint: 0, fill: 0, sw: 2 },
     mono:    { sec: "#000000", warn: "#000000", wifi: "#000000", sound: "#000000", bt: "#000000", bat: "#000000", low: "#000000", crit: "#000000", bell: "#000000", upd: "#000000", cam: "#000000", mic: "#000000", red: "#000000", cpu: "#000000", gpu: "#000000", mem: "#000000", swap: "#000000", cal: "#000000", tint: 0, fill: 0, sw: 1.9 }
 };
+// The VPN and hotspot signs' hue: the theme's accent, toned like the others
+// (the canvas boards "VPN" and "Hotspot", step "Top bar")
+var ACCENTS = { frosted: "#2563EB", glass: "#93C5FD", gel: "#1E6FE0", unix: "#46508A", gray: "#000080", mono: "#000000" };
+for (var themeKey in ACCENTS) PALETTES[themeKey].acc = ACCENTS[themeKey];
 
 var STYLE_LETTER = { symbols: "A", readings: "B", island: "C", custom: "X" };
 
 function sizeOf(name) { return SIZES[name] || SIZES.standard; }
 
 // d: { style, size, activity, meters, custom, level, themeStyle, ink, white,
-//      net, sound, bat, bt, sec, privacy, act, notes, updates, time, date, day }
+//      net, sound, bat, bt, sec, privacy, act, notes, updates, time, date, day, ai,
+//      week ("W49" or "" when switched off), longWeek ("Week 49", for the tooltip) }
+//
+// d.ai, the built-in assistant's light (canvas board AIDesktop "Top-bar light"),
+// optional: { show, state: ready|asleep|starting|working|paused|nomodel|broken,
+// who: "Notes" | "packing-list.txt" (while it works), pausedMin }. Left of the
+// security badge in every style; like the camera and microphone lights it
+// can't be hidden (Custom has no choice for it) and never moves into the »
+// menu: on narrow bars only its words get shorter.
 function build(d) {
     var z = sizeOf(d.size);
     var P = PALETTES[d.themeStyle] || PALETTES.frosted;
@@ -95,6 +107,31 @@ function build(d) {
     var online = d.net.up === true && !blockedAll;
     var wired = d.net.type === "wired";
     var signal = online ? (d.net.signal === undefined ? 3 : d.net.signal) : 0;
+    // Ferrix's VPN, hotspot and metered networks (the security service): all
+    // optional, older callers (Control Panel's previews) pass only net.vpn.
+    //   net.vpnState: off|connecting|signin|on|trying|failed|blocked, net.vpnName,
+    //   net.vpnBlocked: the kill switch holds traffic back,
+    //   net.hotspotOn, net.hotspotDevices, net.metered, net.meteredName,
+    //   net.vpnPq: the VPN's post-quantum keys (Rosenpass): on|starting|plain|waiting, "" off,
+    //   net.tsState: Tailscale's (on|login|…, "" none), net.tsTailnet, net.tsExit (its exit node)
+    var vpnState = d.net.vpnState || "off";
+    var vpnName = d.net.vpnName || "";
+    var vpnPq = d.net.vpnPq || "";
+    var tsOn = d.net.tsState === "on";
+    var tsExit = d.net.tsExit || "";
+    // (amber while it connects or tries again, even with the kill switch holding
+    // things back meanwhile; red once it's down and nothing is being tried)
+    var vpnBusy = vpnState === "connecting" || vpnState === "signin" || vpnState === "trying";
+    var vpnHeld = !vpnBusy && (d.net.vpnBlocked === true || vpnState === "blocked");
+    // Waiting for its post-quantum key: nothing goes through, like connecting
+    if (vpnState === "on" && vpnPq === "waiting") vpnBusy = true;
+    var vpnOn = !vpnHeld && !vpnBusy && vpnState === "on";
+    // On, but without its post-quantum key for now (it goes on with WireGuard's own)
+    var vpnPlain = vpnOn && vpnPq === "plain";
+    var vpnSign = vpnHeld || vpnBusy || vpnOn;
+    var hotOn = d.net.hotspotOn === true;
+    var hotCount = d.net.hotspotDevices || 0;
+    var metered = d.net.metered === true;
     function network() {
         if (!online) return [faint(ARCS[2]), faint(ARCS[1]), faint(ARCS[0]), faint("M12 18.6h.01", { w: 3 }), lit("M4 4l16 16", P.red, { w: sw + 0.3 })];
         var out;
@@ -103,7 +140,8 @@ function build(d) {
             out = ARCS.map(function (a, i) { return signal > i ? lit(a, P.wifi) : faint(a); });
             out.push(lit("M12 18.6h.01", P.wifi, { w: 3 }));
         }
-        if (d.net.vpn) {
+        // (a tunnel Ferrix doesn't run; Ferrix's own VPN has its sign beside it)
+        if (d.net.vpn && !vpnSign) {
             out.push(part("M15.8 17.2h6.4v5h-6.4z", P.wifi, { f: P.wifi, w: 1.2 }));
             out.push(lit("M17.3 17.2v-1.4a1.7 1.7 0 0 1 3.4 0v1.4", P.wifi, { w: 1.4 }));
         }
@@ -138,6 +176,8 @@ function build(d) {
     var upd = d.updates || 0;
     function updates() { return [tinted("M5 4.5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z", P.upd), lit("M12 7.5v7.5 M8.6 11.8L12 15.2l3.4-3.4", P.upd)]; }
     function camera(c) { return [part("M3.5 7.5h11v9h-11z", c, { f: c }), part("M14.5 10.8l6-3.3v9l-6-3.3z", c, { f: c })]; }
+    // A speaker with a recording dot: the computer's own sound is being recorded
+    function speakerRec(c) { return [part("M3.5 9.5h3l4-3.5v12l-4-3.5h-3z", c, { f: c }), lit("M14 9.5a3.5 3.5 0 0 1 0 5", c), part("M17.5 5.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0z", c, { f: c })]; }
     function micro(c) { return [part("M12 3.5a3 3 0 0 1 3 3v4.5a3 3 0 0 1-6 0V6.5a3 3 0 0 1 3-3z", c, { f: c }), lit("M6 11a6 6 0 0 0 12 0 M12 17v3.5", c)]; }
     function more() { return [lit("M6.5 7l5 5-5 5 M12.5 7l5 5-5 5", ink)]; }
 
@@ -146,7 +186,7 @@ function build(d) {
     var netName = d.net.ssid || (wired ? "Wired" : "Wi-Fi");
     var tips = {
         sec: checks === 0 ? "Security: everything checks out" : "Security: " + checks + (checks === 1 ? " thing" : " things") + " to check",
-        net: blockedAll ? "All network blocked. Quick settings turns it back on" : !online ? "Network: offline" : (wired ? "Wired network" : "Wi-Fi: " + netName + ", " + sigWord) + (d.net.vpn ? ", through a VPN" : ""),
+        net: blockedAll ? "All network blocked. Quick settings turns it back on" : !online ? "Network: offline" : (wired ? "Wired network" : "Wi-Fi: " + netName + ", " + sigWord) + (d.net.vpn || vpnOn ? ", through a VPN" : "") + (metered ? ", metered" : ""),
         sound: muted ? "Sound: muted" : "Sound: " + vol + "%",
         bt: btOn ? "Bluetooth: " + (d.bt.names && d.bt.names.length ? d.bt.names.join(", ") : d.bt.connected + " connected") : "Bluetooth: nothing connected",
         bat: charging ? (d.bat.full ? "Battery: full" : "Battery: " + pct + "%, charging" + (d.bat.left ? ", full in " + d.bat.left : ""))
@@ -154,10 +194,14 @@ function build(d) {
         bell: notes > 0 ? notes + " notifications" : "No notifications",
         upd: upd + " updates ready to install"
     };
-    var priv = d.privacy.camera === true || d.privacy.mic === true;
-    var privC = d.privacy.mic ? P.mic : P.cam;
+    // The camera, a microphone, or what the computer plays (d.privacy.sound:
+    // something records the speakers' sound, e.g. Ferrix Recorder's "computer sound")
+    var priv = d.privacy.camera === true || d.privacy.mic === true || d.privacy.sound === true;
+    var privC = d.privacy.mic || d.privacy.sound ? P.mic : P.cam;
     var privWho = d.privacy.by || "an app";
-    tips.priv = (d.privacy.camera && d.privacy.mic ? "Camera and microphone" : d.privacy.camera ? "Camera" : "Microphone") + " in use by " + privWho;
+    var privWhat = [d.privacy.camera ? "Camera" : "", d.privacy.mic ? "Microphone" : "", d.privacy.sound ? "Computer sound" : ""].filter(function (x) { return x; });
+    tips.priv = (privWhat.length > 1 ? privWhat.slice(0, -1).join(", ") + " and " + privWhat[privWhat.length - 1].toLowerCase() : privWhat[0] || "Microphone")
+              + (d.privacy.sound && !d.privacy.camera && !d.privacy.mic ? " recorded by " : " in use by ") + privWho;
     // Remote access (Control Panel > Sharing): amber "Remote · 2" while it's on
     // (with how many are connected), red "Screen shared" while someone sees the
     // screen, like the camera. Always in words, in every style.
@@ -175,8 +219,109 @@ function build(d) {
                                           fg: onHue(P.warn), bold: true, action: "sharing", tip: tips.remote })]));
         return out;
     }
+    // The assistant's light: an outline sparkle while on and waiting, filled
+    // and lit with whom it works for while it answers, "Paused · 52 min" while
+    // paused, nothing while off
+    var ai = d.ai || {};
+    var AI_HUE = "#9333EA";
+    var SPARK = "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z";
+    // The bar is dark in Glass and in the dark versions
+    var barDark = d.themeStyle === "glass" || d.night === true;
+    var aiWorking = ai.state === "working" || ai.state === "starting";
+    tips.ai = ai.state === "working" ? "AI assistant: answering" + (ai.who ? " for " + ai.who : "")
+            : ai.state === "starting" ? "AI assistant: waking up"
+            : ai.state === "paused" ? (ai.pausedMin > 0 ? "AI assistant: paused for " + ai.pausedMin + " more min" : "AI assistant: paused")
+            : ai.state === "nomodel" ? "AI assistant: no model yet"
+            : ai.state === "broken" ? "AI assistant: can’t start"
+            : "AI assistant: ready";
+    tips.ai += " (click for its panel)";
+    function aiGroups() {
+        if (!ai.show) return [];
+        if (aiWorking) {
+            var lit = d.themeStyle === "mono" ? (d.night ? "#000000" : "#FFFFFF")
+                    : barDark ? "#F3E8FF" : d.themeStyle === "unix" || d.themeStyle === "gray" ? "#FFFFFF" : "#7E22CE";
+            var who = ai.state === "starting" ? "waking up" : (ai.who || "");
+            var words = level >= 3 ? "" : level >= 2 || who === "" ? "AI" : "AI · " + who;
+            var c = cell({ parts: [part(SPARK, lit, { f: lit, w: sw })], text: words, fg: lit, bold: true, action: "ai", tip: tips.ai });
+            var g = solid(AI_HUE, [c]);
+            // Each theme's own lit capsule (the board's lightOf; colours as #AARRGGBB)
+            g.bg = d.themeStyle === "mono" ? (d.night ? "#FFFFFF" : "#000000")
+                 : barDark ? "#57A855F7" : d.themeStyle === "unix" ? "#6B4BA8" : d.themeStyle === "gray" ? "#6E3CB0" : "#219333EA";
+            g.border = d.themeStyle === "mono" ? (d.night ? "#FFFFFF" : "#000000")
+                     : barDark ? "#80D8B4FE" : d.themeStyle === "unix" || d.themeStyle === "gray" ? "#2A2D38" : "#4D9333EA";
+            return [g];
+        }
+        var faded = ai.state === "broken" || ai.state === "nomodel";
+        var mark = part(SPARK, ink, faded ? (d.themeStyle === "mono" ? { dash: true } : { o: 0.5 }) : {});
+        var text = ai.state === "paused" && level < 3 ? (ai.pausedMin > 0 && level < 2 ? "Paused · " + ai.pausedMin + " min" : "Paused") : "";
+        return [plain([cell({ parts: [mark], text: text, bold: true, action: "ai", tip: tips.ai })])];
+    }
+
+    // Beside the network item, in words in every style, like remote access:
+    //   the hotspot: tinted, its sign and how many devices joined;
+    //   the VPN: tinted "VPN" while on, amber "VPN…" while connecting, signing
+    //   in or trying again, red "Blocked" while the kill switch holds
+    //   everything back; nothing while off;
+    //   a metered network: a small amber gauge.
+    var SHIELD_LOCK = "M10 11.5V10a2 2 0 0 1 4 0v1.5";
+    // (on a solid capsule the shield is drawn as an outline, so the lock shows)
+    function vpnGlyph(c, onSolid) {
+        return [onSolid ? lit(SHIELD, c) : tinted(SHIELD, c), lit(SHIELD_LOCK, c, { w: sw - 0.3 }), part("M9 11.5h6v4H9z", c, { f: c, w: 1.2 })];
+    }
+    function lockGlyph(c) { return [lit("M7 11V8a5 5 0 0 1 10 0v3", c), lit("M5 11h14v10H5z", c), lit("M12 15.2v1.8", c, { w: sw + 0.4 })]; }
+    function hotspotGlyph(c) {
+        return [lit("M8.5 15.5a5 5 0 0 1 0-7 M15.5 8.5a5 5 0 0 1 0 7", c), lit("M5.6 18.4a9 9 0 0 1 0-12.8 M18.4 5.6a9 9 0 0 1 0 12.8", c),
+                lit("M12 12h.01", c, { w: 3 })];
+    }
+    function meshGlyph(c) {
+        return [lit("M8 6h8 M8 18h8 M6 8v8 M18 8v8 M7.6 7.6l8.8 8.8", c, { w: sw - 0.4 }),
+                part("M6 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M18 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M18 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4z", c, { f: c, w: 1 })];
+    }
+    function gaugeGlyph(c) { return [lit("M3.5 17a8.5 8.5 0 0 1 17 0", c), lit("M12 17l4-5.5", c), lit("M6.5 17h.01 M17.5 17h.01", c, { w: sw + 0.6 })]; }
+    var devWord = hotCount === 1 ? "1 device" : hotCount + " devices";
+    tips.hotspot = hotOn ? "Hotspot on: " + (hotCount === 0 ? "no devices yet" : devWord + " joined") : "";
+    tips.vpn = vpnHeld ? (vpnName ? vpnName + " is down. " : "No VPN is on. ") + "The kill switch blocks the internet until it’s back"
+             : vpnState === "signin" ? "VPN: waiting for you to sign in" + (vpnName ? " to " + vpnName : "")
+             : vpnState === "trying" ? "VPN: " + (vpnName || "the VPN") + " dropped, trying again"
+             : vpnPq === "waiting" ? "VPN: " + (vpnName || "the VPN") + " waits for its post-quantum key (Rosenpass doesn’t answer)"
+             : vpnBusy ? "VPN: connecting" + (vpnName ? " to " + vpnName : "")
+             : vpnPlain ? "VPN on" + (vpnName ? ": " + vpnName : "") + ", not post-quantum right now (Rosenpass doesn’t answer)"
+             : vpnOn ? "VPN on" + (vpnName ? ": " + vpnName : "") + (vpnPq === "on" ? ", post-quantum" : "") : "";
+    tips.tailscale = !tsOn ? "" : tsExit ? "Tailscale: everything goes through " + tsExit : "Tailscale on" + (d.net.tsTailnet ? ": " + d.net.tsTailnet : "");
+    if (vpnBusy && d.net.vpnBlocked === true) tips.vpn += ". The kill switch lets nothing out meanwhile";
+    tips.metered = (d.net.meteredName || "This network") + " is metered: updates, downloads and backups wait";
+    function signGroups() {
+        var out = [];
+        var acc = P.acc || P.wifi;
+        // Words in the accent on the coloured themes, in the bar's ink on the flat ones
+        var accInk = P.tint > 0 ? acc : ink;
+        if (hotOn)
+            out.push(capsule(acc, [cell({ parts: hotspotGlyph(acc), text: hotCount > 0 && level < 3 ? String(hotCount) : "", fg: accInk, bold: true,
+                                          action: "quick", tip: tips.hotspot })]));
+        if (vpnHeld)
+            out.push(solid(P.red, [cell({ parts: white(lockGlyph(P.red), onHue(P.red)), text: level < 3 ? "Blocked" : "",
+                                          fg: onHue(P.red), bold: true, action: "quick", tip: tips.vpn })]));
+        else if (vpnBusy)
+            out.push(solid(P.warn, [cell({ parts: white(vpnGlyph(P.warn, true), onHue(P.warn)), text: level < 2 ? "VPN…" : "",
+                                           fg: onHue(P.warn), bold: true, action: "quick", tip: tips.vpn })]));
+        else if (vpnPlain)
+            out.push(solid(P.warn, [cell({ parts: white(vpnGlyph(P.warn, true), onHue(P.warn)), text: level < 2 ? "VPN" : "",
+                                           fg: onHue(P.warn), bold: true, action: "quick", tip: tips.vpn })]));
+        else if (vpnOn)
+            out.push(capsule(acc, [cell({ parts: vpnGlyph(acc), text: level < 2 ? "VPN" : "", fg: accInk, bold: true, action: "quick", tip: tips.vpn })]));
+        // Tailscale: a small mesh; "Exit" while an exit node carries everything
+        if (tsOn)
+            out.push(capsule(acc, [cell({ parts: meshGlyph(acc), text: tsExit && level < 2 ? "Exit" : "", fg: accInk, bold: true,
+                                          pad: tsExit ? 3 : 1, action: "quick", tip: tips.tailscale })]));
+        if (metered)
+            out.push(solid(P.warn, [cell({ parts: white(gaugeGlyph(P.warn), onHue(P.warn)), pad: 1, action: "quick", tip: tips.metered })]));
+        return out;
+    }
     var dateWords = (d.date || "").split(" ");
-    var clock = level >= 3 ? d.time : level >= 2 ? (dateWords[0] + " " + d.time) : (d.date + "  " + d.time);
+    // The week number ("W49", when it's on) goes beside the date while the bar
+    // has room for the whole date; shorter bars drop it before the date itself
+    var dated = d.week && level < 1 ? d.date + " · " + d.week : d.date;
+    var clock = level >= 3 ? d.time : level >= 2 ? (dateWords[0] + " " + d.time) : (dated + "  " + d.time);
 
     // ---- cells ----
     function cell(o) {
@@ -187,7 +332,7 @@ function build(d) {
     }
     function badge(n, color) { return n > 0 ? { badge: n > 99 ? "99+" : String(n), badgeColor: color, pad: 7 } : {}; }
     function merge(a, b) { var o = {}; for (var k in a) o[k] = a[k]; for (var j in b) o[j] = b[j]; return o; }
-    function cal() { return cell({ cal: level < 3, day: String(d.day), text: clock, pad: 5, action: "clock", tip: d.longDate }); }
+    function cal() { return cell({ cal: level < 3, day: String(d.day), text: clock, pad: 5, action: "clock", tip: d.longDate + (d.longWeek ? " · " + d.longWeek : "") }); }
 
     // ---- activity meters ----
     var a = d.act || {};
@@ -234,7 +379,7 @@ function build(d) {
         upd: { sym: function () { return cell(merge({ parts: updates(), action: "updates", tip: tips.upd }, badge(upd, P.upd))); },
                read: function () { return capsule(P.upd, [cell({ parts: updates(), text: upd + " updates", action: "updates", tip: tips.upd })]); } },
         net: { sym: function () { return cell({ parts: network(), action: "quick", tip: tips.net }); },
-               read: function () { return capsule(online ? P.wifi : P.red, [cell({ parts: network(), text: level < 2 ? (online ? netName + (d.net.vpn && level < 1 ? " · VPN" : "") : "Offline") : "", action: "quick", tip: tips.net })]); } },
+               read: function () { return capsule(online ? P.wifi : P.red, [cell({ parts: network(), text: level < 2 ? (online ? netName + (d.net.vpn && !vpnSign && level < 1 ? " · VPN" : "") : "Offline") : "", action: "quick", tip: tips.net })]); } },
         sound: { sym: function () { return cell({ parts: speaker(), action: "quick", tip: tips.sound }); },
                  read: function () { return capsule(muted ? P.red : P.sound, [cell({ parts: speaker(), text: level < 2 ? (muted ? "Muted" : vol + "%") : "", action: "quick", tip: tips.sound })]); } },
         bt: { sym: function () { return cell({ parts: bluetooth(), action: "quick", tip: tips.bt }); },
@@ -259,6 +404,7 @@ function build(d) {
         var c = [];
         if (d.privacy.camera) c.push(cell({ parts: forSolid ? white(camera(privC), onHue(privC)) : camera(P.cam), action: "quick", tip: tips.priv }));
         if (d.privacy.mic) c.push(cell({ parts: forSolid ? white(micro(privC), onHue(privC)) : micro(P.mic), action: "quick", tip: tips.priv }));
+        if (d.privacy.sound) c.push(cell({ parts: forSolid ? white(speakerRec(privC), onHue(privC)) : speakerRec(P.mic), action: "quick", tip: tips.priv }));
         return c;
     };
     function privRead(words) {
@@ -267,11 +413,13 @@ function build(d) {
         return solid(privC, c);
     }
     if (style === "C") {
-        if (priv) groups.push(privRead((d.privacy.camera ? "Camera" : "Mic") + " · " + privWho));
+        if (priv) groups.push(privRead((d.privacy.camera ? "Camera" : d.privacy.mic && d.privacy.sound ? "Mic + sound" : d.privacy.mic ? "Mic" : "Sound") + " · " + privWho));
         groups = groups.concat(remoteGroups());
+        groups = groups.concat(aiGroups());
         groups.push(solid(secC, [cell({ parts: white(shield(), onHue(secC)), text: level < 2 ? (checks === 0 ? "Secure" : "Check " + checks) : "", fg: onHue(secC), bold: true, action: "security", tip: tips.sec })]));
         if (shown("upd")) groups.push(plain([item.upd.sym()]));
         if (act.length && shown("act")) groups.push(island(act));
+        groups = groups.concat(signGroups());
         var dev = [item.net.sym()];
         if (shown("sound")) dev.push(item.sound.sym());
         if (shown("bt")) dev.push(item.bt.sym());
@@ -284,6 +432,7 @@ function build(d) {
     } else {
         if (priv) groups.push(how("priv") === "reading" ? privRead(privWho) : plain(privCells(false)));
         groups = groups.concat(remoteGroups());
+        groups = groups.concat(aiGroups());
         var order = [["sec", "upd"], ["act"], ["net", "sound", "bt", "bat"], ["bell"]];
         for (var i = 0; i < order.length; ++i) {
             var run = [];
@@ -292,6 +441,11 @@ function build(d) {
                 var k = order[i][j];
                 if (!shown(k)) continue;
                 var h = how(k);
+                // The VPN, hotspot and metered signs go just before the network item
+                if (k === "net") {
+                    var signs = signGroups();
+                    if (signs.length) { flush(); for (var s = 0; s < signs.length; ++s) groups.push(signs[s]); }
+                }
                 if (h === "hidden") continue;
                 if (k === "act") {
                     if (!act.length) continue;

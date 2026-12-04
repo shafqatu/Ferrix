@@ -1,4 +1,5 @@
 #include "service.h"
+#include "appactivation.h"
 #include "app.h"
 #include "engine.h"
 #include "httputil.h"
@@ -87,7 +88,7 @@ Service::Service(App *app, Engine *engine, DownloadSettings *settings, QObject *
     connect(engine, &Engine::changed, this, &Service::updateDock);
     connect(engine, &Engine::finishedOne, this, [this](const QString &id) {
         const Download *d = m_engine->find(id);
-        if (!d || m_app->windowShown()) return;
+        if (!d || m_app->windowShown() || d->watched) return;   // another app's: that app says it's done
         QStringList body{dl::size(d->size)};
         if (d->sumResult == QLatin1String("match")) body << (d->sumAlgo == QLatin1String("sha512") ? tr("SHA-512 matches") : tr("SHA-256 matches"));
         const uint n = notify(tr("%1 is downloaded").arg(d->name), body.join(QStringLiteral(" · ")), {QStringLiteral("files"), tr("Show in Files")}, 1);
@@ -96,14 +97,15 @@ Service::Service(App *app, Engine *engine, DownloadSettings *settings, QObject *
     connect(engine, &Engine::mismatch, this, [this](const QString &id) {
         const Download *d = m_engine->find(id);
         if (!d) return;
-        const uint n = notify(tr("%1 isn’t the file the site described").arg(d->name),
-                              tr("Its checksum didn’t match what %1 published, so Ferrix keeps it locked until you decide.").arg(d->url.host()),
-                              {QStringLiteral("show"), tr("Show")}, 1);
+        const QString body = d->watched
+            ? tr("%1 downloaded it, but its checksum didn’t match what %2 published, so Ferrix keeps it locked until you decide.").arg(d->appName, d->url.host())
+            : tr("Its checksum didn’t match what %1 published, so Ferrix keeps it locked until you decide.").arg(d->url.host());
+        const uint n = notify(tr("%1 isn’t the file the site described").arg(d->name), body, {QStringLiteral("show"), tr("Show")}, 1);
         if (n) m_about.insert(n, id);
     });
     connect(engine, &Engine::failedOne, this, [this](const QString &id) {
         const Download *d = m_engine->find(id);
-        if (!d) return;
+        if (!d || d->watched) return;
         const uint n = notify(tr("%1 stopped").arg(d->name), d->error, {QStringLiteral("show"), tr("Show")}, 1);
         if (n) m_about.insert(n, id);
     });
@@ -117,7 +119,10 @@ Service::Service(App *app, Engine *engine, DownloadSettings *settings, QObject *
 bool Service::registerOnBus()
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
-    if (!bus.registerObject(kPath, this, QDBusConnection::ExportScriptableSlots)) return false;
+    // org.freedesktop.Application too: whoever opens Downloads hands over the
+    // person's activation token first, so the window comes forward (src/common/activation.h)
+    new ferrix::AppActivation(this);
+    if (!bus.registerObject(kPath, this, QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportAdaptors)) return false;
     if (!bus.registerService(kService)) {
         bus.unregisterObject(kPath);
         return false;
@@ -168,6 +173,10 @@ QString Service::HandOver(const QVariantMap &item, QString &id)
         qWarning("ferrix-downloads: a hand-over came from something other than Firefox's bridge; refused");
         return QStringLiteral("declined");
     }
+    // Sent before Downloads finished starting, and given up on by the bridge
+    // (Firefox kept its own copy): too late to take it
+    if (const qint64 deadline = item.value(QStringLiteral("deadline")).toLongLong(); deadline > 0 && QDateTime::currentMSecsSinceEpoch() > deadline)
+        return QStringLiteral("declined");
     const QUrl url(item.value(QStringLiteral("url")).toString());
     if (!url.isValid() || (url.scheme() != QLatin1String("https") && url.scheme() != QLatin1String("http"))) return QStringLiteral("error");
     Engine::NewDownload n;
@@ -202,6 +211,32 @@ QString Service::HandOver(const QVariantMap &item, QString &id)
     }
     id = m_engine->add(n);
     return id.isEmpty() ? QStringLiteral("error") : QStringLiteral("accepted");
+}
+
+void Service::ShowFile(const QString &path)
+{
+    if (const Download *d = m_engine->findByFile(path)) m_app->select(d->id);
+    m_app->show();
+}
+
+QVariantMap Service::About(const QString &path)
+{
+    // Only for Ferrix's own Files and Installer: what Downloads knows of a file
+    // it marked, when the file itself can't say (locked files can't be read)
+    const uint pid = callerPid();
+    const QString exe = pid ? exeOf(pid) : QString();
+    if (exe != QLatin1String("/usr/bin/ferrix-installer") && exe != QLatin1String("/usr/bin/ferrix-files")) return {};
+    const Download *d = m_engine->findByFile(path);
+    if (!d) return {};
+    QString host = (d->finalUrl.isEmpty() ? d->url : d->finalUrl).host();
+    if (host.startsWith(QLatin1String("www."))) host = host.mid(4);
+    return {{QStringLiteral("site"), host},
+            {QStringLiteral("via"), d->via},
+            {QStringLiteral("app"), d->watched ? d->appName : QString()},
+            {QStringLiteral("home"), d->watched ? d->appHome : QString()},
+            {QStringLiteral("downloaded"), (d->finished.isValid() ? d->finished : d->added).toUTC().toString(Qt::ISODate)},
+            {QStringLiteral("checksum"), d->sumResult.isEmpty() ? QString() : d->sumAlgo + u' ' + d->sumResult},
+            {QStringLiteral("locked"), d->state == Download::Mismatch}};
 }
 
 bool Service::TakeBack(const QString &id)
@@ -328,7 +363,7 @@ void Service::updateDock()
     m_dockShown = work;
     int count = 0;
     for (const Download *d : m_engine->downloads())
-        if (d->hasWork()) ++count;
+        if (d->hasWork() && !d->watched) ++count;   // other apps' downloads are theirs, not Downloads' work
     QDBusMessage signal = QDBusMessage::createSignal(QStringLiteral("/org/ferrix/Downloads/launcher"),
                                                      QStringLiteral("com.canonical.Unity.LauncherEntry"), QStringLiteral("Update"));
     signal << QStringLiteral("application://org.ferrix.Downloads.desktop")

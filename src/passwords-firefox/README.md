@@ -16,6 +16,10 @@ web page ─ content script ──runtime.sendMessage──▶ background page �
 | `bridge/` → `ferrix-passwords-bridge` | `/usr/libexec/ferrix/` | Firefox's native-messaging host; talks to the keyring through `ferrix-keyring-client` |
 | `bridge/org.ferrix.passwords.json.in` | `/usr/lib/mozilla/native-messaging-hosts/org.ferrix.passwords.json` | tells Firefox where the bridge is, and that only `passwords@ferrix` may start it |
 
+It also answers websites' passkey requests (`navigator.credentials.create()`
+and `.get()` for `publicKey`), with passkeys the keyring makes, keeps and
+signs with; see [Passkeys](#passkeys).
+
 The add-on draws three things in the page, in the current Ferrix theme: the
 **fill list** under a user name or password field, the **strong password**
 offer on new-password fields, and the **save** panel after signing in with a
@@ -63,6 +67,10 @@ requests are answered). Unknown keys, wrong types, and missing fields are
 | `generate` | `maxLength`? (4–128) | `password` | the keyring's strong style; letters and digits of `maxLength` when a field allows fewer than 20 |
 | `unlock` | – | `allowed` | the keyring's Unlock prompt when the login keyring is locked |
 | `openPasswords` | – | – | starts `/usr/bin/ferrix-passwords` as a user service; `unavailable` if it isn't installed |
+| `passkeys` | `origin`, `rpId`? | `passkeys: [{id, username, title, displayName, lastUsed}]` | for the fill list; no secrets, no prompt |
+| `passkeyCreate` | `origin`, `crossOrigin`?, `topOrigin`?, `rpId`?, `rpName`?, `userId`, `userName`?, `userDisplayName`?, `challenge`, `algs`?, `exclude`?, `token`? | `credential: {credentialId, clientDataJSON, attestationObject, authenticatorData, publicKey, alg, userName}` | the keyring's Save sheet (always asks the login password) |
+| `passkeyGet` | `origin`, `crossOrigin`?, `topOrigin`?, `rpId`?, `challenge`, `allow`?, `mediation`? (`modal`, `conditional`), `picked`?, `token`? | `credential: {credentialId, clientDataJSON, authenticatorData, signature, userHandle, userName}` | the Sign in sheet; none for a pick within the five minutes |
+| `passkeyCancel` | `token` | – | closes the sheet of a request the page gave up on |
 
 Event from the bridge: `{"v": 1, "event": "theme", "look": {theme, accent, uiFont, textSize, reduceMotion}}`
 when `~/.config/ferrix/shell.json` changes.
@@ -72,10 +80,18 @@ query or fragment, at most 2048 characters); `login` is `[A-Za-z0-9_]{1,128}`;
 `username` at most 512 characters without control characters; `password`
 1–1024 characters without NUL; `title` at most 256.
 
+Passkey fields: binary values are base64url without padding (`challenge`,
+`userId`, `picked` at most 2048 characters; `allow` and `exclude` at most 64
+ids of 1400); `rpId` at most 253 characters; names at most 256; `algs` up to
+32 whole numbers; `token` is `[A-Za-z0-9]{8,64}`.
+
 Error codes: `badRequest`, `badVersion`, `unknownType`, `tooLarge`, `busy`
 (more than 64 requests waiting), `notForSite`, `stale`, `locked`,
 `cancelled` (the person said no in the prompt), `notFound`, `invalid`,
-`unavailable` (no keyring on the bus, or no Passwords app), `failed`.
+`unavailable` (no keyring on the bus, or no Passwords app), `failed`; for
+passkeys also `badSite` (the RP ID isn't the page's), `notSupported` (no
+ES256), `exists` (an excluded credential is here), `useBrowser` and
+`usePassword` (the person's choice under "Other ways…").
 
 Between the content script and the background page the messages are
 `logins`, `fill {login, confirmed}`, `picked {login, confirmed}` (first step
@@ -165,6 +181,64 @@ reach CSS.
 * The "same site" test that decides whether a frame needs a confirmation is
   host-based (one host inside the other). It errs towards asking.
 
+## Passkeys
+
+```
+page ── navigator.credentials ── passkeys-page.js ─CustomEvent─ passkeys.js ─runtime.sendMessage─ background ─ bridge ─ keyring
+        (the page's world)        (stands in for it)            (add-on's world)                  (site from Firefox)        (Save / Sign in sheets, key, signature)
+```
+
+**What answers.** `passkeys-page.js` runs in the page's own world (manifest
+`"world": "MAIN"`, Firefox 128 and later, MV2 included) at `document_start`,
+in every frame, and replaces `CredentialsContainer.prototype.create` and
+`.get` (and says yes to `isUserVerifyingPlatformAuthenticatorAvailable()` and
+`isConditionalMediationAvailable()`). It holds nothing secret and decides
+nothing: it turns the request into JSON (challenge, rpId, user, algorithms,
+credential lists) and turns the answer into a `PublicKeyCredential` with the
+real prototypes, `toJSON()`, `getPublicKey()` and the rest. `passkeys.js`
+(the add-on's own world) copies only the known fields on to the background.
+Requests without `publicKey`, `mediation: "silent"` and `cross-platform`
+requests go straight to Firefox's own code.
+
+**Where a request comes from.** As for passwords: the background takes the
+origin from `sender.url` (the frame) and the top page's from
+`sender.tab.url`; the page's word for it is never read. Only secure pages
+(https, or localhost) and frames of the tab page's own site get an answer,
+and only a tab in front may put up a sheet; everything else goes to
+Firefox's own WebAuthn. The keyring checks the RP ID against that origin
+again (the host or a domain it is under, never a public suffix, never an IP
+address) and builds the client data itself from it, so what is signed always
+names the page Firefox showed.
+
+**The key.** Made by the keyring (P-256, ES256), kept as PKCS#8 in a secret
+field of the item, sealed like every secret; no message ever carries it. The
+answer is "none" attestation with a zero AAGUID, user present and verified,
+a signature counter that is always 0 (as Apple's and Google's passkeys have
+it: a copy moved with the locked export is never taken for a clone), a
+discoverable credential (`credProps.rk` is true).
+
+**The sheets.** The keyring's own prompt process draws them (Save, Sign in,
+Other ways), so the login password is never typed into a page. Saving always
+asks for it. Signing in follows the passwords' rule: the login password, then
+not again for five minutes for Firefox; the Sign in sheet still shows to pick
+the account, except when the person picked the passkey in the fill list,
+which is the yes. "Other ways…" offers a security key (Firefox's own code
+takes the request, unchanged), a phone ("Not yet": Firefox on Linux can't
+sign in with a phone's QR code) and the site's password (the fill list opens
+under its field).
+
+**As you type.** A `get()` with `mediation: "conditional"` waits in
+`passkeys.js`. When the person opens the fill list under a user name field,
+the site's passkeys come first, marked with a key; only a trusted click on
+one of them, offered to that frame for its own site in the last ten minutes,
+answers the page.
+
+Limits: as for passwords, a page that exploits the browser could read what
+passes through the page's world (the challenge and the answer, never the
+key). The stand-ins are ordinary functions a page can see and replace, which
+only spoils that page's own sign-in. Phones (hybrid/caBLE) don't work, and
+only ES256 keys are made (sites that take only RSA go to Firefox's code).
+
 ## Building and testing
 
 In the build tree, next to the keyring (it links `ferrix-keyring-client`):
@@ -182,7 +256,12 @@ src/passwords-firefox/tests/run-bridge-tests.sh /var/tmp/ferrix-dev-pwfx
   end of input, nothing on stderr, no core files, readable `/proc/PID/exe`,
   the prompt naming "Firefox" from the bridge's parent.
 * `tests/background-test.mjs` (`node tests/background-test.mjs`): the
-  background page's rules with a stand-in browser and bridge.
+  background page's rules with a stand-in browser and bridge, passkeys
+  included (sites from the sender, frames, background tabs, picks).
+* `tests/site/fieldnote.py`: a made-up shop, `fieldnote.example`, over HTTPS
+  with a test certificate, that registers and signs in with passkeys and
+  checks every signature itself; and `otherfield.example`, which tries to use
+  fieldnote.example's passkey. See the comment at its top.
 * `tests/content-test.html`: form detection on many layouts (checked on load)
   and the panels by hand, in any browser; see the comment at its top.
 

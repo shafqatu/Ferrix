@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "Ferrix Passwords",
-  "version": "1.0",
-  "description": "Fills, saves and makes passwords with Ferrix Passwords. Nothing leaves this computer.",
+  "version": "1.1",
+  "description": "Fills, saves and makes passwords and passkeys with Ferrix Passwords. Nothing leaves this computer.",
   "author": "Ferrix",
   "browser_specific_settings": {
     "gecko": {
@@ -20,6 +20,19 @@
     "persistent": true
   },
   "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://localhost/*", "http://*.localhost/*"],
+      "js": ["passkeys-page.js"],
+      "world": "MAIN",
+      "all_frames": true,
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://*/*", "http://localhost/*", "http://*.localhost/*"],
+      "js": ["passkeys.js"],
+      "all_frames": true,
+      "run_at": "document_start"
+    },
     {
       "matches": ["http://*/*", "https://*/*"],
       "js": ["look.js", "forms.js", "panels.js", "content.js"],

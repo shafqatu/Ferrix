@@ -1,0 +1,32 @@
+{
+  "id": "teams",
+  "name": "Microsoft Teams",
+  "category": "work",
+  "order": 6,
+  "start": "https://teams.microsoft.com/v2/",
+  "stays": [
+    "teams.microsoft.com",
+    "*.teams.microsoft.com",
+    "teams.cloud.microsoft",
+    "*.teams.cloud.microsoft",
+    "*.sharepoint.com"
+  ],
+  "signIn": [
+    "login.microsoftonline.com",
+    "login.microsoft.com",
+    "*.microsoftonline.com",
+    "login.live.com",
+    "account.live.com",
+    "*.msauth.net",
+    "*.msftauth.net",
+    "*.cloud.microsoft"
+  ],
+  "needs": [
+    "camera",
+    "microphone",
+    "screen",
+    "notifications",
+    "files"
+  ],
+  "caption": "Camera and microphone for calls"
+}

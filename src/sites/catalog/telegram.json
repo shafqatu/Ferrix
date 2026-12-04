@@ -1,0 +1,17 @@
+{
+  "id": "telegram",
+  "name": "Telegram",
+  "category": "talk",
+  "order": 14,
+  "start": "https://web.telegram.org/",
+  "stays": [
+    "web.telegram.org",
+    "telegram.org"
+  ],
+  "signIn": [],
+  "needs": [
+    "notifications",
+    "files"
+  ],
+  "caption": ""
+}

@@ -19,7 +19,9 @@ class DownloadList : public QAbstractListModel
     enum Role {
         IdRole = Qt::UserRole + 1, NameRole, KindRole, GroupRole, GroupOrderRole, SectionRole, SortRole,
         TagRole, TagToneRole, SubRole, SpeedRole, LeftRole, LeftToneRole, RegionsRole, HasBarRole, BarToneRole,
-        ActionRole, ActionLabelRole, StateRole
+        ActionRole, ActionLabelRole, StateRole,
+        // Another app's download: the app, as Apps shows it
+        WatchedRole, AppNameRole, AppIconRole, AppBadgeRole, AppHueRole
     };
     DownloadList(Engine *engine, DownloadSettings *settings, QObject *parent = nullptr);
     int rowCount(const QModelIndex &parent = {}) const override;
@@ -34,6 +36,7 @@ class DownloadList : public QAbstractListModel
   private:
     void refresh();
     QVariant value(const Download *d, int role) const;
+    QVariant otherValue(const Download *d, int role) const;
 
     Engine *m_engine;
     DownloadSettings *m_settings;

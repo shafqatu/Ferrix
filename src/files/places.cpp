@@ -49,13 +49,18 @@ bool writeBookmarks(const QList<QPair<QString, QString>> &list)
 
 void FileOps::watchPins()
 {
-    // Other apps (file pickers) may pin too: look again when the file changes
+    // Other apps (file pickers) may pin too: look again when the file changes.
+    // The folder is watched as well, for a file that's new or renamed into place
+    if (!m_pinsWired) {
+        m_pinsWired = true;
+        const auto changed = [this] { watchPins(); emit pinsChanged(); };
+        connect(&m_pinWatch, &QFileSystemWatcher::fileChanged, this, changed);
+        connect(&m_pinWatch, &QFileSystemWatcher::directoryChanged, this, changed);
+    }
     const QString file = bookmarksFile();
     QDir().mkpath(QFileInfo(file).path());
     if (!m_pinWatch.directories().contains(QFileInfo(file).path())) m_pinWatch.addPath(QFileInfo(file).path());
     if (QFile::exists(file) && !m_pinWatch.files().contains(file)) m_pinWatch.addPath(file);
-    connect(&m_pinWatch, &QFileSystemWatcher::fileChanged, this, [this] { watchPins(); emit pinsChanged(); }, Qt::UniqueConnection);
-    connect(&m_pinWatch, &QFileSystemWatcher::directoryChanged, this, [this] { watchPins(); emit pinsChanged(); }, Qt::UniqueConnection);
 }
 
 QVariantList FileOps::pins() const

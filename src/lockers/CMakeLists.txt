@@ -1,0 +1,108 @@
+# Lockers: containers and Linux boxes with Podman, rootless, in the
+# desktop's look (Qt Quick, no GTK or KDE). Talks to Podman's API on its
+# socket for what is there (live), runs podman and docker-compose for
+# changes. The terminal inside a container is Ferrix Terminal's own view
+# (libvterm), built in here too. Virtual machines: QEMU run as you
+# (ferrix-vm, in the user unit ferrix-vm@NAME.service), their windows a
+# client of QEMU's D-Bus display (GIO's D-Bus, sound with Qt Multimedia).
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(VTERM REQUIRED IMPORTED_TARGET vterm)
+pkg_check_modules(LOCKERS_GIO REQUIRED IMPORTED_TARGET gio-2.0 gio-unix-2.0)
+find_package(Qt6 REQUIRED COMPONENTS Network Multimedia)
+
+qt_add_executable(ferrix-lockers
+    main.cpp
+    ${CMAKE_SOURCE_DIR}/common/ferrixapp.cpp ${CMAKE_SOURCE_DIR}/common/ferrixapp.h
+    ${CMAKE_SOURCE_DIR}/common/appactivation.cpp ${CMAKE_SOURCE_DIR}/common/appactivation.h ${CMAKE_SOURCE_DIR}/common/activation.h ${CMAKE_SOURCE_DIR}/common/launchtoken.h
+    ${CMAKE_SOURCE_DIR}/common/rowsmodel.cpp ${CMAKE_SOURCE_DIR}/common/rowsmodel.h
+    ${CMAKE_SOURCE_DIR}/common/themeicon.cpp ${CMAKE_SOURCE_DIR}/common/themeicon.h
+)
+set_source_files_properties(Look.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+# Ferrix Terminal's colours and type for each theme, shared with it
+set_source_files_properties(${CMAKE_SOURCE_DIR}/terminal/Looks.js PROPERTIES QT_RESOURCE_ALIAS TerminalLooks.js)
+qt_add_qml_module(ferrix-lockers
+    URI Ferrix.Lockers
+    VERSION 1.0
+    DEPENDENCIES QtQuick
+    QML_FILES
+        Main.qml
+        Look.qml
+        Sidebar.qml
+        PageHeader.qml
+        Section.qml
+        Tile.qml
+        Spark.qml
+        Pill.qml
+        IconButton.qml
+        Shape2.qml
+        AllPage.qml
+        ItemRow.qml
+        ImagesPage.qml
+        DataPage.qml
+        NewContainer.qml
+        ProjectsPage.qml
+        DetailPage.qml
+        WallsView.qml
+        WallsMini.qml
+        TermPane.qml
+        NewBox.qml
+        BoxPage.qml
+        VmsPage.qml
+        VmPage.qml
+        NewVm.qml
+        VmWindow.qml
+        VmSharePanel.qml
+        VmPicture.qml
+        VmResources.qml
+        VmWalls.qml
+        DiscsPage.qml
+        AddonCard.qml
+        ${CMAKE_SOURCE_DIR}/terminal/Looks.js
+    SOURCES
+        engine.cpp engine.h
+        boxes.cpp boxes.h
+        logstream.cpp logstream.h
+        registry.cpp registry.h
+        unixhttp.cpp unixhttp.h
+        vms.cpp vms.h
+        qmp.cpp qmp.h
+        vmconfig.cpp vmconfig.h
+        vmscreen.cpp vmscreen.h
+        ${CMAKE_SOURCE_DIR}/terminal/terminalview.cpp ${CMAKE_SOURCE_DIR}/terminal/terminalview.h
+)
+target_include_directories(ferrix-lockers PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/terminal)
+target_link_libraries(ferrix-lockers PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Network Qt6::Multimedia
+    PkgConfig::VTERM PkgConfig::LOCKERS_GIO util crypt
+    ferrixuiplugin
+)
+install(TARGETS ferrix-lockers RUNTIME DESTINATION bin)
+install(PROGRAMS ferrix-box DESTINATION bin)
+
+# The Debian apps box and the Fedora box, which software packages install
+# into (the Installer, Control Panel › Software, the shell's uninstall and a
+# daily user timer use it; see appsbox.cpp)
+qt_add_executable(ferrix-apps-box appsbox.cpp registry.cpp registry.h unixhttp.cpp unixhttp.h)
+target_include_directories(ferrix-apps-box PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ferrix-apps-box PRIVATE Qt6::Core Qt6::Network Qt6::DBus)
+install(TARGETS ferrix-apps-box RUNTIME DESTINATION libexec/ferrix)
+install(FILES ferrix-apps-box-update.service ferrix-apps-box-update.timer DESTINATION lib/systemd/user)
+install(FILES org.ferrix.Lockers.desktop DESTINATION share/applications)
+
+# Starting one virtual machine: its helpers (swtpm, virtiofsd, passt), then
+# QEMU itself, as the person, in the user unit ferrix-vm@NAME.service
+qt_add_executable(ferrix-vm vmrunner.cpp vmconfig.cpp vmconfig.h)
+target_include_directories(ferrix-vm PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ferrix-vm PRIVATE Qt6::Core)
+install(TARGETS ferrix-vm RUNTIME DESTINATION libexec/ferrix)
+install(FILES ferrix-vm@.service DESTINATION lib/systemd/user)
+
+# Giving USB devices to a virtual machine: a small system service opens the
+# device after polkit says the person at the computer asked (vmusb.cpp)
+add_executable(ferrix-vm-usb vmusb.cpp)
+target_link_libraries(ferrix-vm-usb PRIVATE Qt6::Core Qt6::DBus)
+install(TARGETS ferrix-vm-usb RUNTIME DESTINATION libexec/ferrix)
+install(FILES ferrix-vm-usb.service DESTINATION lib/systemd/system)
+install(FILES org.ferrix.VmUsb.conf DESTINATION share/dbus-1/system.d)
+install(FILES org.ferrix.VmUsb.service DESTINATION share/dbus-1/system-services)
+install(FILES org.ferrix.lockers.policy DESTINATION share/polkit-1/actions)

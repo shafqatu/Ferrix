@@ -1,6 +1,8 @@
 // ferrix-control-panel: Ferrix's settings, in one window.
 // One window per session: starting it again (from the launcher, or with
 // --page from the shell's quick settings) shows the running one instead.
+#include "appactivation.h"
+#include "activation.h"
 #include "cpapp.h"
 #include "ferrixapp.h"
 #include "fullframes.h"
@@ -38,6 +40,8 @@ int main(int argc, char *argv[])
     app.setDesktopFileName("org.ferrix.ControlPanel");
     QIcon::setFallbackThemeName("Adwaita");
     QIcon::setThemeName("Papirus");
+    // Apps it opens (Nearby Share, Task Manager …) come forward
+    ferrix::useActivationTokens();
 
     QCommandLineParser parser;
     parser.setApplicationDescription("Ferrix's settings");
@@ -49,6 +53,8 @@ int main(int argc, char *argv[])
 
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (bus.isConnected() && bus.interface()->isServiceRegistered("org.ferrix.ControlPanel")) {
+        // The token from the person's click brings the open window forward
+        ferrix::activateRunning("org.ferrix.ControlPanel", "/org/ferrix/ControlPanel");
         QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.ControlPanel", "/org/ferrix/ControlPanel",
                                                         "org.ferrix.ControlPanel", "ShowPage");
         m.setArguments({page});
@@ -72,7 +78,8 @@ int main(int argc, char *argv[])
 
     ControlPanelBus object;
     if (bus.isConnected()) {
-        bus.registerObject("/org/ferrix/ControlPanel", &object, QDBusConnection::ExportAllSlots);
+        new ferrix::AppActivation(&object);   // org.freedesktop.Application: a second start's token
+        bus.registerObject("/org/ferrix/ControlPanel", &object, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAdaptors);
         bus.registerService("org.ferrix.ControlPanel");
     }
     return app.exec();

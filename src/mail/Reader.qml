@@ -344,6 +344,11 @@ Item {
             anchors.right: parent.right; anchors.rightMargin: 24; anchors.verticalCenter: parent.verticalCenter
             spacing: 8
             IconButton {
+                icon: Icons.printer
+                name: qsTr("Print…")
+                onClicked: reader.host.printMessage()
+            }
+            IconButton {
                 icon: Icons.unread
                 name: qsTr("Mark as unread")
                 onClicked: { Mail.setRead(reader.cur.key, false); Mail.closeMessage() }

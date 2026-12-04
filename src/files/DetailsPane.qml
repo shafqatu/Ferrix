@@ -104,7 +104,7 @@ Item {
         }
         if (!trash) add(qsTr("Where"), info.where, count === 1 && item && item.where ? "reveal" : "")
         add(qsTr("Opens with"), info.opensWith)
-        if (count === 1) add(qsTr("Downloaded"), fm.originOf(sel[0]).replace(/^From /, ""))
+        if (count === 1) add(fm.receivedNearby(sel[0]) ? qsTr("Received") : qsTr("Downloaded"), fm.originOf(sel[0]).replace(/^From /, ""))
         add(qsTr("Links to"), info.linksTo)
         if (count === 0 && host.volume.freeText) add(qsTr("Free space"), qsTr("%1 of %2").arg(host.volume.freeText).arg(FileOps.sizeText(host.volume.total)))
         if (count === 1 && item && item.tags && item.tags.length)

@@ -1,0 +1,182 @@
+import QtQuick
+import Ferrix.Ui
+import Ferrix.Video
+import "VideoIcons.js" as Icons
+
+// Subtitles: the tracks in the film and in files beside it (or one you add),
+// how plain subtitles look, their size and place, their timing, and a second
+// language on top. Styled subtitles (ASS) keep their own fonts and effects.
+SidePanel {
+    id: panel
+    required property var player
+    signal addFile()
+    title: qsTr("Subtitles")
+    note: qsTr("V cycles · J off")
+
+    readonly property var tracks: player.subtitleTracks
+    function external() {
+        for (let i = 0; i < tracks.length; ++i) if (tracks[i].external) return tracks[i]
+        return null
+    }
+
+    Column {
+        width: parent.width
+        spacing: 2
+        Repeater {
+            model: panel.tracks
+            delegate: RadioRow {
+                required property var modelData
+                label: modelData.title
+                detail: modelData.detail
+                checked: panel.player.sid === modelData.id
+                onClicked: panel.player.setSubtitleTrack(modelData.id)
+            }
+        }
+        RadioRow { label: qsTr("Off"); checked: panel.player.sid === 0; onClicked: panel.player.setSubtitleTrack(0) }
+    }
+    Row {
+        spacing: 6
+        PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 14; lineWidth: 2.4; path: Icons.plus; color: Tokens.sideAccent }
+        Text {
+            text: qsTr("Add a subtitle file…")
+            color: Tokens.sideAccent
+            font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: panel.addFile() }
+        }
+    }
+    Text {
+        width: parent.width
+        visible: panel.external() !== null
+        wrapMode: Text.WordWrap
+        text: visible ? qsTr("Found beside the video and added: %1").arg(panel.external().title) : ""
+        color: Tokens.sideMuted
+        font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
+    }
+
+    PanelTitle { text: qsTr("Look") }
+    Row {
+        width: parent.width
+        spacing: 6
+        Repeater {
+            model: [{ id: "plain", name: qsTr("Plain") }, { id: "yellow", name: qsTr("Yellow") }, { id: "box", name: qsTr("Box behind") }, { id: "outline", name: qsTr("Outline") }]
+            delegate: Column {
+                id: lookItem
+                required property var modelData
+                readonly property bool on: panel.player.subLook === modelData.id
+                width: (parent.width - 18) / 4
+                spacing: 4
+                Rectangle {
+                    width: parent.width; height: 38
+                    radius: Tokens.smallR
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "#15405F" }
+                        GradientStop { position: 1; color: "#0A1E33" }
+                    }
+                    border.width: lookItem.on ? 2 : 1
+                    border.color: lookItem.on ? Tokens.sideAccent : Tokens.sideCardBorder
+                    Rectangle {
+                        visible: lookItem.modelData.id === "box"
+                        anchors.centerIn: parent
+                        width: sample.implicitWidth + 10; height: sample.implicitHeight + 2
+                        color: Qt.rgba(0.06, 0.06, 0.08, 0.85)
+                    }
+                    Text {
+                        id: sample
+                        anchors.centerIn: parent
+                        text: qsTr("Hello")
+                        color: lookItem.modelData.id === "yellow" ? "#FFE14D" : "#FFFFFF"
+                        style: lookItem.modelData.id === "box" ? Text.Normal : Text.Outline
+                        styleColor: "#000000"
+                        font.family: "Inter"; font.pixelSize: 13; font.weight: Font.Bold
+                    }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: panel.player.setSubLook(lookItem.modelData.id) }
+                }
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: lookItem.modelData.name
+                    color: lookItem.on ? Tokens.sideAccent : Tokens.sideMuted
+                    font.family: Theme.t.font; font.pixelSize: Theme.fs(10.5); font.weight: lookItem.on ? Font.DemiBold : Font.Normal
+                }
+            }
+        }
+    }
+    PanelSlider {
+        label: qsTr("Size")
+        valueText: Math.round(panel.player.subScale * 100) + "%"
+        value: panel.player.subScale * 100; from: 50; to: 200; step: 5
+        onMoved: (v) => panel.player.setSubScale(v / 100)
+    }
+    Item {
+        width: parent.width; height: 28
+        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Place"); color: Tokens.sideText; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5) }
+        ChoiceRow {
+            x: 64; width: parent.width - 64
+            options: [{ label: qsTr("Bottom"), value: "bottom" }, { label: qsTr("Higher"), value: "higher" }, { label: qsTr("Top"), value: "top" }]
+            current: panel.player.subPlace
+            onPicked: (v) => panel.player.setSubPlace(v)
+        }
+    }
+
+    PanelTitle { text: qsTr("Timing"); hint: panel.player.subDelay === 0 ? qsTr("on time") : (panel.player.subDelay > 0 ? qsTr("later by %1 s") : qsTr("earlier by %1 s")).arg(Math.abs(panel.player.subDelay).toFixed(1)) }
+    Rectangle {
+        width: parent.width; height: timing.implicitHeight + 20
+        radius: Tokens.r
+        color: Tokens.sideCard
+        border.width: 1; border.color: Tokens.sideCardBorder
+        Column {
+            id: timing
+            x: 10; y: 10; width: parent.width - 20
+            spacing: 8
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 10
+                IconButton { text: "−0.1"; size: 30; ink: Tokens.sideText; hoverBg: Theme.t.sideHover; onClicked: panel.player.setSubDelay(panel.player.subDelay - 0.1) }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 70; horizontalAlignment: Text.AlignHCenter
+                    text: (panel.player.subDelay > 0 ? "+" : panel.player.subDelay < 0 ? "−" : "") + Math.abs(panel.player.subDelay).toFixed(1) + " s"
+                    color: Tokens.sideText
+                    font.family: Theme.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.Bold
+                }
+                IconButton { text: "+0.1"; size: 30; ink: Tokens.sideText; hoverBg: Theme.t.sideHover; onClicked: panel.player.setSubDelay(panel.player.subDelay + 0.1) }
+            }
+            Item {
+                width: parent.width; height: 26
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - 120
+                    wrapMode: Text.WordWrap
+                    text: qsTr("The words came")
+                    color: Tokens.sideMuted
+                    font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
+                }
+                ChoiceRow {
+                    anchors.right: parent.right
+                    width: 116; itemHeight: 24
+                    options: [{ label: qsTr("early"), value: 0.25 }, { label: qsTr("late"), value: -0.25 }]
+                    current: null
+                    onPicked: (v) => panel.player.setSubDelay(panel.player.subDelay + v)
+                }
+            }
+        }
+    }
+    PanelSwitch {
+        label: qsTr("A second language on top")
+        detail: panel.player.secondarySid > 0 ? qsTr("Showing a second track above the first") : qsTr("For learning a language, or for two people")
+        checked: VideoApp.settings.secondSubs === true || panel.player.secondarySid > 0
+        onToggled: (on) => {
+            VideoApp.set("secondSubs", on)
+            if (on) {
+                for (let i = 0; i < panel.tracks.length; ++i) if (panel.tracks[i].id !== panel.player.sid) { panel.player.setSecondarySubtitle(panel.tracks[i].id); break }
+            } else panel.player.setSecondarySubtitle(0)
+        }
+    }
+    Text {
+        width: parent.width
+        wrapMode: Text.WordWrap
+        text: qsTr("SRT, ASS/SSA with their own fonts and effects, WebVTT, and the picture subtitles of DVDs and Blu-rays (VobSub, PGS).")
+        color: Tokens.sideMuted
+        font.family: Theme.t.font; font.pixelSize: Theme.fs(11)
+    }
+}

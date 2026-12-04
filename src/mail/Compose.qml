@@ -13,6 +13,8 @@ Item {
     property var draft: null
     readonly property var t: Theme.t
     readonly property var c: Theme.c
+    function tint(col, a) { const q = Qt.color(col); return Qt.rgba(q.r, q.g, q.b, a) }
+    readonly property color warnInk: t.dark ? "#FCD34D" : t.style === "unix" || t.style === "gray" ? "#7A4A00" : "#B45309"
 
     // The message being written
     property string draftId: ""
@@ -30,6 +32,18 @@ Item {
     property bool showBcc: false
     property bool dirty: false
     property bool sending: false
+    // Another app started it ("Send by email", the Email portal: MailApp::fromAppDraft)
+    property var fromApp: ({})
+    property var appBcc: []             // hidden copies the app added: always shown, with Remove
+    property string fromAppRequest: ""
+    property var skipped: []
+    // "Make them smaller for mail": the files as given, and the smaller copies
+    property var originals: []
+    property var smaller: null
+    property bool shrink: true
+    readonly property bool started: !!fromApp.name
+    readonly property bool noAccount: Mail.accounts.length === 0 && !Mail.demo
+    readonly property int pictureCount: compose.originals.filter((a) => Mail.isPicture(a.path)).length
 
     readonly property var identity: compose.host.certRevision >= 0 && accountId !== "" ? Mail.identityFor(accountId) : ({})
     readonly property var everyone: to.concat(cc, bcc)
@@ -65,7 +79,14 @@ Item {
         bcc = d.bcc || []
         subjectInput.text = d.subject || ""
         bodyEdit.text = d.text || ""
-        attachments = d.attachments || []
+        fromApp = d.fromApp || ({})
+        appBcc = d.appBcc || []
+        fromAppRequest = d.fromAppRequest || ""
+        skipped = d.skipped || []
+        originals = d.originals || d.attachments || []
+        shrink = d.shrink !== undefined ? !!d.shrink : true
+        smaller = started && pictureCount > 0 ? Mail.smallerPictures(originals, fromAppRequest) : null
+        attachments = smaller && shrink ? smaller.files : originals
         plainFor = d.plainFor || []
         sign = !!d.sign
         encrypt = !!d.encrypt
@@ -76,6 +97,20 @@ Item {
         sending = false
         dirty = false
         flick.contentY = 0
+        // No account yet: an app's message waits in Drafts until there is one
+        if (started && noAccount && draftId === "") keepAsDraft(true)
+    }
+    function setShrink(on) {
+        shrink = on
+        attachments = smaller && on ? smaller.files : originals
+        dirty = true
+    }
+    function removeAppBcc() {
+        const added = appBcc.map((a) => String(a).toLowerCase())
+        bcc = bcc.filter((a) => added.indexOf(String(a).toLowerCase()) < 0)
+        appBcc = []
+        showBcc = bcc.length > 0
+        dirty = true
     }
     function focusFirst() {
         if (to.length === 0) toField.inputItem.forceActiveFocus()
@@ -85,7 +120,8 @@ Item {
         toField.commit(); ccField.commit(); bccField.commit()
         return { id: draftId, account: accountId, to: to, cc: cc, bcc: bcc, subject: subjectInput.text, text: bodyEdit.text,
                  attachments: attachments, plainFor: plainFor, sign: sign, encrypt: encrypt,
-                 inReplyTo: inReplyTo, references: references }
+                 inReplyTo: inReplyTo, references: references,
+                 fromApp: fromApp, appBcc: appBcc, fromAppRequest: fromAppRequest, originals: originals, shrink: shrink }
     }
     function keepAsDraft(quiet) {
         draftId = Mail.saveDraft(current())
@@ -94,6 +130,7 @@ Item {
     }
     function discard() {
         if (draftId !== "") Mail.discardDraft(draftId)
+        if (fromAppRequest !== "") Mail.forgetFromApp(fromAppRequest)
         compose.host.closeCompose()
     }
     function send() {
@@ -109,6 +146,8 @@ Item {
             if (info.exists && !list.some(a => a.path === info.path)) list.push(info)
         }
         attachments = list
+        originals = list
+        smaller = null
         dirty = true
     }
     function removeEverywhere(email) {
@@ -124,6 +163,7 @@ Item {
             if (!compose.sending) return
             compose.sending = false
             compose.host.toast(text)
+            if (ok && compose.fromAppRequest !== "") Mail.forgetFromApp(compose.fromAppRequest)
             if (ok) compose.host.closeCompose()
         }
     }
@@ -150,6 +190,107 @@ Item {
             width: flick.width - 48
             spacing: 14
 
+            // Which app started it, and the promise
+            Rectangle {
+                visible: compose.started
+                width: parent.width
+                height: startedRow.implicitHeight + 20
+                radius: compose.c.radius
+                color: compose.c.mono ? compose.c.card : compose.tint("#DB2777", 0.08)
+                border.width: 1; border.color: compose.c.mono ? compose.t.cText : compose.tint("#DB2777", 0.25)
+                Row {
+                    id: startedRow
+                    x: 12; y: 10
+                    width: parent.width - 24
+                    spacing: 10
+                    Rectangle {
+                        width: 30; height: 30
+                        radius: compose.c.square ? 0 : 8
+                        color: compose.c.mono ? "transparent" : compose.tint("#DB2777", compose.t.dark ? 0.3 : 0.16)
+                        border.width: compose.c.mono ? 1 : 0; border.color: compose.t.cText
+                        PathIcon { anchors.centerIn: parent; size: 17; path: Icons.info; color: compose.c.mono ? compose.t.cText : compose.t.dark ? "#F9A8D4" : "#BE185D" }
+                    }
+                    Column {
+                        width: parent.width - 40
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 1
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: qsTr("%1 started this message.").arg(compose.fromApp.name || "")
+                            color: compose.c.text; font.family: compose.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+                        }
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: qsTr("Nothing is sent until you press Send. You can change everything.")
+                                  + (compose.skipped.length ? " " + qsTr("Not attached (too big, or not a file): %1.").arg(compose.skipped.join(", ")) : "")
+                            color: compose.c.muted; font.family: compose.t.font; font.pixelSize: Theme.fs(11.5)
+                        }
+                    }
+                }
+            }
+
+            // No account yet: the message waits in Drafts
+            Rectangle {
+                visible: compose.started && compose.noAccount
+                width: parent.width
+                height: noAccountCol.implicitHeight + 24
+                radius: compose.c.radius
+                color: compose.c.mono ? compose.c.card : compose.tint("#2563EB", compose.t.dark ? 0.16 : 0.07)
+                border.width: 1; border.color: compose.c.mono ? compose.t.cText : compose.tint("#2563EB", 0.25)
+                Row {
+                    x: 12; y: 12
+                    width: parent.width - 24
+                    spacing: 12
+                    FxIcon { id: mailIcon; size: 40; iconId: "mail" }
+                    Column {
+                        id: noAccountCol
+                        width: parent.width - mailIcon.width - 12
+                        spacing: 6
+                        Text {
+                            text: qsTr("No mail account on this computer yet")
+                            color: compose.c.mono ? compose.t.cText : compose.t.dark ? "#93C5FD" : "#1D4ED8"
+                            font.family: compose.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Bold
+                            font.capitalization: Font.AllUppercase; font.letterSpacing: 0.3
+                        }
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: {
+                                const n = compose.originals.length
+                                if (n === 0) return qsTr("The message waits in Drafts until you add an account. Then press Send.")
+                                const what = compose.pictureCount === n ? (n === 1 ? qsTr("its photo") : n === 2 ? qsTr("its two photos") : n === 3 ? qsTr("its three photos") : qsTr("its %1 photos").arg(n))
+                                                                        : (n === 1 ? qsTr("its file") : qsTr("its %1 files").arg(n))
+                                return qsTr("The message waits in Drafts, with %1, until you add an account. Then press Send.").arg(what)
+                            }
+                            color: compose.c.text; font.family: compose.t.font; font.pixelSize: Theme.fs(12.5)
+                        }
+                        Row {
+                            width: parent.width
+                            spacing: 6
+                            Repeater {
+                                model: [{ id: "google", t: qsTr("Gmail"), s: qsTr("sign in on its page") }, { id: "microsoft", t: qsTr("Outlook"), s: qsTr("sign in on its page") },
+                                        { id: "other", t: qsTr("Other"), s: qsTr("address and password") }]
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    width: (parent.width - 12) / 3; height: 44
+                                    radius: compose.c.square ? 0 : 8
+                                    color: tileMouse.containsMouse ? compose.c.hover : compose.c.card
+                                    border.width: 1; border.color: compose.c.cardBorder
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Add a %1 account").arg(modelData.t)
+                                    Column {
+                                        x: 10; anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 1
+                                        Text { text: modelData.t; color: compose.c.text; font.family: compose.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                                        Text { text: modelData.s; color: compose.c.muted; font.family: compose.t.font; font.pixelSize: Theme.fs(10.5) }
+                                    }
+                                    MouseArea { id: tileMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: compose.host.addAccount(modelData.id) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             Rectangle {
                 width: parent.width
                 height: Math.ceil(card.implicitHeight)
@@ -172,7 +313,8 @@ Item {
 
                     // From
                     Item {
-                        width: parent.width; height: 44
+                        visible: !compose.noAccount || !compose.started
+                        width: parent.width; height: visible ? 44 : 0
                         Text { x: 14; width: 56; anchors.verticalCenter: parent.verticalCenter; text: qsTr("From"); color: compose.c.muted; font.family: compose.t.font; font.pixelSize: Theme.fs(13) }
                         Text {
                             visible: Mail.accounts.length < 2
@@ -249,9 +391,41 @@ Item {
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: compose.c.divider }
                     }
                     Item {
-                        visible: compose.showBcc
-                        width: parent.width; height: visible ? Math.max(44, bccField.implicitHeight + 20) : 0
-                        Text { x: 14; y: 14; text: qsTr("Bcc"); color: compose.c.muted; font.family: compose.t.font; font.pixelSize: Theme.fs(13) }
+                        visible: compose.showBcc || compose.appBcc.length > 0
+                        width: parent.width; height: visible ? Math.max(44, bccField.implicitHeight + 20) + (appBccNote.visible ? appBccNote.height + 4 : 0) : 0
+                        // A hidden copy the app added: never hidden from you
+                        Rectangle {
+                            anchors.fill: parent; anchors.margins: 1
+                            visible: compose.appBcc.length > 0
+                            color: compose.c.mono ? "transparent" : compose.tint(compose.c.warn, compose.t.dark ? 0.16 : 0.10)
+                            border.width: compose.c.mono ? 1 : 0; border.color: compose.t.cText
+                        }
+                        Text { x: 14; y: 14; text: qsTr("Bcc"); color: compose.appBcc.length > 0 && !compose.c.mono ? compose.warnInk : compose.c.muted; font.family: compose.t.font; font.pixelSize: Theme.fs(13); font.weight: compose.appBcc.length > 0 ? Font.DemiBold : Font.Normal }
+                        Row {
+                            id: appBccNote
+                            visible: compose.appBcc.length > 0
+                            x: 80; y: Math.max(44, bccField.implicitHeight + 20) - 8
+                            spacing: 10
+                            Text {
+                                width: Math.min(implicitWidth, parent.parent.width - 80 - 90)
+                                elide: Text.ElideRight
+                                text: qsTr("%1 added a hidden copy: a hidden copy goes there").arg(compose.fromApp.name || qsTr("The app"))
+                                color: compose.c.mono ? compose.t.cText : compose.warnInk
+                                font.family: compose.t.font; font.pixelSize: Theme.fs(11.5)
+                            }
+                            Text {
+                                text: qsTr("Remove")
+                                color: compose.c.mono ? compose.t.cText : compose.warnInk
+                                font.family: compose.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold; font.underline: compose.c.mono
+                                MouseArea {
+                                    anchors.fill: parent; anchors.margins: -4
+                                    cursorShape: Qt.PointingHandCursor
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Remove the hidden copy %1 added").arg(compose.fromApp.name || "")
+                                    onClicked: compose.removeAppBcc()
+                                }
+                            }
+                        }
                         RecipientField {
                             id: bccField
                             x: 80; y: 10
@@ -294,7 +468,9 @@ Item {
                     // The text
                     Item {
                         width: parent.width
-                        height: Math.round(Math.max(200, bodyEdit.implicitHeight + 24, flick.height - 330 - extras.implicitHeight))
+                        // An app's message keeps its pictures and the buttons in view
+                        height: Math.round(compose.started ? Math.max(110, bodyEdit.implicitHeight + 24)
+                                                           : Math.max(200, bodyEdit.implicitHeight + 24, flick.height - 330 - extras.implicitHeight))
                         TextEdit {
                             id: bodyEdit
                             x: 14; y: 12
@@ -313,12 +489,70 @@ Item {
                         }
                         MouseArea { anchors.fill: parent; z: -1; cursorShape: Qt.IBeamCursor; onClicked: bodyEdit.forceActiveFocus() }
                     }
+                    // An app's pictures, as pictures, and "Make them smaller for mail"
+                    Item {
+                        visible: compose.started && compose.pictureCount > 0
+                        width: parent.width
+                        height: visible ? 138 : 0
+                        Row {
+                            x: 14; y: 4
+                            spacing: 8
+                            Repeater {
+                                model: compose.originals.filter((a) => Mail.isPicture(a.path)).slice(0, 4)
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    width: 112; height: 122
+                                    radius: compose.c.square ? 0 : 8
+                                    color: compose.c.card
+                                    border.width: 1; border.color: compose.c.cardBorder
+                                    clip: true
+                                    Image {
+                                        x: 1; y: 1; width: parent.width - 2; height: 70
+                                        source: "file://" + modelData.path
+                                        sourceSize: Qt.size(224, 140)
+                                        fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true
+                                    }
+                                    Column {
+                                        x: 8; y: 76
+                                        width: parent.width - 16
+                                        spacing: 1
+                                        Text { width: parent.width; elide: Text.ElideMiddle; text: modelData.name; color: compose.c.text; font.family: compose.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
+                                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.sizeText + " · " + qsTr("from %1").arg(compose.fromApp.name); color: compose.c.muted; font.family: compose.t.font; font.pixelSize: Theme.fs(10) }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            visible: !!compose.smaller && compose.smaller.pictures > 0
+                            anchors.right: parent.right; anchors.rightMargin: 14; y: 4
+                            width: Math.min(230, parent.width - 14 - Math.min(4, compose.pictureCount) * 120 - 14); height: 122
+                            radius: compose.c.square ? 0 : 8
+                            color: compose.c.card
+                            border.width: 1; border.color: compose.c.cardBorder
+                            Column {
+                                x: 12; anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 24
+                                spacing: 8
+                                Row {
+                                    spacing: 8
+                                    Toggle { anchors.verticalCenter: parent.verticalCenter; checked: compose.shrink; name: qsTr("Make them smaller for mail"); onToggled: (on) => compose.setShrink(on) }
+                                    Text { anchors.verticalCenter: parent.verticalCenter; width: parent.parent.width - 46; wrapMode: Text.Wrap; text: qsTr("Make them smaller for mail"); color: compose.c.text; font.family: compose.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                                }
+                                Text {
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: compose.smaller ? qsTr("%1 → %2, 1600 pixels across").arg(compose.smaller.beforeText).arg(compose.smaller.afterText) : ""
+                                    color: compose.c.muted; font.family: compose.t.font; font.pixelSize: Theme.fs(11)
+                                }
+                            }
+                        }
+                    }
                     // Attachments
                     Flow {
                         x: 14
                         width: parent.width - 28
                         spacing: 8
-                        visible: compose.attachments.length > 0
+                        visible: compose.attachments.length > 0 && !(compose.started && compose.pictureCount > 0 && compose.pictureCount === compose.originals.length)
                         bottomPadding: 12
                         Repeater {
                             model: compose.attachments
@@ -396,7 +630,7 @@ Item {
                             anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
                             spacing: 8
                             PushButton { text: qsTr("Discard"); onClicked: compose.discard() }
-                            PushButton { text: qsTr("Save draft"); onClicked: { compose.keepAsDraft(false); compose.host.closeCompose() } }
+                            PushButton { text: compose.noAccount ? qsTr("Keep as draft") : qsTr("Save draft"); onClicked: { compose.keepAsDraft(false); compose.host.closeCompose() } }
                             PushButton {
                                 primary: true
                                 padding: 16

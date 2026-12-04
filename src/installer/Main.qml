@@ -17,7 +17,10 @@ Window {
     // As tall as the step it shows, and not resizable
     readonly property int contentHeight: Math.ceil(stepPanel.y + stepHeight + t.panelGap)
     readonly property real stepHeight: step === "package" ? packageView.implicitHeight
+                                     : step === "store" ? storeView.implicitHeight
                                      : step === "ask" ? askView.implicitHeight
+                                     : step === "cant" ? cantView.implicitHeight
+                                     : step === "locked" ? lockedView.implicitHeight
                                      : step === "busy" ? busyView.implicitHeight : doneView.implicitHeight
     width: 540
     height: contentHeight
@@ -26,7 +29,8 @@ Window {
     visible: true
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
-    title: step === "package" ? appName : qsTr("Install %1").arg(appName)
+    title: step === "package" || step === "store" || step === "cant" || step === "locked" ? appName
+         : step === "busy" ? qsTr("Installing %1").arg(appName) : qsTr("Install %1").arg(appName)
 
     // The desktop's look, live
     Binding { target: Theme; property: "name"; value: Appearance.theme }
@@ -50,8 +54,17 @@ Window {
     readonly property var c: Theme.c
     readonly property real radius: t.appRadius
 
-    // A system install can't be stopped half-way; the window stays until it ends
-    onClosing: (close) => { if (step === "busy") close.accepted = false }
+    // Closing while it installs hides the window: Ferrix carries on and says when it's ready
+    onClosing: (close) => {
+        if (step === "busy") {
+            close.accepted = false
+            if (!Installer.waitingForPassword) { Installer.carryOnHidden(); win.visible = false }
+        }
+    }
+    Connections {
+        target: Installer
+        function onRaiseRequested() { win.visible = true; win.raise(); win.requestActivate() }
+    }
 
     Item {
         id: frame
@@ -86,7 +99,26 @@ Window {
             focus: visible
             width: parent.width
             info: win.info
-            onAskRequested: Installer.ask()
+            box: Installer.box
+            onAskRequested: {
+                // A single-file app kept in Apps: its own window was the question
+                if (win.info.kind === "appimage") Installer.install()
+                else Installer.ask()
+            }
+            onOnceRequested: Installer.openOnce()
+            onCloseRequested: win.close()
+        }
+
+        StoreView {
+            id: storeView
+            visible: win.step === "store"
+            focus: visible
+            width: parent.width
+            info: win.info
+            store: Installer.store
+            box: Installer.box
+            onBoxRequested: Installer.ask()
+            onStoreRequested: Installer.getFromStore()
             onCloseRequested: win.close()
         }
 
@@ -96,92 +128,51 @@ Window {
             focus: visible
             width: parent.width
             info: win.info
+            box: Installer.box
             onCancelRequested: {
                 if (win.info.checked && !win.info.canInstall) win.close()
                 else Installer.back()
             }
         }
 
-        // Installing
-        Item {
+        CantView {
+            id: cantView
+            visible: win.step === "cant"
+            focus: visible
+            width: parent.width
+            info: win.info
+            onCloseRequested: win.close()
+            onOtherWayRequested: Installer.openOtherWay()
+        }
+
+        LockedView {
+            id: lockedView
+            visible: win.step === "locked"
+            focus: visible
+            width: parent.width
+            info: win.info
+            onCloseRequested: win.close()
+            onDownloadsRequested: Installer.openDownloads()
+        }
+
+        BusyView {
             id: busyView
             visible: win.step === "busy"
             width: parent.width
-            implicitHeight: busyCol.implicitHeight + 44
-            Column {
-                id: busyCol
-                x: 22; y: 22
-                width: parent.width - 44
-                spacing: 14
-                Header {
-                    width: parent.width
-                    icon: win.info.icon || ""
-                    title: qsTr("Installing %1…").arg(win.appName)
-                    subtitle: [win.appName + (win.info.version ? " " + win.info.version : ""), win.info.sizeText || ""].filter(s => s !== "").join(" · ")
-                }
-                ProgressBar { width: parent.width; value: Installer.fraction }
-                Text {
-                    width: parent.width
-                    wrapMode: Text.Wrap
-                    text: Installer.progress
-                    color: win.c.muted
-                    font.family: win.t.font; font.pixelSize: Theme.fs(12)
-                }
-            }
+            info: win.info
+            box: Installer.box
+            onHideRequested: { Installer.carryOnHidden(); win.visible = false }
         }
 
-        // Done: where to find it, and Open
-        FocusScope {
+        DoneView {
             id: doneView
             visible: win.step === "done"
             focus: visible
             width: parent.width
-            implicitHeight: doneCol.implicitHeight + 40
-            readonly property bool canOpen: win.info.hasApp === true && (win.info.appId || "") !== "" && win.info.kind !== "flatpak"
-            Keys.onReturnPressed: openButton.clicked()
-            Keys.onEnterPressed: openButton.clicked()
-            Keys.onEscapePressed: win.close()
-            Column {
-                id: doneCol
-                x: 22; y: 20
-                width: parent.width - 44
-                spacing: 14
-                Header {
-                    width: parent.width
-                    icon: win.info.icon || ""
-                    title: qsTr("%1 is installed").arg(win.appName)
-                    subtitle: win.info.hasApp === false && win.info.kind === "deb"
-                              ? qsTr("It has no window of its own, so it isn’t in Applications.")
-                              : qsTr("In Applications and the launcher.")
-                }
-                Item {
-                    width: parent.width; height: 30
-                    Row {
-                        anchors.right: parent.right
-                        spacing: 8
-                        PushButton { text: qsTr("Close"); onClicked: win.close() }
-                        PushButton {
-                            id: openButton
-                            visible: doneView.canOpen
-                            text: qsTr("Open")
-                            primary: true
-                            onClicked: {
-                                if (!visible) return
-                                if (Installer.openApp()) win.close()
-                                else message.text = qsTr("%1 didn’t start. Try it from Applications.").arg(win.appName)
-                            }
-                        }
-                    }
-                }
-                Text {
-                    id: message
-                    visible: text !== ""
-                    width: parent.width
-                    wrapMode: Text.Wrap
-                    color: win.c.bad
-                    font.family: win.t.font; font.pixelSize: Theme.fs(12)
-                }
-            }
+            info: win.info
+            box: Installer.box
+            onCloseRequested: win.close()
+            onOpenRequested: { if (Installer.openApp()) win.close(); else doneView.failedToOpen() }
         }
 
         }

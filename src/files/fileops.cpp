@@ -687,8 +687,11 @@ bool FileOps::rootIsEncrypted()
     QFile mounts("/proc/self/mountinfo");
     if (!mounts.open(QIODevice::ReadOnly)) return false;
     QString source;
-    while (!mounts.atEnd()) {
-        const QString line = QString::fromUtf8(mounts.readLine());
+    // readAll, not atEnd()/readLine(): /proc files report size 0, so QFile's
+    // atEnd() is true before anything was read (the disk always read as
+    // "not encrypted")
+    for (const QByteArray &raw : mounts.readAll().split('\n')) {
+        const QString line = QString::fromUtf8(raw);
         const QStringList f = line.split(' ');
         if (f.size() < 10 || f.at(4) != "/") continue;
         const int dash = f.indexOf("-");
@@ -747,6 +750,13 @@ QString FileOps::openApp(const QString &appId)
 {
     if (ferrix::launchApp(appId)) return {};
     return tr("%1 didn’t start.").arg(ferrix::appName(appId));
+}
+
+QString FileOps::sendNearby(const QStringList &paths)
+{
+    if (paths.isEmpty()) return {};
+    if (ferrix::launchApp(QStringLiteral("org.ferrix.Nearby"), paths)) return {};
+    return tr("Nearby Share didn’t start.");
 }
 
 QString FileOps::uninstallApp(const QString &appId)

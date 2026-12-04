@@ -1,9 +1,10 @@
 # Ferrix: the Installer reads software packages from anyone, so a booby-trapped
 # package must not reach the rest of your account while it is being looked at.
-# It may read packages in your home folder and on removable drives, put
-# single-file apps in ~/Applications with their entries, keep its cache, and
-# hand a package to the administrator's helper (pkexec), but not read the
-# secret dotfiles, and it can't use the network.
+# It may read packages in your home folder and on removable drives, read
+# Ferrix Store's list of apps, keep its cache, and hand a package to the apps
+# box tool (which asks polkit for the administrator's password and puts it
+# into your own Linux box), but not read the secret dotfiles, and it can't
+# use the network.
 abi <abi/4.0>,
 include <tunables/global>
 
@@ -34,16 +35,23 @@ profile ferrix-installer /usr/bin/ferrix-installer {
   @{sys}/class/** r,
   @{PROC}/@{pid}/** r,
   /var/lib/dpkg/** r,
+  # Reading a Debian package: its fields, files and install scripts (nothing in it runs)
+  /usr/bin/dpkg-deb ix,
+  /usr/bin/dpkg ix,
+  /usr/bin/tar ix,
+  /usr/bin/rm ix,
+  # Ferrix Store's checked apps (is the package's app there, walled?)
+  /var/lib/flatpak/appstream/** r,
 
   owner @{HOME}/ r,
   owner @{HOME}/** rwkl,
   owner /media/*/** rk,
   owner @{run}/user/@{uid}/** rw,
 
-  # Installing for everyone: the administrator's helper, after the password
-  /usr/bin/pkexec Ux,
-  # Opening the installed app
-  /usr/bin/systemd-run Ux,
+  # Installing into your Debian apps box or Fedora box (src/lockers/appsbox.cpp)
+  /usr/libexec/ferrix/ferrix-apps-box Ux,
+  # Opening the installed app: a user service asked of systemd --user over
+  # the session bus (src/open/launch.cpp), so no rule to run anything here
 
   include if exists <local/ferrix.installer>
 }

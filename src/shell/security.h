@@ -46,6 +46,10 @@ public:
     // Questions from the desktop's own parts (remote desktop's door)
     void ask(const QVariantMap &question) { addQuestion(question); }
     void forget(const QString &id) { removeQuestion(id); }
+    // Explain this request (SecurityExplain.qml): ask the service to hold an
+    // app-going-online question's timer while the person reads; once it has,
+    // the question carries held: true and the card says "Timer stopped"
+    Q_INVOKABLE void hold(const QString &id);
     Q_INVOKABLE void setOffline(bool on);
     Q_INVOKABLE void openNetworkMonitor();
 
@@ -76,6 +80,7 @@ private:
     QVariantList m_questions;
     QVariantMap m_status;
     QList<Usb> m_waitingUnlock;
+    bool m_sample = false;   // FERRIX_SECURITY_SAMPLE: made-up questions, for pictures
     QTimer m_unlockPoll;
     QString m_level;
 };

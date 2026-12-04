@@ -2,10 +2,10 @@
 // What can make downloads wait, besides the person pausing them: a metered
 // network, a low battery, or the set hours. Checked every 10 seconds.
 //
-// Metered: Ferrix's network settings mark the network in use as metered by
-// creating $XDG_RUNTIME_DIR/ferrix/metered (the Network page's Metered switch,
-// still to come). Until then nothing is metered, and Downloads follows it as
-// soon as the file appears.
+// Metered: Ferrix's security service says what the network in use is in
+// /run/ferrix-net/network.json (Control Panel › Network: metered, not metered,
+// or guessed for phone hotspots). $XDG_RUNTIME_DIR/ferrix/metered, if it
+// exists, marks it metered too (for tests).
 #include <QObject>
 #include <QTimer>
 

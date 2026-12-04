@@ -1,7 +1,5 @@
 #include "secrets.h"
 
-#include <QDBusConnection>
-#include <QDBusConnectionInterface>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -92,23 +90,13 @@ QString defaultSecretsFile()
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/ferrix/mail/secrets.json";
 }
 
-bool secretServiceAvailable()
-{
-    QDBusConnection bus = QDBusConnection::sessionBus();
-    if (!bus.isConnected() || !bus.interface()) return false;
-    const QString name = QStringLiteral("org.freedesktop.secrets");
-    if (bus.interface()->isServiceRegistered(name)) return true;
-    const QDBusReply<QStringList> activatable = bus.interface()->activatableServiceNames();
-    return activatable.isValid() && activatable.value().contains(name);
-}
-
 std::unique_ptr<SecretStore> makeFileSecretStore(const QString &path) { return std::make_unique<FileSecretStore>(path); }
 
 SecretStore &SecretStore::instance()
 {
     static std::unique_ptr<SecretStore> store = [] {
         const QString forced = qEnvironmentVariable("FERRIX_MAIL_SECRETS");   // "file" for tests
-        if (forced != "file" && secretServiceAvailable())
+        if (forced != "file" && keyringAvailable())
             if (auto keyring = makeKeyringSecretStore()) return keyring;
         return makeFileSecretStore(defaultSecretsFile());
     }();

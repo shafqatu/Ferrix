@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main id="ask">
+    <h1>Make an app of this site</h1>
+    <p class="sub">It gets its own window and its own sign-in, and goes in your apps.</p>
+    <label for="name">Name</label>
+    <input id="name" type="text" maxlength="48" autocomplete="off">
+    <p class="host" id="host"></p>
+    <div class="buttons">
+      <button id="cancel" type="button">Cancel</button>
+      <button id="make" type="button" class="main">Make App</button>
+    </div>
+  </main>
+  <main id="said" hidden>
+    <h1 id="saidTitle"></h1>
+    <p class="sub" id="saidText"></p>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

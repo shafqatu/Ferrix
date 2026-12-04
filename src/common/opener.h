@@ -36,10 +36,16 @@ bool setDefaultApp(const QString &mime, const QString &id);
 /** The installed app whose command is this program (a path or a name), or "". */
 QString appForProgram(const QString &program);
 
+/** The command that opens one file or URL in an installed app: its Exec= with the field
+ *  codes filled in (the file is always one whole argument), in Ferrix Terminal when the
+ *  app needs a terminal. Empty when the app isn't installed or can't run. */
+QStringList appCommand(const QString &id, const QString &fileOrUrl);
+
 /** Start an installed app by its desktop id, with extra arguments. */
 bool launchApp(const QString &id, const QStringList &args = {});
 
-/** Start argv as a transient user service (systemd-run --user, app.slice), or directly. */
+/** Start argv as a transient user service (systemd-run --user, app.slice), or directly; with
+ *  the person's activation token (launchtoken.h) when there is one. */
 bool launchDetached(const QStringList &argv, const QString &unitHint);
 
 /** Open a document in its default app. Returns "" or a message for the person. */

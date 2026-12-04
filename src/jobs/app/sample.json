@@ -1,0 +1,54 @@
+{
+  "_comment": "Made-up jobs for pictures (FERRIX_JOBS_SAMPLE). The time is fixed at Friday 4 December 2026, 16:40. Past runs come from each job's schedule; 'took' are seconds, 'bad' counts back from the newest run (0 = the last).",
+  "linger": true,
+  "boxes": [
+    {"name": "debian-apps", "kind": "box", "label": "Debian apps box", "letter": "D", "running": true, "sub": "Has python3, pandas and git"},
+    {"name": "shop-db", "kind": "container", "label": "shop-db", "running": true, "sub": "shop-db is running"}
+  ],
+  "jobs": [
+    {"id": "back-up-projects", "name": "Back up Projects to the NAS", "command": "rsync -a --delete ~/Projects/ backup@nas.example.com:alex/",
+     "cron": "0 3 * * *", "catchUp": true, "waitNetwork": true, "took": [52, 49, 61, 50, 47, 55, 51, 48, 50, 58, 53, 46], "bad": [0, 6], "badCode": 12, "badTook": 4,
+     "badTail": ["ssh: connect to host nas.example.com port 22: Connection refused", "rsync: connection unexpectedly closed (0 bytes received so far) [sender]", "rsync error: error in rsync protocol data stream (code 12) at io.c(232) [sender=3.4.1]"]},
+    {"id": "website", "name": "Website: pull and rebuild", "command": "cd ~/site && git pull -q && make", "where": "box", "target": "debian-apps",
+     "cron": "*/15 9-17 * * 1-5", "catchUp": false, "limitMinutes": 10, "days": 4, "took": [6, 5, 7, 6, 6, 5, 8, 6, 31, 6, 5, 6, 7], "bad": [9], "badCode": 1, "badTook": 3,
+     "badTail": ["CONFLICT (content): Merge conflict in posts/winter-sale.md", "Automatic merge failed; fix conflicts and then commit the result."],
+     "source": "crontab", "sourceDetail": "*/15 9-17 * * 1-5 cd ~/site && git pull -q && make", "running": true},
+    {"id": "tidy-downloads", "name": "Tidy Downloads", "command": "~/bin/tidy-downloads.sh --older-than 30d", "cron": "0 17 * * *", "took": [1, 1, 2, 1, 1, 1, 3]},
+    {"id": "shop-database-copy", "name": "Shop database copy", "command": "pg_dump -U shop shop > /backups/shop.sql", "where": "container", "target": "shop-db",
+     "cron": "0 */6 * * *", "days": 8, "took": [38, 40, 39, 41, 44, 40, 39, 42]},
+    {"id": "weekly-sales-report", "name": "Weekly sales report", "command": "python3 ~/bin/report.py --week", "where": "box", "target": "debian-apps",
+     "cron": "0 16 * * 5", "days": 120, "took": [11, 12, 14, 11, 12, 13]},
+    {"id": "clear-old-thumbnails", "name": "Clear old thumbnails", "command": "rm -rf ~/.cache/thumbnails/large", "cron": "0 10 * * 1", "paused": true, "pausedSince": "1 Dec",
+     "days": 90, "took": [2, 2, 3]},
+    {"id": "usb-backup", "kind": "system", "name": "Night backup to the USB drive", "command": "/etc/ferrix/jobs/usb-backup.sh", "cron": "30 1 * * *", "wake": true,
+     "took": [190, 185, 201, 188, 192, 187, 195]},
+    {"id": "ferrix-store-update", "kind": "own", "name": "Update the store’s apps", "unitName": "ferrix-store-update.timer", "icon": "download", "every": "Every 6 hours", "lastAgo": 215, "nextIn": 145},
+    {"id": "ferrix-apps-box-update", "kind": "own", "user": true, "name": "Update the apps in your boxes", "unitName": "ferrix-apps-box-update.timer", "icon": "box", "every": "Every day", "lastAgo": 448, "nextIn": 992},
+    {"id": "ferrix-backup", "kind": "own", "user": true, "name": "See whether a backup is due", "unitName": "ferrix-backup.timer", "icon": "refresh", "every": "Every 15 minutes", "lastAgo": 10, "nextIn": 5},
+    {"id": "systemd-tmpfiles-clean", "kind": "own", "name": "Clean up temporary files", "unitName": "systemd-tmpfiles-clean.timer", "icon": "trash", "every": "Every day", "lastAgo": 463, "nextIn": 977},
+    {"id": "dpkg-db-backup", "kind": "own", "name": "Keep a copy of the package list", "unitName": "dpkg-db-backup.timer", "icon": "list", "every": "Every day at 0:00", "lastAgo": 1000, "nextIn": 440},
+    {"id": "fstrim", "kind": "own", "name": "Trim the SSD", "unitName": "fstrim.timer", "icon": "layers", "every": "Every Monday at 0:00", "lastAgo": 6760, "nextIn": 3320},
+    {"id": "e2scrub_all", "kind": "own", "name": "Check the disk for errors", "unitName": "e2scrub_all.timer", "icon": "checked", "every": "Every Sunday at 3:10", "lastAgo": 7770, "nextIn": 2310}
+  ],
+  "logs": {
+    "u:website": [
+      {"t": "16:39:56", "text": "Started Ferrix job: Website: pull and rebuild.", "sys": true},
+      {"t": "16:39:57", "text": "From example.com:alex/site"},
+      {"t": "16:39:57", "text": "   3f2a1c9..8b4e0d2  main       -> origin/main"},
+      {"t": "16:39:58", "text": "Updating 3f2a1c9..8b4e0d2"},
+      {"t": "16:39:58", "text": "Fast-forward"},
+      {"t": "16:39:58", "text": " posts/winter-sale.md | 24 ++++++++++++++++++"},
+      {"t": "16:39:59", "text": "make: Entering directory '/home/alex/site'"},
+      {"t": "16:39:59", "text": "build: 14 pages, 3 changed"},
+      {"t": "16:40:00", "text": "build: 2 pictures resized"}
+    ],
+    "u:back-up-projects": [
+      {"t": "03:00:01", "text": "Started Ferrix job: Back up Projects to the NAS.", "sys": true},
+      {"t": "03:00:01", "text": "ssh: connect to host nas.example.com port 22: Connection refused", "err": true},
+      {"t": "03:00:05", "text": "rsync: connection unexpectedly closed (0 bytes received so far) [sender]"},
+      {"t": "03:00:05", "text": "rsync error: error in rsync protocol data stream (code 12) at io.c(232) [sender=3.4.1]", "err": true},
+      {"t": "03:00:05", "text": "Ferrix: didn't finish: code 12 after 4 s.", "sys": true},
+      {"t": "03:00:05", "text": "ferrix-job-back-up-projects.service: Main process exited, code=exited, status=12/n/a", "sys": true}
+    ]
+  }
+}

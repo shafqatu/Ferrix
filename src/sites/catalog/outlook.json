@@ -1,0 +1,28 @@
+{
+  "id": "outlook",
+  "name": "Outlook",
+  "category": "work",
+  "order": 7,
+  "start": "https://outlook.office.com/mail/",
+  "stays": [
+    "outlook.office.com",
+    "outlook.office365.com",
+    "outlook.cloud.microsoft",
+    "outlook.live.com"
+  ],
+  "signIn": [
+    "login.microsoftonline.com",
+    "login.microsoft.com",
+    "*.microsoftonline.com",
+    "login.live.com",
+    "account.live.com",
+    "*.msauth.net",
+    "*.msftauth.net",
+    "*.cloud.microsoft"
+  ],
+  "needs": [
+    "notifications",
+    "files"
+  ],
+  "caption": ""
+}

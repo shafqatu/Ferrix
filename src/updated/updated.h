@@ -1,0 +1,230 @@
+#pragma once
+// ferrix-updated: Ferrix's update service (sealed Ferrix), on the system bus as
+// org.ferrix.Updates (/org/ferrix/Updates, interface org.ferrix.Updates1).
+//
+// It wraps systemd-sysupdate (Debian's 257 has no systemd-sysupdated), which
+// writes a new version into the spare copy of Ferrix (/usr, its verity hashes
+// and signature into the other partitions; the UKI with 3 tries onto the ESP),
+// and reads the rest from the disk itself, so it never disagrees with what
+// will start:
+//   - the running version: IMAGE_VERSION in /usr/lib/os-release;
+//   - the two copies: the root disk's usr partitions, labelled
+//     ferrix_<version> or _empty;
+//   - the start files on the ESP: ferrix_<version>.efi (good),
+//     ferrix_<version>+<left>-<done>.efi (on trial, or with no tries left:
+//     didn't start, or left with Go back);
+//   - the tries: /var/lib/ferrix-updated/starts.log, written by Ferrix's start
+//     check (/usr/lib/ferrix/ferrix-boot-check).
+// What it keeps itself (/var/lib/ferrix-updated/state.json): the switches,
+// when it last looked, skipped versions, the history, what's new per version.
+// The channel and server live in /etc/ferrix/updates.conf (defaults:
+// /usr/lib/ferrix/updates.conf); another channel than the image's gets
+// copies of the transfer files in /etc/sysupdate.d pointing at it.
+//
+// System add-ons (addons.cpp; docs/design.md "System add-ons"): signed
+// sysext images built for one Ferrix version each, kept in
+// /var/lib/ferrix/addons/NAME/NAME_<version>.raw and downloaded with
+// systemd-sysupdate's component addon-NAME. Installed add-ons are part of
+// every update: once a version is downloaded, its add-ons are fetched too,
+// and until they're all there the version is "held" (its start file has no
+// tries, so it doesn't take over at a restart; state.json "held" says why).
+// A security fix can go in without them ("Update now, with simple graphics").
+//
+// Nothing is sent anywhere but the update check and the download themselves.
+// Who may do what is polkit's (org.ferrix.updates.policy): checking,
+// downloading and restarting are for the person at the computer; the channel
+// and Go back need an administrator's password.
+#include <QDBusContext>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QStringList>
+#include <QTimer>
+
+#include <functional>
+
+class QProcess;
+class QSocketNotifier;
+
+class Updates : public QObject, protected QDBusContext
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ferrix.Updates1")
+    Q_PROPERTY(QString Current READ current)
+    Q_PROPERTY(QString Previous READ previous)
+    Q_PROPERTY(QString Available READ available)
+    Q_PROPERTY(QString Ready READ ready)
+    Q_PROPERTY(QString State READ state)
+    Q_PROPERTY(uint Progress READ progress)
+    Q_PROPERTY(qulonglong Size READ size)
+    Q_PROPERTY(QString Channel READ channel)
+    Q_PROPERTY(bool AutoDownload READ autoDownload)
+    Q_PROPERTY(bool WaitOnMetered READ waitOnMetered)
+    Q_PROPERTY(QString Metered READ metered)
+    Q_PROPERTY(qlonglong LastCheck READ lastCheck)
+    Q_PROPERTY(QString WentBack READ wentBack)
+    Q_PROPERTY(QStringList Skipped READ skipped)
+    Q_PROPERTY(QString History READ historyJson)
+
+public:
+    explicit Updates(QObject *parent = nullptr);
+    bool start();
+
+    QString current() const { return m_current; }
+    QString previous() const;
+    QString available() const;
+    QString ready() const;
+    QString state() const;
+    uint progress() const { return m_progress; }
+    qulonglong size() const;
+    QString channel() const;
+    bool autoDownload() const;
+    bool waitOnMetered() const;
+    // The network now, as Ferrix's security service tells it (/run/ferrix-net/network.json): yes | no | unknown
+    QString metered() const;
+    qlonglong lastCheck() const;
+    QString wentBack() const;
+    QStringList skipped() const;
+    QString historyJson() const;
+
+public slots:
+    // Everything above and more, as one JSON object (what Control Panel reads)
+    QString Status();
+    void Check();
+    void Download();
+    void Pause();
+    void RestartToUpdate();
+    void GoBack();
+    void TryAgain(const QString &version);
+    void Skip(const QString &version);
+    void SetChannel(const QString &channel);
+    void SetAutoDownload(bool on);
+    void SetWaitOnMetered(bool on);
+
+    // System add-ons: what this computer has and could have, as a JSON array
+    // (anyone may ask; see docs/design.md for the keys)
+    QString Addons();
+    // Download the add-on for the running version (and for an update that's
+    // waiting); it comes in at the next restart. An administrator's password.
+    void InstallAddon(const QString &name);
+    // Every version's copy goes; the merged one stays until the restart.
+    // An administrator's password.
+    void RemoveAddon(const QString &name);
+    // An add-on that was left out after failed starts: try it at the next start
+    void RetryAddon(const QString &name);
+    // A held update (its add-ons aren't ready) that is a security fix: let it
+    // take over at the next restart without them (simple graphics until they come)
+    void UpdateWithoutAddons(const QString &version);
+
+signals:
+    void Changed();
+
+private:
+    struct Entry {
+        QString file;       // name on the ESP
+        QString version;
+        int left = -1;      // tries left; -1: no counter (marked good)
+        int done = 0;
+    };
+    struct Slot {
+        QString path, label, version;   // version "" when _empty
+    };
+
+    // What's on the disk
+    void rescan();
+    QList<Entry> entries() const;
+    QString espLinux() const;
+    const Entry *entryFor(const QString &version) const;
+    QJsonObject trial() const;
+    void noteStartup();
+
+    // Checking and downloading
+    void runCheck(bool manual);
+    void fetchInfo(const QString &version);
+    void fetchAddonInfo(const QString &version);
+    // Files the channel lists in its SHA256SUMS, once both its signatures
+    // check out (GnuPG and ML-DSA); failed(why) when something didn't
+    void fetchListed(const QStringList &names, const std::function<void(const QString &, const QByteArray &)> &done,
+                     const std::function<void(const QString &)> &failed = nullptr);
+    // The ML-DSA-65 signature of a SHA256SUMS (the image's key)
+    static bool mlDsaVerifies(const QString &list, const QString &sig);
+    void startDownload(const QString &version);
+    void launchSysupdate(const QString &version);
+    // After a download: is the start file systemd-sysupdate wrote the one
+    // both signatures vouch for? (removes it when not)
+    bool checkDownloaded(const QString &version);
+    void readNotify();
+    void finishDownload(int code, const QString &err);
+    void maybeAutoDownload();
+    void retryDownload(const QString &version);
+    // What went wrong in a systemd-sysupdate run, from its log (updated.cpp)
+    static QString downloadTrouble(const QString &log);
+    void reboot(const QString &switchingTo);
+    void setSysupdate(QProcess *p, const QStringList &args);
+
+    // Settings and state
+    QString baseUrl() const;
+    QString defaultUrl() const;
+    QString sourceUrl() const;
+    void writeTransferOverrides();
+    void load();
+    void save();
+    void addHistory(const QString &version, const QString &event, const QString &text);
+    void setError(const QString &text);
+    bool renameEntry(const Entry &e, int left, int done);
+
+    // System add-ons (addons.cpp)
+    struct AddonJob {
+        QString name, version;
+        bool install = false;   // the person asked (a failure undoes it)
+    };
+    QJsonArray addonCatalog() const;
+    QStringList installedAddons() const;
+    bool addonHas(const QString &name, const QString &version) const;
+    QJsonObject addonState(const QJsonObject &entry) const;
+    QStringList heldVersions() const;
+    QJsonObject gpuList() const;
+    void afterDownload(const QString &version);
+    void holdVersion(const QString &version, const QStringList &names);
+    void releaseHold(const QString &version);
+    void reconsiderHolds();
+    void retryAddons();
+    void queueAddon(const QString &name, const QString &version, bool install);
+    void runAddonJobs();
+    void addonJobDone(const AddonJob &job, int code, const QString &err, bool unavailable);
+    void mergeLive(const QString &name);
+
+    // polkit: may the caller do this? Then do it (and reply).
+    uint callerUid() const;
+    void authorize(const QString &action, const std::function<QString()> &then);
+
+    QString m_current;
+    QList<Entry> m_entries;
+    QList<Slot> m_slots;
+    QJsonObject m_state;
+    QStringList m_offered;          // versions the server offers (last check)
+    QString m_phase = QStringLiteral("idle");   // idle, checking, downloading
+    QString m_downloading;
+    uint m_progress = 0;
+    QString m_error;
+    QProcess *m_proc = nullptr;
+    QString m_procErr;
+    bool m_pausing = false;
+    int m_notifyFd = -1;
+    QSocketNotifier *m_notifier = nullptr;
+    QNetworkAccessManager m_net;
+    QTimer m_daily;
+    QTimer m_retry;               // a download that broke off starts again
+    QString m_retryVersion;
+    int m_retries = 0;            // in a row, for m_retryVersion
+    QHash<QString, QString> m_verifiedUki;   // version → its start file's SHA-256, from the doubly signed list
+    QStringList m_refused;        // versions whose download was refused (signatures); not downloaded again by itself
+    QList<AddonJob> m_addonJobs;
+    QProcess *m_addonProc = nullptr;
+    AddonJob m_addonJob;
+    uint m_addonProgress = 0;
+    QHash<QString, QString> m_addonErrors;   // name → what went wrong last
+    mutable QHash<QString, QString> m_addonLog;   // "name/kind" → the log line why it didn't load (this start)
+};

@@ -41,5 +41,9 @@ qt_add_qml_module(ferrixui
         barmodel.js
     SOURCES
         wallpaperindex.cpp wallpaperindex.h
+        qrcode.cpp qrcode.h
 )
-target_link_libraries(ferrixui PRIVATE Qt6::Core Qt6::Qml)
+# QR codes (QrCode): the hotspot's join code, a VPN key
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(QRENCODE REQUIRED IMPORTED_TARGET libqrencode)
+target_link_libraries(ferrixui PRIVATE Qt6::Core Qt6::Qml Qt6::Quick PkgConfig::QRENCODE)

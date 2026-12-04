@@ -27,3 +27,30 @@ install(FILES rescue.service.d/ferrix.conf DESTINATION lib/systemd/system/rescue
 add_executable(ferrix-netmount-helper netmount-helper.cpp helperutil.h)
 install(TARGETS ferrix-netmount-helper RUNTIME DESTINATION libexec/ferrix)
 install(FILES org.ferrix.netmount.policy DESTINATION share/polkit-1/actions)
+
+# Install Ferrix (src/install-ferrix): lays out a disk, copies Ferrix from the
+# install stick and sets up start-up (systemd-repart, bootctl, efibootmgr,
+# mokutil, ntfsresize beside Windows). Its own JSON reader, no Qt.
+add_executable(ferrix-install-helper install-helper.cpp)
+# libcrypt: the one-time code becomes the password hash mokutil queues for MokManager
+target_link_libraries(ferrix-install-helper PRIVATE crypt)
+install(TARGETS ferrix-install-helper RUNTIME DESTINATION libexec/ferrix)
+install(FILES org.ferrix.installsystem.policy DESTINATION share/polkit-1/actions)
+# On the install stick its person needs no password for these (only there: see the rule)
+install(FILES 50-ferrix-install-stick.rules DESTINATION share/polkit-1/rules.d)
+
+# Welcome (src/welcome), the first start: the first account and this
+# computer's setup, for the ferrix-welcome user only, and only while nobody
+# has an account (polkit rule 50-ferrix-welcome.rules). The disk's PIN,
+# start-up password and recovery key go through ferrix-disk-helper
+# (systemd-cryptenroll; it loads libcryptsetup only to check for an empty
+# key), which Control Panel also runs, after an administrator's password, to
+# make a new recovery key. Its status (no secrets) is also in
+# /run/ferrix/disk.json, written at start-up on sealed Ferrix
+# (mkosi.profiles/sealed: ferrix-disk-status.service).
+add_executable(ferrix-welcome-helper welcome-helper.cpp helperutil.h)
+add_executable(ferrix-disk-helper disk-helper.cpp helperutil.h)
+target_link_libraries(ferrix-disk-helper PRIVATE ${CMAKE_DL_LIBS})
+install(TARGETS ferrix-welcome-helper ferrix-disk-helper RUNTIME DESTINATION libexec/ferrix)
+install(FILES org.ferrix.welcome.policy org.ferrix.disk.policy DESTINATION share/polkit-1/actions)
+install(FILES 50-ferrix-welcome.rules DESTINATION share/polkit-1/rules.d)

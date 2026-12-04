@@ -34,7 +34,9 @@ Greeter::Greeter(QObject *parent) : QObject(parent)
     loadUsers();
     connect(&m_socket, &QLocalSocket::readyRead, this, &Greeter::readIncoming);
     connect(&m_socket, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError) {
-        setState("error", "Can't reach the login service (" + m_socket.errorString() + ")");
+        // Whatever was asked is lost with the connection; the next Sign in connects again
+        m_pending.clear(); m_buffer.clear(); m_secret.clear(); m_sessionCreated = false;
+        setState("error", "Can't reach the login service (" + m_socket.errorString() + "). Try again.");
     });
     const QString sock = qEnvironmentVariable("GREETD_SOCK");
     if (sock.isEmpty()) setState("error", "GREETD_SOCK is not set: this program is started by greetd");
@@ -71,15 +73,36 @@ void Greeter::loadUsers()
     endpwent();
 }
 
+bool Greeter::ensureConnected()
+{
+    if (m_socket.state() == QLocalSocket::ConnectedState) return true;
+    const QString sock = qEnvironmentVariable("GREETD_SOCK");
+    if (sock.isEmpty()) return false;
+    m_socket.abort();
+    m_pending.clear(); m_buffer.clear();
+    m_socket.connectToServer(sock);
+    return m_socket.waitForConnected(2000);
+}
+
 // greetd framing: a native-endian 32-bit length, then JSON.
-void Greeter::send(const QJsonObject &msg)
+void Greeter::send(const QJsonObject &msg, Req kind)
 {
     const QByteArray body = QJsonDocument(msg).toJson(QJsonDocument::Compact);
     const quint32 len = quint32(body.size());
     QByteArray frame(reinterpret_cast<const char *>(&len), 4);
     frame += body;
+    m_pending.append({kind, false});
     m_socket.write(frame);
     m_socket.flush();
+}
+
+// Its answer doesn't matter. greetd (0.10) lets go of the session before it
+// tells the session's PAM worker, and a worker that has already quit, as it
+// does after a wrong password, makes that telling fail with "unable to send
+// message: Connection refused (os error 111)". Either way the session is gone.
+void Greeter::sendCancel()
+{
+    send({{"type", "cancel_session"}}, Req::Cancel);
 }
 
 void Greeter::readIncoming()
@@ -103,30 +126,62 @@ void Greeter::setState(const QString &s, const QString &m, const QString &p)
 
 void Greeter::login(const QString &user, const QString &secret)
 {
-    if (m_state == "busy") return;
+    if (m_state == "busy" || m_state == "starting") return;
+    if (!ensureConnected()) {
+        setState("error", "Can't reach the login service. Try again in a moment.");
+        return;
+    }
     m_user = user; m_secret = secret;
     setState("busy");
+    // greetd keeps a failed try's session (its PAM worker already quit) until
+    // it's cancelled, and refuses a new one while it's there ("a session is
+    // already being configured"), also after a greeter that quit mid-try.
+    // Clearing it first costs nothing when there's none.
+    sendCancel();
     m_sessionCreated = true;
-    send({{"type", "create_session"}, {"username", user}});
+    send({{"type", "create_session"}, {"username", user}}, Req::Create);
 }
 
 void Greeter::answer(const QString &response)
 {
     setState("busy");
-    send({{"type", "post_auth_message_response"}, {"response", response}});
+    send({{"type", "post_auth_message_response"}, {"response", response}}, Req::Answer);
 }
 
 void Greeter::cancel()
 {
-    if (m_sessionCreated) send({{"type", "cancel_session"}});
+    if (m_state == "starting") return;   // greetd has the session already
+    // Replies still on their way belong to the try being given up
+    for (Pending &p : m_pending) p.dropped = true;
+    if (m_sessionCreated) sendCancel();
     m_sessionCreated = false;
     m_secret.clear();
     setState("idle");
 }
 
+// greetd's text for a failed PAM step is "<step>: <PAM code>", e.g. "authenticate: AUTH_ERR".
+static QString signInProblem(const QString &kind, const QString &desc)
+{
+    if (kind == "auth_error") {
+        if (desc.isEmpty() || desc.contains("AUTH_ERR") || desc.contains("MAXTRIES") || desc.contains("USER_UNKNOWN"))
+            return "That password isn't right. Try again.";
+        if (desc.contains("ACCT_EXPIRED"))
+            return "This account has expired. Ask the computer's administrator.";
+        if (desc.contains("PERM_DENIED"))
+            return "This account can't sign in here.";
+    }
+    return "Couldn't sign in (" + desc + "). Try again.";
+}
+
 void Greeter::handle(const QJsonObject &r)
 {
+    if (m_pending.isEmpty()) { qWarning() << "greetd: reply to nothing asked" << r; return; }
+    const Pending req = m_pending.takeFirst();
     const QString type = r.value("type").toString();
+    if (req.kind == Req::Cancel || req.dropped) {
+        if (type == "error") qInfo() << "greetd: earlier request ended with" << r.value("description").toString();
+        return;
+    }
     if (type == "auth_message") {
         const QString kind = r.value("auth_message_type").toString();
         const QString text = r.value("auth_message").toString();
@@ -138,27 +193,31 @@ void Greeter::handle(const QJsonObject &r)
             setState("prompt", {}, text);
         } else if (kind == "info") {
             setState("busy", text);
-            send({{"type", "post_auth_message_response"}});
+            send({{"type", "post_auth_message_response"}}, Req::Answer);
         } else {   // error from PAM, e.g. "Password expired"
             setState("busy", text);
-            send({{"type", "post_auth_message_response"}});
+            send({{"type", "post_auth_message_response"}}, Req::Answer);
         }
     } else if (type == "success") {
-        if (m_state == "starting") {
+        if (req.kind == Req::Start) {
             emit sessionStarted();
             QCoreApplication::exit(0);   // greetd starts the session once the greeter quits
             return;
         }
-        // Authenticated: start the Ferrix session.
+        // Authenticated: start the Ferrix session. start_session hands greetd's
+        // session over whatever its answer, so there's nothing left to cancel.
+        m_sessionCreated = false;
         setState("starting", "Welcome, " + m_user);
         send({{"type", "start_session"}, {"cmd", QJsonArray{"ferrix-session"}},
-              {"env", QJsonArray{"XDG_SESSION_TYPE=wayland", "XDG_CURRENT_DESKTOP=Ferrix", "XDG_SESSION_DESKTOP=ferrix"}}});
+              {"env", QJsonArray{"XDG_SESSION_TYPE=wayland", "XDG_CURRENT_DESKTOP=Ferrix", "XDG_SESSION_DESKTOP=ferrix"}}},
+             Req::Start);
     } else if (type == "error") {
         const QString kind = r.value("error_type").toString();
         const QString desc = r.value("description").toString();
         m_secret.clear();
-        if (m_sessionCreated) { send({{"type", "cancel_session"}}); m_sessionCreated = false; }
-        setState("error", kind == "auth_error" ? "That password isn't right. Try again." : desc);
+        // Free greetd's failed session now (see sendCancel); its reply is ignored
+        if (m_sessionCreated) { sendCancel(); m_sessionCreated = false; }
+        setState("error", signInProblem(kind, desc));
     }
 }
 
@@ -195,6 +254,10 @@ void Greeter::refreshFacts()
 
 QString Greeter::keyboardLayout() const
 {
+    // The keyboard this screen types with: ferrix-greeter-session hands the
+    // computer's (/etc/default/keyboard, set in Welcome) to cage
+    const QString chosen = qEnvironmentVariable("XKB_DEFAULT_LAYOUT").section(',', 0, 0).trimmed();
+    if (!chosen.isEmpty()) return chosen.toUpper();
     for (const QString &line : readFile("/etc/ferrix/wayfire.ini").split('\n'))
         if (line.trimmed().startsWith("xkb_layout")) return line.section('=', 1).trimmed().section(',', 0, 0).toUpper();
     return "US";

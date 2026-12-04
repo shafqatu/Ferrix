@@ -1,0 +1,694 @@
+{
+  "_comment": "Made-up containers for Lockers' pictures and tests without Podman: FERRIX_LOCKERS_SAMPLE=sample.json ferrix-lockers. In Podman's own API formats. The vms, vmTotals, vmAddon and discs keys are Lockers' virtual machines (vms.cpp), in the shape the pages read.",
+  "containers": [
+    {
+      "Id": "c1db",
+      "Names": [
+        "db"
+      ],
+      "Image": "docker.io/library/postgres:17",
+      "ImageID": "i1pg",
+      "State": "running",
+      "StartedAt": 1796263000,
+      "ExitCode": 0,
+      "Labels": {
+        "com.docker.compose.project": "blog",
+        "com.docker.compose.service": "db",
+        "com.docker.compose.project.config_files": "/home/dev/Projects/blog/compose.yaml",
+        "com.docker.compose.project.working_dir": "/home/dev/Projects/blog"
+      },
+      "Ports": []
+    },
+    {
+      "Id": "c2web",
+      "Names": [
+        "web"
+      ],
+      "Image": "docker.io/library/nginx:1.27-alpine",
+      "ImageID": "i2ng",
+      "State": "running",
+      "StartedAt": 1796263000,
+      "ExitCode": 0,
+      "Labels": {
+        "com.docker.compose.project": "blog",
+        "com.docker.compose.service": "web",
+        "com.docker.compose.project.config_files": "/home/dev/Projects/blog/compose.yaml",
+        "com.docker.compose.project.working_dir": "/home/dev/Projects/blog"
+      },
+      "Ports": [
+        {
+          "host_ip": "127.0.0.1",
+          "container_port": 80,
+          "host_port": 8080,
+          "range": 1,
+          "protocol": "tcp"
+        }
+      ]
+    },
+    {
+      "Id": "c3cache",
+      "Names": [
+        "cache"
+      ],
+      "Image": "docker.io/valkey/valkey:8",
+      "ImageID": "i3vk",
+      "State": "running",
+      "StartedAt": 1796263000,
+      "ExitCode": 0,
+      "Labels": {
+        "com.docker.compose.project": "blog",
+        "com.docker.compose.service": "cache"
+      },
+      "Ports": []
+    },
+    {
+      "Id": "c4ub",
+      "Names": [
+        "ubuntu-26"
+      ],
+      "Image": "quay.io/toolbx/ubuntu-toolbox:26.04",
+      "ImageID": "i4ub",
+      "State": "running",
+      "StartedAt": 1796268000,
+      "ExitCode": 0,
+      "Labels": {
+        "org.ferrix.box": "1",
+        "org.ferrix.box.system": "Ubuntu 26.04 LTS",
+        "org.ferrix.box.home": "/home/dev/Linux files/ubuntu-26"
+      },
+      "Ports": []
+    },
+    {
+      "Id": "c5fe",
+      "Names": [
+        "fedora-45"
+      ],
+      "Image": "registry.fedoraproject.org/fedora-toolbox:45",
+      "ImageID": "i5fe",
+      "State": "exited",
+      "StartedAt": 1795900000,
+      "ExitedAt": 1795990000,
+      "ExitCode": 0,
+      "Labels": {
+        "org.ferrix.box": "1",
+        "org.ferrix.box.system": "Fedora 45",
+        "org.ferrix.box.home": "/home/dev/Linux files/fedora-45"
+      },
+      "Ports": []
+    },
+    {
+      "Id": "c6ju",
+      "Names": [
+        "jupyter"
+      ],
+      "Image": "quay.io/jupyter/minimal-notebook:latest",
+      "ImageID": "i6ju",
+      "State": "exited",
+      "StartedAt": 1796200000,
+      "ExitedAt": 1796250000,
+      "ExitCode": 1,
+      "Labels": {},
+      "Ports": [
+        {
+          "host_ip": "127.0.0.1",
+          "container_port": 8888,
+          "host_port": 8888,
+          "range": 1,
+          "protocol": "tcp"
+        }
+      ]
+    }
+  ],
+  "stats": {
+    "c1db": {
+      "cpu": 14.4,
+      "mem": 920000000
+    },
+    "c2web": {
+      "cpu": 7.2,
+      "mem": 60000000
+    },
+    "c3cache": {
+      "cpu": 2.4,
+      "mem": 30000000
+    },
+    "c4ub": {
+      "cpu": 24.8,
+      "mem": 410000000
+    }
+  },
+  "images": [
+    {
+      "Id": "i1pg",
+      "RepoTags": [
+        "docker.io/library/postgres:17"
+      ],
+      "RepoDigests": [],
+      "Created": 1796000000,
+      "Size": 438000000
+    },
+    {
+      "Id": "i2ng",
+      "RepoTags": [
+        "docker.io/library/nginx:1.27-alpine"
+      ],
+      "RepoDigests": [],
+      "Created": 1795000000,
+      "Size": 52000000
+    },
+    {
+      "Id": "i3vk",
+      "RepoTags": [
+        "docker.io/valkey/valkey:8"
+      ],
+      "RepoDigests": [],
+      "Created": 1795500000,
+      "Size": 41000000
+    },
+    {
+      "Id": "i4ub",
+      "RepoTags": [
+        "quay.io/toolbx/ubuntu-toolbox:26.04"
+      ],
+      "RepoDigests": [],
+      "Created": 1794000000,
+      "Size": 1200000000
+    },
+    {
+      "Id": "i5fe",
+      "RepoTags": [
+        "registry.fedoraproject.org/fedora-toolbox:45"
+      ],
+      "RepoDigests": [],
+      "Created": 1794500000,
+      "Size": 1100000000
+    },
+    {
+      "Id": "i6ju",
+      "RepoTags": [
+        "quay.io/jupyter/minimal-notebook:latest"
+      ],
+      "RepoDigests": [],
+      "Created": 1780000000,
+      "Size": 1400000000
+    },
+    {
+      "Id": "i7un",
+      "RepoTags": [
+        "docker.io/library/python:3.13-slim"
+      ],
+      "RepoDigests": [],
+      "Created": 1770000000,
+      "Size": 150000000
+    }
+  ],
+  "df": {
+    "Images": [
+      {
+        "ImageID": "i1pg",
+        "Size": 438000000,
+        "Containers": 1
+      },
+      {
+        "ImageID": "i2ng",
+        "Size": 52000000,
+        "Containers": 1
+      },
+      {
+        "ImageID": "i3vk",
+        "Size": 41000000,
+        "Containers": 1
+      },
+      {
+        "ImageID": "i4ub",
+        "Size": 1200000000,
+        "Containers": 1
+      },
+      {
+        "ImageID": "i5fe",
+        "Size": 1100000000,
+        "Containers": 1
+      },
+      {
+        "ImageID": "i6ju",
+        "Size": 1400000000,
+        "Containers": 1
+      },
+      {
+        "ImageID": "i7un",
+        "Size": 150000000,
+        "Containers": 0
+      }
+    ],
+    "Containers": [
+      {
+        "ContainerID": "c4ub",
+        "RWSize": 600000000
+      },
+      {
+        "ContainerID": "c5fe",
+        "RWSize": 210000000
+      },
+      {
+        "ContainerID": "c1db",
+        "RWSize": 1200000
+      }
+    ],
+    "Volumes": [
+      {
+        "VolumeName": "blog_db-data",
+        "Links": 1,
+        "Size": 412000000
+      },
+      {
+        "VolumeName": "notebooks",
+        "Links": 0,
+        "Size": 88000000
+      }
+    ]
+  },
+  "volumes": [
+    {
+      "Name": "blog_db-data",
+      "CreatedAt": "2026-11-28T10:00:00Z",
+      "Labels": {
+        "com.docker.compose.project": "blog",
+        "com.docker.compose.volume": "db-data"
+      }
+    },
+    {
+      "Name": "notebooks",
+      "CreatedAt": "2026-07-14T09:00:00Z",
+      "Labels": {}
+    }
+  ],
+  "boxApps": [
+    {
+      "key": "org.kicad.kicad",
+      "name": "KiCad",
+      "comment": "Electronics design",
+      "icon": "kicad",
+      "exec": "kicad %F",
+      "wmClass": "kicad",
+      "dock": true,
+      "search": true,
+      "exported": true,
+      "terminal": false,
+      "categories": "Development;Electronics;"
+    },
+    {
+      "key": "org.inkscape.Inkscape",
+      "name": "Inkscape",
+      "comment": "Vector drawing",
+      "icon": "inkscape",
+      "exec": "inkscape %F",
+      "wmClass": "inkscape",
+      "dock": false,
+      "search": true,
+      "exported": true,
+      "terminal": false,
+      "categories": "Graphics;"
+    },
+    {
+      "key": "audacity",
+      "name": "Audacity",
+      "comment": "Sound editing",
+      "icon": "audacity",
+      "exec": "audacity %F",
+      "wmClass": "audacity",
+      "dock": false,
+      "search": true,
+      "exported": true,
+      "terminal": false,
+      "categories": "AudioVideo;"
+    },
+    {
+      "key": "octave",
+      "name": "GNU Octave",
+      "comment": "Numbers and plots",
+      "icon": "octave",
+      "exec": "octave --gui",
+      "wmClass": "octave",
+      "dock": false,
+      "search": false,
+      "exported": false,
+      "terminal": false,
+      "categories": "Science;"
+    }
+  ],
+  "commands": [
+    "kicad-cli",
+    "octave"
+  ],
+  "vms": [
+    {
+      "name": "win11",
+      "os": "Windows 11 for Arm",
+      "kind": "windows",
+      "arch": "aarch64",
+      "look": "win",
+      "cores": 4,
+      "memoryMB": 8192,
+      "diskGB": 64,
+      "tpm": true,
+      "secureBoot": true,
+      "network": "online",
+      "running": true,
+      "cpu": 31,
+      "cpuHistory": [
+        18.0,
+        27.2,
+        32.8,
+        32.9,
+        28.0,
+        22.2,
+        30.0,
+        32.8,
+        30.1,
+        24.2,
+        25.9,
+        31.4,
+        31.3,
+        26.3,
+        28.4,
+        28.6,
+        31.3,
+        28.4,
+        22.9,
+        32.0,
+        29.9,
+        29.6,
+        24.6,
+        27.1,
+        34.7,
+        29.7,
+        26.8,
+        21.6,
+        30.7,
+        35.9,
+        28.0,
+        22.9,
+        25.8,
+        33.2,
+        35.7,
+        25.1,
+        20.3,
+        29.3,
+        34.4,
+        33.9
+      ],
+      "memUsed": 6549825126.4,
+      "diskUsed": 40802189312,
+      "since": 7300,
+      "shares": [
+        {
+          "path": "/home/dev/Projects",
+          "tag": "Projects",
+          "readOnly": false
+        },
+        {
+          "path": "/home/dev/Downloads",
+          "tag": "Downloads",
+          "readOnly": true
+        }
+      ],
+      "disc": "/home/dev/Downloads/Win11_26H2_English_Arm64.iso",
+      "discName": "Win11_26H2_English_Arm64.iso",
+      "discThere": true,
+      "fits": true,
+      "emulated": false,
+      "usb": [],
+      "snapshots": [
+        {
+          "tag": "fx-1",
+          "label": "Fresh install",
+          "when": 1796202000,
+          "memory": false
+        },
+        {
+          "tag": "fx-2",
+          "label": "Drivers in",
+          "when": 1796204700,
+          "memory": true
+        },
+        {
+          "tag": "fx-3",
+          "label": "Before the big update",
+          "when": 1796288000,
+          "memory": true
+        }
+      ]
+    },
+    {
+      "name": "ubuntu-desk",
+      "os": "Ubuntu 26.04 LTS",
+      "kind": "linux",
+      "arch": "aarch64",
+      "look": "linux",
+      "cores": 2,
+      "memoryMB": 4096,
+      "diskGB": 40,
+      "tpm": false,
+      "secureBoot": false,
+      "network": "online",
+      "running": true,
+      "cpu": 12,
+      "cpuHistory": [
+        6.0,
+        10.1,
+        12.9,
+        14.0,
+        13.3,
+        7.4,
+        11.0,
+        12.9,
+        13.0,
+        12.1,
+        8.6,
+        11.5,
+        12.4,
+        11.8,
+        13.5,
+        9.5,
+        11.4,
+        11.5,
+        10.6,
+        14.7,
+        10.0,
+        10.9,
+        10.2,
+        12.0,
+        15.6,
+        9.9,
+        9.9,
+        9.2,
+        13.2,
+        16.0,
+        9.3,
+        8.6,
+        10.6,
+        14.1,
+        15.9,
+        8.4,
+        7.8,
+        11.8,
+        14.5,
+        15.3
+      ],
+      "memUsed": 2469606195.2,
+      "diskUsed": 15032385536,
+      "since": 2500,
+      "shares": [
+        {
+          "path": "/home/dev/Projects",
+          "tag": "Projects",
+          "readOnly": false
+        }
+      ],
+      "disc": "",
+      "fits": true,
+      "emulated": false,
+      "usb": [],
+      "snapshots": [
+        {
+          "tag": "fx-4",
+          "label": "Clean",
+          "when": 1796203000,
+          "memory": false
+        }
+      ]
+    },
+    {
+      "name": "debian-srv",
+      "os": "Debian 13, ready-made",
+      "kind": "linux",
+      "arch": "aarch64",
+      "look": "console",
+      "cores": 1,
+      "memoryMB": 1024,
+      "diskGB": 16,
+      "tpm": false,
+      "secureBoot": false,
+      "network": "online",
+      "running": false,
+      "cpu": 0,
+      "cpuHistory": [],
+      "memUsed": 0,
+      "diskUsed": 3435973836.8,
+      "since": 0,
+      "shares": [],
+      "disc": "",
+      "fits": true,
+      "emulated": false,
+      "usb": [],
+      "snapshots": []
+    },
+    {
+      "name": "ferrix-try",
+      "os": "Ferrix 0.9, this computer’s own",
+      "kind": "ferrix",
+      "arch": "aarch64",
+      "look": "ferrix",
+      "cores": 2,
+      "memoryMB": 4096,
+      "diskGB": 24,
+      "tpm": false,
+      "secureBoot": false,
+      "network": "none",
+      "running": false,
+      "cpu": 0,
+      "cpuHistory": [],
+      "memUsed": 0,
+      "diskUsed": 9663676416,
+      "since": 0,
+      "shares": [],
+      "disc": "",
+      "fits": true,
+      "emulated": false,
+      "usb": [],
+      "snapshots": [
+        {
+          "tag": "fx-5",
+          "label": "0.9 as it came",
+          "when": 1796100000,
+          "memory": false
+        },
+        {
+          "tag": "fx-6",
+          "label": "Settings tried",
+          "when": 1796190000,
+          "memory": false
+        }
+      ]
+    }
+  ],
+  "vmTotals": {
+    "running": 2,
+    "stopped": 2,
+    "count": 4,
+    "coresGiven": 6,
+    "memGiven": 12884901888,
+    "cpuHistory": [
+      40.0,
+      47.9,
+      55.3,
+      61.6,
+      54.6,
+      57.9,
+      59.6,
+      59.8,
+      46.9,
+      45.1,
+      43.1,
+      41.5,
+      28.6,
+      29.1,
+      31.0,
+      34.6,
+      27.8,
+      34.3,
+      41.8,
+      49.8,
+      45.6,
+      52.9,
+      59.0,
+      63.7,
+      54.8,
+      56.3,
+      56.3,
+      55.2,
+      41.4,
+      39.4,
+      37.8,
+      37.2,
+      25.8,
+      28.0,
+      31.8,
+      37.3,
+      32.0,
+      39.5,
+      47.5,
+      55.3
+    ],
+    "busiest": "win11",
+    "memParts": [
+      {
+        "name": "win11",
+        "bytes": 8589934592
+      },
+      {
+        "name": "ubuntu-desk",
+        "bytes": 4294967296
+      }
+    ],
+    "memOthers": 3221225472,
+    "memFree": 1073741824,
+    "diskUsed": 68934225100.8
+  },
+  "vmAddon": {
+    "service": true,
+    "state": "on",
+    "downloadSize": 22020096,
+    "installedSize": 526385152
+  },
+  "discs": [
+    {
+      "path": "/home/dev/Downloads/ubuntu-26.04-desktop-arm64.iso",
+      "name": "ubuntu-26.04-desktop-arm64.iso",
+      "size": 3328599654.4,
+      "folder": "Downloads",
+      "os": "Ubuntu 26.04 LTS desktop",
+      "kind": "linux",
+      "arch": "aarch64",
+      "archWords": "arm64",
+      "fits": true,
+      "usedBy": []
+    },
+    {
+      "path": "/home/dev/Downloads/Win11_26H2_English_Arm64.iso",
+      "name": "Win11_26H2_English_Arm64.iso",
+      "size": 6012954214.4,
+      "folder": "Downloads",
+      "os": "Windows 11 for Arm",
+      "kind": "windows",
+      "arch": "aarch64",
+      "archWords": "arm64",
+      "fits": true,
+      "usedBy": [
+        "win11"
+      ]
+    },
+    {
+      "path": "/home/dev/Downloads/debian-13-amd64-netinst.iso",
+      "name": "debian-13-amd64-netinst.iso",
+      "size": 805306368.0,
+      "folder": "Downloads",
+      "os": "Debian 13",
+      "kind": "linux",
+      "arch": "x86_64",
+      "archWords": "x86-64",
+      "fits": false,
+      "usedBy": []
+    }
+  ]
+}

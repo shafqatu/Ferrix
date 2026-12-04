@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ask Ferrix
+GenericName=Assistant
+Comment=Ask the assistant on this computer: answers, steps and suggestions, with nothing leaving it
+Keywords=ai;assistant;ask;help;question;explain;chat;
+Exec=ferrix-ask
+Icon=help-browser
+Terminal=false
+StartupNotify=true
+Categories=Utility;

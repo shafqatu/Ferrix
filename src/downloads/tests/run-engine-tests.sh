@@ -106,6 +106,15 @@ check "speed limit 2 MB/s" "j['result']=='done' and 1.5 < j['MBps'] < 2.4" "$out
 out=$("$F" "$H/f/missing?size=1M&maxconn=-1" --home "$T/12" ; true)
 echo "$out" | grep -q '"result"' && check "a site error is reported" "j['result'] in ('failed','done')" "$out"
 
+# 12. Firefox's empty placeholder: a hand-over takes its name over (not "name (2)");
+#     anything else's file of that name is left alone
+mkdir -p "$T/13/files" "$T/14/files"; : > "$T/13/files/t13.bin"; : > "$T/14/files/t14.bin"
+out=$("$F" "$H/f/t13.bin?size=3M" --via firefox --home "$T/13")
+check "Firefox's empty placeholder is taken over" "j['result']=='done' and j['path'].endswith('/t13.bin')" "$out"
+[ "$(stat -c %s "$T/13/files/t13.bin")" = 3000000 ] && echo "PASS  the file is there under its own name" || { echo "FAIL  t13.bin is $(stat -c %s "$T/13/files/t13.bin") bytes"; fails=$((fails + 1)); }
+out=$("$F" "$H/f/t14.bin?size=1M" --home "$T/14")
+check "not from Firefox: an empty file of that name stays" "j['result']=='done' and j['path'].endswith('/t14 (2).bin')" "$out"
+
 echo
 [ "$fails" = 0 ] && echo "All engine tests passed." || echo "$fails failed."
 exit "$fails"

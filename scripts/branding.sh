@@ -17,6 +17,12 @@ limactl shell "$VM" -- bash -euo pipefail -c "
   rsvg-convert -o '$THEME/entry.png' entry.svg
   rsvg-convert -o '$THEME/bullet.png' bullet.svg
   rsvg-convert -o '$THEME/prompt.png' pin-prompt.svg
+  # Unlocking the disk: the recovery key's eight groups, and the first start's picture
+  for f in key-box key-box-now key-box-done key-dot key-dot-empty disk-ready disk-ready-nochip; do
+    rsvg-convert -o '$THEME/'\$f.png \$f.svg
+  done
+  # The update messages (a new version's tries, going back, switching over)
+  python3 startup-text.py '$THEME'
   rsvg-convert -o '$SHARE/login.png' login-bg.svg
   rsvg-convert -o '$SHARE/lock.png' lock.svg
 "

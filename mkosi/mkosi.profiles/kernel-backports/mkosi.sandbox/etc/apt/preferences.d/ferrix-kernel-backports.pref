@@ -1,0 +1,7 @@
+# The kernel and its module and header packages from trixie-backports (TEST
+# profile kernel-backports), with the linux-base it needs (7.3 pre-depends on
+# linux-base 4.17); everything else stays on Debian 13 (backports keeps its
+# priority of 100 there).
+Package: linux-image-* linux-modules-* linux-binary-* linux-base linux-base-* linux-headers-* linux-kbuild-*
+Pin: release n=trixie-backports
+Pin-Priority: 990

@@ -22,7 +22,8 @@ Item {
         width: parent.width - 32
         spacing: 12
         Repeater {
-            model: Capture.sessions
+            // Casting has its own rose light and card (CastingPanel.qml)
+            model: Capture.sessions.filter(s => s.kind !== "casting")
             delegate: Row {
                 required property var modelData
                 readonly property bool rec: modelData.kind === "recording"
@@ -70,7 +71,7 @@ Item {
         }
         Text {
             width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.15
-            text: Capture.sessions.length === 0 ? qsTr("Nothing records or sees your screen now.")
+            text: Capture.sessions.filter(s => s.kind !== "casting").length === 0 ? qsTr("Nothing records or sees your screen now.")
                   : Capture.sharingWith.length > 0 ? qsTr("Stop ends it at once. Apps see only what you picked, and passwords and other protected windows show black.")
                   : qsTr("Stop keeps the recording and opens it, so you can trim it before saving.")
             color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12)

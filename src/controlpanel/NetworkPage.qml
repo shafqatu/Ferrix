@@ -7,9 +7,25 @@ import "Paint.js" as Paint
 // Control Panel › Network (the canvas board "Connectivity"): the Wi-Fi
 // network you're on, with its signal, band and speed, and the others nearby
 // on a radar (nearer the middle, stronger); every network with its signal
-// and security; one network's details; the wired network; VPN and Hotspot
-// (next). Built on iwd and systemd-networkd. Passwords are asked by the
-// shell's card, whichever app started the joining, and iwd keeps them.
+// and security; one network's details, with whether it's metered; the wired
+// network; and live cards for VPN, Hotspot, Metered networks and Data used,
+// each opening its own page here (NetVpnPage.qml, NetHotspotPage.qml…; the
+// boards "VPN", "Hotspot" and "Metered networks"). Built on iwd and
+// systemd-networkd; VPNs, the hotspot and metered networks are run by
+// Ferrix's security service (NetExtras). Passwords are asked by the shell's
+// card, whichever app started the joining, and iwd keeps them.
+//
+// Its own pages open from the command line too: --page network/vpn,
+// network/vpn/<id>, network/vpn/new, network/vpn/add, network/vpn/qr,
+// network/hotspot, network/hotspot/settings, network/metered,
+// network/metered/guesses, network/data, network/details; a WireGuard VPN's
+// post-quantum keys (the board "Rosenpass"): network/vpn/<id>/pq, and its
+// sheets network/vpn/<id>/pq-setup, …/pq-server, …/pq-keys; Tailscale (the
+// board "Tailscale"): network/vpn/add/tailscale, network/tailscale,
+// network/tailscale/signin, network/tailscale/exit, network/tailscale/reach.
+// For pictures of the pages without the security service (FERRIX_NET_SAMPLE): "…/add/sample",
+// "…/qr/sample" and "…/new/sample" show what was read or typed from the
+// sample, and "…@600" scrolls the page down that far.
 Column {
     id: page
     property var host
@@ -18,7 +34,12 @@ Column {
     readonly property var c: Theme.c
     readonly property color hueColor: "#06B6D4"
     readonly property var hue: Paint.hue(hueColor, t, c)
-    property bool showDetails: false
+    // Which of the Network pages: "" (this one), details, vpn, vpn-one,
+    // vpn-pq, vpn-new, hotspot, hotspot-settings, metered, data, ts, ts-exit, ts-reach
+    property string view: ""
+    property string vpnId: ""                 // vpn-one: which VPN
+    property string anchor: ""                // a part of a page to show first (metered: "guesses")
+    readonly property bool showDetails: view === "details"
     property var info: ({})
     property bool showAll: false
     property bool askingHidden: false
@@ -35,11 +56,79 @@ Column {
     readonly property var liveWords: (live.signalWords || "").split(", ").filter((w) => w !== "")
 
     Component.onCompleted: if (Network.wifiPresent && Network.powered) Network.scan()
+    onHostChanged: if (host && host.subPage) Qt.callLater(() => page.openSub(host.subPage))
+    // Asked again while this page shows (the shell's Quick settings and notes:
+    // Shell.openSettingsPage("network/vpn"), "network/hotspot", "network/data"…)
+    Connections {
+        target: ControlPanel
+        function onPageRequested(p) {
+            if (p === "network") page.go("")
+            else if (p.startsWith("network/")) page.openSub(p.slice(8))
+        }
+    }
+    // The network this computer goes out over, by name (for the VPN and hotspot drawings)
+    readonly property string uplinkName: (NetExtras.network || {}).name || hereName
+                                         || (wired.connected ? qsTr("the wired network") : qsTr("this network"))
+
+    // ---- the pages ----
+    function go(v, id) {
+        if (id !== undefined) vpnId = id
+        if (v !== "metered") anchor = ""
+        if (v === "details") info = Network.details()
+        view = v || ""
+        scrollTop()
+    }
+    function scrollTop() {
+        let p = page.parent
+        while (p && p.contentY === undefined) p = p.parent
+        if (p) p.contentY = 0
+    }
+    // "vpn", "vpn/<id>", "vpn/add", "hotspot/settings"… (Control Panel's --page network/…)
+    function openSub(s) {
+        // "…@600": then scrolled down that far (pictures of a page's lower half)
+        const down = s.match(/@(\d+)$/)
+        if (down) { s = s.slice(0, down.index); scrollLater.y = parseInt(down[1]); scrollLater.restart() }
+        const parts = s.split("/")
+        if (parts[0] === "vpn") {
+            if (parts[1] === "new") { go("vpn-new"); if (parts[2] === "sample") Qt.callLater(() => subLoader.item && subLoader.item.fillSample()) }
+            else if (parts[1] === "add" && parts[2] === "tailscale") { go("vpn"); vpnSheets.openTailscale() }
+            else if (parts[1] === "add") { go("vpn"); vpnSheets.openAdd(parts[2] === "sample") }
+            else if (parts[1] === "qr") { go("vpn"); vpnSheets.openQr(parts[2] === "sample") }
+            else if (parts[1] && parts[2] === "pq") go("vpn-pq", parts[1])
+            else if (parts[1] && (parts[2] || "").startsWith("pq-")) { go("vpn-one", parts[1]); const what = parts[2].slice(3); Qt.callLater(() => page.openPq(what)) }
+            else if (parts[1]) go("vpn-one", parts[1])
+            else go("vpn")
+        } else if (parts[0] === "tailscale") {
+            if (parts[1] === "exit") go("ts-exit")
+            else if (parts[1] === "reach") go("ts-reach")
+            else { go("ts"); if (parts[1] === "signin") tsSignIn() }
+        } else if (parts[0] === "hotspot") go(parts[1] === "settings" ? "hotspot-settings" : "hotspot")
+        else if (parts[0] === "metered") { anchor = parts[1] || ""; go("metered") }
+        else if (parts[0] === "data") go("data")
+        else if (parts[0] === "details") go("details")
+    }
+    function addVpn() { vpnSheets.openAdd(false) }
+    // Tailscale: Add a VPN with its add-on picked; signing in
+    function addTailscale() { vpnSheets.openTailscale() }
+    function tsSignIn() { tsSignInSheet.open() }
+    // A WireGuard VPN's post-quantum sheets ("setup", "server", "keys"), on its own page
+    function openPq(what) { if (view === "vpn-one" && subLoader.item && subLoader.item.openPq) subLoader.item.openPq(what) }
+    function pqSetup(id) { go("vpn-one", id); Qt.callLater(() => page.openPq("setup")) }
+    Timer {
+        id: scrollLater
+        property int y: 0
+        interval: 400
+        onTriggered: {
+            let p = page.parent
+            while (p && p.contentY === undefined) p = p.parent
+            if (p) p.contentY = Math.max(0, Math.min(p.contentHeight - p.height, y))
+        }
+    }
     // The security service names the network this computer is on: read it
     // again when that changes
     onHereNameChanged: {
         Sharing.refresh()
-        if (showDetails && hereName === "") showDetails = false
+        if (showDetails && hereName === "") view = ""
         else if (showDetails) info = Network.details()
         liveRead.restart()
     }
@@ -47,7 +136,7 @@ Column {
     Timer { id: liveRead; interval: 300; onTriggered: page.live = page.hereName !== "" ? Network.details() : ({}) }
     Timer { interval: 20000; repeat: true; running: !page.showDetails && page.hereName !== ""; onTriggered: page.live = Network.details() }
 
-    function openDetails() { info = Network.details(); showDetails = true }
+    function openDetails() { go("details") }
     function strength(bars) { return bars >= 4 ? qsTr("strong signal") : bars === 3 ? qsTr("good signal") : bars === 2 ? qsTr("fair signal") : qsTr("weak signal") }
     function subFor(n) {
         if (Network.joining === n.path) return qsTr("Joining…")
@@ -163,7 +252,7 @@ Column {
 
     // ================= The list =================
     Column {
-        visible: !page.showDetails
+        visible: page.view === ""
         width: parent.width
         spacing: 14
 
@@ -543,30 +632,8 @@ Column {
             }
         }
 
-        // ---- VPN and Hotspot: next ----
-        Row {
-            width: parent.width
-            spacing: 14
-            Repeater {
-                model: [
-                    { name: qsTr("VPN"), sub: qsTr("Add a WireGuard file from your VPN provider or your work."), d: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z M9 12h6 M12 9v6" },
-                    { name: qsTr("Hotspot"), sub: qsTr("Share this computer’s connection with your other devices over Wi-Fi."), d: "M12 12h.01 M8.5 15.5a5 5 0 0 1 0-7 M15.5 8.5a5 5 0 0 1 0 7 M5.6 18.4a9 9 0 0 1 0-12.8 M18.4 5.6a9 9 0 0 1 0 12.8" }
-                ]
-                delegate: Card {
-                    required property var modelData
-                    width: (page.width - 14) / 2
-                    padding: 16
-                    spacing: 10
-                    Item {
-                        width: parent.width; height: 40
-                        IconBox { path: modelData.d; tinted: false; opacity: 0.7 }
-                        Chip { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Coming next"); kind: "off"; dot: false }
-                    }
-                    Text { text: modelData.name; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
-                    Text { width: parent.width; wrapMode: Text.Wrap; text: modelData.sub; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12) }
-                }
-            }
-        }
+        // ---- VPN, Hotspot, Metered networks and Data used: each live, each opens its page ----
+        NetSummary { page: page; width: parent.width }
     }
 
     // ================= One network's details =================
@@ -575,7 +642,7 @@ Column {
         width: parent.width
         spacing: 14
 
-        LinkText { text: qsTr("‹ Network"); onClicked: page.showDetails = false }
+        LinkText { text: qsTr("‹ Network"); onClicked: page.go("") }
         PageHero {
             width: parent.width
             hue: page.hueColor
@@ -605,6 +672,8 @@ Column {
                 }
             }
         }
+        // Metered or not: plan or data used, the choice, and what waits here
+        NetThisNetwork { page: page; width: parent.width }
         Card {
             width: parent.width
             padding: 6
@@ -635,12 +704,6 @@ Column {
                         onToggled: (on) => Network.setAutoConnect(page.info.name, on)
                     }
                     SwitchRow {
-                        title: qsTr("Metered connection")
-                        sub: qsTr("Updates and big downloads wait for another network · coming next")
-                        checked: false
-                        enabled: false
-                    }
-                    SwitchRow {
                         visible: Sharing.service
                         title: qsTr("Trust this network")
                         sub: qsTr("Remote access and apps you let accept connections can be reached here (Security Center)")
@@ -662,10 +725,29 @@ Column {
             PushButton {
                 danger: true
                 text: qsTr("Forget this network")
-                onClicked: { Network.forget(page.info.name); page.showDetails = false }
+                onClicked: { Network.forget(page.info.name); page.go("") }
             }
             Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Removes the saved password. Joining again asks for it.")
                    color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12) }
         }
     }
+
+    // ================= VPN, Hotspot, Metered networks, Data used =================
+    Loader {
+        id: subLoader
+        width: parent.width
+        readonly property string file: ({ "vpn": "NetVpnPage.qml", "vpn-one": "NetVpnOne.qml", "vpn-new": "NetVpnNew.qml", "vpn-pq": "NetVpnPq.qml",
+                                           "hotspot": "NetHotspotPage.qml", "hotspot-settings": "NetHotspotSettings.qml",
+                                           "metered": "NetMeteredPage.qml", "data": "NetDataPage.qml",
+                                           "ts": "NetTsPage.qml", "ts-exit": "NetTsExit.qml", "ts-reach": "NetTsReach.qml" })[page.view] || ""
+        visible: file !== ""
+        onFileChanged: {
+            if (file === "") setSource("")
+            else setSource(file, { page: page })
+        }
+    }
+    // Add a VPN (a file, a QR code, typed in, or Tailscale), over the window
+    NetVpnSheets { id: vpnSheets; host: page.host; page: page }
+    // Signing in to Tailscale, over the window
+    NetTsSignIn { id: tsSignInSheet; host: page.host; page: page }
 }

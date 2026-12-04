@@ -1,0 +1,254 @@
+// ferrix-open: the one way Ferrix's confined apps (Ferrix PDF, Mail) start
+// other apps.
+//
+//   ferrix-open url URL             a web or email link, in its default app
+//   ferrix-open file PATH           a document, in its default app
+//   ferrix-open folder PATH [ITEM]  Files at a folder (with ITEM in it selected)
+//   ferrix-open edit PATH           a text file, in Notes
+//   ferrix-open share PATH          a file, to Nearby Share (which asks who to send it to)
+//   ferrix-open with APP PATH       a document, in an app the person picked ("Open with"): an
+//                                   installed app that says it opens that kind of file
+//   ferrix-open printers            Control Panel › Printers & Scanners (the print sheet's "Add a
+//                                   printer…"); nothing of the caller's is passed on
+//   ferrix-open wallpaper PATH      a picture, as the desktop's wallpaper (Ferrix Pictures' "Set as
+//                                   wallpaper"), handed to the shell
+//   ferrix-open --dry-run …         check, and print the app and its command instead of starting it
+//   ferrix-open --serve             (systemd --user, ferrix-open@.service) one request from a sealed app
+//
+// The apps read files and mail from anyone, so whatever they ask is checked
+// as if a stranger asked (opencheck.h): links are http, https or mailto;
+// files and folders are in the home folder's visible folders, on the
+// person's drives (/media/<user>) or among the attachments Mail opened
+// ($XDG_RUNTIME_DIR/ferrix-mail), decided on the real path; programs,
+// scripts, desktop entries and packages are never handed on. The app then
+// starts as a user service in app.slice (launch.h), with the service
+// manager's environment: nothing the caller set (its environment, its
+// folder) reaches it, except an activation token (XDG_ACTIVATION_TOKEN, the
+// person's click in the caller, src/common/activation.h), so the app comes
+// forward; the token is checked to be one, and only works once.
+//
+// Installed as /usr/libexec/ferrix-open, with its own AppArmor profile
+// (ferrix.open): it may read what it needs to decide and ask systemd --user
+// to start the app, nothing else.
+//
+// The sealed apps (src/seal) have no session bus inside their walls: there
+// ferrix-open passes the request to the one systemd --user starts on its
+// socket (relay.h), which checks who asks and then the request, as here.
+//
+// Exit status: 0 started (or would be, with --dry-run), 1 refused, 2 wrong
+// use, 3 no app for it, or it couldn't be started. The reason is one line on
+// stderr, in words for the person: the caller shows it as it is.
+#include "launch.h"
+#include "relay.h"
+#include "launchtoken.h"
+#include "opencheck.h"
+#include "opener.h"
+
+#include <QCoreApplication>
+#include <QFileInfo>
+#include <QMimeDatabase>
+#include <QStandardPaths>
+#include <QUrl>
+
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <pwd.h>
+#include <unistd.h>
+
+namespace
+{
+enum Exit { Started = 0, Refused = 1, WrongUse = 2, NotStarted = 3 };
+
+QString tr(const char *s) { return QCoreApplication::translate("ferrix::Open", s); }
+
+using ferrixopen::Outcome;
+
+Outcome say(int code, const QString &line) { return {code, line.simplified(), {}}; }
+
+// Nothing of the caller's environment is used: a taken-over app chooses it
+// (XDG_DATA_DIRS could bring its own desktop entries, PATH its own programs).
+// What's needed is rebuilt from the user's number and the password database,
+// before Qt reads any of it.
+QString g_activationToken;   // the caller's, taken before the environment is cleaned
+bool g_sealed = false;       // run inside a sealed app's walls (FERRIX_SEALED)
+
+void cleanEnvironment()
+{
+    if (const char *token = std::getenv("XDG_ACTIVATION_TOKEN"); token && std::strlen(token) < 257)
+        g_activationToken = QString::fromLatin1(token);
+    g_sealed = std::getenv("FERRIX_SEALED") != nullptr;
+    const uid_t uid = ::getuid();
+    const passwd *pw = ::getpwuid(uid);
+    const QByteArray home = pw && pw->pw_dir && pw->pw_dir[0] == '/' ? QByteArray(pw->pw_dir) : QByteArray("/nonexistent");
+    const QByteArray user = pw && pw->pw_name ? QByteArray(pw->pw_name) : QByteArray();
+    // The language for messages, if it's a plain locale name
+    QByteArray lang = qgetenv("LANG");
+    for (const char c : lang)
+        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '-' || c == '@')) { lang.clear(); break; }
+    ::clearenv();
+    ::setenv("HOME", home.constData(), 1);
+    if (!user.isEmpty()) {
+        ::setenv("USER", user.constData(), 1);
+        ::setenv("LOGNAME", user.constData(), 1);
+    }
+    ::setenv("PATH", "/usr/local/bin:/usr/bin:/bin", 1);
+    ::setenv("XDG_RUNTIME_DIR", QByteArray("/run/user/" + QByteArray::number(uid)).constData(), 1);
+    if (!lang.isEmpty() && lang.size() < 64) ::setenv("LANG", lang.constData(), 1);
+    // XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_DATA_DIRS and XDG_CONFIG_DIRS stay
+    // unset: Qt then uses the standard places under HOME, /usr/local/share,
+    // /usr/share and /etc/xdg
+}
+
+Outcome usage()
+{
+    return say(WrongUse, QStringLiteral("usage: ferrix-open [--dry-run] url URL | file PATH | folder PATH [ITEM] | edit PATH | share PATH | with APP PATH | printers | wallpaper PATH"));
+}
+
+QString programPath(const QString &program)
+{
+    if (program.startsWith(u'/')) return QFileInfo(program).isExecutable() ? program : QString();
+    return QStandardPaths::findExecutable(program);
+}
+
+// One request: check it, and start the app (or say why not)
+Outcome handle(QStringList args, const QString &activationToken)
+{
+    bool dryRun = false;
+    if (args.value(0) == QLatin1String("--dry-run")) {
+        dryRun = true;
+        args.removeFirst();
+    }
+    const QString what = args.value(0);
+    const ferrixopen::Places places = ferrixopen::Places::forUser();
+    if (places.home.isEmpty()) return say(NotStarted, tr("Ferrix's opener can't tell where your home folder is."));
+
+    QString appId, target, label;
+    if (what == QLatin1String("url") && args.size() == 2) {
+        const ferrixopen::Verdict v = ferrixopen::checkUrl(args.at(1));
+        if (!v.ok()) return say(Refused, v.error);
+        target = v.target;
+        const QString scheme = QUrl(target).scheme().toLower();
+        appId = ferrix::defaultAppForType("x-scheme-handler/" + scheme);
+        if (appId.isEmpty() && scheme != QLatin1String("mailto"))
+            appId = ferrix::defaultAppForTypes({scheme == QLatin1String("http") ? "x-scheme-handler/https" : "x-scheme-handler/http",
+                                                "text/html"});
+        if (appId.isEmpty())
+            return say(NotStarted, scheme == QLatin1String("mailto") ? tr("There's no app for email links on this computer.")
+                                                                     : tr("There's no web browser on this computer."));
+    } else if ((what == QLatin1String("file") || what == QLatin1String("edit")) && args.size() == 2) {
+        const ferrixopen::Verdict v = what == QLatin1String("edit") ? ferrixopen::checkTextFile(args.at(1), places)
+                                                                    : ferrixopen::checkFile(args.at(1), places);
+        if (!v.ok()) return say(Refused, v.error);
+        target = v.target;
+        label = QFileInfo(target).fileName();
+        appId = what == QLatin1String("edit") ? QStringLiteral("org.ferrix.Notes") : ferrix::defaultAppFor(target);
+        if (appId.isEmpty()) return say(NotStarted, tr("No app on this computer can open “%1”.").arg(label));
+        // Packages are refused above; the installer is never started from here
+        if (appId == QLatin1String("org.ferrix.Installer"))
+            return say(Refused, tr("“%1” is a software package, so it isn't opened from here.").arg(label));
+    } else if (what == QLatin1String("share") && args.size() == 2) {
+        // Ferrix Recorder's Share: one file, checked as a document is, handed to
+        // Nearby Share, which still asks who it goes to (nothing is sent from here)
+        const ferrixopen::Verdict v = ferrixopen::checkFile(args.at(1), places);
+        if (!v.ok()) return say(Refused, v.error);
+        target = v.target;
+        label = QFileInfo(target).fileName();
+        appId = QStringLiteral("org.ferrix.Nearby");
+    } else if (what == QLatin1String("with") && args.size() == 3) {
+        // "Open with" (Ferrix Pictures): the document checked as for "file"; the app must be
+        // installed and say it opens this kind of file (picture editors take any picture),
+        // so a taken-over app can't name a program of its choosing
+        const ferrixopen::Verdict v = ferrixopen::checkFile(args.at(2), places);
+        if (!v.ok()) return say(Refused, v.error);
+        target = v.target;
+        label = QFileInfo(target).fileName();
+        appId = args.at(1);
+        const QString mime = QMimeDatabase().mimeTypeForFile(target).name();
+        static const QStringList pictureEditors{QStringLiteral("org.ferrix.Paint"), QStringLiteral("org.ferrix.Whiteboard")};
+        const bool opensIt = ferrix::appsForType(mime).contains(appId)
+                             || (mime.startsWith(QLatin1String("image/")) && pictureEditors.contains(appId));
+        if (!opensIt || appId == QLatin1String("org.ferrix.Installer"))
+            return say(Refused, tr("“%1” isn't opened in that app from here.").arg(label));
+    } else if (what == QLatin1String("folder") && (args.size() == 2 || args.size() == 3)) {
+        const ferrixopen::Verdict folder = ferrixopen::checkFolder(args.at(1), places);
+        if (!folder.ok()) return say(Refused, folder.error);
+        target = folder.target;
+        if (args.size() == 3) {
+            const ferrixopen::Verdict item = ferrixopen::checkFolderItem(folder.target, args.at(2), places);
+            if (!item.ok()) return say(Refused, item.error);
+            target = item.target;   // Files opens its folder with it selected
+        }
+        appId = QStringLiteral("org.ferrix.Files");
+    } else if (what == QLatin1String("printers") && args.size() == 1) {
+        // The print sheet's "Add a printer…": one fixed page of Control Panel
+        appId = QStringLiteral("org.ferrix.ControlPanel");
+    } else if (what == QLatin1String("wallpaper") && args.size() == 2) {
+        // Ferrix Pictures' "Set as wallpaper": a picture from an allowed place, handed to
+        // the shell (which copies it among the person's wallpapers)
+        const ferrixopen::Verdict v = ferrixopen::checkFile(args.at(1), places);
+        if (!v.ok()) return say(Refused, v.error);
+        if (!QMimeDatabase().mimeTypeForFile(v.target).name().startsWith(QLatin1String("image/")))
+            return say(Refused, tr("“%1” isn't a picture.").arg(QFileInfo(v.target).fileName()));
+        if (dryRun) return {Started, {}, QStringLiteral("wallpaper: %1\n").arg(v.target)};
+        if (const QString why = ferrixopen::setWallpaper(v.target); !why.isEmpty()) return say(NotStarted, why);
+        return {};
+    } else {
+        return usage();
+    }
+
+    QStringList command = ferrix::appCommand(appId, target);
+    if (what == QLatin1String("printers") && !command.isEmpty()) command << QStringLiteral("--page") << QStringLiteral("printers");
+    const QString name = ferrix::appName(appId);
+    if (command.isEmpty()) return say(NotStarted, tr("%1 isn't installed, or can't start.").arg(name));
+    // The program by its full path (systemd wants one), found in the system's own folders
+    const QString program = programPath(command.first());
+    if (program.isEmpty()) return say(NotStarted, tr("%1's program isn't on this computer.").arg(name));
+    command[0] = program;
+
+    if (dryRun) {
+        Outcome o;
+        o.out = QStringLiteral("app: %1\n").arg(appId);
+        for (const QString &a : std::as_const(command)) o.out += QStringLiteral("arg: %1\n").arg(a);
+        return o;
+    }
+    if (const QString why = ferrixopen::startApp(command, appId, name, places.home,
+                                                 ferrix::plausibleActivationToken(activationToken) ? activationToken : QString());
+        !why.isEmpty())
+        return say(NotStarted, why);
+    return {};
+}
+
+int finish(const Outcome &o)
+{
+    if (!o.out.isEmpty()) std::fputs(o.out.toUtf8().constData(), stdout);
+    if (!o.error.isEmpty()) std::fprintf(stderr, "%s\n", o.error.toUtf8().constData());
+    return o.code;
+}
+}
+
+int main(int argc, char *argv[])
+{
+    // systemd --user, for a connection on ferrix-open.socket: one request from a
+    // sealed app (relay.h), on the socket it hands over as stdin
+    const bool serving = argc == 2 && std::strcmp(argv[1], "--serve") == 0;
+    cleanEnvironment();
+    QCoreApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("ferrix-open"));
+    if (serving) {
+        const ferrixopen::Request r = ferrixopen::receive(STDIN_FILENO);
+        const Outcome o = r.error.isEmpty() ? handle(r.args, r.token) : say(Refused, r.error);
+        std::fprintf(stderr, "ferrix-open: %s asked \"%s\": %s\n", r.caller.isEmpty() ? "an unknown program" : qPrintable(r.caller),
+                     qPrintable(r.args.value(0) == QLatin1String("--dry-run") ? r.args.value(1) : r.args.value(0)),
+                     o.code == Started ? "done" : qPrintable(o.error));
+        ferrixopen::reply(STDIN_FILENO, o);
+        return 0;
+    }
+
+    QStringList args;
+    for (int i = 1; i < argc; ++i) args << QString::fromLocal8Bit(argv[i]);
+    // Inside a sealed app's walls there's no session bus: the ferrix-open outside them does it
+    if (g_sealed) return finish(ferrixopen::forward(args, g_activationToken));
+    return finish(handle(args, g_activationToken));
+}

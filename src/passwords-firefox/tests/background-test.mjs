@@ -32,6 +32,10 @@ function bridgeAnswer(m) {
     case "checkSave": return { state: saveStates[`${m.origin}|${m.username}|${m.password}`] || "new", login: "alex1" };
     case "generate": return { password: "kofmuz-vyqwep-bin2Ta" };
     case "unlock": return { allowed: true };
+    case "passkeys": return host.endsWith("fieldnote.example") ? { passkeys: [{ id: "cred-1", username: "alex@example.com", title: "Fieldnote", lastUsed: 0 }, { id: "bad id!" }] } : { passkeys: [] };
+    case "passkeyCreate": return { credential: { credentialId: "cred-2", clientDataJSON: "e30", attestationObject: "oA", authenticatorData: "AA", publicKey: "MA", alg: -7, privateKey: "never" } };
+    case "passkeyGet": return m.challenge === "bad" ? { credential: { credentialId: "<script>", clientDataJSON: "e30", authenticatorData: "AA", signature: "MA" } }
+                                                    : { credential: { credentialId: "cred-1", clientDataJSON: "e30", authenticatorData: "AA", signature: "MA", userHandle: "dQ" } };
     default: return {};
   }
 }
@@ -75,8 +79,8 @@ const canvas = () => ({ width: 0, height: 0, getContext: () => ({ beginPath() {}
 const context = vm.createContext({ browser, document: { createElement: canvas }, Path2D: class {}, crypto: webcrypto, URL, setTimeout, clearTimeout, console });
 for (const f of ["look.js", "background.js"]) vm.runInContext(readFileSync(new URL(f, dir), "utf8"), context, { filename: f });
 
-function sender(url, { tab = 7, frameId = 0, top = url, id = "passwords@ferrix" } = {}) {
-  return { id, url, frameId, tab: { id: tab, url: top } };
+function sender(url, { tab = 7, frameId = 0, top = url, id = "passwords@ferrix", active = true } = {}) {
+  return { id, url, frameId, tab: { id: tab, url: top, active } };
 }
 async function ask(m, s) {
   const r = listeners.message[0](m, s);
@@ -269,6 +273,53 @@ check(r.look.theme === "Mono" && icons.length > before, "a theme event restyles"
 port.push({ v: 1, event: "theme", look: { theme: "<b>", accent: "url(x)" } });
 r = await ask({ type: "theme" }, top);
 check(r.look.theme === "Frosted" && r.look.accent === "", "odd theme values are dropped", r.look);
+
+// ---- passkeys --------------------------------------------------------------------------------------------
+const pkTop = sender("https://fieldnote.example/account/security", { tab: 20 });
+const NEW = { rpId: "fieldnote.example", rpName: "Fieldnote Roastery", userId: "YWxleA", userName: "alex@example.com", challenge: "Y2hhbGxlbmdl", algs: [-7], token: "abcdefgh1234" };
+bridgeLog.length = 0;
+r = await ask({ type: "passkeyCreate", origin: "https://evil.example", request: { ...NEW, origin: "https://evil.example" } }, pkTop);
+check(r.ok && r.credential.credentialId === "cred-2" && r.credential.alg === -7, "passkey: created", r);
+check(!("privateKey" in r.credential), "passkey: only the known fields reach the page", r.credential);
+const sent = bridgeLog.find((m) => m.type === "passkeyCreate");
+check(sent && sent.origin === "https://fieldnote.example" && !sent.crossOrigin && sent.rpId === "fieldnote.example" && sent.token === "abcdefgh1234",
+      "passkey: the bridge gets Firefox's origin for the frame, never the page's", sent);
+r = await ask({ type: "passkeyCreate", request: NEW }, sender("https://fieldnote.example/", { tab: 21, active: false }));
+check(!r.ok && r.error === "notFocused", "passkey: a tab in the background can't put up a sheet", r);
+r = await ask({ type: "passkeyCreate", request: NEW }, sender("http://fieldnote.example/", { tab: 21 }));
+check(!r.ok && r.error === "notHere", "passkey: http goes to Firefox's own code", r);
+r = await ask({ type: "passkeyGet", request: { challenge: "Y2hhbGxlbmdl" } }, sender("https://login.other.example/", { tab: 20, frameId: 3, top: "https://fieldnote.example/" }));
+check(!r.ok && r.error === "notHere", "passkey: a frame from another site goes to Firefox's own code", r);
+bridgeLog.length = 0;
+r = await ask({ type: "passkeyGet", request: { challenge: "Y2hhbGxlbmdl", mediation: "modal" } },
+              sender("https://login.fieldnote.example/", { tab: 20, frameId: 3, top: "https://fieldnote.example/" }));
+const sentGet = bridgeLog.find((m) => m.type === "passkeyGet");
+check(r.ok && sentGet && sentGet.crossOrigin === true && sentGet.topOrigin === "https://fieldnote.example" && sentGet.origin === "https://login.fieldnote.example",
+      "passkey: a frame of the same site says it is in another origin's page", sentGet);
+r = await ask({ type: "passkeyCreate", request: { ...NEW, challenge: "not base64url!" } }, pkTop);
+check(!r.ok && r.error === "badRequest", "passkey: a malformed challenge", r);
+r = await ask({ type: "passkeyGet", request: { challenge: "bad" } }, pkTop);
+check(!r.ok && r.error === "failed", "passkey: an answer that isn't base64url never reaches the page", r);
+// A pick from the fill list: only one this frame was shown, lately
+r = await ask({ type: "passkeyGet", request: { challenge: "Y2hhbGxlbmdl", mediation: "conditional", picked: "cred-1" } }, pkTop);
+check(!r.ok && r.error === "notForSite", "passkey: a pick nobody was shown", r);
+r = await ask({ type: "logins", passkeys: true, rpId: "fieldnote.example" }, pkTop);
+check(r.ok && r.passkeys.length === 1 && r.passkeys[0].id === "cred-1", "passkey: the fill list gets the site's passkeys (checked)", r.passkeys);
+r = await ask({ type: "passkeyGet", request: { challenge: "Y2hhbGxlbmdl", mediation: "conditional", picked: "cred-1" } },
+              sender("https://fieldnote.example/", { tab: 20, frameId: 5 }));
+check(!r.ok && r.error === "notForSite", "passkey: a pick offered to another frame", r);
+r = await ask({ type: "passkeyGet", request: { challenge: "Y2hhbGxlbmdl", mediation: "conditional", picked: "cred-1" } },
+              sender("https://fieldnote.example/", { tab: 20, active: false }));
+check(r.ok && r.credential.userHandle === "dQ", "passkey: the offered pick signs (a click, so no focus check)", r);
+r = await ask({ type: "logins" }, pkTop);
+check(r.ok && r.passkeys.length === 0, "passkey: no passkeys without a request waiting in the page", r.passkeys);
+listeners.committed.forEach((f) => f({ tabId: 20, frameId: 0, transitionType: "link" }));
+r = await ask({ type: "passkeyGet", request: { challenge: "Y2hhbGxlbmdl", mediation: "conditional", picked: "cred-1" } }, pkTop);
+check(!r.ok && r.error === "notForSite", "passkey: a new page forgets what was offered", r);
+bridgeLog.length = 0;
+r = await ask({ type: "passkeyCancel", token: "abcdefgh1234" }, pkTop);
+await tick();
+check(r.ok && bridgeLog.some((m) => m.type === "passkeyCancel" && m.token === "abcdefgh1234"), "passkey: cancel goes to the keyring", bridgeLog);
 
 // the bridge going away
 disconnectNext = true;

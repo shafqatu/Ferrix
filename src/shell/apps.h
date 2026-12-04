@@ -14,6 +14,8 @@ struct AppEntry {
     QStringList categories;
     bool terminal = false;
     QString path;
+    // An app from a Linux box (Lockers, X-Ferrix-Box*): the box, its letter and colour for the badge
+    QString box, boxLetter, boxHue;
     QVariantMap toMap() const;
 };
 

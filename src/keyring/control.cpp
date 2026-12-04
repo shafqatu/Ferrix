@@ -2,10 +2,14 @@
 
 #include "broker.h"
 #include "collection.h"
+#include "testhooks.h"
 
 #include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSocketNotifier>
 #include <QTimer>
 
@@ -52,6 +56,60 @@ bool writeAll(int fd, const void *data, size_t size)
     return true;
 }
 
+// A program's own secrets: limits on what a request may carry
+constexpr int kMaxAttributes = 32;
+constexpr qsizetype kMaxName = 256, kMaxValue = 1024, kMaxLabel = 1024;
+constexpr size_t kMaxSecret = 8192;
+
+using Attributes = QMap<QString, QString>;
+
+// A JSON object of 1 to 32 strings, within the limits; false for anything else
+bool parseAttributes(const SecureBytes &field, Attributes *out)
+{
+    QJsonParseError error{};
+    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(field.chars(), qsizetype(field.size())), &error);
+    if (error.error != QJsonParseError::NoError || !doc.isObject()) return false;
+    const QJsonObject o = doc.object();
+    if (o.isEmpty() || o.size() > kMaxAttributes) return false;
+    for (auto it = o.begin(); it != o.end(); ++it) {
+        if (!it.value().isString()) return false;
+        const QString value = it.value().toString();
+        if (it.key().isEmpty() || it.key().toUtf8().size() > kMaxName || value.toUtf8().size() > kMaxValue) return false;
+        out->insert(it.key(), value);
+    }
+    return true;
+}
+
+QJsonObject toJson(const Attributes &m)
+{
+    QJsonObject o;
+    for (auto it = m.cbegin(); it != m.cend(); ++it) o.insert(it.key(), it.value());
+    return o;
+}
+
+Attributes toAttributes(const QJsonObject &o)
+{
+    Attributes m;
+    for (auto it = o.begin(); it != o.end(); ++it) m.insert(it.key(), it.value().toString());
+    return m;
+}
+
+// Every wanted attribute there, with that value (as the Secret Service's SearchItems)
+bool matches(const QJsonObject &have, const Attributes &want)
+{
+    for (auto it = want.cbegin(); it != want.cend(); ++it)
+        if (!have.contains(it.key()) || have.value(it.key()).toString() != it.value()) return false;
+    return true;
+}
+
+// Who the control socket answers: this user (a test build may name another uid, to see a stranger refused)
+uid_t peerUid()
+{
+    if (keyringTestMode() && qEnvironmentVariableIsSet("FERRIX_KEYRING_TEST_PEER_UID"))
+        return uid_t(qEnvironmentVariableIntValue("FERRIX_KEYRING_TEST_PEER_UID"));
+    return ::getuid();
+}
+
 bool fillAddress(const QString &path, sockaddr_un *addr)
 {
     const QByteArray p = QFile::encodeName(path);
@@ -71,16 +129,17 @@ QString controlSocketPath(const QString &runtimeDir)
 }
 
 ControlServer::ControlServer(Broker &broker, StatusFn status, QObject *parent)
-    : QObject(parent), m_broker(broker), m_status(std::move(status))
+    : QObject(parent), m_broker(broker), m_status(std::move(status)), m_peerUid(peerUid())
 {
-    // Drop connections that never finish their message.
+    // Drop connections that never finish their message (not those waiting
+    // for their answer: a prompt may be showing).
     auto *sweep = new QTimer(this);
     sweep->setInterval(5000);
     connect(sweep, &QTimer::timeout, this, [this] {
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         QList<int> stale;
         for (const Client &c : std::as_const(m_clients))
-            if (now - c.since > 10000) stale.append(c.fd);
+            if (!c.waiting && now - c.since > 10000) stale.append(c.fd);
         for (int fd : stale) drop(fd);
     });
     sweep->start();
@@ -153,12 +212,13 @@ void ControlServer::onAccept()
     if (fd < 0) return;
     ucred cred{};
     socklen_t len = sizeof cred;
-    if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0 || cred.uid != ::getuid() || m_clients.size() >= 16) {
+    if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0 || cred.uid != m_peerUid || m_clients.size() >= 16) {
         ::close(fd);
         return;
     }
     Client c;
     c.fd = fd;
+    c.id = m_nextId++;
     c.since = QDateTime::currentMSecsSinceEpoch();
     c.notifier = new QSocketNotifier(qintptr(fd), QSocketNotifier::Read, this);
     connect(c.notifier, &QSocketNotifier::activated, this, [this, fd] { onReadable(fd); });
@@ -173,7 +233,11 @@ void ControlServer::drop(int fd)
     it->notifier->deleteLater();
     wipe(it->buffer);
     ::close(fd);
+    const bool waiting = it->waiting;
+    const quint64 id = it->id;
     m_clients.erase(it);
+    // Gone while its answer was being worked out: its prompts go too
+    if (waiting) m_broker.cancelFor(QStringLiteral("control:%1").arg(id));
 }
 
 void ControlServer::onReadable(int fd)
@@ -184,7 +248,10 @@ void ControlServer::onReadable(int fd)
     char chunk[4096];
     const ssize_t n = ::recv(fd, chunk, sizeof chunk, 0);
     if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
-    if (n <= 0 || c.buffer.size() + n > kMaxFrame) {
+    // One request per connection: anything more while it's answered, or the
+    // other end leaving, ends it
+    if (n <= 0 || c.waiting || c.buffer.size() + n > kMaxFrame) {
+        std::memset(chunk, 0, sizeof chunk);
         drop(fd);
         return;
     }
@@ -214,6 +281,18 @@ void ControlServer::onReadable(int fd)
         fields.emplace_back(b + pos, len);
         pos += len;
     }
+    if (op == 'P' || op == 'G' || op == 'D') {
+        if (pos != size) {   // bytes after the last field: not a request a client sends
+            drop(fd);
+            return;
+        }
+        wipe(c.buffer);
+        c.buffer.clear();
+        c.waiting = true;
+        // May answer (and close) at once, or after a prompt: c isn't used after this
+        handleSecrets(c, op, fields);
+        return;
+    }
     handle(c, op, fields);
     drop(fd);
 }
@@ -235,6 +314,184 @@ void ControlServer::handle(Client &c, char op, std::vector<SecureBytes> &fields)
     putBe32(head + 1, quint32(text.size()));
     writeAll(c.fd, head, sizeof head);
     if (!text.isEmpty()) writeAll(c.fd, text.constData(), size_t(text.size()));
+}
+
+// ---- a program's own secrets ------------------------------------------------------------------------------
+bool ControlServer::handleSecrets(Client &c, char op, std::vector<SecureBytes> &fields)
+{
+    const quint64 id = c.id;
+    Attributes attributes;
+    const size_t want = op == 'P' ? 3 : 1;
+    if (fields.size() != want || !parseAttributes(fields[0], &attributes)
+        || (op == 'P' && (fields[1].size() > size_t(kMaxLabel) || fields[2].size() > kMaxSecret))) {
+        reply(id, Malformed);
+        return false;
+    }
+    // Who asks, by the kernel's word, now that the whole request is here
+    const Caller caller = m_broker.callers().resolvePeer(c.fd, QStringLiteral("control:%1").arg(id));
+    if (op == 'P') {
+        const QString label = QString::fromUtf8(fields[1].chars(), qsizetype(fields[1].size()));
+        secretStore(id, caller, attributes, label, std::make_shared<SecureBytes>(std::move(fields[2])));
+    } else if (op == 'G') {
+        secretGet(id, caller, attributes);
+    } else {
+        secretDelete(id, caller, attributes);
+    }
+    return true;
+}
+
+QStringList ControlServer::matching(const Attributes &attributes) const
+{
+    QStringList out;
+    const Collection *c = m_broker.keyring().collection(Keyring::kLogin);
+    if (!c || !c->isMetaOpen()) return out;
+    for (const Item &it : c->items)
+        if (it.meta.value("deleted").toInteger() == 0 && matches(it.meta.value("attributes").toObject(), attributes)) out.append(it.id);
+    return out;
+}
+
+bool ControlServer::connected(quint64 id) const
+{
+    for (const Client &c : m_clients)
+        if (c.id == id) return true;
+    return false;
+}
+
+void ControlServer::reply(quint64 id, int code, const QByteArray &text)
+{
+    for (auto it = m_clients.begin(); it != m_clients.end(); ++it) {
+        if (it->id != id) continue;
+        unsigned char head[5];
+        head[0] = uchar(code);
+        putBe32(head + 1, quint32(text.size()));
+        writeAll(it->fd, head, sizeof head);
+        if (!text.isEmpty()) writeAll(it->fd, text.constData(), size_t(text.size()));
+        it->waiting = false;   // answered: nothing of its to cancel
+        drop(it->fd);
+        return;
+    }
+}
+
+void ControlServer::secretStore(quint64 id, const Caller &caller, const Attributes &attributes, const QString &label,
+                                std::shared_ptr<SecureBytes> secret)
+{
+    // As CreateItem with "replace" on the login collection
+    m_broker.ensureOpen(caller, [this, id, caller, attributes, label, secret](bool ok) {
+        if (!ok) {
+            reply(id, NotAllowed);
+            return;
+        }
+        Keyring &k = m_broker.keyring();
+        QString iid;
+        for (const QString &candidate : matching(attributes)) {
+            const Item *it = k.collection(Keyring::kLogin)->item(candidate);
+            // Only an item this program could read is replaced; another
+            // program's item with the same attributes stays as it was
+            if (toAttributes(it->meta.value("attributes").toObject()) == attributes && m_broker.mayRead(caller, Keyring::kLogin, candidate)) {
+                iid = candidate;
+                break;
+            }
+        }
+        QByteArray value = secret->toByteArray();
+        secret->clear();
+        bool saved = false;
+        if (!iid.isEmpty()) {
+            QJsonObject meta = k.collection(Keyring::kLogin)->item(iid)->meta;
+            meta.insert("label", label);
+            meta.insert("attributes", toJson(attributes));
+            meta.insert("contentType", QStringLiteral("text/plain"));
+            saved = k.setItemMeta(Keyring::kLogin, iid, meta) && k.setItemSecret(Keyring::kLogin, iid, value);
+        } else {
+            const QJsonObject meta{{"label", label},
+                                   {"attributes", toJson(attributes)},
+                                   {"contentType", QStringLiteral("text/plain")},
+                                   {"creator", caller.exe},
+                                   {"allowed", QJsonArray()}};
+            saved = !k.addItem(Keyring::kLogin, meta, value).isEmpty();
+        }
+        wipe(value);
+        if (!saved) qWarning("ferrix-keyring: a secret couldn't be saved: %s", qPrintable(k.lastError()));
+        reply(id, saved ? Done : Malformed);
+    });
+}
+
+void ControlServer::secretGet(quint64 id, const Caller &caller, const Attributes &attributes)
+{
+    // As libsecret's lookup: search, the first item it may read, else ask about the first match
+    m_broker.ensureOpen(caller, [this, id, caller, attributes](bool ok) {
+        if (!ok) {
+            reply(id, NotAllowed);
+            return;
+        }
+        const QStringList found = matching(attributes);
+        if (found.isEmpty()) {
+            reply(id, NoMatch);
+            return;
+        }
+        auto send = [this, id, caller](const QString &iid) {
+            SecureBytes plain;
+            if (!m_broker.keyring().readSecret(Keyring::kLogin, iid, Keyring::kValue, &plain)) {
+                reply(id, Malformed);
+                return;
+            }
+            m_broker.consumeOnce(caller, Keyring::kLogin, iid);
+            QByteArray text = plain.toByteArray();
+            reply(id, Done, text);
+            wipe(text);
+        };
+        for (const QString &iid : found)
+            if (m_broker.mayRead(caller, Keyring::kLogin, iid)) {
+                send(iid);
+                return;
+            }
+        if (!connected(id)) return;   // gone: nobody to ask for
+        const QString first = found.first();
+        m_broker.askAccess(caller, Keyring::kLogin, first, [this, id, caller, first, send](bool allowed) {
+            if (allowed && m_broker.mayRead(caller, Keyring::kLogin, first)) send(first);
+            else reply(id, NotAllowed);
+        });
+    });
+}
+
+void ControlServer::secretDelete(quint64 id, const Caller &caller, const Attributes &attributes)
+{
+    // As libsecret's clear: every match this program may read; the others asked about one at a time
+    m_broker.ensureOpen(caller, [this, id, caller, attributes](bool ok) {
+        if (!ok) {
+            reply(id, NotAllowed);
+            return;
+        }
+        const QStringList found = matching(attributes);
+        if (found.isEmpty()) {
+            reply(id, NoMatch);
+            return;
+        }
+        auto removed = std::make_shared<int>(0);
+        auto asked = std::make_shared<QStringList>();
+        // Holds itself only weakly; each pending answer holds it (as Unlock's asking does)
+        auto next = std::make_shared<std::function<void()>>();
+        std::weak_ptr<std::function<void()>> weak = next;
+        *next = [this, id, caller, found, removed, asked, weak]() {
+            Keyring &k = m_broker.keyring();
+            for (const QString &iid : found) {
+                const Collection *c = k.collection(Keyring::kLogin);
+                if (!c || !c->item(iid)) continue;
+                if (m_broker.mayRead(caller, Keyring::kLogin, iid)) {
+                    if (k.removeItem(Keyring::kLogin, iid)) ++*removed;
+                    m_broker.consumeOnce(caller, Keyring::kLogin, iid);
+                    continue;
+                }
+                if (asked->contains(iid)) continue;   // asked already, and not allowed
+                asked->append(iid);
+                if (!connected(id)) return;   // gone: nobody to ask for
+                auto self = weak.lock();
+                m_broker.askAccess(caller, Keyring::kLogin, iid, [self](bool) { (*self)(); });
+                return;
+            }
+            reply(id, Done, QByteArray::number(*removed));
+        };
+        (*next)();
+    });
 }
 
 int controlRequest(const QString &path, char op, const QList<const SecureBytes *> &fields, int waitMs, int replyMs, QByteArray *text)

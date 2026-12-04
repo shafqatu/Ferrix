@@ -1,0 +1,81 @@
+# Ferrix Store: apps from Flathub on Flatpak (libflatpak), each in its own
+# walls, in the desktop's look (Qt Quick, no GTK or KDE). Checked publishers
+# only (the remote "flathub" with Flathub's verified subset); community apps
+# behind a switch (the remote "flathub-community"). Installs once for every
+# account, in /var/lib/flatpak on the data partition.
+#
+#   /usr/bin/ferrix-store                 the app (org.ferrix.Store on the session bus)
+#   /usr/libexec/ferrix-store-helper      root helper: checked apps, updates, going back (no password)
+#   /usr/libexec/ferrix-store-admin       root helper: community apps, removing, the switch (administrator)
+#   /usr/libexec/ferrix-store-keys        refreshes Flathub's key from the image
+#   share/ferrix/store/flathub.flatpakrepo   Flathub's remote file (with its signing key)
+#   ferrix-flathub.service                adds Flathub (checked subset) at start
+#   ferrix-store-update.{service,timer}   updates in the background, never on a metered network
+#   org.ferrix.store.policy, 10-ferrix-flatpak.rules   who may do what (Flatpak's own CLI asks)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(FLATPAK REQUIRED IMPORTED_TARGET flatpak)
+find_package(Qt6 REQUIRED COMPONENTS Network Concurrent)
+
+qt_add_executable(ferrix-store
+    main.cpp
+    ${CMAKE_SOURCE_DIR}/common/ferrixapp.cpp ${CMAKE_SOURCE_DIR}/common/ferrixapp.h
+    ${CMAKE_SOURCE_DIR}/common/appactivation.cpp ${CMAKE_SOURCE_DIR}/common/appactivation.h ${CMAKE_SOURCE_DIR}/common/activation.h ${CMAKE_SOURCE_DIR}/common/launchtoken.h
+    ${CMAKE_SOURCE_DIR}/common/themeicon.cpp ${CMAKE_SOURCE_DIR}/common/themeicon.h
+)
+set_source_files_properties(Look.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+qt_add_qml_module(ferrix-store
+    URI Ferrix.Store
+    VERSION 1.0
+    DEPENDENCIES QtQuick
+    QML_FILES
+        Main.qml
+        Look.qml
+        Sidebar.qml
+        SideRow.qml
+        AppTile.qml
+        AppCard.qml
+        Label.qml
+        Stars.qml
+        ProgressLine.qml
+        Shot.qml
+        HomePage.qml
+        ListPage.qml
+        AppPage.qml
+        WallsDrawing.qml
+        RiskyDialog.qml
+        InstalledPage.qml
+        InstalledRow.qml
+        UpdatesPage.qml
+        SettingsPage.qml
+    SOURCES
+        store.cpp store.h
+        appstream.cpp appstream.h
+        walls.cpp walls.h
+        flatpakdata.cpp flatpakdata.h
+)
+target_include_directories(ferrix-store PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ferrix-store PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Network Qt6::Concurrent
+    PkgConfig::FLATPAK
+    ferrixuiplugin
+)
+target_compile_options(ferrix-store PRIVATE -Wall -Wextra)
+install(TARGETS ferrix-store RUNTIME DESTINATION bin)
+
+# The root helpers: one source, two programs (pkexec ties each to its action)
+foreach(helper ferrix-store-helper ferrix-store-admin)
+    add_executable(${helper} helper/helper.cpp)
+    target_link_libraries(${helper} PRIVATE Qt6::Core PkgConfig::FLATPAK)
+    target_compile_options(${helper} PRIVATE -Wall -Wextra)
+    install(TARGETS ${helper} RUNTIME DESTINATION libexec)
+endforeach()
+target_compile_definitions(ferrix-store-admin PRIVATE STORE_ADMIN)
+
+install(PROGRAMS data/ferrix-store-keys DESTINATION libexec)
+install(FILES data/flathub.flatpakrepo DESTINATION share/ferrix/store)
+install(FILES data/org.ferrix.Store.desktop DESTINATION share/applications)
+install(FILES data/org.ferrix.Store.service DESTINATION share/dbus-1/services)
+install(FILES data/org.ferrix.store.policy DESTINATION share/polkit-1/actions)
+install(FILES data/10-ferrix-flatpak.rules DESTINATION share/polkit-1/rules.d)
+install(FILES data/ferrix-flathub.service data/ferrix-store-update.service data/ferrix-store-update.timer
+        DESTINATION lib/systemd/system)

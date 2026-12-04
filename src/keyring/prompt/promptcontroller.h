@@ -28,6 +28,8 @@ class PromptController : public QObject
     Q_PROPERTY(QString secondary READ secondary NOTIFY changed)
     Q_PROPERTY(bool danger READ danger NOTIFY changed)
     Q_PROPERTY(QVariantList choices READ choices NOTIFY changed)
+    // The whole card, for the passkey sheets' extra parts (site, accounts, ways…)
+    Q_PROPERTY(QVariantMap card READ card NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool demo READ demo CONSTANT)
@@ -50,13 +52,14 @@ class PromptController : public QObject
     QString secondary() const { return m_card.value("secondary").toString(); }
     bool danger() const { return m_card.value("danger").toBool(); }
     QVariantList choices() const { return m_card.value("choices").toList(); }
+    QVariantMap card() const { return m_card; }
     QString error() const { return m_error; }
     bool busy() const { return m_busy; }
     bool demo() const { return !m_demo.isEmpty(); }
 
     /** The typed values ({password, repeat, passphrase}); they are wiped after sending. */
     Q_INVOKABLE void submit(const QVariantMap &values);
-    /** A button without typing: once, always, deny, reset. */
+    /** A button without typing: once, always, deny, reset; for passkeys other, back, usekey, usepassword, ok. */
     Q_INVOKABLE void choose(const QString &action);
     Q_INVOKABLE void cancel();
 
@@ -74,6 +77,7 @@ class PromptController : public QObject
     void send(QVariantMap answer);
     void setBusy(bool b);
     void loadDemo(const QString &kind);
+    void loadPasskeyDemo(const QString &kind, QVariantMap &card);
 
     int m_fd = -1;
     QSocketNotifier *m_notifier = nullptr;

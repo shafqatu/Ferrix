@@ -1,0 +1,147 @@
+#include "launch.h"
+
+#include <QCoreApplication>
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusMetaType>
+#include <QDBusVariant>
+#include <QRandomGenerator>
+#include <QRegularExpression>
+
+#include <unistd.h>
+
+// org.freedesktop.systemd1.Manager.StartTransientUnit(ssa(sv)a(sa(sv))):
+// a property is (sv), ExecStart's value a(sasb), auxiliary units a(sa(sv)).
+struct UnitProperty
+{
+    QString name;
+    QDBusVariant value;
+};
+struct ExecCommand
+{
+    QString path;
+    QStringList argv;
+    bool ignoreFailure = false;
+};
+struct AuxUnit
+{
+    QString name;
+    QList<UnitProperty> properties;
+};
+Q_DECLARE_METATYPE(UnitProperty)
+Q_DECLARE_METATYPE(ExecCommand)
+Q_DECLARE_METATYPE(AuxUnit)
+
+QDBusArgument &operator<<(QDBusArgument &a, const UnitProperty &p)
+{
+    a.beginStructure();
+    a << p.name << p.value;
+    a.endStructure();
+    return a;
+}
+const QDBusArgument &operator>>(const QDBusArgument &a, UnitProperty &p)
+{
+    a.beginStructure();
+    a >> p.name >> p.value;
+    a.endStructure();
+    return a;
+}
+QDBusArgument &operator<<(QDBusArgument &a, const ExecCommand &c)
+{
+    a.beginStructure();
+    a << c.path << c.argv << c.ignoreFailure;
+    a.endStructure();
+    return a;
+}
+const QDBusArgument &operator>>(const QDBusArgument &a, ExecCommand &c)
+{
+    a.beginStructure();
+    a >> c.path >> c.argv >> c.ignoreFailure;
+    a.endStructure();
+    return a;
+}
+QDBusArgument &operator<<(QDBusArgument &a, const AuxUnit &u)
+{
+    a.beginStructure();
+    a << u.name << u.properties;
+    a.endStructure();
+    return a;
+}
+const QDBusArgument &operator>>(const QDBusArgument &a, AuxUnit &u)
+{
+    a.beginStructure();
+    a >> u.name >> u.properties;
+    a.endStructure();
+    return a;
+}
+
+namespace ferrixopen
+{
+namespace
+{
+QString tr(const char *s) { return QCoreApplication::translate("ferrix::Open", s); }
+
+UnitProperty prop(const QString &name, const QVariant &value) { return {name, QDBusVariant(value)}; }
+}
+
+QString startApp(const QStringList &argv, const QString &appId, const QString &appName, const QString &home,
+                 const QString &activationToken)
+{
+    const QString couldnt = tr("Couldn't start %1.").arg(appName);
+    if (argv.isEmpty() || !argv.first().startsWith(u'/')) return couldnt;
+    qDBusRegisterMetaType<UnitProperty>();
+    qDBusRegisterMetaType<QList<UnitProperty>>();
+    qDBusRegisterMetaType<ExecCommand>();
+    qDBusRegisterMetaType<QList<ExecCommand>>();
+    qDBusRegisterMetaType<AuxUnit>();
+    qDBusRegisterMetaType<QList<AuxUnit>>();
+
+    // This user's session bus, by its fixed place: never an address from the environment
+    const QString address = QStringLiteral("unix:path=/run/user/%1/bus").arg(::getuid());
+    QDBusConnection bus = QDBusConnection::connectToBus(address, QStringLiteral("ferrix-open"));
+    if (!bus.isConnected()) return tr("Couldn't start %1: the session's service manager can't be reached.").arg(appName);
+
+    // The same unit names as Ferrix's launcher (src/common/opener.cpp, launchDetached)
+    QString hint = appId;
+    hint.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_.-]")), QStringLiteral("-"));
+    const QString unit = QStringLiteral("app-ferrix-%1-%2.service")
+                             .arg(hint.left(150))
+                             .arg(QRandomGenerator::system()->bounded(100000, 999999));
+
+    QList<UnitProperty> properties{
+        prop(QStringLiteral("Description"), appName),
+        prop(QStringLiteral("Slice"), QStringLiteral("app.slice")),
+        prop(QStringLiteral("CollectMode"), QStringLiteral("inactive-or-failed")),   // --collect
+        prop(QStringLiteral("ExitType"), QStringLiteral("cgroup")),
+        prop(QStringLiteral("WorkingDirectory"), home),
+        prop(QStringLiteral("ExecStart"), QVariant::fromValue(QList<ExecCommand>{{argv.first(), argv, false}})),
+    };
+    // The person's click in the caller: the app (or its running copy) comes forward
+    if (!activationToken.isEmpty())
+        properties << prop(QStringLiteral("Environment"), QStringList{QStringLiteral("XDG_ACTIVATION_TOKEN=") + activationToken});
+    QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.systemd1"), QStringLiteral("/org/freedesktop/systemd1"),
+                                                       QStringLiteral("org.freedesktop.systemd1.Manager"), QStringLiteral("StartTransientUnit"));
+    call << unit << QStringLiteral("fail") << QVariant::fromValue(properties) << QVariant::fromValue(QList<AuxUnit>{});
+    const QDBusMessage reply = bus.call(call, QDBus::Block, 10000);
+    QDBusConnection::disconnectFromBus(QStringLiteral("ferrix-open"));
+    if (reply.type() == QDBusMessage::ReplyMessage) return {};
+    const QString detail = reply.errorMessage().simplified();
+    return detail.isEmpty() ? couldnt : tr("Couldn't start %1 (%2).").arg(appName, detail.left(200));
+}
+
+QString setWallpaper(const QString &path)
+{
+    const QString address = QStringLiteral("unix:path=/run/user/%1/bus").arg(::getuid());
+    QDBusConnection bus = QDBusConnection::connectToBus(address, QStringLiteral("ferrix-open"));
+    if (!bus.isConnected()) return tr("The desktop can't be reached.");
+    QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.Shell"), QStringLiteral("/org/ferrix/Shell"),
+                                                       QStringLiteral("org.ferrix.Shell"), QStringLiteral("SetWallpaperFromFile"));
+    call << path;
+    const QDBusMessage reply = bus.call(call, QDBus::Block, 10000);
+    QDBusConnection::disconnectFromBus(QStringLiteral("ferrix-open"));
+    if (reply.type() != QDBusMessage::ReplyMessage) return tr("The desktop didn't answer.");
+    // The shell's own reason when it can't use the picture
+    return reply.arguments().value(0).toString().simplified().left(300);
+}
+}

@@ -1,4 +1,5 @@
 // ferrix-disk-usage: what fills the disk, and ways to free space.
+#include "appactivation.h"
 #include "ferrixapp.h"
 #include "fullframes.h"
 
@@ -19,7 +20,8 @@ int main(int argc, char *argv[])
     QIcon::setThemeName("Papirus");
 
     QDBusConnection bus = QDBusConnection::sessionBus();
-    if (bus.isConnected() && !bus.registerService("org.ferrix.DiskUsage")) return 0;   // already open
+    // Already open: that window comes forward with this start's token (src/common/appactivation.h)
+    if (bus.isConnected() && !ferrix::claimOrActivate("org.ferrix.DiskUsage", "/org/ferrix/DiskUsage")) return 0;
 
     QQmlApplicationEngine engine;
     ferrix::registerAppTypes(engine);

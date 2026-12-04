@@ -1,4 +1,5 @@
 #include "apps.h"
+#include "launchtoken.h"
 #include <QDir>
 #include <QFile>
 #include <QProcess>
@@ -13,7 +14,8 @@ QVariantMap AppEntry::toMap() const
 {
     return {{"id", id}, {"name", name}, {"comment", comment}, {"icon", icon},
             {"categories", categories}, {"terminal", terminal}, {"path", path},
-            {"exec", exec.value(0)}, {"wmClass", wmClass}};
+            {"exec", exec.value(0)}, {"wmClass", wmClass},
+            {"box", box}, {"boxLetter", boxLetter}, {"boxHue", boxHue}};
 }
 
 Apps::Apps(QObject *parent) : QObject(parent) { reload(); }
@@ -88,6 +90,9 @@ void Apps::readDir(const QString &dir, const QString &prefix)
         e.wmClass = kv.value("StartupWMClass");
         e.categories = kv.value("Categories").split(';', Qt::SkipEmptyParts);
         e.terminal = kv.value("Terminal") == "true";
+        e.box = kv.value("X-Ferrix-Box");
+        e.boxLetter = kv.value("X-Ferrix-Box-Letter").left(1);
+        e.boxHue = kv.value("X-Ferrix-Box-Hue");
         // Exec: drop field codes (%f %u %F %U %i %c %k and friends), keep quoting.
         QString exec = kv.value("Exec");
         exec.replace(QRegularExpression("%[fFuUdDnNickvm]"), "");
@@ -139,17 +144,29 @@ bool Apps::launchCommand(const QStringList &argv, const QString &unitHint) const
     QString unit = unitHint;
     unit.replace(QRegularExpression("[^A-Za-z0-9_.-]"), "-");
     unit = QString("app-ferrix-%1-%2").arg(unit).arg(QRandomGenerator::global()->bounded(100000, 999999));
+    // The person's click or key: the app, or its copy that is already open,
+    // comes forward with it (src/common/activation.h)
+    const QString token = ferrix::launchToken();
     const QString systemdRun = QStandardPaths::findExecutable("systemd-run");
     if (!systemdRun.isEmpty()) {
         QStringList args{"--user", "--quiet", "--collect", "--same-dir",
-                         "--unit=" + unit, "--slice=app.slice", "--property=ExitType=cgroup", "--"};
+                         "--unit=" + unit, "--slice=app.slice", "--property=ExitType=cgroup"};
+        if (!token.isEmpty()) args << "--setenv=XDG_ACTIVATION_TOKEN=" + token;
+        args << "--";
         args += argv;
         QProcess p;
         p.start(systemdRun, args);
         if (p.waitForFinished(3000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0) return true;
         qWarning() << "ferrix-shell: systemd-run failed, starting directly:" << p.readAllStandardError();
     }
-    return QProcess::startDetached(argv.first(), argv.mid(1));
+    QProcess direct;
+    direct.setProgram(argv.first());
+    direct.setArguments(argv.mid(1));
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove("XDG_ACTIVATION_TOKEN");
+    if (!token.isEmpty()) env.insert("XDG_ACTIVATION_TOKEN", token);
+    direct.setProcessEnvironment(env);
+    return direct.startDetached();
 }
 
 bool Apps::launch(const AppEntry &app, const QStringList &extraArgs) const

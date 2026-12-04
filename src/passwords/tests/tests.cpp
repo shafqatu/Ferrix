@@ -248,11 +248,42 @@ static QString seed(Client &c)
     return oldForum;
 }
 
+// The board's made-up passkeys, saved through the keyring's own Save sheet
+// (the stand-in prompt answers it with the login password) and used once.
+static int seedPasskeys(Client &c)
+{
+    struct Key { const char *title, *site, *user; };
+    static const Key keys[] = {{"Fieldnote Roastery", "fieldnote.example", "alex@example.com"},
+                               {"Harbour Bank", "harbourbank.example", "alex.morgan"},
+                               {"Gitforge", "gitforge.example", "alex-dev"}};
+    const QString challenge = QStringLiteral("c2VlZGVkLWZvci10aGUtcGljdHVyZXM");
+    int made = 0;
+    for (const Key &k : keys) {
+        const QString origin = QStringLiteral("https://") + QString::fromUtf8(k.site);
+        QJsonObject created;
+        Error err;
+        waitFor([&](auto done) {
+            c.passkeyCreate({{"origin", origin}, {"rpName", k.title}, {"userName", k.user},
+                             {"userId", QString::fromLatin1(QByteArray(k.user).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals))},
+                             {"challenge", challenge}},
+                            [&, done](QJsonObject r, Error e) { created = r; err = e; done(); });
+        });
+        if (!err.ok()) continue;
+        ++made;
+        waitFor([&](auto done) {
+            c.passkeyGet({{"origin", origin}, {"challenge", challenge}, {"mediation", "conditional"}, {"picked", created.value("credentialId")}},
+                         [done](QJsonObject, Error) { done(); });
+        });
+    }
+    return made;
+}
+
 static int seedOnly()
 {
     Client c;
     if (!c.isAvailable()) { std::fprintf(stderr, "no keyring on this bus\n"); return 1; }
     const QString old = seed(c);
+    if (qEnvironmentVariableIsSet("FERRIX_SEED_PASSKEYS")) std::printf("seeded %d passkeys\n", seedPasskeys(c));
     Error err;
     waitFor([&](auto done) { c.remove(old, [&, done](Error e) { err = e; done(); }); });
     std::printf("seeded %zu items%s\n", std::size(kSeed), err.ok() ? "" : " (Old forum not deleted: no grace)");

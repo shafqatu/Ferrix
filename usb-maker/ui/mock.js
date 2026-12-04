@@ -2,7 +2,7 @@
 // an ordinary browser (to look at the window and its themes). In the app,
 // window.__TAURI__ exists and this does nothing.
 //
-//   index.html?theme=Gel&computer=Windows&go=Confirm
+//   index.html?theme=Gel&computer=Windows&go=Confirm   (go=Secure%20Boot: the guide after Done)
 'use strict';
 (function () {
   if (window.__TAURI__) return;
@@ -109,7 +109,8 @@
     input.dispatchEvent(new Event('input', { bubbles: true }));
     if (go === 'Confirm') return;
     click('write');
-    const until = { Permission: 300, Writing: 4500, Verifying: 7000, Done: 17000, Problem: 17000 }[go] || 0;
+    const until = { Permission: 300, Writing: 4500, Verifying: 7000, Done: 17000, 'Secure Boot': 17000, Problem: 17000 }[go] || 0;
     await wait(until);
+    if (go === 'Secure Boot') click('sbGuide');
   });
 })();

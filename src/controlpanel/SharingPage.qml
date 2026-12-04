@@ -7,7 +7,7 @@ import "Paint.js" as Paint
 // Control Panel › Sharing & Casting (the canvas board "Remote access"):
 // remote login and remote desktop, both off until turned on here. At the top,
 // the four ways this computer can share, drawn, each with its state: remote
-// login, remote desktop, and Nearby Share and casting (coming later). Turning
+// login, remote desktop, Nearby Share and Cast (the shell's panel). Turning
 // one on asks one question with the safe choices already picked, then the
 // administrator's password (the shell's prompt). While one is on, the page
 // shows how to connect, who is connected, and when it turns off by itself.
@@ -134,7 +134,7 @@ Column {
                     delegate: Rectangle {
                         id: way
                         required property var modelData
-                        readonly property bool built: modelData.id === "login" || modelData.id === "desktop"
+                        readonly property bool built: modelData.id === "login" || modelData.id === "desktop" || modelData.id === "nearby" || modelData.id === "cast"
                         readonly property var info: modelData.id === "login" ? page.login : modelData.id === "desktop" ? page.desk : ({})
                         readonly property bool isOn: built && info.on === true
                         width: (ways.width - (ways.columns - 1) * ways.spacing) / ways.columns
@@ -144,14 +144,18 @@ Column {
                         border.width: isOn ? 2 : 1
                         border.color: page.c.mono ? page.c.text : isOn ? page.c.warn : wayMouse.containsMouse && built ? page.hue.mid : page.hue.line
                         Accessible.role: built ? Accessible.Button : Accessible.StaticText
-                        Accessible.name: modelData.name + ", " + (built ? page.brief(info, modelData.id) : qsTr("coming later"))
+                        Accessible.name: modelData.name + ", " + (modelData.id === "nearby" ? Sharing.nearbyMode : modelData.id === "cast" ? qsTr("in Quick settings") : built ? page.brief(info, modelData.id) : qsTr("coming later"))
                         MouseArea {
                             id: wayMouse
                             anchors.fill: parent
                             hoverEnabled: true
                             enabled: way.built
                             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: if (page.host) page.host.scrollToItem(way.modelData.id === "login" ? loginCard : deskCard)
+                            onClicked: {
+                                if (way.modelData.id === "nearby") Sharing.openNearby()
+                                else if (way.modelData.id === "cast") Sharing.openCast()
+                                else if (page.host) page.host.scrollToItem(way.modelData.id === "login" ? loginCard : deskCard)
+                            }
                         }
                         // The picture
                         Rectangle {
@@ -254,7 +258,8 @@ Column {
                                 }
                             }
 
-                            // Casting: a television, and the cast sign
+                            // Casting: a television, and Ferrix's cast sign (play, moving along;
+                            // not Google's corner arcs)
                             Item {
                                 visible: way.modelData.id === "cast"
                                 anchors.centerIn: parent
@@ -264,7 +269,7 @@ Column {
                                     radius: page.c.square ? 0 : 4
                                     color: page.screenFill
                                     border.width: page.c.mono ? 1 : 0; border.color: page.c.text
-                                    Glyph { anchors.centerIn: parent; px: 26; stroke: 2; d: "M3 18a3 3 0 0 1 3 3 M3 14a7 7 0 0 1 7 7 M3 10a11 11 0 0 1 11 11 M3 7V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5"; ink: page.glow }
+                                    Glyph { anchors.centerIn: parent; px: 26; stroke: 2; d: "M11 6.5l8 5.5-8 5.5z M2 8h6 M1 12h7 M2 16h6"; ink: page.glow }
                                 }
                                 Rectangle { x: 20; y: 56; width: 4; height: 7; color: page.ink }
                                 Rectangle { x: 86; y: 56; width: 4; height: 7; color: page.ink }
@@ -279,7 +284,9 @@ Column {
                         }
                         Pill {
                             x: 12; anchors.bottom: parent.bottom; anchors.bottomMargin: 10
-                            text: way.built ? page.brief(way.info, way.modelData.id) : qsTr("Coming later")
+                            text: way.modelData.id === "nearby" ? (Sharing.nearbyMode === "off" ? qsTr("Off") : Sharing.nearbyMode === "everyone" ? qsTr("Everyone, 10 min") : qsTr("Devices you know"))
+                                : way.modelData.id === "cast" ? qsTr("In Quick settings")
+                                : way.built ? page.brief(way.info, way.modelData.id) : qsTr("Coming later")
                             kind: way.isOn ? "warn" : "none"
                         }
                     }
