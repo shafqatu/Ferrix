@@ -306,6 +306,15 @@ touch "$LOCK/sources"
 limactl shell "$VM" -- sudo bash -euo pipefail -c "
   mkdir -p '$WORK/mkosi.cache' '$WORK/mkosi.output'
   rsync -a --delete --chown=root:root --exclude mkosi.cache --exclude mkosi.output --exclude mkosi.builddir --exclude src '$ROOT/mkosi/' '$WORK/'
+  # Sealed builds leave out the hardware profile's 'Ferrix (safe graphics)'
+  # boot entry (a second UKI profile) for now: mkosi 25.3 signs each profile's
+  # expected PCRs on its own, and systemd-measure refuses a profile without a
+  # kernel ('Either --linux= or --current must be specified'). Only this
+  # build's copy changes. To bring it back: sign the joined UKI's profiles
+  # (newer mkosi, or a Ferrix signing step); docs/design.md has the note.
+  if [ '$SEALED' = yes ]; then
+    sed -i '/^UnifiedKernelImageProfiles=safe-graphics.uki-profile/d' '$WORK/mkosi.profiles/hardware/mkosi.conf'
+  fi
   # Sealed builds: the certificate of Ferrix's Secure Boot key (mkosi.crt, the
   # one the UKI is signed with) in the form MokManager enrolls, DER, for
   # Install Ferrix's mokutil --import and the stick's 'Enroll key from disk'.
