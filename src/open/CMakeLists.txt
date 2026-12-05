@@ -1,4 +1,4 @@
-# ferrix-open: the one way Ferrix's confined apps (Ferrix PDF, Mail) start
+# ferrix-open: the one way Ferrix's confined apps (Ferrix Reader, Mail) start
 # other apps. It checks what they ask for (links: http, https, mailto; files
 # and folders: the home folder's visible folders, the person's drives, Mail's
 # opened attachments; never programs) and asks systemd --user to start the

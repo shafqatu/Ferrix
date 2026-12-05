@@ -53,7 +53,9 @@ class FileOps : public QObject
     // with nothing on it, to format. encrypted: protected with a password.
     // busy: "", "opening", "ejecting" or "formatting".
     Q_PROPERTY(QVariantList drives READ drives NOTIFY drivesChanged)
-    // The disk your home folder is on: { total, free, freeText, totalText, used }
+    // The disk your home folder is on: { total, free, freeText, totalText, used }, and its health
+    // when it needs care (Ferrix's disk watcher): health (warn | bad), healthText, healthKey. A
+    // plugged-in drive's row carries the same three.
     Q_PROPERTY(QVariantMap disk READ disk NOTIFY drivesChanged)
 
   public:
@@ -104,6 +106,8 @@ class FileOps : public QObject
     bool trashEmpty() const;
     QVariantList drives() const { return m_drives; }
     QVariantMap disk() const { return m_disk; }
+    /** Control Panel › Hardware › Storage, at that disk's readings */
+    Q_INVOKABLE void healthDetails(const QString &key) const;
 
     /** Make a picture the desktop's wallpaper (the shell copies it into your wallpapers); "" or why not. */
     Q_INVOKABLE QString setAsWallpaper(const QString &path);

@@ -1,0 +1,71 @@
+# Ferrix feature roadmap (to-do)
+
+What Ferrix still needs to feel complete, in the order we plan to do it. Each feature is designed on the canvas
+first and built after the go (see docs/design.md for everything already built). Last updated 4 December 2026.
+
+Status: **designing** = on the canvas now · **to design** = not started · **later** = after the ones above.
+
+## 1. Must-haves (designed 4 Dec; being built)
+
+| Feature | What it is | Status |
+|---|---|---|
+| Firmware updates | BIOS, SSD, dock and other device firmware through fwupd/LVFS, in Updates & Recovery; admin password; restart into the update with a power warning; nothing reported unless asked; the disk key's one-restart firmware pass | built 4 Dec |
+| Disk health | SMART/NVMe health of every disk; a warning before one fails, with "Back up now" (Ferrix Backup); health shown in Hardware, Disk Usage and Files | built 4 Dec |
+| Calendar | Day, week, month and agenda; reminders as notifications; invitations in Mail with Accept/Decline; today's events in the top-bar calendar; Google, Outlook, CalDAV and local calendars | built 4 Dec (Google/Microsoft wait for the sign-in registrations) |
+| Contacts | Address book shared by Mail, Nearby Share and others; Google, Outlook, CardDAV and local; vCard import and export | built 4 Dec (Google/Microsoft wait for the sign-in registrations) |
+| Clipboard history | Super+V: recent copies, pinning, clear; never keeps passwords | built 4 Dec (QEMU-tested) |
+| Emoji picker | Super+.: search, recent, skin tones, symbols, into any app | built 4 Dec (QEMU-tested) |
+| Chinese, Japanese, Korean typing | Fcitx5 input methods with a Ferrix-drawn candidate window; set up in Language & Region | built 4 Dec (Pinyin, Hangul in the image; Mozc and CJK fonts as add-ons) |
+| Accessibility gaps | A screen reader (the Orca/GTK trade-off to decide), an on-screen keyboard, sticky and slow keys, captions and visual alerts | built 4 Dec (Orca drawn by Ferrix as an add-on, live captions on whisper.cpp; QEMU-tested) |
+| Search everything | One box for files (by name and content), apps, settings and calculations; a local index that never leaves the computer | built (4 Dec; QEMU-tested arm64) |
+
+## 2. Strongly expected (to design next)
+
+| Feature | What it is | Status |
+|---|---|---|
+| Fingerprint login | Log in, unlock and answer admin questions with a fingerprint (fprintd), Ferrix-drawn enrolment (user asked 4 Dec) | built 4 Dec |
+| Security keys (FIDO2) | A YubiKey or similar for login, admin passwords and unlocking the disk (systemd-cryptenroll --fido2-device) | to design |
+| Cloud drives in Files | OneDrive, Google Drive, Dropbox, Nextcloud and WebDAV folders in Files' sidebar, with offline files (user asked 4 Dec); iCloud Drive as experimental; rclone 1.76 built by Ferrix (src/clouds, scripts/build-rclone.sh) | built 4 Dec (Google, Microsoft, Dropbox await Ferrix's registrations) |
+| Camera | Webcam photos and video, QR-code reading, mirror; Ferrix's camera light shows it | to design |
+| Phone link | iPhone and Android: notifications and messages on the computer (Android: KDE Connect protocol, texts read and reply; iPhone: Bluetooth notifications and messages like Phone Link), ring a lost phone, clipboard, battery (user asked 4 Dec) | built 4 Dec (Ferrix Phone, src/phone; Android tested against a pretend phone, iPhone by unit tests; real phones untested) |
+| Clocks | Alarms (that wake the computer if it can), timers, stopwatch, world clocks | to design |
+| Weather | Today and the week ahead, in the top bar's calendar panel and an app; a privacy-friendly source, no account | to design |
+| Help | An offline "How do I…" guide, searchable, linked from Control Panel pages and Ask Ferrix | to design |
+| Guest session | A visitor uses the computer without seeing anyone's files; wiped at log-out | to design |
+| Family controls | Screen time, app and website limits for a child's account, run by the administrator | to design |
+| Documents | Office files through LibreOffice from Ferrix Store (and how it looks next to Ferrix's own apps) | to design |
+| Ferrix Reader | Ferrix PDF renamed: one app for PDF, Markdown and EPUB (user asked 4 Dec): the rename with ferrix-migrate, books in the sealed MuPDF reader (ferrix-reader-book), the library, the reading view with highlights and notes, PDF night colours | built (4 Dec) |
+
+## 3. Nice to have (later)
+
+| Feature | What it is | Status |
+|---|---|---|
+| Gaming | Steam and other games from Ferrix Store, game controllers, a game mode (performance profile, Do Not Disturb, no idle lock) | later |
+| Get help from a friend | A one-time code to let someone see (and, if allowed, control) the screen for a while; built on Ferrix's remote desktop | later |
+| Offline maps | Maps from OpenStreetMap kept on the computer, search and directions without an online service | later |
+| Desktop widgets | Small live cards (calendar, weather, clocks, notes, system meters) on the desktop or a side panel | later |
+
+## Other open items (not features)
+
+- **Before a release:**
+  - pick the update host's account and publish (GitHub releases of `ferrix-updates`);
+  - register Mail (and Calendar) with Google and Microsoft for sign-in;
+  - legal checks (GPL source offer, NVIDIA's terms, the name, the macOS-like design);
+  - release notes and a download page;
+  - renew Flathub's signing key before 14 June 2027.
+- **Being finished:**
+  - sealing Video, Audio and Recorder (needs the D-Bus filter decision);
+  - Rosenpass for x86-64;
+  - Tailscale exit nodes and MagicDNS on a real tailnet.
+- **Later (typing):** Rime with luna-pinyin as an add-on (its schemas are 75 MB installed); the lock screen's and the
+  login screen's own on-screen keyboards.
+- **Needs real hardware:** a real PC install with Secure Boot and the security chip, NVIDIA, printers, Windows 11 in a VM
+  at full speed, passkeys on real sites, phones, a TV for Cast, the AI on a real graphics card.
+- **Known bugs:**
+  - a first start that once dropped to emergency mode;
+  - blank app icons in Mono and Unix Classic without a graphics card;
+  - Ferrix Store's list cards show only the app's own size.
+- **Waiting on others:** passkeys from a phone (Firefox on Linux), LocalSend v3, kernel 7.x with AppArmor 5 (look again
+  with Debian 14).
+- **Parked:** the Stocks app, the Whiteboard's AI tools, an EDA compatibility pack, cloud AI models.
+- **Dropped (user, 4 Dec):** moving in from Windows or macOS ("Ferrix Move").

@@ -635,7 +635,7 @@ void BackupSettings::setLeaveOut(const QStringList &topLevel)
 
 // ---- running ----------------------------------------------------------------------------------------------------
 
-void BackupSettings::backUpNow()
+void BackupSettings::backUpNow(bool first)
 {
     if (!m_config.ready || m_status.value(QStringLiteral("running")).toBool()) return;
     clearError();
@@ -647,21 +647,22 @@ void BackupSettings::backUpNow()
     const QString exe = program();
     const QString run = QStandardPaths::findExecutable(QStringLiteral("systemd-run"));
     if (run.isEmpty()) {
-        QProcess::startDetached(exe, {QStringLiteral("run"), QStringLiteral("--now")});
+        QProcess::startDetached(exe, QStringList{QStringLiteral("run"), QStringLiteral("--now")} + (first ? QStringList{QStringLiteral("--first")} : QStringList{}));
         return;
     }
     // A unit of its own, like the timer's backup: it goes on if the Control
     // Panel closes, it's in the journal, and Stop stops it cleanly
-    const QStringList args{QStringLiteral("--user"), QStringLiteral("--quiet"), QStringLiteral("--collect"),
+    QStringList args{QStringLiteral("--user"), QStringLiteral("--quiet"), QStringLiteral("--collect"),
                            QStringLiteral("--unit=ferrix-backup-now"), QStringLiteral("--slice=background.slice"), QStringLiteral("--nice=10"),
                            QStringLiteral("--property=IOSchedulingClass=idle"), QStringLiteral("--property=KillMode=mixed"),
                            QStringLiteral("--property=KillSignal=SIGINT"), QStringLiteral("--property=TimeoutStopSec=90"),
                            QStringLiteral("--property=UMask=0077"), QStringLiteral("--"), exe, QStringLiteral("run"), QStringLiteral("--now")};
-    spawn(run, args, [exe](int code, const QByteArray &, const QByteArray &err) {
+    if (first) args << QStringLiteral("--first");
+    spawn(run, args, [exe, first](int code, const QByteArray &, const QByteArray &err) {
         if (code == 0) return;
         // Still there from a moment ago: that one is running
         if (err.contains("already exists") || err.contains("already loaded")) return;
-        QProcess::startDetached(exe, {QStringLiteral("run"), QStringLiteral("--now")});
+        QProcess::startDetached(exe, QStringList{QStringLiteral("run"), QStringLiteral("--now")} + (first ? QStringList{QStringLiteral("--first")} : QStringList{}));
     });
 }
 

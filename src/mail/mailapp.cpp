@@ -1,4 +1,7 @@
 #include "mailapp.h"
+
+#include "accountsfile.h"
+#include "pimclient.h"
 #include "certstore.h"
 #include "oauth.h"
 #include "askopener.h"
@@ -16,6 +19,7 @@
 #include <QFutureWatcher>
 #include <QImageReader>
 #include <QPainter>
+#include <QJSEngine>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -208,6 +212,8 @@ void MailApp::setOptions(const QStringList &args)
         const QString next = args.value(i + 1);
         if (a == "--demo" && !next.isEmpty()) { m_demoDir = QFileInfo(next).absoluteFilePath(); ++i; }
         else if (a == "--open" && !next.isEmpty()) { m_startup["open"] = next; ++i; }
+        // The search box's "Search Mail for …" (mail is never in search's index)
+        else if (a == "--search" && !next.isEmpty()) { m_startup["search"] = next; ++i; }
         else if (a == "--compose" && !next.isEmpty()) { m_startup["compose"] = next; ++i; }
         else if (a == "--add-account") {
             m_startup["addAccount"] = next.startsWith("-") ? QString() : next;
@@ -244,6 +250,15 @@ void MailApp::start()
     if (!demo()) {
         for (Account *a : m_accounts) sync(a, true);
         m_poll.start();
+        // Accounts added, turned off or removed in Control Panel › Accounts come and go here too
+        m_accountsWatch.addPath(QFileInfo(pim::accountsPath()).absolutePath());
+        if (QFile::exists(pim::accountsPath())) m_accountsWatch.addPath(pim::accountsPath());
+        auto *soon = new QTimer(this);
+        soon->setSingleShot(true);
+        soon->setInterval(400);
+        connect(soon, &QTimer::timeout, this, &MailApp::reloadAccounts);
+        connect(&m_accountsWatch, &QFileSystemWatcher::fileChanged, soon, qOverload<>(&QTimer::start));
+        connect(&m_accountsWatch, &QFileSystemWatcher::directoryChanged, soon, qOverload<>(&QTimer::start));
     }
     applyStartup();
 }
@@ -1033,6 +1048,23 @@ void MailApp::showCurrent()
     c["attachments"] = atts;
     c["security"] = banner(m_currentLayers, env);
 
+    // An invitation, update, cancellation or answer: the message's calendar part (iMIP)
+    m_currentIcs.clear();
+    if (!protectedMsg)
+        for (const mime::Part &p : m_currentAttachments)
+            if ((p.type == "text/calendar" || p.name.endsWith(".ics", Qt::CaseInsensitive)) && p.data.size() < 2 * 1024 * 1024
+                && p.data.contains("METHOD:")) {
+                m_currentIcs = p.data;
+                break;
+            }
+    if (!m_currentIcs.isEmpty()) {
+        if (m_inviteKey == key && !m_invite.isEmpty()) c["invitation"] = m_invite;
+        else {
+            c["invitation"] = QVariantMap{{"loading", true}};
+            QTimer::singleShot(0, this, [this, key] { askInvitation(key); });
+        }
+    }
+
     if (protectedMsg) {
         const mime::Protection &p = m_currentProtection;
         QVariantMap pm;
@@ -1415,6 +1447,9 @@ void MailApp::send(const QVariantMap &draft)
     o.text = draft.value("text").toString();
     o.inReplyTo = draft.value("inReplyTo").toString();
     o.references = draft.value("references").toString();
+    // An answer to an invitation (iMIP, RFC 6047): its calendar part goes beside the text
+    o.calendar = draft.value("calendar").toString().toUtf8();
+    o.calendarMethod = draft.value("calendarMethod").toString();
     const QList<mime::Address> everyone = o.to + o.cc + o.bcc;
     if (everyone.isEmpty()) {
         emit sendFinished(false, tr("Add someone to send it to."));
@@ -1542,9 +1577,13 @@ void MailApp::send(const QVariantMap &draft)
                     note = " " + tr("The copy for Sent couldn't be saved: %1").arg(e.message());
                 }
             }
-            gui([this, draftId, note, plain = plainGroup.size(), enc = encGroup.size(), encrypt] {
+            QJsonArray people;
+            for (const mime::Address &r : o.to + o.cc + o.bcc) people << QJsonObject{{"email", r.email.toLower()}, {"name", r.name}};
+            gui([this, draftId, note, plain = plainGroup.size(), enc = encGroup.size(), encrypt, people] {
                 busyStep(-1);
                 if (!draftId.isEmpty()) discardDraft(draftId);
+                // Address completion learns who you wrote to (kept a year by Calendar and Contacts' service)
+                pim()->ask("wroteTo", QJsonObject{{"people", people}}, PimClient::Answer());
                 QString words = tr("Sent.");
                 if (encrypt && plain > 0 && enc > 0) words = tr("Sent: encrypted to %1, and without encryption to %2.").arg(enc).arg(plain);
                 emit sendFinished(true, words + note);
@@ -2038,11 +2077,15 @@ void MailApp::handleArguments(const QStringList &args)
             emit composeRequested(draftFor("mailto", arg));
             composed = true;
         }
+    // The search box's "Search Mail for …", to a Mail that's already open
+    const qsizetype s = args.indexOf(QStringLiteral("--search"));
+    if (s >= 0 && s + 1 < args.size()) setSearch(args.at(s + 1));
     if (!composed) emit activateRequested();
 }
 
 void MailApp::applyStartup()
 {
+    if (const QString words = m_startup.value("search").toString(); !words.isEmpty()) setSearch(words);
     const QString text = m_startup.value("open").toString();
     if (!text.isEmpty()) {
         for (const QString &key : m_folders.keys()) {
@@ -2055,4 +2098,149 @@ void MailApp::applyStartup()
                 }
         }
     }
+}
+
+// ---- Calendar and Contacts (ferrix-pim) ----------------------------------------
+
+PimClient *MailApp::pim()
+{
+    // Mail's narrow door: who matches what was typed, "I wrote to these", invitations
+    if (!m_pim) m_pim = new PimClient(PimClient::MailDoor, false, this);
+    return m_pim;
+}
+
+void MailApp::askInvitation(const QString &key)
+{
+    if (currentKey() != key || m_currentIcs.isEmpty()) return;
+    QString uid;
+    const Folder *f = folderFor(key, &uid);
+    const Account *a = f ? accountById(f->account) : nullptr;
+    const QJsonObject req{{"ics", QString::fromUtf8(m_currentIcs)}, {"from", m_currentEnvelope.from.email.toLower()},
+                          {"to", a ? a->account.email.toLower() : QString()}};
+    QPointer<MailApp> self(this);
+    pim()->ask("invitation", req, [self, key](const QJsonObject &answer) {
+        if (!self || self->currentKey() != key) return;
+        QVariantMap inv = answer.toVariantMap();
+        inv.remove("id");
+        if (answer.contains("error")) inv = QVariantMap{{"error", answer.value("error").toString()}};
+        self->m_invite = inv;
+        self->m_inviteKey = key;
+        self->m_current["invitation"] = inv;
+        emit self->currentChanged();
+        if (inv.value("removed").toBool())
+            emit self->toast(tr("“%1” was cancelled, so it's gone from %2.")
+                                 .arg(inv.value("invitation").toMap().value("summary").toString(), inv.value("calendarName").toString()));
+    });
+}
+
+void MailApp::answerInvitation(const QString &how, const QString &comment, bool quiet, const QString &calendar)
+{
+    const QString key = currentKey();
+    if (m_currentIcs.isEmpty() || key.isEmpty()) return;
+    QString uid;
+    const Folder *f = folderFor(key, &uid);
+    const Account *a = f ? accountById(f->account) : nullptr;
+    if (!a) return;
+    const QString accountId = a->account.id;
+    const QJsonObject req{{"ics", QString::fromUtf8(m_currentIcs)}, {"how", how}, {"comment", comment.left(2000)}, {"quiet", quiet},
+                          {"calendar", calendar}, {"to", a->account.email.toLower()}};
+    QPointer<MailApp> self(this);
+    m_invite["answering"] = how;
+    m_current["invitation"] = m_invite;
+    emit currentChanged();
+    pim()->ask("answer", req, [self, key, accountId, how, quiet](const QJsonObject &answer) {
+        if (!self) return;
+        if (answer.contains("error")) {
+            emit self->toast(answer.value("error").toString());
+            self->m_invite.remove("answering");
+        } else {
+            // The reply e-mail, when the answer goes that way (not Google, Microsoft or a scheduling server)
+            const QJsonObject r = answer.value("reply").toObject();
+            if (!r.isEmpty() && !r.value("to").toString().isEmpty()) {
+                QString text = r.value("comment").toString();
+                if (text.isEmpty())
+                    text = how == "ACCEPTED" ? tr("Yes, I'll be there.") : how == "TENTATIVE" ? tr("Maybe: I'll confirm later.") : tr("Sorry, I can't make it.");
+                self->send(QVariantMap{{"account", accountId}, {"to", QStringList{r.value("to").toString()}}, {"subject", r.value("subject").toString()},
+                                       {"text", text}, {"calendar", r.value("ics").toString()}, {"calendarMethod", "REPLY"}});
+            }
+            emit self->toast(answer.value("words").toString());
+            self->m_invite.remove("answering");
+            self->m_invite["state"] = quiet ? QStringLiteral("declinedQuietly") : QStringLiteral("answered");
+            self->m_invite["myStatus"] = how;
+        }
+        if (self->currentKey() == key) {
+            self->m_current["invitation"] = self->m_invite;
+            emit self->currentChanged();
+        }
+    });
+}
+
+void MailApp::keepCancelled()
+{
+    const QVariantMap inv = m_invite;
+    if (!inv.value("removed").toBool()) return;
+    QPointer<MailApp> self(this);
+    pim()->ask("restore", {{"uid", inv.value("invitation").toMap().value("uid").toString()}, {"calendar", inv.value("calendar").toString()}},
+               [self](const QJsonObject &answer) {
+                   if (!self) return;
+                   emit self->toast(answer.contains("error") ? answer.value("error").toString() : tr("It's back in your calendar."));
+                   if (!answer.contains("error")) {
+                       self->m_invite["removed"] = false;
+                       self->m_invite["kept"] = true;
+                       self->m_current["invitation"] = self->m_invite;
+                       emit self->currentChanged();
+                   }
+               });
+}
+
+void MailApp::complete(const QString &text, const QJSValue &callback)
+{
+    QPointer<MailApp> self(this);
+    QJSValue cb = callback;
+    pim()->ask("complete", {{"text", text.left(200)}, {"limit", 8}}, [self, cb](const QJsonObject &answer) mutable {
+        if (!self || !cb.isCallable()) return;
+        QJSEngine *engine = qjsEngine(self);
+        if (!engine) return;
+        cb.call({engine->toScriptValue(answer.value("people").toArray().toVariantList())});
+    });
+}
+
+void MailApp::reloadAccounts()
+{
+    if (demo()) return;
+    if (QFile::exists(pim::accountsPath()) && !m_accountsWatch.files().contains(pim::accountsPath())) m_accountsWatch.addPath(pim::accountsPath());
+    const QList<mail::Account> now = loadAccounts();
+    QSet<QString> ids;
+    bool changed = false;
+    for (const mail::Account &acc : now) {
+        ids.insert(acc.id);
+        if (Account *a = accountById(acc.id)) {
+            // Settings changed elsewhere (another start of Mail, Control Panel): taken as they are
+            if (a->account.toJson() != acc.toJson()) { a->account = acc; changed = true; }
+            continue;
+        }
+        addAccountState(acc);
+        loadCache(m_accounts.last());
+        sync(m_accounts.last(), true);
+        changed = true;
+    }
+    for (int i = m_accounts.size() - 1; i >= 0; --i) {
+        Account *a = m_accounts[i];
+        if (ids.contains(a->account.id) || a->account.provider == "demo") continue;
+        // Gone from the list (removed or its Mail part turned off): it leaves Mail; its keyring items and copies stay
+        a->cancel->store(true);
+        a->pool->clear();
+        for (const QString &key : a->folders) delete m_folders.take(key);
+        m_accounts.removeAt(i);
+        QThreadPool *pool = a->pool;
+        QThreadPool::globalInstance()->start([pool] { pool->waitForDone(); delete pool; });
+        if (currentKey().startsWith(a->account.id + "|")) closeMessage();
+        if (m_box.startsWith(a->account.id + "|")) setBox("all");
+        delete a;
+        changed = true;
+    }
+    if (!changed) return;
+    rebuildBoxes();
+    rebuildList();
+    emit accountsChanged();
 }

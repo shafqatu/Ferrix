@@ -87,7 +87,7 @@ Item {
                 Column {
                     x: 12; y: 12; width: parent.width - 24; spacing: 8
                     Text { text: qsTr("Walls round every picture"); font.family: Tokens.font; font.pixelSize: 15; font.weight: Font.Bold; color: Tokens.sideText }
-                    Text { width: parent.width; wrapMode: Text.WordWrap; text: qsTr("A picture from the internet can be built to attack the program reading it, so Ferrix Pictures reads pictures behind an AppArmor profile, like Ferrix PDF."); font.family: Tokens.font; font.pixelSize: 12; color: Tokens.sideMuted }
+                    Text { width: parent.width; wrapMode: Text.WordWrap; text: qsTr("A picture from the internet can be built to attack the program reading it, so Ferrix Pictures reads pictures behind an AppArmor profile, like Ferrix Reader."); font.family: Tokens.font; font.pixelSize: 12; color: Tokens.sideMuted }
                     Repeater {
                         model: [
                             { ok: true, d: Icons.ic.folder, t: qsTr("Your pictures, documents and drives"), x: qsTr("Reads and saves them, as you") },

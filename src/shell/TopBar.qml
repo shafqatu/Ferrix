@@ -50,6 +50,12 @@ Window {
     // (less the recording or sharing light, which always shows in full)
     readonly property real room: width - leftWidth - 24 - (captureLight.width > 0 ? captureLight.width + 5 : 0)
                                  - (castLight.width > 0 ? castLight.width + 5 : 0)
+                                 - (keysLight.width > 0 ? keysLight.width + 5 : 0)
+                                 - (phoneLight.width > 0 ? phoneLight.width + 5 : 0)
+                                 - (readerLight.width > 0 ? readerLight.width + 6 : 0)
+                                 - (typingLight.width > 0 ? typingLight.width + 6 : 0)
+                                 - (nextEventLight.width > 0 ? nextEventLight.width + 6 : 0)
+                                 - (cloudsLight.width > 0 ? cloudsLight.width + 6 : 0)
     readonly property int level: m0.implicitWidth <= room ? 0 : m1.implicitWidth <= room ? 1 : m2.implicitWidth <= room ? 2 : 3
 
     Repainter { id: repaint }
@@ -159,9 +165,27 @@ Window {
         }
         // The red light while something records or shares the screen, just
         // left of them (beside remote desktop's "Screen shared")
+        // Sticky keys: the modifiers held for the next key, or locked on
+        // (KeysLight.qml, Accessibility › Typing help)
+        // A linked phone: the teal item with its battery and new texts (PhoneLight.qml, phone.h)
+        PhoneLight {
+            id: phoneLight
+            anchors { right: status.left; rightMargin: width > 0 ? 5 : 0; verticalCenter: parent.verticalCenter }
+            sz: status.sz
+            compact: win.level >= 2
+            onAct: (action) => win.act(action)
+        }
+        KeysLight {
+            id: keysLight
+            anchors { right: phoneLight.left; rightMargin: width > 0 ? 5 : 0; verticalCenter: parent.verticalCenter }
+            sz: status.sz
+            pal: status.pal
+        }
+        // Live captions listening show as the recording light's "Sound · Live
+        // captions" (it records the computer's sound): no light of their own
         CaptureLight {
             id: captureLight
-            anchors { right: status.left; rightMargin: width > 0 ? 5 : 0; verticalCenter: parent.verticalCenter }
+            anchors { right: keysLight.left; rightMargin: width > 0 ? 5 : 0; verticalCenter: parent.verticalCenter }
             sz: status.sz
             pal: status.pal
             onAct: (action) => win.act(action)
@@ -175,9 +199,36 @@ Window {
         }
         // Now playing, from whichever app plays (MediaLight.qml, media.cpp)
         MediaLight {
+            id: mediaLight
             anchors { right: castLight.left; rightMargin: width > 0 ? 6 : 0; verticalCenter: parent.verticalCenter }
             sz: status.sz
             compact: win.level >= 2
+            onAct: (action) => win.act(action)
+        }
+        // The violet light while the screen reader runs (ReaderLight.qml, reader.h)
+        ReaderLight {
+            id: readerLight
+            anchors { right: mediaLight.left; rightMargin: width > 0 ? 6 : 0; verticalCenter: parent.verticalCenter }
+            sz: status.sz
+        }
+        // The way to type in use ("EN", "拼"), the typing menu (TypingLight.qml, typing.h)
+        TypingLight {
+            id: typingLight
+            anchors { right: readerLight.left; rightMargin: width > 0 ? 6 : 0; verticalCenter: parent.verticalCenter }
+            sz: status.sz
+        }
+        // The next event, from 15 minutes before and while it lasts (NextEventLight.qml, agenda.h)
+        NextEventLight {
+            id: nextEventLight
+            anchors { right: typingLight.left; rightMargin: width > 0 ? 6 : 0; verticalCenter: parent.verticalCenter }
+            sz: status.sz
+            onAct: (action) => win.act(action)
+        }
+        // Cloud drives: only while files go up or something needs you (CloudsLight.qml, src/clouds)
+        CloudsLight {
+            id: cloudsLight
+            anchors { right: nextEventLight.left; rightMargin: width > 0 ? 6 : 0; verticalCenter: parent.verticalCenter }
+            sz: status.sz
             onAct: (action) => win.act(action)
         }
     }

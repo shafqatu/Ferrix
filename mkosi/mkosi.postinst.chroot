@@ -123,10 +123,18 @@ systemctl --global enable ferrix-apps-box-update.timer
 # Downloads lists other apps' big downloads (apps in Linux boxes, store apps):
 # the security service leaves a note, and this starts Downloads to check it
 systemctl --global enable ferrix-downloads-others.path
-# The sealed apps (src/seal) reach ferrix-open and Ferrix PDF's scan helper
+# The sealed apps (src/seal) reach ferrix-open and Ferrix Reader's scan helper
 # through these sockets (the only ones of the session their walls show): one
 # ferrix-open, or one scan helper, per connection
-systemctl --global enable ferrix-open.socket ferrix-pdf-scan.socket
+systemctl --global enable ferrix-open.socket ferrix-reader-scan.socket
+# Calendar and Contacts' service (src/pim): one per person, with the session,
+# so reminders come while Calendar is closed. It can't be socket-started:
+# ferrix-seal's walls let no inherited sockets in, so it makes its own
+systemctl --global enable ferrix-pim.service || true
+# Cloud drives (src/clouds): one service per person, started with the session
+# so ~/Clouds/<drive> is there for every app, and by its socket when Files or
+# Control Panel › Accounts asks; with no drives it leaves after two minutes
+systemctl --global enable ferrix-clouds.socket ferrix-clouds.service || true
 
 # Papirus, trimmed to the sizes Ferrix draws: 16 and 24 px for small symbols,
 # 48 and 64 for apps, files and places (it's all SVG, so those scale to the
@@ -166,6 +174,16 @@ for capture in /usr/bin/ferrix-screenshot /usr/libexec/xdg-desktop-portal-ferrix
     chown root:ferrix-capture "$capture"
     chmod 2755 "$capture"
 done
+
+# Live captions: only the listener the shell runs may connect to the speech
+# engine's socket (src/captions/ferrix-captions-engine.socket, 0660 to this group).
+# It runs setgid ferrix-captions-listen, connects first thing and drops the
+# group (listen.cpp); the group has no members and no files.
+getent group ferrix-captions-listen >/dev/null || groupadd --system ferrix-captions-listen
+if [ -e /usr/libexec/ferrix/ferrix-captions-listen ]; then
+    chown root:ferrix-captions-listen /usr/libexec/ferrix/ferrix-captions-listen
+    chmod 2755 /usr/libexec/ferrix/ferrix-captions-listen
+fi
 
 # File types Ferrix's apps install themselves (Passwords' .ferrixpasswords)
 update-mime-database /usr/share/mime

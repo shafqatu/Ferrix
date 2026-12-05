@@ -50,6 +50,7 @@ Item {
                 Cover { width: 100; height: 100; source: modelData.artUrl }
                 Text { y: 104; width: 100; elide: Text.ElideRight; text: modelData.title; color: Tokens.ink; font.family: Theme.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
                 Text { y: 120; width: 100; elide: Text.ElideRight; text: modelData.artist; color: Tokens.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11) }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Album %1 by %2").arg(modelData.title).arg(modelData.artist)
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: results.albumClicked(modelData.albumId) }
             }
         }

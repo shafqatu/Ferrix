@@ -33,6 +33,10 @@ class PromptController : public QObject
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool demo READ demo CONSTANT)
+    // A finger works here too (Passwords' question): waiting, retry, missed,
+    // matched, password, "" (none); the daemon passes on the finger broker's word
+    Q_PROPERTY(QString finger READ finger NOTIFY fingerChanged)
+    Q_PROPERTY(int fingerTries READ fingerTries NOTIFY fingerChanged)
 
   public:
     /** fd: the socket from the daemon; demo: a sample card for snapshots ("" = none). */
@@ -56,6 +60,8 @@ class PromptController : public QObject
     QString error() const { return m_error; }
     bool busy() const { return m_busy; }
     bool demo() const { return !m_demo.isEmpty(); }
+    QString finger() const { return m_finger; }
+    int fingerTries() const { return m_fingerTries; }
 
     /** The typed values ({password, repeat, passphrase}); they are wiped after sending. */
     Q_INVOKABLE void submit(const QVariantMap &values);
@@ -67,6 +73,7 @@ class PromptController : public QObject
     void changed();
     void errorChanged();
     void busyChanged();
+    void fingerChanged();
     /** A card arrived: show the window. */
     void shown();
     /** Empty the fields (after a wrong password). */
@@ -85,4 +92,6 @@ class PromptController : public QObject
     QString m_error;
     QString m_demo;
     bool m_busy = false;
+    QString m_finger;
+    int m_fingerTries = 0;
 };

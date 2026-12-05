@@ -65,6 +65,12 @@ int pamHelper(const char *mode)
         const int code = controlRequest(path, 'U', {&input}, 30000, 60000);
         return code < 0 ? 1 : 0;
     }
+    if (std::strcmp(mode, "unlock-keys") == 0) {
+        // After a finger login (pam_ferrix_finger): the keyring's own keys,
+        // from the finger broker's sealed copy, never the password
+        const int code = controlRequest(path, 'K', {&input}, 30000, 60000);
+        return code < 0 ? 1 : 0;
+    }
     if (std::strcmp(mode, "change") == 0) {
         const auto *nul = static_cast<const unsigned char *>(std::memchr(input.data(), 0, input.size()));
         if (!nul) return 2;

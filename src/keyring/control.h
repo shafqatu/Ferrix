@@ -17,6 +17,8 @@
 // code, 4-byte length, text. One request per connection.
 //   'U' password            unlock (or set up) with the login password
 //   'C' old, new            the login password changed
+//   'K' keys                after a finger login: the login and passwords keys (64 bytes)
+//                           from the finger broker's sealed copy, through PAM
 //   'S'                     status as JSON (no secrets)
 //
 // A program's own secrets, in the login collection, by attributes (a JSON

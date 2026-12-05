@@ -133,6 +133,9 @@ Item {
                 color: row.current ? Tokens.rowOnInk : Tokens.muted
                 font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.features: { "tnum": 1 }
             }
+            Accessible.role: Accessible.ListItem
+            Accessible.name: qsTr("%1 by %2, %3").arg(row.title).arg(row.artist).arg(row.lengthText)
+            Accessible.onPressAction: AudioApp.play(songs.paths(), row.index, table.from)
             MouseArea {
                 id: mouse
                 anchors.fill: parent

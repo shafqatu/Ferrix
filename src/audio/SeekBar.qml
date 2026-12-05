@@ -38,6 +38,9 @@ Item {
         color: bar.knobColor
         border.width: 1; border.color: Tokens.mono ? "#000000" : Qt.rgba(0, 0, 0, 0.25)
     }
+    Accessible.role: Accessible.Slider
+    Accessible.name: qsTr("Position")
+    Accessible.description: qsTr("%1 of %2 seconds").arg(Math.round(bar.frac * bar.duration)).arg(Math.round(bar.duration))
     MouseArea {
         id: mouse
         anchors.fill: parent

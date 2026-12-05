@@ -98,6 +98,7 @@ Window {
                     color: Qt.rgba(1, 1, 1, 0.22)
                     border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.35)
                     PathIcon { anchors.centerIn: parent; anchors.horizontalCenterOffset: pip.player.paused ? 2 : 0; size: 20; lineWidth: 2.6; path: pip.player.paused ? Icons.play : Icons.pause; color: "#FFFFFF" }
+                    Accessible.role: Accessible.Button; Accessible.name: pip.player.paused ? qsTr("Play") : qsTr("Pause")
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: pip.player.togglePause() }
                 }
                 IconButton { anchors.verticalCenter: parent.verticalCenter; size: 34; icon: Icons.fwd10; tip: qsTr("On 10 seconds"); ink: "#FFFFFF"; hoverBg: Qt.rgba(1, 1, 1, 0.18); onClicked: pip.player.seekBy(10) }

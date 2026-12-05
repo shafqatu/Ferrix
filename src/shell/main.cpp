@@ -2,6 +2,12 @@
 // Runs once per session (started by Wayfire's autostart). A second invocation
 // with --toggle-launcher (or another action) talks to the running shell over
 // the session bus and exits.
+#include "cloudsclient.h"
+#include "a11ykeys.h"
+#include "chromiumflags.h"
+#include "clipboard.h"
+#include "emoji.h"
+#include "typing.h"
 #include "activation.h"
 #include "drives.h"
 #include "fullframes.h"
@@ -18,6 +24,7 @@
 #include <LayerShellQt/Shell>
 #include <LayerShellQt/Window>
 #include <QCommandLineParser>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusReply>
@@ -66,6 +73,11 @@ public:
     explicit ShellBus(ShellController *c) : m_c(c) {}
 public slots:
     void ToggleLauncher() { m_c->toggleLauncher(); }
+    // Super+Space and Super+S: the launcher straight into search (again: closed)
+    void OpenSearch() { m_c->openSearch(); }
+    // Super+V and Super+.: clipboard history and the emoji picker
+    void OpenClipboard() { m_c->openClipboard(); }
+    void OpenEmoji() { m_c->openEmoji(); }
     void ToggleOverview() { m_c->toggleOverview(); }
     void ToggleWindows() { m_c->toggleWindowsOverview(); }
     void ClosePanels() { m_c->closePanels(); }
@@ -85,6 +97,9 @@ public slots:
     // A hot corner (Wayfire runs "ferrix-shell --corner tl"), the invert key
     void Corner(const QString &which) { m_c->corner(which); }
     void ToggleInvert() { m_c->toggleInvert(); }
+    // Visual alerts: an app rang (Terminal's bell); the shell flashes its
+    // window or the screen if the person asked for that (a11ykeys.h)
+    void Alert(const QString &appId) { if (A11yKeys *a = A11yKeys::instance()) a->alert(appId); }
     // The window in front, pinned on top of the others or not (its shortcut)
     void PinOnTop() { m_c->toggleOnTop(m_c->focused().value(QStringLiteral("id")).toInt()); }
     // Control Panel › Notifications: everything the page shows, as JSON
@@ -178,6 +193,10 @@ static void takePicture()
     const QString typed = qEnvironmentVariable("FERRIX_SHELL_PICTURE_TYPE");
     QTimer::singleShot(600, [open, typed] {
         if (ShellController *c = ShellController::instance(); c && !open.isEmpty()) c->setOpenPanel(open);
+        // Typing's windows (typing.h, clipboard.h, emoji.h), with made-up content
+        if (open.startsWith(QLatin1String("clipboard")) && ClipboardHistory::instance()) ClipboardHistory::instance()->toggle();
+        if (open == QLatin1String("emoji") && EmojiPicker::instance()) EmojiPicker::instance()->toggle();
+        if (open.startsWith(QLatin1String("keyboard")) && Typing::instance()) Typing::instance()->setKeyboardShown(true);
         const QString explain = qEnvironmentVariable("FERRIX_SHELL_PICTURE_EXPLAIN");
         for (QWindow *w : QGuiApplication::topLevelWindows()) {
             const QString type = QString::fromLatin1(w->metaObject()->className());
@@ -261,6 +280,9 @@ int main(int argc, char *argv[])
     parser.setApplicationDescription("The Ferrix desktop shell");
     parser.addHelpOption();
     QCommandLineOption launcherOpt("toggle-launcher", "Open or close the launcher of the running shell");
+    QCommandLineOption searchOpt("search", "Open the running shell's launcher in search, or close it");
+    QCommandLineOption clipboardOpt("clipboard", "Open or close clipboard history (Super+V)");
+    QCommandLineOption emojiOpt("emoji", "Open or close the emoji picker (Super+.)");
     QCommandLineOption overviewOpt("toggle-overview", "Open or close the overview of the running shell");
     QCommandLineOption windowsOpt("toggle-windows", "Show all windows of this desktop");
     QCommandLineOption lockOpt("lock", "Lock the screen");
@@ -272,9 +294,13 @@ int main(int argc, char *argv[])
     QCommandLineOption cornerOpt("corner", "A hot corner was reached (tl, bl, br)", "corner");
     QCommandLineOption invertOpt("invert", "Invert the screen's colours, or put them back");
     QCommandLineOption pinOpt("pin-on-top", "Pin the window in front on top of the others, or unpin it");
-    parser.addOptions({pinOpt, launcherOpt, overviewOpt, windowsOpt, lockOpt, dumpOpt, repaintOpt, themeOpt, dockOpt, powerOpt, cornerOpt, invertOpt});
+    parser.addOptions({clipboardOpt, emojiOpt});
+    parser.addOptions({pinOpt, launcherOpt, searchOpt, overviewOpt, windowsOpt, lockOpt, dumpOpt, repaintOpt, themeOpt, dockOpt, powerOpt, cornerOpt, invertOpt});
     parser.process(app);
     if (parser.isSet(launcherOpt)) return sendAction("ToggleLauncher");
+    if (parser.isSet(searchOpt)) return sendAction("OpenSearch");
+    if (parser.isSet(clipboardOpt)) return sendAction("OpenClipboard");
+    if (parser.isSet(emojiOpt)) return sendAction("OpenEmoji");
     if (parser.isSet(overviewOpt)) return sendAction("ToggleOverview");
     if (parser.isSet(windowsOpt)) return sendAction("ToggleWindows");
     if (parser.isSet(lockOpt)) return sendAction("Lock");
@@ -297,9 +323,12 @@ int main(int argc, char *argv[])
     engine.addImageProvider("icon", new IconProvider);
     // The same, under the name Ferrix.Ui's AppIcon uses in every program
     engine.addImageProvider("themeicon", new IconProvider);
+    // Clipboard history's pictures (clipboard.h)
+    engine.addImageProvider("clipboard", new ClipboardImages);
 
     // One controller for the whole shell.
     ShellController *controller = nullptr;
+    registerClouds(engine);   // the Clouds singleton: the top bar's cloud capsule (src/clouds)
     engine.loadFromModule("Ferrix.Shell", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     ferrix::paintWholeFramesForAllWindows();
@@ -323,11 +352,16 @@ int main(int argc, char *argv[])
     // The desktop's notification server (org.freedesktop.Notifications)
     if (!NotificationServer::create(nullptr, nullptr)->registerOnBus())
         qWarning() << "ferrix-shell: could not become the notification server:" << session.lastError().message();
+    // Typing help (sticky, slow and bounce keys) and visual alerts (a11ykeys.h)
+    A11yKeys::create(nullptr, nullptr);
     // The network's notes: a VPN that dropped, a metered network, the hotspot
     // turning itself off (NetExtras is the QML singleton the panels use)
     NetNotes netNotes(engine.singletonInstance<NetExtras *>("Ferrix.Shell", "NetExtras"));
     // Drives you plug in are mounted for you (the desktop, Files, Backup)
     DriveMounter drives;
+    // Chromium-based and Electron apps already installed get Wayland's and the
+    // input method's switches, a little after login (chromiumflags.h)
+    QTimer::singleShot(20000, [] { (void)QtConcurrent::run([] { ferrix::chromium::sweep(); }); });
 
     return app.exec();
 }

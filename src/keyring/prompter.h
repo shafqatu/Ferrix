@@ -16,6 +16,7 @@
 //   daemon → prompt  {"type":"show", "kind":…, "title":…, …}   the card to show
 //                    {"type":"result", "done":true}            close
 //                    {"type":"result", "error":"…"}            show the error, ask again
+//                    {"type":"finger", "state":…, "tries":…}   a finger works here too (Passwords' question)
 //   prompt → daemon  {"type":"answer", "action":"submit"|"cancel"|"once"|"always"|"deny"|"reset",
 //                     "password":…, "repeat":…, "passphrase":…}
 #include <QJsonObject>
@@ -49,8 +50,14 @@ class Prompter : public QObject
     explicit Prompter(QObject *parent = nullptr);
     ~Prompter() override;
 
+    /** Called with the request's id when its card is on screen. */
+    using Shown = std::function<void(int id)>;
     /** Queue a prompt. `owner` is the D-Bus name it is for (dropped if it leaves). */
-    int ask(const QJsonObject &card, const QString &owner, Handler handler, Finished finished);
+    int ask(const QJsonObject &card, const QString &owner, Handler handler, Finished finished, Shown shown = {});
+    /** A message for the card of request `id` while it shows (a finger's progress); nothing otherwise. */
+    void notify(int id, const QJsonObject &message);
+    /** Close request `id` as answered, without anything typed (a finger matched). */
+    void complete(int id);
     void cancel(int id);
     void cancelOwner(const QString &owner);
     /** True when there is a desktop to show prompts on. */
@@ -65,6 +72,7 @@ class Prompter : public QObject
         QString owner;
         Handler handler;
         Finished finished;
+        Shown shown;
     };
     void startNext();
     void onReadable();

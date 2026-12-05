@@ -16,7 +16,8 @@ qt_add_qml_module(ferrix-disk-usage
     SOURCES
         scanner.cpp scanner.h
 )
-target_include_directories(ferrix-disk-usage PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
+# Each drive's health (Ferrix's disk watcher, src/diskhealth/healthwords.h)
+target_include_directories(ferrix-disk-usage PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/diskhealth ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ferrix-disk-usage PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Concurrent
     ferrixuiplugin

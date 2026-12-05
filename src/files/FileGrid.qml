@@ -145,6 +145,7 @@ Item {
             required property bool thumb
             required property real modified
             required property var tags
+            required property string cloud
             readonly property bool selected: root.host.selected[path] === true
             readonly property bool current: root.host.currentRow === index
             readonly property bool renaming: root.host.renamingPath === path
@@ -179,6 +180,7 @@ Item {
                 iconSource: cell.icon
                 appId: cell.appId
                 badge: cell.badge
+                cloud: cell.cloud
                 glyph: cell.isDir ? (root.host.placeGlyphs[cell.path] || "") : ""
             }
 

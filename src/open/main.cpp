@@ -1,4 +1,4 @@
-// ferrix-open: the one way Ferrix's confined apps (Ferrix PDF, Mail) start
+// ferrix-open: the one way Ferrix's confined apps (Ferrix Reader, Mail) start
 // other apps.
 //
 //   ferrix-open url URL             a web or email link, in its default app
@@ -10,6 +10,9 @@
 //                                   installed app that says it opens that kind of file
 //   ferrix-open printers            Control Panel › Printers & Scanners (the print sheet's "Add a
 //                                   printer…"); nothing of the caller's is passed on
+//   ferrix-open language            Control Panel › Language & Region at its Typing card, where the
+//                                   fonts for Chinese, Japanese and Korean are got (Ferrix Reader:
+//                                   a book needs them); fixed, nothing of the caller's is passed on
 //   ferrix-open wallpaper PATH      a picture, as the desktop's wallpaper (Ferrix Pictures' "Set as
 //                                   wallpaper"), handed to the shell
 //   ferrix-open --dry-run …         check, and print the app and its command instead of starting it
@@ -103,7 +106,7 @@ void cleanEnvironment()
 
 Outcome usage()
 {
-    return say(WrongUse, QStringLiteral("usage: ferrix-open [--dry-run] url URL | file PATH | folder PATH [ITEM] | edit PATH | share PATH | with APP PATH | printers | wallpaper PATH"));
+    return say(WrongUse, QStringLiteral("usage: ferrix-open [--dry-run] url URL | file PATH | folder PATH [ITEM] | edit PATH | share PATH | with APP PATH | printers | language | wallpaper PATH"));
 }
 
 QString programPath(const QString &program)
@@ -184,6 +187,10 @@ Outcome handle(QStringList args, const QString &activationToken)
     } else if (what == QLatin1String("printers") && args.size() == 1) {
         // The print sheet's "Add a printer…": one fixed page of Control Panel
         appId = QStringLiteral("org.ferrix.ControlPanel");
+    } else if (what == QLatin1String("language") && args.size() == 1) {
+        // Ferrix Reader's "Get the fonts…": one fixed page of Control Panel (the
+        // page and the place on it chosen here, not by the app)
+        appId = QStringLiteral("org.ferrix.ControlPanel");
     } else if (what == QLatin1String("wallpaper") && args.size() == 2) {
         // Ferrix Pictures' "Set as wallpaper": a picture from an allowed place, handed to
         // the shell (which copies it among the person's wallpapers)
@@ -200,6 +207,7 @@ Outcome handle(QStringList args, const QString &activationToken)
 
     QStringList command = ferrix::appCommand(appId, target);
     if (what == QLatin1String("printers") && !command.isEmpty()) command << QStringLiteral("--page") << QStringLiteral("printers");
+    if (what == QLatin1String("language") && !command.isEmpty()) command << QStringLiteral("--page") << QStringLiteral("language/fonts");
     const QString name = ferrix::appName(appId);
     if (command.isEmpty()) return say(NotStarted, tr("%1 isn't installed, or can't start.").arg(name));
     // The program by its full path (systemd wants one), found in the system's own folders

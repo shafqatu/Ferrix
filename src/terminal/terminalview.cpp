@@ -2,6 +2,9 @@
 
 #include <QClipboard>
 #include <QCursor>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QElapsedTimer>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -440,6 +443,18 @@ int TerminalView::onSetTermProp(VTermProp prop, VTermValue *val, void *user)
 int TerminalView::onBell(void *user)
 {
     emit static_cast<TerminalView *>(user)->bell();
+    // Visual alerts (Control Panel › Accessibility › Hearing): the shell
+    // flashes this window or the screen if the person asked for that. At
+    // most a few times a second, however fast a program rings
+    static QElapsedTimer last;
+    if (!last.isValid() || last.elapsed() > 300) {
+        last.start();
+        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.Shell"), QStringLiteral("/org/ferrix/Shell"),
+                                                        QStringLiteral("org.ferrix.Shell"), QStringLiteral("Alert"));
+        m.setArguments({QStringLiteral("org.ferrix.Terminal")});
+        m.setAutoStartService(false);
+        QDBusConnection::sessionBus().call(m, QDBus::NoBlock);
+    }
     return 1;
 }
 

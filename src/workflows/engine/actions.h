@@ -25,7 +25,7 @@ struct ActionContext
     bool tryOnly = false;
     NodeResult *result = nullptr;  // notes and samples go here
     std::function<bool()> cancelled;
-    std::function<pdfrender::Client *()> pdf;   // Ferrix PDF's safe reader, started when first needed
+    std::function<pdfrender::Client *()> pdf;   // the safe PDF reader, started when first needed
     QString flowName;
 };
 

@@ -22,7 +22,8 @@ Item {
     readonly property color selInk: solidSel ? t.cSelText : t.text
     readonly property var shown: {
         const f = filter.trim().toLowerCase()
-        return f ? options.filter(o => o.label.toLowerCase().indexOf(f) >= 0) : options
+        // The line below counts too: "Chinese" finds 中文 (中国), whose label is in its own script
+        return f ? options.filter(o => o.label.toLowerCase().indexOf(f) >= 0 || String(o.sub || "").toLowerCase().indexOf(f) >= 0) : options
     }
 
     function open(titleText, list, currentValue, onPicked, fonts) {

@@ -54,7 +54,8 @@ class FolderModel : public QAbstractListModel
   public:
     enum Roles {
         NameRole = Qt::UserRole + 1, PathRole, IsDirRole, KindRole, SubRole, HiddenRole, IconRole, AppIdRole, BadgeRole, FadedRole,
-        SizeRole, ModifiedRole, KindLabelRole, SizeTextRole, ModifiedTextRole, ThumbRole, WhereRole, MimeRole, TagsRole
+        SizeRole, ModifiedRole, KindLabelRole, SizeTextRole, ModifiedTextRole, ThumbRole, WhereRole, MimeRole, TagsRole,
+        CloudRole
     };
     struct Item
     {
@@ -71,11 +72,14 @@ class FolderModel : public QAbstractListModel
         bool badge = false;   // a software package: the app's icon with a box badge
         bool faded = false;   // a software package already installed (no longer needed)
         bool thumb = false;   // a picture (or PDF) Files can draw a preview of
+        // In a cloud drive (~/Clouds, src/clouds): kept | here | online | uploading | fetching | needs; "" elsewhere
+        QString cloud;
         bool operator==(const Item &o) const
         {
             return name == o.name && path == o.path && kind == o.kind && sub == o.sub && isDir == o.isDir && hidden == o.hidden
                 && icon == o.icon && appId == o.appId && badge == o.badge && faded == o.faded && size == o.size
-                && modified == o.modified && kindLabel == o.kindLabel && where == o.where && thumb == o.thumb && tags == o.tags;
+                && modified == o.modified && kindLabel == o.kindLabel && where == o.where && thumb == o.thumb && tags == o.tags
+                && cloud == o.cloud;
         }
     };
     static constexpr const char *kAppsPath = "applications:";
@@ -165,8 +169,12 @@ class FolderModel : public QAbstractListModel
     void startDeepSearch();
     void stopDeepSearch();
     void setSearching(bool on);
+    /** Cloud drives: each item's state again (uploads finished, a folder kept…). */
+    void updateCloudStates();
 
     QString m_path;
+    bool m_inCloud = false;    // the folder is in a cloud drive (~/Clouds/<drive>)
+    QTimer m_cloudTimer;       // listings there are looked at again now and then (the service refreshes them)
     QStringList m_back, m_forward;
     bool m_showHidden = false;
     QString m_filter;

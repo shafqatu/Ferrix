@@ -129,6 +129,9 @@ SidePanel {
             text: qsTr("Back to the picture as it was made")
             color: Tokens.sideAccent
             font.family: Theme.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold
+            Accessible.role: Accessible.Button
+            Accessible.name: text
+            Accessible.onPressAction: { panel.player.resetPicture(); panel.barsNote = "" }
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { panel.player.resetPicture(); panel.barsNote = "" } }
         }
     }

@@ -259,7 +259,7 @@ Item {
         }
         Column {
             x: 39; anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - x - (eject.visible ? eject.width : 0) - 10
+            width: parent.width - x - (eject.visible ? eject.width : 0) - (healthDot.visible ? 15 : 0) - 10
             spacing: 4
             Text {
                 width: parent.width
@@ -278,6 +278,18 @@ Item {
                 opacity: drive.inked ? 0.85 : 1
                 font.family: side.t.font; font.pixelSize: Theme.fs(11)
             }
+        }
+        // A drive that needs care (Ferrix's disk watcher): a dot in its colour; Hardware › Storage says why
+        Rectangle {
+            id: healthDot
+            visible: drive.modelData.health === "warn" || drive.modelData.health === "bad"
+            anchors.right: eject.visible ? eject.left : parent.right; anchors.rightMargin: 6
+            anchors.verticalCenter: parent.verticalCenter
+            width: 9; height: 9; radius: side.square ? 0 : 4.5
+            color: side.mono ? side.t.sideText : drive.modelData.health === "bad" ? (side.t.danger || "#DC2626") : side.t.warnDot
+            Accessible.role: Accessible.Button
+            Accessible.name: drive.modelData.healthText || ""
+            MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor; onClicked: FileOps.healthDetails(drive.modelData.healthKey || "") }
         }
         Rectangle {
             id: eject
@@ -336,6 +348,8 @@ Item {
             PinTarget {}
             SectionLabel { visible: FileOps.drives.length > 0; text: qsTr("Drives") }
             Repeater { model: FileOps.drives; delegate: DriveRow {} }
+            // Cloud drives (src/clouds): Google Drive, OneDrive, Nextcloud…, how full, what they're doing
+            CloudSection { width: parent.width; host: side.host; currentPath: side.currentPath; onDriveClicked: (path) => side.placeClicked(path) }
             SectionLabel { text: qsTr("Other") }
             Repeater { model: FileOps.places.filter(p => p.section === "other"); delegate: PlaceRow {} }
         }
@@ -355,9 +369,12 @@ Item {
         height: diskColumn.height + 22
         radius: side.square ? 0 : 10
         readonly property bool classic: side.t.bevel === true
+        // This disk needs care (Ferrix's disk watcher): the card turns red (or amber), with a line that says so
+        readonly property string care: FileOps.disk.health || ""
+        readonly property color careInk: care === "bad" ? (side.t.danger || "#DC2626") : (side.t.dark ? "#FBBF24" : "#B45309")
         color: side.mono ? "transparent" : (classic ? side.t.cardBg : (side.t.dark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, side.t.style === "frosted" ? 0.55 : 0.6)))
-        border.width: 1
-        border.color: side.mono ? side.t.sideText : (classic ? side.t.cardBorder : (side.t.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.08)))
+        border.width: care !== "" ? 1.5 : 1
+        border.color: side.mono ? side.t.sideText : care !== "" ? careInk : (classic ? side.t.cardBorder : (side.t.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.08)))
         Rectangle {   // the classic themes' bevel
             visible: diskCard.classic
             anchors.fill: parent; anchors.margins: 1
@@ -406,6 +423,26 @@ Item {
                     text: FileOps.diskEncrypted ? qsTr("Disk encrypted") : qsTr("Disk not encrypted")
                     color: side.t.sideMuted
                     font.family: side.t.font; font.pixelSize: Theme.fs(11)
+                }
+            }
+            Row {
+                visible: diskCard.care !== ""
+                spacing: 5
+                PathIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 13; lineWidth: 2
+                    color: side.mono ? side.t.sideText : diskCard.careInk
+                    path: "M12 4l9 16H3z M12 10v4 M12 17h.01"
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: diskColumn.width - 18
+                    wrapMode: Text.Wrap
+                    text: diskCard.care === "bad" ? qsTr("May fail soon: back up now") : (FileOps.disk.healthText || "")
+                    color: side.mono ? side.t.sideText : diskCard.careInk
+                    font.family: side.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold
+                    font.underline: careMouse.containsMouse
+                    MouseArea { id: careMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: FileOps.healthDetails(FileOps.disk.healthKey || "") }
                 }
             }
         }

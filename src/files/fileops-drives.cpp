@@ -8,6 +8,7 @@
 // (64-ext4.rules) asks udisks2 not to, because a crafted ext4 file system
 // can attack the kernel. So they're listed here as "closed", and a click
 // opens them.
+#include "../diskhealth/healthwords.h"
 #include "fileops.h"
 #include "folder.h"
 
@@ -96,6 +97,8 @@ QString why(const QDBusMessage &reply)
     return text.isEmpty() ? tr("something went wrong.") : text;
 }
 }
+
+void FileOps::healthDetails(const QString &key) const { diskhealth::openDetails(key); }
 
 void FileOps::udisksChanged()
 {
@@ -203,6 +206,17 @@ void FileOps::rebuildDrives()
     const QString user = qEnvironmentVariable("USER");
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     QSet<QString> listed;   // drives with a row
+    // Each disk's health, as Ferrix's disk watcher found it: only what needs care is shown
+    QHash<QString, QVariantMap> care;
+    QVariantMap systemCare;
+    for (const QVariant &v : diskhealth::drives()) {
+        const QVariantMap h = v.toMap();
+        const QString tone = h.value("tone").toString();
+        if (tone != QLatin1String("warn") && tone != QLatin1String("bad")) continue;
+        const QVariantMap c{{"health", tone}, {"healthText", h.value("pill")}, {"healthKey", h.value("key")}};
+        care.insert(h.value("path").toString(), c);
+        if (h.value("system").toBool()) systemCare = c;
+    }
 
     auto blockAt = [this](const QString &device) -> const UdBlock * {
         const QString real = QFileInfo(device).canonicalFilePath();
@@ -236,6 +250,8 @@ void FileOps::rebuildDrives()
         m.insert("busy", busy);
         m.insert("canFormat", b && !b->system && !wholeDiskOf(drive).isEmpty() && busy.isEmpty());
         m.insert("encrypted", b && b->encrypted);
+        const QVariantMap needs = care.value(drive);
+        for (auto it = needs.cbegin(); it != needs.cend(); ++it) m.insert(it.key(), it.value());
         if (!drive.isEmpty()) listed.insert(drive);
     };
 
@@ -316,6 +332,8 @@ void FileOps::rebuildDrives()
     // Your home folder's disk, to the nearest 10 MB (so it doesn't flicker)
     QVariantMap disk = volumeOf(QDir::homePath());
     if (!disk.isEmpty()) disk.insert("used", std::round(disk.value("used").toDouble() * 1000) / 1000);
+    if (!disk.isEmpty())
+        for (auto it = systemCare.cbegin(); it != systemCare.cend(); ++it) disk.insert(it.key(), it.value());
     if (list == m_drives && disk == m_disk) return;
     m_drives = list;
     m_disk = disk;

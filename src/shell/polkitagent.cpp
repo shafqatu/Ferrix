@@ -6,10 +6,21 @@
 
 #include "polkitagent.h"
 
+#include "opener.h"
+
+#include <QDBusConnection>
 #include <QDebug>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMetaObject>
+#include <QRegularExpression>
 
 #include <pwd.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 // ---- the listener polkit calls (a GObject subclass) ------------------------------
@@ -62,12 +73,260 @@ void ferrix_listener_class_init(FerrixListenerClass *klass)
 
 AdminAgent *s_instance = nullptr;
 
+// Fingerprint login is on this computer (the finger broker's socket): only
+// then does the card open PAM's question before anything is typed
+bool fingersHere() { return QFileInfo::exists(QStringLiteral("/run/ferrix-finger/pam.sock")); }
+
 QString displayName(uid_t uid)
 {
     const passwd *pw = getpwuid(uid);
     if (!pw) return QString::number(uid);
     QString gecos = QString::fromUtf8(pw->pw_gecos).section(',', 0, 0).trimmed();
     return gecos.isEmpty() ? QString::fromUtf8(pw->pw_name) : gecos;
+}
+
+// ---- who is asking, and for what (sudo, which is run0 on Ferrix) ------------------------
+//
+// systemd asks polkit for run0 with only "start transient unit 'run-p…'" (the
+// unit's name, chosen by the caller); the command isn't in polkit's details.
+// polkitd adds "polkit.subject-pid": the process that made the request, which
+// it learns from the system bus's own record of that connection, not from the
+// caller. When that process is run0 (the same file as /usr/bin/run0, started as
+// run0), its arguments are exactly what it sent systemd: run0 passes the command
+// on as given, and systemd looks a bare name up in the system's own folders. So
+// the card shows those arguments, and the app it was started from.
+//
+// What a program running as the person could still do: start run0 itself and
+// reach into it (as its parent it may trace it, or load its own library into
+// it), so that the arguments say one thing and the request another. Ferrix can't
+// rule that out after the fact; it looks for the signs (being traced, LD_*
+// libraries, code mapped from outside /usr) and then says it can't vouch for
+// the command. It can't make a request look like another program's (the asker
+// is polkit's), borrow an app's name from outside /usr, or have a command shown
+// for a request that isn't run0's.
+QByteArray readProc(pid_t pid, const char *what)
+{
+    // (/proc files: readAll, their size is 0)
+    QFile f(QStringLiteral("/proc/%1/%2").arg(pid).arg(QLatin1String(what)));
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    return f.readAll();
+}
+
+struct ProcStatus
+{
+    pid_t ppid = 0;
+    uid_t uid = uid_t(-1);
+    pid_t tracer = 0;
+};
+
+ProcStatus procStatus(pid_t pid)
+{
+    ProcStatus s;
+    for (const QByteArray &line : readProc(pid, "status").split('\n')) {
+        if (line.startsWith("PPid:")) s.ppid = line.mid(5).trimmed().toInt();
+        else if (line.startsWith("Uid:")) s.uid = uid_t(line.mid(4).simplified().split(' ').value(0).toUInt());
+        else if (line.startsWith("TracerPid:")) s.tracer = line.mid(10).trimmed().toInt();
+    }
+    return s;
+}
+
+bool sameFile(const QString &a, const QString &b)
+{
+    struct stat sa{}, sb{};
+    return ::stat(QFile::encodeName(a).constData(), &sa) == 0 && ::stat(QFile::encodeName(b).constData(), &sb) == 0
+           && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+}
+
+// Signs that something reached into the process: traced, libraries chosen by
+// the environment, or code mapped from outside /usr
+bool meddledWith(pid_t pid)
+{
+    if (procStatus(pid).tracer != 0) return true;
+    const QByteArray env = readProc(pid, "environ");
+    for (const QByteArray &e : env.split('\0')) {
+        for (const char *name : {"LD_PRELOAD=", "LD_LIBRARY_PATH=", "LD_AUDIT="})
+            if (e.startsWith(name) && e.size() > int(strlen(name))) return true;
+    }
+    const QByteArray maps = readProc(pid, "maps");
+    if (maps.isEmpty()) return true;   // can't look: can't vouch
+    for (const QByteArray &line : maps.split('\n')) {
+        const int slash = line.indexOf('/');
+        if (slash < 0) continue;       // anonymous memory, [heap], [stack], [vdso]
+        const QByteArray file = line.mid(slash);
+        if (file.startsWith("/usr/") || file == "/etc/ld.so.cache" || file.startsWith("/dev/zero")) continue;
+        return true;
+    }
+    return false;
+}
+
+// One argument as a shell would need it, with anything invisible or
+// direction-changing written out, so the text can't pretend to be something else
+QString shellWord(const QString &s)
+{
+    if (s.isEmpty()) return QStringLiteral("''");
+    QString shown;
+    bool odd = false;
+    for (const QChar c : s) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Other_Control || cat == QChar::Other_Format || cat == QChar::Separator_Line
+            || cat == QChar::Separator_Paragraph || (c.isSpace() && c != u' ')) {
+            shown += c == u'\n' ? QStringLiteral("\\n") : c == u'\t' ? QStringLiteral("\\t")
+                                                         : QStringLiteral("\\u{%1}").arg(c.unicode(), 4, 16, QLatin1Char('0'));
+            odd = true;
+        } else {
+            shown += c;
+        }
+    }
+    static const QRegularExpression plain(QStringLiteral("^[A-Za-z0-9_@%+=:,./~-]+$"));
+    if (!odd && plain.match(shown).hasMatch()) return shown;
+    if (odd) return QStringLiteral("$'") + shown.replace(u'\'', QStringLiteral("\\'")) + u'\'';
+    return u'\'' + shown.replace(u'\'', QStringLiteral("'\\''")) + u'\'';
+}
+
+// The program as people know it: a bare name for the system's own folders, the
+// path (with ~ for the home folder) for anything else
+QString programWord(const QString &p)
+{
+    for (const char *dir : {"/usr/bin/", "/usr/sbin/", "/bin/", "/sbin/"})
+        if (p.startsWith(QLatin1String(dir)) && !p.mid(int(strlen(dir))).contains(u'/')) return shellWord(p.mid(int(strlen(dir))));
+    const QString home = QDir::homePath();
+    if (p.startsWith(home + u'/')) return shellWord(u'~' + p.mid(home.size()));
+    return shellWord(p);
+}
+
+// The file run0 runs: it finds the program itself before it asks (systemd's
+// find_executable, with run0's own PATH, absolute entries only; relative paths
+// from its working folder), so a bare name is shown as the file it found
+QString resolveLikeRun0(pid_t pid, const QString &program)
+{
+    if (program.contains(u'/')) {
+        if (program.startsWith(u'/')) return QDir::cleanPath(program);
+        const QString cwd = QFile::symLinkTarget(QStringLiteral("/proc/%1/cwd").arg(pid));
+        return cwd.isEmpty() ? program : QDir::cleanPath(cwd + u'/' + program);
+    }
+    QByteArray path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin";   // systemd's default
+    for (const QByteArray &e : readProc(pid, "environ").split('\0'))
+        if (e.startsWith("PATH=")) path = e.mid(5);
+    for (const QByteArray &dir : path.split(':')) {
+        if (!dir.startsWith('/')) continue;
+        const QFileInfo f(QString::fromLocal8Bit(dir) + u'/' + program);
+        if (f.isFile() && f.isExecutable()) return QDir::cleanPath(f.filePath());
+    }
+    return program;
+}
+
+// run0's own arguments: its options, then the command (getopt "+hVu:g:D:" and
+// these long options with a value, systemd 257's run0)
+struct Run0Ask
+{
+    bool ok = false;
+    QStringList command;   // empty: the target's shell
+    QString user;          // -u/--user; empty: root
+};
+
+Run0Ask readRun0(const QStringList &argv)
+{
+    static const QStringList withValue{"--machine", "--unit", "--property", "--description", "--slice", "--user", "--group",
+                                       "--nice", "--chdir", "--setenv", "--background", "--shell-prompt-prefix", "--lightweight"};
+    Run0Ask r;
+    int i = 1;
+    for (; i < argv.size(); ++i) {
+        const QString a = argv.at(i);
+        if (a == QLatin1String("--")) { ++i; break; }
+        if (a.startsWith(QLatin1String("--"))) {
+            const int eq = a.indexOf(u'=');
+            const QString name = eq < 0 ? a : a.left(eq);
+            QString value = eq < 0 ? QString() : a.mid(eq + 1);
+            if (eq < 0 && withValue.contains(name)) {
+                if (i + 1 >= argv.size()) return r;
+                value = argv.at(++i);
+            }
+            if (name == QLatin1String("--machine")) return r;   // another machine's request: nothing to show
+            if (name == QLatin1String("--user")) r.user = value;
+            continue;
+        }
+        if (a.size() > 1 && a.startsWith(u'-')) {
+            for (int k = 1; k < a.size(); ++k) {
+                const QChar c = a.at(k);
+                if (c != u'u' && c != u'g' && c != u'D') continue;   // -h, -V
+                QString value = a.mid(k + 1);
+                if (value.isEmpty()) {
+                    if (i + 1 >= argv.size()) return r;
+                    value = argv.at(++i);
+                }
+                if (c == u'u') r.user = value;
+                break;
+            }
+            continue;
+        }
+        break;   // the first word that isn't an option: the command
+    }
+    r.command = argv.mid(i);
+    r.ok = true;
+    return r;
+}
+
+// The installed app a process was started from: up its parents (the person's
+// own processes) to the first whose program, in /usr or /opt, is an app's
+QString appAbove(pid_t pid)
+{
+    for (int hop = 0; pid > 1 && hop < 16; ++hop) {
+        const ProcStatus s = procStatus(pid);
+        if (s.uid != getuid()) break;
+        const QString exe = QFile::symLinkTarget(QStringLiteral("/proc/%1/exe").arg(pid));
+        // (shells and interpreters run anything: they are never the app)
+        static const QRegularExpression runner(QStringLiteral("/(sh|dash|bash|zsh|fish|env|python[0-9.]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|"
+                                                              "lua[0-9.]*|tclsh[0-9.]*|systemd-run|run0|sudo|flatpak-spawn|bwrap)$"));
+        if ((exe.startsWith(QLatin1String("/usr/")) || exe.startsWith(QLatin1String("/opt/"))) && !runner.match(exe).hasMatch()) {
+            const QString id = ferrix::appForProgram(exe);
+            if (!id.isEmpty()) return ferrix::appName(id);
+            if (exe.endsWith(QLatin1String("/systemd"))) break;   // the person's service manager: no app above
+        }
+        pid = s.ppid;
+    }
+    return {};
+}
+
+QVariantMap describeAsker(const QVariantMap &details)
+{
+    bool okPid = false;
+    const pid_t pid = pid_t(details.value(QStringLiteral("polkit.subject-pid")).toString().toInt(&okPid));
+    if (!okPid || pid <= 1) return {};
+    // Held by a pidfd while it's read, then checked still alive: the numbers
+    // read belong to this process, not one that took its number later
+    const int pidfd = int(::syscall(SYS_pidfd_open, pid, 0));
+    if (pidfd < 0) return {};
+    QVariantMap who;
+    const ProcStatus status = procStatus(pid);
+    const QString exe = QFile::symLinkTarget(QStringLiteral("/proc/%1/exe").arg(pid));
+    QStringList argv;
+    for (const QByteArray &a : readProc(pid, "cmdline").split('\0')) argv << QString::fromLocal8Bit(a);
+    if (!argv.isEmpty() && argv.last().isEmpty()) argv.removeLast();
+    if (status.uid == getuid()) {
+        const bool run0 = sameFile(QStringLiteral("/proc/%1/exe").arg(pid), QStringLiteral("/usr/bin/run0"))
+                          && QFileInfo(argv.value(0)).fileName() == QLatin1String("run0");
+        const Run0Ask ask = run0 ? readRun0(argv) : Run0Ask{};
+        QString app = appAbove(run0 ? status.ppid : pid);
+        if (ask.ok) {
+            QStringList words;
+            for (int i = 0; i < ask.command.size(); ++i)
+                words << (i == 0 ? programWord(resolveLikeRun0(pid, ask.command.at(i))) : shellWord(ask.command.at(i)));
+            QString command = words.join(u' ');
+            if (command.size() > 4000) command = command.left(4000) + QStringLiteral(" …");
+            const passwd *target = ask.user.isEmpty() ? nullptr : getpwnam(QFile::encodeName(ask.user).constData());
+            const bool asRoot = ask.user.isEmpty() || ask.user == QLatin1String("root") || ask.user == QLatin1String("0")
+                                || (target && target->pw_uid == 0);
+            who = {{"app", app}, {"command", command}, {"shell", ask.command.isEmpty()},
+                   {"asUser", asRoot ? QString() : (target ? displayName(target->pw_uid) : ask.user)},
+                   {"doubt", meddledWith(pid)}};
+        } else if (!exe.isEmpty()) {
+            // Some other program: its app, or its file's name
+            who = {{"app", app}, {"program", QFileInfo(exe).fileName()}};
+        }
+    }
+    const bool alive = ::syscall(SYS_pidfd_send_signal, pidfd, 0, nullptr, 0) == 0;
+    ::close(pidfd);
+    return alive ? who : QVariantMap{};
 }
 }   // namespace
 
@@ -77,6 +336,7 @@ struct AdminAgent::Pending
     GTask *task = nullptr;
     QString action, message, cookie;
     QVariantMap details;
+    QVariantMap asker;                 // describeAsker(): who asks, and sudo's command
     PolkitIdentity *identity = nullptr;
     QString user;
     GCancellable *cancellable = nullptr;
@@ -87,8 +347,33 @@ struct AdminAgent::Pending
 AdminAgent::AdminAgent(QObject *parent) : QObject(parent)
 {
     s_instance = this;
-    // Pictures without a session (main.cpp's FERRIX_SHELL_PICTURE): nothing to answer
-    if (qEnvironmentVariableIsSet("FERRIX_SHELL_PICTURE")) return;
+    // Fingerprint login: the finger broker says how a finger goes on this
+    // card's question (by the token PAM's step gave it)
+    QDBusConnection::systemBus().connect(QStringLiteral("org.ferrix.Security"), QStringLiteral("/org/ferrix/Security/Fingers"),
+                                         QStringLiteral("org.ferrix.Security.Fingers1"), QStringLiteral("State"), this,
+                                         SLOT(fingerState(QString,QString,QString)));
+    // Pictures without a session (main.cpp's FERRIX_SHELL_PICTURE): nothing to
+    // answer; FERRIX_SHELL_PICTURE_OPEN=admin[-finger[-missed]] shows the card
+    // with a made-up question (canvas board "Fingerprints", step Admin & sudo)
+    if (qEnvironmentVariableIsSet("FERRIX_SHELL_PICTURE")) {
+        const QString open = qEnvironmentVariable("FERRIX_SHELL_PICTURE_OPEN");
+        if (open.startsWith(QLatin1String("admin"))) {
+            // (admin-long: a long command; admin-doubt: run0 was reached into)
+            const QString command = open.contains(QLatin1String("long"))
+                ? QStringLiteral("~/projects/site/deploy.sh --host web-1.example.com --user alex --keep-releases 5 --env production "
+                                 "--notify ops@example.com --tag 2026.12.04 --rollback-on-failure --verbose")
+                : QStringLiteral("apt list --upgradable");
+            m_demo = {{"message", "Authentication is required to start transient unit 'run-p2368-i2668.service'."},
+                      {"action", "org.freedesktop.systemd1.manage-units"}, {"user", "Alex Morgan"}, {"program", "run0"},
+                      {"app", "Terminal"}, {"command", command}, {"shell", false}, {"asUser", QString()},
+                      {"doubt", open.contains(QLatin1String("doubt"))}};
+            if (open.contains(QLatin1String("finger"))) {
+                m_finger = open.endsWith(QLatin1String("missed")) ? QStringLiteral("missed") : QStringLiteral("waiting");
+                m_fingerTries = m_finger == QLatin1String("missed") ? 1 : 0;
+            }
+        }
+        return;
+    }
     GError *error = nullptr;
     PolkitSubject *subject = nullptr;
     const QByteArray sessionId = qgetenv("XDG_SESSION_ID");
@@ -132,6 +417,7 @@ void AdminAgent::begin(GTask *task, const QString &actionId, const QString &mess
     p->action = actionId;
     p->message = message;
     p->details = details;
+    p->asker = describeAsker(details);
     p->cookie = cookie;
     // Ask for the person's own password when they are an administrator,
     // otherwise for the first administrator's.
@@ -163,17 +449,29 @@ void AdminAgent::begin(GTask *task, const QString &actionId, const QString &mess
             startSession(QString::fromUtf8(m_preparedPassword));
         } else {
             emit requestChanged();
+            // Ask PAM now, so a finger works before anything is typed
+            if (fingersHere()) startSession(QString());
         }
     }
 }
 
 QVariantMap AdminAgent::request() const
 {
+    if (!m_demo.isEmpty()) return m_demo;
     if (m_queue.isEmpty() || m_queue.first()->prepared) return {};
     const Pending *p = m_queue.first();
     QString program = p->details.value("program").toString();
     if (program.isEmpty()) program = p->details.value("command_line").toString().section(' ', 0, 0);
-    return {{"message", p->message}, {"action", p->action}, {"user", p->user}, {"program", program}};
+    if (program.isEmpty()) program = p->asker.value("program").toString();
+    QVariantMap r{{"message", p->message}, {"action", p->action}, {"user", p->user}, {"program", program}};
+    if (p->asker.contains("command")) {
+        // sudo (run0): what is being approved (describeAsker())
+        r.insert("program", QStringLiteral("run0"));
+        for (const char *key : {"app", "command", "shell", "asUser", "doubt"}) r.insert(QLatin1String(key), p->asker.value(QLatin1String(key)));
+    } else if (!p->asker.value("app").toString().isEmpty()) {
+        r.insert("app", p->asker.value("app"));
+    }
+    return r;
 }
 
 void AdminAgent::startSession(const QString &password)
@@ -181,11 +479,16 @@ void AdminAgent::startSession(const QString &password)
     if (m_queue.isEmpty() || m_session) return;
     Pending *p = m_queue.first();
     m_password = password.toUtf8();
+    m_haveAnswer = !password.isEmpty();
+    m_promptWaiting = false;
+    m_fingerToken.clear();
+    setFinger({});
     m_sessionError.clear();
     m_session = polkit_agent_session_new(p->identity, p->cookie.toUtf8().constData());
     g_signal_connect(m_session, "request", G_CALLBACK(onSessionRequest), this);
     g_signal_connect(m_session, "completed", G_CALLBACK(onSessionCompleted), this);
     g_signal_connect(m_session, "show-error", G_CALLBACK(onSessionError), this);
+    g_signal_connect(m_session, "show-info", G_CALLBACK(onSessionInfo), this);
     emit checkingChanged();
     polkit_agent_session_initiate(m_session);
 }
@@ -193,9 +496,52 @@ void AdminAgent::startSession(const QString &password)
 void AdminAgent::onSessionRequest(PolkitAgentSession *session, const char *, int, void *self)
 {
     auto *a = static_cast<AdminAgent *>(self);
-    polkit_agent_session_response(session, a->m_password.constData());
-    a->m_password.fill('\0');
-    a->m_password.clear();
+    if (a->m_haveAnswer || a->m_finger == QLatin1String("matched")) {
+        // The typed password, or nothing after a finger matched (PAM's step
+        // then asks the finger broker itself)
+        a->m_lastWasFinger = !a->m_haveAnswer;
+        polkit_agent_session_response(session, a->m_haveAnswer ? a->m_password.constData() : "");
+        a->m_password.fill('\0');
+        a->m_password.clear();
+        a->m_haveAnswer = false;
+        return;
+    }
+    // "Password, or touch the reader": the card waits for whichever comes first
+    a->m_promptWaiting = true;
+    emit a->checkingChanged();
+}
+
+// PAM's information: Ferrix's finger step names its question by a token
+void AdminAgent::onSessionInfo(PolkitAgentSession *, const char *text, void *self)
+{
+    auto *a = static_cast<AdminAgent *>(self);
+    const QString t = QString::fromUtf8(text);
+    if (t.startsWith(QLatin1String("ferrix-finger:"))) {
+        a->m_fingerToken = t.mid(14).trimmed();
+        a->setFinger(QStringLiteral("waiting"));
+    }
+}
+
+void AdminAgent::setFinger(const QString &state, int tries)
+{
+    if (m_finger == state && m_fingerTries == tries) return;
+    m_finger = state;
+    m_fingerTries = tries;
+    emit fingerChanged();
+}
+
+void AdminAgent::fingerState(const QString &token, const QString &state, const QString &json)
+{
+    if (token.isEmpty() || token != m_fingerToken) return;
+    const int tries = QJsonDocument::fromJson(json.toUtf8()).object().value(QLatin1String("tries")).toInt();
+    setFinger(state == QLatin1String("stopped") ? QString() : state, tries);
+    if (state == QLatin1String("matched") && m_session && m_promptWaiting) {
+        m_promptWaiting = false;
+        m_lastWasFinger = true;
+        setError({});
+        emit checkingChanged();
+        polkit_agent_session_response(m_session, "");
+    }
 }
 
 void AdminAgent::onSessionError(PolkitAgentSession *, const char *text, void *self)
@@ -213,18 +559,24 @@ void AdminAgent::onSessionCompleted(PolkitAgentSession *session, int gained, voi
     emit a->checkingChanged();
     if (a->m_queue.isEmpty()) return;
     Pending *p = a->m_queue.first();
+    a->m_promptWaiting = false;
     if (gained) {
         const bool prepared = p->prepared;
         a->finish(true, false);
         if (prepared) emit a->preparedAccepted();
         return;
     }
-    a->setError(tr("That password isn’t right. Try again."));
+    a->setError(a->m_lastWasFinger ? tr("Not a match. Try again, or type the password.") : tr("That password isn’t right. Try again."));
+    a->m_lastWasFinger = false;
     if (p->prepared) {
         a->m_preparedPassword.fill('\0');
         a->m_preparedPassword.clear();
         emit a->preparedFailed(a->m_error);
+        return;
     }
+    // Ask again at once, so the finger keeps working while the message shows
+    if (fingersHere())
+        QMetaObject::invokeMethod(a, [a] { if (!a->m_queue.isEmpty() && !a->m_session) a->startSession(QString()); }, Qt::QueuedConnection);
 }
 
 void AdminAgent::onCancelled(GCancellable *cancellable, void *self)
@@ -254,14 +606,34 @@ void AdminAgent::onCancelled(GCancellable *cancellable, void *self)
 
 void AdminAgent::respond(const QString &password)
 {
-    if (m_queue.isEmpty() || m_session) return;
+    if (m_queue.isEmpty()) return;
     setError({});
+    // The question is open and waiting: the password answers it
+    if (m_session && m_promptWaiting) {
+        m_promptWaiting = false;
+        m_lastWasFinger = false;
+        emit checkingChanged();
+        QByteArray pw = password.toUtf8();
+        polkit_agent_session_response(m_session, pw.constData());
+        pw.fill('\0');
+        return;
+    }
+    if (m_session) {
+        // Not asked yet: it goes in when PAM asks
+        m_password = password.toUtf8();
+        m_haveAnswer = true;
+        return;
+    }
     startSession(password);
 }
 
 void AdminAgent::cancel()
 {
     if (m_queue.isEmpty()) return;
+    m_promptWaiting = false;
+    m_haveAnswer = false;
+    m_fingerToken.clear();
+    setFinger({});
     if (m_session) {
         g_signal_handlers_disconnect_by_data(m_session, this);
         polkit_agent_session_cancel(m_session);
@@ -289,12 +661,16 @@ void AdminAgent::finish(bool ok, bool cancelled)
     delete p;
     setError({});
     emit requestChanged();
+    m_fingerToken.clear();
+    setFinger({});
     // The next one waiting
     if (!m_queue.isEmpty()) {
         Pending *next = m_queue.first();
         if (!m_preparedPassword.isEmpty() && m_preparedAction == next->action) {
             next->prepared = true;
             startSession(QString::fromUtf8(m_preparedPassword));
+        } else if (!m_session && fingersHere()) {
+            startSession(QString());
         }
     }
 }
@@ -315,6 +691,7 @@ void AdminAgent::unprepare()
 bool AdminAgent::retryPrepared(const QString &password)
 {
     if (m_queue.isEmpty() || !m_queue.first()->prepared || m_session) return false;
+    // (a prepared request asks for its password again with a new conversation)
     setError({});
     startSession(password);
     return true;

@@ -16,8 +16,12 @@ add_library(ferrix-mail-core STATIC
     secrets.cpp secrets.h secrets_keyring.cpp
     smime.cpp smime.h
     ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
+    # The one list of accounts shared with Calendar and Contacts (~/.config/ferrix/accounts.json)
+    ${CMAKE_SOURCE_DIR}/pim/core/accountsfile.cpp ${CMAKE_SOURCE_DIR}/pim/core/accountsfile.h
+    # Calendar and Contacts' service, over Mail's narrow socket: invitations, address completion
+    ${CMAKE_SOURCE_DIR}/pim/core/wire.h
 )
-target_include_directories(ferrix-mail-core PUBLIC ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ferrix-mail-core PUBLIC ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/pim/core)
 # No D-Bus: Mail's passwords go over the keyring's own socket (secrets_keyring.cpp)
 target_link_libraries(ferrix-mail-core PUBLIC
     Qt6::Core Qt6::Gui Qt6::Network
@@ -31,7 +35,10 @@ qt_add_executable(ferrix-mail
     ${CMAKE_SOURCE_DIR}/common/activation.cpp ${CMAKE_SOURCE_DIR}/common/activation.h ${CMAKE_SOURCE_DIR}/common/launchtoken.h
     ${CMAKE_SOURCE_DIR}/common/rowsmodel.cpp ${CMAKE_SOURCE_DIR}/common/rowsmodel.h
     ${CMAKE_SOURCE_DIR}/common/sysfacts.cpp ${CMAKE_SOURCE_DIR}/common/sysfacts.h
+    # Calendar and Contacts' service over Mail's narrow socket (invitations, address completion)
+    ${CMAKE_SOURCE_DIR}/pim/client/pimclient.cpp ${CMAKE_SOURCE_DIR}/pim/client/pimclient.h
 )
+target_include_directories(ferrix-mail PRIVATE ${CMAKE_SOURCE_DIR}/pim/client)
 qt_add_qml_module(ferrix-mail
     URI Ferrix.Mail
     VERSION 1.0
@@ -43,6 +50,8 @@ qt_add_qml_module(ferrix-mail
         Banner.qml
         Compose.qml
         RecipientField.qml
+        # Invitations (Calendar and Contacts' service reads them; Mail answers)
+        InviteCard.qml
         AccountSheet.qml
         AccountSettings.qml
         AttachPicker.qml

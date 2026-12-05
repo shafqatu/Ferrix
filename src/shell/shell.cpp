@@ -80,6 +80,38 @@ const QList<PrefSpec> &prefSpecs()
         {"a11y.contrast", false, {}},                            // the Mono look; a11y.contrastFrom remembers the one before
         {"a11y.invert", false, {}},
         {"a11y.solid", false, {}},                               // reduce transparency
+        {"a11y.reader", false, {}},                              // the screen reader (reader.cpp); its add-on comes when first turned on
+        // Typing help (src/a11y-plugin, a11ykeys.cpp): sticky, slow and bounce keys
+        {"a11y.sticky", false, {}},
+        {"a11y.slow", false, {}},
+        {"a11y.slowDelay", 30, {}},                              // tenths of a second a key is held first (0.3 s)
+        {"a11y.bounce", false, {}},
+        {"a11y.bounceDelay", 25, {}},                            // twentieths of a second a repeat is ignored (0.5 s)
+        {"a11y.keysShortcut", true, {}},                         // Shift five times / held 8 s asks
+        // Visual alerts: flash the window that rang, the screen, or nothing
+        {"a11y.alert", QStringLiteral("none"), {"none", "window", "screen"}},
+        // Hearing: live captions (captions.cpp, src/captions) and mono sound
+        {"a11y.captions", false, {}},
+        {"a11y.mono", false, {}},
+        // The on-screen keyboard (typing.cpp, OnScreenKeyboard.qml): on, and
+        // when it comes up: on a tap in a text box (touch) or whenever a text
+        // box has the focus (always); its size
+        {"a11y.osk", false, {}},
+        {"a11y.oskWhen", QStringLiteral("touch"), {"touch", "always"}},
+        {"a11y.oskSize", QStringLiteral("M"), {"S", "M", "L"}},
+        // Typing (typing.cpp): Shift types English letters for a moment; the
+        // candidate list across or down (Language & Region › Typing)
+        {"typing.shiftLatin", true, {}},
+        {"typing.candidates", QStringLiteral("across"), {"across", "down"}},
+        // Clipboard history (clipboard.h): off until the first Super+V asks;
+        // forgotten at log-out, after an hour, or kept (in the login keyring);
+        // copies that look secret dropped; apps whose copies are never kept
+        {"clip.history", QStringLiteral("ask"), {"ask", "on", "off"}},
+        {"clip.forget", QStringLiteral("logout"), {"logout", "hour", "never"}},
+        {"clip.secretCheck", true, {}},
+        {"clip.exclude", QString(), {}},
+        // The emoji picker's skin tone, 0 none to 5 dark (emoji.h)
+        {"emoji.tone", 0, {}},
         {"clock.24h", true, {}},
         {"clock.week", true, {}},                                // the ISO week number ("W49") beside the date
         {"region.languages", QString(), {}},                     // "en_GB:de_DE", in order; "" is the computer's
@@ -307,11 +339,13 @@ void ShellController::loadSettings()
         m_pinned.clear();
         for (const auto &v : o.value("pinned").toArray()) {
             // Stand-ins from before the Ferrix apps: Thunar became Files,
-            // GNOME Text Editor Notes, GNOME Web Firefox, foot Terminal.
+            // GNOME Text Editor Notes, GNOME Web Firefox, foot Terminal; and
+            // Ferrix PDF became Ferrix Reader (0.21; ferrix-migrate moves the pin too).
             static const QHash<QString, QString> replaced{{"thunar", "org.ferrix.Files"},
                                                           {"org.gnome.TextEditor", "org.ferrix.Notes"},
                                                           {"org.gnome.Epiphany", "firefox-esr"},
-                                                          {"foot", "org.ferrix.Terminal"}};
+                                                          {"foot", "org.ferrix.Terminal"},
+                                                          {"org.ferrix.PDF", "org.ferrix.Reader"}};
             const QString id = replaced.value(v.toString(), v.toString());
             if (!m_pinned.contains(id)) m_pinned << id;
         }

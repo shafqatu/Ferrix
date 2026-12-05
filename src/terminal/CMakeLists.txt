@@ -21,6 +21,8 @@ qt_add_qml_module(ferrix-terminal
 target_include_directories(ferrix-terminal PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ferrix-terminal PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate
+    # The bell asks the shell for a visual alert (org.ferrix.Shell.Alert)
+    Qt6::DBus
     PkgConfig::VTERM util
     ferrixuiplugin
 )

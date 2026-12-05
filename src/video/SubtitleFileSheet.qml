@@ -39,6 +39,7 @@ Item {
                     Text { width: list.width - 20; elide: Text.ElideMiddle; text: modelData.name; color: sheet.c.text; font.family: sheet.t.font; font.pixelSize: Theme.fs(12.5) }
                     Text { text: qsTr("in %1").arg(modelData.where); color: sheet.c.muted; font.family: sheet.t.font; font.pixelSize: Theme.fs(11) }
                 }
+                Accessible.role: Accessible.ListItem; Accessible.name: modelData.name
                 MouseArea { id: fm; anchors.fill: parent; hoverEnabled: true; onClicked: sheet.chosen(modelData.path) }
             }
             Text {

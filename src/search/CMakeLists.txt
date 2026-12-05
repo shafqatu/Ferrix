@@ -1,0 +1,48 @@
+# Search everything (docs/design.md, "Search"): Ferrix's own index of the
+# person's files on SQLite FTS5, and its sealed reader.
+#
+#   ferrix-search                   /usr/bin; the user service (D-Bus: org.ferrix.Search),
+#                                   started by D-Bus activation from the shell
+#   ferrix-search-read              /usr/libexec; reads one file at a time, sealed
+#                                   (seccomp + Landlock, reader/sandbox.h)
+#   ferrix-search-read --check-sandbox --root DIR
+#   ferrix-search.service           user unit: no network, idle priority
+#   org.ferrix.Search.service       D-Bus activation file for the session bus
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui DBus)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SEARCH_SQLITE REQUIRED IMPORTED_TARGET sqlite3>=3.43)
+pkg_check_modules(SEARCH_QALC REQUIRED IMPORTED_TARGET libqalculate)
+pkg_check_modules(SEARCH_POPPLER REQUIRED IMPORTED_TARGET poppler-qt6)
+pkg_check_modules(SEARCH_ARCHIVE REQUIRED IMPORTED_TARGET libarchive)
+pkg_check_modules(SEARCH_EXIV2 REQUIRED IMPORTED_TARGET exiv2)
+pkg_check_modules(SEARCH_TAGLIB REQUIRED IMPORTED_TARGET taglib>=2.0)
+pkg_check_modules(SEARCH_TESSERACT REQUIRED IMPORTED_TARGET tesseract)
+
+# ---- the sealed reader: QtCore and QtGui (pictures) only, no network or D-Bus ----
+add_executable(ferrix-search-read
+    reader/main.cpp
+    reader/extract.cpp reader/extract.h
+    reader/sandbox.cpp reader/sandbox.h)
+target_link_libraries(ferrix-search-read PRIVATE Qt6::Core Qt6::Gui
+    PkgConfig::SEARCH_POPPLER PkgConfig::SEARCH_ARCHIVE PkgConfig::SEARCH_EXIV2 PkgConfig::SEARCH_TAGLIB PkgConfig::SEARCH_TESSERACT)
+target_compile_options(ferrix-search-read PRIVATE -Wall -Wextra)
+install(TARGETS ferrix-search-read RUNTIME DESTINATION libexec)
+
+# ---- the service ----
+add_executable(ferrix-search
+    service/main.cpp
+    service/service.cpp service/service.h
+    service/index.cpp service/index.h
+    service/crawler.cpp service/crawler.h
+    service/reader.cpp service/reader.h
+    service/settings.cpp service/settings.h
+    service/sums.cpp service/sums.h
+    service/kinds.h)
+target_link_libraries(ferrix-search PRIVATE Qt6::Core Qt6::DBus PkgConfig::SEARCH_SQLITE PkgConfig::SEARCH_QALC)
+target_compile_options(ferrix-search PRIVATE -Wall -Wextra)
+# A service running from the build tree uses the reader built next to it
+target_compile_definitions(ferrix-search PRIVATE FERRIX_SEARCH_READ_DEV="$<TARGET_FILE:ferrix-search-read>")
+add_dependencies(ferrix-search ferrix-search-read)
+install(TARGETS ferrix-search RUNTIME DESTINATION bin)
+install(FILES ferrix-search.service DESTINATION lib/systemd/user)
+install(FILES org.ferrix.Search.service DESTINATION share/dbus-1/services)

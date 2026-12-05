@@ -289,6 +289,8 @@ Item {
                                 text: (found.modelData.os || "") + " · " + Machines.niceSize(found.modelData.size) + (found.modelData.fits ? "" : " · " + found.modelData.archWords)
                                 color: found.modelData.fits ? Theme.c.muted : Look.tone("warn").ink; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
                             }
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: found.modelData.name
                             MouseArea { id: foundMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.choose(found.modelData.path) }
                         }
                     }
@@ -336,6 +338,8 @@ Item {
                                     Text { text: sys.modelData.name + " " + sys.modelData.version; color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
                                     Text { text: sys.modelData.note + " · " + Machines.niceSize(sys.modelData.size); color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11) }
                                 }
+                                Accessible.role: Accessible.RadioButton
+                                Accessible.name: sys.modelData.name + " " + sys.modelData.version
                                 MouseArea { id: sysMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { page.ready = sys.modelData.key; page.rename() } }
                             }
                         }

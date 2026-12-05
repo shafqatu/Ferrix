@@ -2,9 +2,11 @@
 // ferrix-securityd: Ferrix's security service (see service.h). Runs as root,
 // started by systemd (ferrix-securityd.service).
 #include "downloadwatch.h"
+#include "fingerbroker.h"
 #include "service.h"
 
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QSocketNotifier>
 
 #include <csignal>
@@ -34,6 +36,13 @@ int main(int argc, char **argv)
 
     Service service;
     if (!service.start()) return 1;
+    // Fingerprint login: "password or finger" and its rules (fingerbroker.h),
+    // when the image has fprintd
+    FingerBroker fingers([&service] { return service.level(); });
+    if (QFileInfo::exists(QStringLiteral("/usr/libexec/fprintd"))) {
+        service.onLevelChanged = [&fingers] { fingers.levelChanged(); };
+        fingers.start();
+    }
     // Big downloads apps in Linux boxes and store apps save into Downloads,
     // for Ferrix Downloads to list and check (downloadwatch.h)
     DownloadWatch downloads;

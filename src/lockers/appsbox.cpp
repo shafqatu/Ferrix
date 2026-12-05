@@ -37,6 +37,7 @@
 //                                          made again from a snapshot of itself, so nothing installed is lost
 //
 // FERRIX_APPS_BOX_SAMPLE=FILE: "list" prints that file instead (pictures without Podman).
+#include "chromiumflags.h"
 #include "registry.h"
 #include "unixhttp.h"
 
@@ -562,6 +563,11 @@ QJsonArray exportPackage(const Kind &k, const QString &package, bool pinFirst)
     const Ran r = podman({"exec", k.box, "sh", "-c",
                           list + " 2>/dev/null | grep -E '^/usr/share/applications/[^/]+\\.desktop$' | while read -r f; do "
                                  "[ -f \"$f\" ] && { echo \"@@ENTRY $f\"; cat \"$f\"; echo; }; done"});
+    // A Chromium-based browser or an Electron app: its command gets Wayland's
+    // and the input method's switches (Ferrix has no X11; typing goes
+    // through Fcitx and text-input-v3: chromiumflags.h)
+    const bool chromium = podman({"exec", k.box, "sh", "-c",
+                                  list + " 2>/dev/null | grep -q -E '/(chrome-sandbox|app\\.asar|libcef\\.so|chrome_crashpad_handler)$'"}).code == 0;
     QJsonArray out;
     for (const QString &part : QString::fromUtf8(r.out).split("@@ENTRY ", Qt::SkipEmptyParts)) {
         const QString path = part.section('\n', 0, 0).trimmed();
@@ -570,7 +576,10 @@ QJsonArray exportPackage(const Kind &k, const QString &package, bool pinFirst)
         if (kv.value("Type", "Application") != "Application" || kv.value("NoDisplay") == "true" || kv.value("Hidden") == "true") continue;
         if (kv.value("Name").isEmpty() || kv.value("Exec").isEmpty()) continue;
         const QString icon = copyIcon(k, kv.value("Icon"));
-        const QString id = writeEntry(k, key, kv, kv.value("Exec"), icon, package, k.pm == "apt" ? "deb" : "rpm");
+        QString exec = kv.value("Exec");
+        if (chromium || ferrix::chromium::commandLooksChromium(exec))
+            exec = ferrix::chromium::withSwitches(exec, exec.section(' ', 0, 0).remove('"'));
+        const QString id = writeEntry(k, key, kv, exec, icon, package, k.pm == "apt" ? "deb" : "rpm");
         if (id.isEmpty()) continue;
         if (pinFirst && out.isEmpty()) setPinned(id, true);
         out << QJsonObject{{"id", id}, {"name", kv.value("Name")}, {"icon", icon}};
@@ -912,7 +921,9 @@ int keepAppImage(const QString &file, const QString &sha, const QString &nameIn)
         }
     }
     QString args = kv.value("Exec").section(' ', 1);   // its field codes (%U…)
-    const QString exec = '"' + homeIn + "/Applications/" + name + "/AppRun\"" + (args.isEmpty() ? QString() : ' ' + args);
+    QString exec = '"' + homeIn + "/Applications/" + name + "/AppRun\"" + (args.isEmpty() ? QString() : ' ' + args);
+    // An Electron or Chromium AppImage: Wayland's and the input method's switches (chromiumflags.h)
+    if (ferrix::chromium::folderLooksChromium(folder, 4)) exec = ferrix::chromium::withSwitches(exec, QStringLiteral("AppRun"));
     const QString key = "appimage-" + name.toLower().replace(' ', '-');
     const QString id = writeEntry(k, key, kv, exec, icon, QString(), "appimage");
     if (id.isEmpty()) return fail(tr("Couldn’t add it to Apps."));

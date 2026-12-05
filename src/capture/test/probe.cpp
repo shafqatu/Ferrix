@@ -23,6 +23,9 @@ void global(void *, wl_registry *, uint32_t, const char *interface, uint32_t ver
         "zwlr_data_control_manager_v1",
         "ext_data_control_manager_v1",
         "zwp_input_method_manager_v2",
+        // Wayfire's input-method-v1 plugin (Fcitx 5 only)
+        "zwp_input_method_v1",
+        "zwp_input_panel_v1",
         "ext_session_lock_manager_v1",
         "zwlr_gamma_control_manager_v1",
         "zwlr_output_power_manager_v1",

@@ -171,6 +171,7 @@ Item {
                         border.width: 1
                         border.color: Look.cardBorder
                         clip: true
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Virtual machine %1").arg(card.v.name || "")
                         MouseArea { id: cardMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.go("vm", card.v.name) }
 
                         VmPicture {

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Ferrix Reader">
+    <defs>
+      <linearGradient id="ti-Gel-reader-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#f9d8d8"/>
+        <stop offset="1" stop-color="#f1a8a8"/>
+      </linearGradient>
+      <linearGradient id="bl-Gel-reader-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ef9d9d"/>
+        <stop offset="1" stop-color="#e03c3c"/>
+      </linearGradient>
+      <radialGradient id="br-Gel-reader-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#ef9d9d"/>
+        <stop offset="0.55" stop-color="#e03c3c"/>
+        <stop offset="1" stop-color="#a51d1d"/>
+      </radialGradient>
+      <radialGradient id="ar-Gel-reader-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#faca79"/>
+        <stop offset="1" stop-color="#dd8e0a"/>
+      </radialGradient>
+      <linearGradient id="pa-Gel-reader-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Gel-reader-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Gel-reader-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.85"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Gel-reader-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#791515"/>
+        <rect x="1" y="1" width="1" height="1" fill="#791515"/>
+      </pattern>
+      <pattern id="dg-Gel-reader-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Gel-reader-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="2.5" stdDeviation="1.8" flood-color="#000000" flood-opacity="0.35"/>
+      </filter>
+    </defs>
+
+    <g filter="none">
+      </g>
+    <g transform="translate(2 1) scale(0.94)" filter="url(#sh-Gel-reader-128)" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 15a4 4 0 0 1 4-4h48a4 4 0 0 1 4 4v37a4 4 0 0 1-4 4H37.5c-1.8 0-3.4 2.6-5.5 2.6s-3.7-2.6-5.5-2.6H8a4 4 0 0 1-4-4z" fill="url(#br-Gel-reader-128)" stroke="#841717" stroke-width="1.2" opacity="1"/>
+      <path d="M8.5 12.5c8.2-2.7 16-2.1 22.5 2.3v39.6c-6.5-4.4-14.3-5-22.5-2.3z M33 14.8c6.5-4.4 14.3-5 22.5-2.3v39.6c-8.2-2.7-16-2.1-22.5 2.3z" fill="url(#pa-Gel-reader-128)" stroke="#9CA3AF" stroke-width="1.2" opacity="1"/>
+      <path d="M13 21.5c5.2-1.2 9.7-.9 14.2.8 M13 28c5.2-1.2 9.7-.9 14.2.8 M13 34.5c5.2-1.2 9.7-.9 14.2.8 M13 41c3.4-.8 6.5-.7 9.6.3" fill="none" stroke="#791515" stroke-width="2.3" opacity="1"/>
+      <path d="M36.8 22.3c4.5-1.7 8.4-2 12.6-1.3 M36.8 28.8c4.5-1.7 8.4-2 12.6-1.3 M36.8 35.3c4.5-1.7 9.2-2.1 14.2-.9 M36.8 41.8c4.5-1.7 9.2-2.1 14.2-.9" fill="none" stroke="#791515" stroke-width="2.3" opacity="1"/>
+      <path d="M43.5 8.5h7.5v26.5l-3.75-3.4L43.5 35z" fill="url(#ar-Gel-reader-128)" stroke="#935f07" stroke-width="1.2" opacity="1"/>
+      <path d="M9 13h46v5H9z" fill="url(#gl-Gel-reader-128)"/>
+    </g>
+  </svg>

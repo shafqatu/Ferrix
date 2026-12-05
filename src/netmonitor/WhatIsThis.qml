@@ -28,9 +28,10 @@ Glass {
         closeAsked()
     }
     // Allowed or waiting: block it. Blocked by you: allow it again. Blocked by
-    // a list: nothing here (the lists are in Blocklists). Waiting: either.
+    // a list, or by Cloud drives' own walls (only its drives' servers):
+    // nothing here. Waiting: either.
     readonly property bool canBlock: site.action !== "deny"
-    readonly property bool canAllow: (site.action === "deny" && !String(site.why || "").startsWith("list:")) || site.action === "wait"
+    readonly property bool canAllow: (site.action === "deny" && !String(site.why || "").startsWith("list:") && site.why !== "clouds") || site.action === "wait"
     // The first link takes the keyboard when opened from it
     function focusFirst() { (canBlock ? blockApp : (canAllow ? allowApp : pop)).forceActiveFocus() }
 

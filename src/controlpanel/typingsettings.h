@@ -1,0 +1,116 @@
+#pragma once
+// Control Panel › Language & Region › Typing (canvas board TypingCJK, steps
+// "Language & Region" and "Add Chinese"): the ways to type, from the shell's
+// typing service (src/shell/typing.cpp, org.ferrix.Shell.Typing on the
+// session bus), and adding one.
+//
+// Adding Japanese fetches the Mozc add-on first (Fcitx can't have it before).
+// The first Chinese, Japanese or Korean way to type, or language (Language &
+// Region › Languages), fetches the CJK fonts add-on (the user's answer, 4 Dec
+// 2026: fonts only when such a language is added) in the background: the way
+// to type is added at once and works; its letters show as boxes until the
+// fonts are here. Both add-ons go through ferrix-updated's InstallAddon (an
+// administrator's password, as for every add-on), which queues the download
+// and answers; this follows it in Addons() until it joins the running system
+// (Live=yes). Without the update service (a development image, offline, no
+// update server yet) the fonts say plainly that they couldn't come, with Try
+// again; D-Bus's own words are never shown.
+#include <QDBusError>
+#include <QHash>
+#include <QObject>
+#include <QQmlEngine>
+#include <QStringList>
+#include <QTimer>
+#include <QVariantList>
+#include <functional>
+
+class TypingSettings : public QObject
+{
+    Q_OBJECT
+    QML_NAMED_ELEMENT(TypingSettings)
+    QML_SINGLETON
+    // The shell's typing service answered and Fcitx runs
+    Q_PROPERTY(bool ready READ ready NOTIFY changed)
+    // [{id, short, name, sub, native, lang}] in order, and the one in use
+    Q_PROPERTY(QVariantList methods READ methods NOTIFY changed)
+    Q_PROPERTY(QString current READ current NOTIFY changed)
+    // Ways to type Ferrix offers in "Add a way to type": [{id, short, name,
+    // lang, langName, script, about, sample, addon, size, installed, added}]
+    Q_PROPERTY(QVariantList offers READ offers NOTIFY changed)
+    // Noto CJK is on this computer (the fonts add-on, or a full image)
+    Q_PROPERTY(bool fonts READ fonts NOTIFY changed)
+    // The fonts add-on: "have" | "getting" | "failed" | "restart" (here, shows
+    // after a restart) | "" (not asked for); how far, in %; why it failed
+    Q_PROPERTY(QString fontsState READ fontsState NOTIFY changed)
+    Q_PROPERTY(int fontsProgress READ fontsProgress NOTIFY changed)
+    Q_PROPERTY(QString fontsNote READ fontsNote NOTIFY changed)
+    // Adding a way to type: "" | "mozc" (its add-on, how far in %) | "adding"; why the last try failed
+    Q_PROPERTY(QString busy READ busy NOTIFY changed)
+    Q_PROPERTY(int progress READ progress NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+
+public:
+    explicit TypingSettings(QObject *parent = nullptr);
+    bool ready() const { return m_ready; }
+    QVariantList methods() const { return m_methods; }
+    QString current() const { return m_current; }
+    QVariantList offers() const;
+    bool fonts() const;
+    QString fontsState() const;
+    int fontsProgress() const { return m_fontsProgress; }
+    QString fontsNote() const { return m_fontsNote; }
+    QString busy() const { return m_busy; }
+    int progress() const { return m_progress; }
+    QString error() const { return m_error; }
+
+    Q_INVOKABLE void refresh();
+    /** Add a way to type (an offer's id): Mozc's add-on first if needed; the
+        fonts follow in the background. */
+    Q_INVOKABLE void add(const QString &id);
+    Q_INVOKABLE void remove(const QString &id);
+    Q_INVOKABLE void moveFirst(const QString &id);
+    Q_INVOKABLE void switchTo(const QString &id);
+    /** Get the CJK fonts in the background (a Chinese, Japanese or Korean
+        language or way to type; also "Try again"). */
+    Q_INVOKABLE void getFonts();
+    /** A language code ("zh_CN", "ja", "ko_KR") that needs the CJK fonts */
+    Q_INVOKABLE static bool needsCjkFonts(const QString &lang);
+
+signals:
+    void changed();
+
+private slots:
+    void shellChanged();
+
+private:
+    using Done = std::function<void(bool ok, const QString &state)>;
+    void setMethods(const QStringList &ids);
+    void installAddon(const QString &name, Done done);
+    void checkFetches();
+    void fetched(const QString &name, bool ok, const QString &state);
+    void finishAdd();
+    QStringList ids() const;
+    bool hasEngine(const QString &id) const;
+    static bool askedPassword(const QDBusError &e);
+
+    bool m_ready = false;
+    QVariantList m_methods, m_available;
+    QString m_current;
+    QString m_busy, m_error;
+    int m_progress = 0;
+    QString m_adding;            // the id being added, waiting for Fcitx to have it
+    int m_tries = 0;
+    // The fonts: getting them, how far, and the last try's outcome
+    bool m_fontsGetting = false, m_fontsRestart = false;
+    int m_fontsProgress = 0;
+    QString m_fontsNote;
+    // Add-ons asked for and followed in Addons() until they're on
+    struct Fetch
+    {
+        Done done;
+        qint64 since = 0;
+    };
+    QHash<QString, Fetch> m_fetches;
+    QTimer m_watch;
+    bool m_checking = false;
+};

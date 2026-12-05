@@ -84,12 +84,21 @@ profile ferrix-mail /usr/bin/ferrix-mail {
 
   # ---- Mail's own files --------------------------------------------------
 
-  # Accounts (~/.config/ferrix/mail.json; Qt saves through an unnamed file it
-  # then names, the #<number>)
+  # Accounts: the one list shared with Calendar and Contacts
+  # (~/.config/ferrix/accounts.json, changed under its lock file), and Mail's
+  # old list (mail.json, read once to move it over). Qt saves through an
+  # unnamed file it then names, the #<number>
   owner @{HOME}/.config/ferrix/ rw,
   owner @{HOME}/.config/ferrix/#[0-9]*[0-9] rw,
   owner @{HOME}/.config/ferrix/mail.json rwl -> @{HOME}/.config/ferrix/#[0-9]*[0-9],
   owner @{HOME}/.config/ferrix/mail.json.?????? rwl -> @{HOME}/.config/ferrix/#[0-9]*[0-9],
+  owner @{HOME}/.config/ferrix/accounts.json rwl -> @{HOME}/.config/ferrix/#[0-9]*[0-9],
+  owner @{HOME}/.config/ferrix/accounts.json.?????? rwl -> @{HOME}/.config/ferrix/#[0-9]*[0-9],
+  owner @{HOME}/.config/ferrix/accounts.json.lock* rwk,
+  # Calendar and Contacts' service, through Mail's own narrow door: who matches
+  # what was typed, "I wrote to these", invitations (src/pim/core/wire.h)
+  owner @{run}/user/@{uid}/ferrix-pim-mail/ r,
+  owner @{run}/user/@{uid}/ferrix-pim-mail/socket rw,
   # Messages kept on this computer
   owner @{HOME}/.cache/ferrix/ w,
   owner @{HOME}/.cache/ferrix/mail/{,**} rwkl,
@@ -160,10 +169,10 @@ profile ferrix-mail /usr/bin/ferrix-mail {
   deny @{HOME}/.cache/mesa_shader_cache{,_db}/** w,
   deny @{HOME}/.cache/Ferrix/{,**} rwkl,
   # Other apps' sockets and data
-  deny @{run}/user/@{uid}/{systemd,gnupg,podman,pipewire-*,pulse,doc,dconf,ferrix-pdf}{,/**} rw,
+  deny @{run}/user/@{uid}/{systemd,gnupg,podman,pipewire-*,pulse,doc,dconf,ferrix-reader,ferrix-pim}{,/**} rw,
   deny @{run}/user/@{uid}/{docker.sock,openssh_agent,wayfire-*.socket} rw,
-  deny @{HOME}/.local/share/ferrix/{pdf,passwords,keyring,boxes}/{,**} rwkl,
-  deny @{HOME}/.config/ferrix/{passwords.json,pdf.conf,lockers.json} rwkl,
+  deny @{HOME}/.local/share/ferrix/{pdf,passwords,keyring,boxes,pim}/{,**} rwkl,
+  deny @{HOME}/.config/ferrix/{passwords.json,pdf.conf,reader.conf,lockers.json} rwkl,
 
   # ---- Other programs ----------------------------------------------------
 

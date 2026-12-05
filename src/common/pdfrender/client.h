@@ -1,6 +1,6 @@
 #pragma once
-// The client of Ferrix's safe PDF reader (ferrix-pdf-render, src/pdf/render).
-// Ferrix PDF and Files never parse a PDF themselves: they start a reader with
+// The client of Ferrix's safe PDF reader (ferrix-pdf-render, src/reader/render).
+// Ferrix Reader and Files never parse a PDF themselves: they start a reader with
 // a socket as its fd 3 and nothing else, send it the document's bytes and ask
 // it for pages, text, annotations, forms and changed bytes (wire.h has the
 // protocol). The reader seals itself (seccomp, Landlock, limits; AppArmor's
@@ -94,6 +94,12 @@ class Client
 
     /** The reader's program: $FERRIX_PDF_RENDER, /usr/libexec/ferrix-pdf-render, or the build tree's. */
     static QString program();
+    /**
+     * Another safe reader that speaks the same wire (Ferrix Reader's book
+     * reader, /usr/libexec/ferrix-reader-book): started instead of program()
+     * from the next ensure() on. Empty: program() again.
+     */
+    void setProgram(const QString &path);
     /** What a document says when its reader died. */
     static QString diedMessage();
 
@@ -118,6 +124,7 @@ class Client
     qint64 m_limitMB = 0;
     bool m_testOps = false;
     QString m_why;
+    QString m_program;   // setProgram(); empty: program()
     std::function<void(int)> m_onDeath;
 };
 

@@ -1,0 +1,173 @@
+#!/bin/bash
+# Builds MuPDF's C library from Debian 13's mupdf source (fetched by
+# scripts/build-mupdf.sh with apt-get source: Debian's signed index vouches for
+# it; dpkg-source applied Debian's patches) the way Debian's debian/rules builds
+# it (the same flags, the same system libraries), with MuPDF's own switches
+# (TOFU_*, include/mupdf/fitz/config.h) leaving out every font it carries for
+# other scripts. Makes two packages in $BUILDDIR/deb/ that take the place of
+# Debian's in Ferrix's images (Debian 13: libmupdf25.1):
+#   libmupdf<so>_<version>+ferrix1_<arch>.deb  libmupdf.so.<so> alone (no C++ library)
+#   libmupdf-dev_<version>+ferrix1_<arch>.deb  its C headers, libmupdf.so and a working mupdf.pc
+# <version> is whatever Debian's source says (its changelog): scripts/build-mupdf.sh
+# fetches the newest trixie or trixie-security has.
+set -euo pipefail
+W="$BUILDDIR/mupdf"
+rm -rf "$W"; mkdir -p "$W"
+cp -a "$SRCDIR/mupdf" "$W/src"
+cd "$W/src"
+VERSION=$(dpkg-parsechangelog -l debian/changelog -S Version)
+FVERSION=$VERSION+ferrix1
+# The library's own number (Makefile: SO_VERSION = .MINOR.PATCH) and Debian's
+# package name for it (debian/control), which must agree
+v() { sed -n "s/^#define FZ_VERSION_$1 \([0-9]*\).*/\1/p" include/mupdf/fitz/version.h; }
+SOVER="$(v MINOR).$(v PATCH)"
+PKG=$(sed -n 's/^Package: \(libmupdf[0-9][0-9.]*\)$/\1/p' debian/control | head -n 1)
+[ "$PKG" = "libmupdf$SOVER" ] || { echo "Debian's package ($PKG) doesn't match libmupdf.so.$SOVER" >&2; exit 1; }
+echo "MuPDF $VERSION: $PKG, libmupdf.so.$SOVER"
+
+# The Base-14 fonts (URW's Nimbus Roman, Sans and Mono, Standard Symbols,
+# Dingbats), made from fonts-urw-base35 exactly as Debian's
+# debian/replace-fonts.sh makes them. The other fonts' folders stay empty
+# (Debian's source carries none of them) and the switches below drop them anyway.
+U=resources/fonts/urw
+mkdir -p "$U/input"
+for f in /usr/share/fonts/type1/urw-base35/*; do ln -sf "$f" "$U/input/$(basename "$f")"; done
+mv "$U/input/D050000L.afm" "$U/input/Dingbats.afm"
+mv "$U/input/D050000L.t1" "$U/input/Dingbats.t1"
+(
+    cd "$U"
+    export PATH="$PATH:/usr/libexec/afdko"
+    # shellcheck disable=SC1091
+    source tocff.sh
+    mv D050000L.cff Dingbats.cff
+) > "$W/tocff.log" 2>&1 || { tail -30 "$W/tocff.log"; exit 1; }
+# PDF's CMaps, as Debian makes them
+mkdir -p source/pdf/cmaps
+sh scripts/runcmapdump.sh > "$W/cmapdump.log" 2>&1 || { tail -30 "$W/cmapdump.log"; exit 1; }
+
+# Debian's flags (debian/rules), plus the fonts left out:
+#   TOFU            every Noto font but CJK, and Charis SIL
+#   TOFU_NOTO       (the Noto fonts again, by the Makefile's other name)
+#   TOFU_CJK        Droid Sans Fallback and Source Han Serif (with _EXT and _LANG)
+#   TOFU_EMOJI, TOFU_HISTORIC, TOFU_SYMBOL, TOFU_SIL
+# Not TOFU_BASE14: MuPDF needs those for "serif", "sans-serif" and "monospace".
+export DEB_BUILD_MAINT_OPTIONS=hardening=+all
+CFLAGS="$(dpkg-buildflags --get CFLAGS) $(dpkg-buildflags --get CPPFLAGS) -DFZ_ENABLE_ICC=0 -fPIC -DNDEBUG -O2"
+LDFLAGS="$(dpkg-buildflags --get LDFLAGS)"
+TOFU="-DTOFU -DTOFU_NOTO -DTOFU_CJK -DTOFU_CJK_EXT -DTOFU_CJK_LANG -DTOFU_EMOJI -DTOFU_HISTORIC -DTOFU_SYMBOL -DTOFU_SIL"
+FLAGS=(build=debug shared=yes OS=Linux "XCFLAGS=$CFLAGS $TOFU" "XLDFLAGS=$LDFLAGS" XCXXFLAGS=-DNDEBUG
+       LINUX_OR_OPENBSD=yes USE_SYSTEM_MUJS=yes USE_SYSTEM_LIBS=yes USE_SYSTEM_LCMS2=yes verbose=yes)
+{ make -j2 "${FLAGS[@]}" generate && make -j2 "${FLAGS[@]}" libs; } > "$W/make.log" 2>&1 || { tail -60 "$W/make.log"; exit 1; }
+SO=$(find build -name "libmupdf.so.$SOVER" -type f | head -n 1)
+[ -n "$SO" ] || { echo "No libmupdf.so.$SOVER made" >&2; exit 1; }
+
+# The fonts inside: the Base-14 ones and nothing else
+nm "$SO" > "$W/nm.txt"
+{ grep -o '_binary_[A-Za-z0-9_]*' "$W/nm.txt" || true; } | sed 's/_\(start\|end\|size\)$//' | sort -u > "$W/fonts.txt"
+echo "Fonts inside: $(tr '\n' ' ' < "$W/fonts.txt")"
+if grep -E -i 'noto|sourcehan|droid|charis' "$W/fonts.txt"; then
+    echo "libmupdf still carries fonts for other scripts" >&2; exit 1
+fi
+grep -q -i nimbus "$W/fonts.txt" || { echo "libmupdf lacks the Base-14 fonts" >&2; exit 1; }
+
+ARCH=$(dpkg --print-architecture)
+MA=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
+README="MuPDF from Debian's source package mupdf $VERSION (fetched with apt-get
+source from Debian's archive and checked against its signed index; the .dsc
+here names its files and their hashes), built by Ferrix (mkosi/mupdf/ and
+scripts/build-mupdf.sh in Ferrix's source) with Debian's own flags and
+MuPDF's switches TOFU, TOFU_NOTO, TOFU_CJK, TOFU_CJK_EXT, TOFU_CJK_LANG,
+TOFU_EMOJI, TOFU_HISTORIC, TOFU_SYMBOL and TOFU_SIL: it carries only the
+Base-14 fonts, none for other scripts. Ferrix changed no line of MuPDF.
+
+Only Ferrix Reader's sealed book reader, /usr/libexec/ferrix-reader-book,
+uses it. MuPDF is AGPL-3.0-or-later (COPYING): its source is Debian's, named
+above, and ferrix-reader-book's is Ferrix's own (src/reader/book)."
+
+# libmupdf25.1 (or whatever $PKG is)
+P="$BUILDDIR/pkg-lib"
+rm -rf "$P"
+D="$P/usr/share/doc/$PKG"
+mkdir -p "$P/DEBIAN" "$P/usr/lib/$MA" "$D"
+install -m 0644 "$SO" "$P/usr/lib/$MA/libmupdf.so.$SOVER"
+strip --strip-unneeded --remove-section=.comment --remove-section=.note "$P/usr/lib/$MA/libmupdf.so.$SOVER"
+install -m 0644 debian/copyright "$D/copyright"
+install -m 0644 COPYING "$D/COPYING"
+install -m 0644 ferrix-source.dsc "$D/mupdf_$VERSION.dsc"
+printf '%s\n' "$README" > "$D/README.Ferrix"
+printf 'libmupdf %s %s (>= %s)\n' "$SOVER" "$PKG" "$(v MAJOR).$SOVER" > "$P/DEBIAN/shlibs"
+printf 'activate-noawait ldconfig\n' > "$P/DEBIAN/triggers"
+# Its libraries, as dpkg works them out (merged /usr: dpkg-shlibdeps can't
+# place every library in this root, so Debian's own list fills any gap)
+mkdir -p "$W/shl/debian"
+printf 'Source: mupdf\n\nPackage: %s\nArchitecture: any\n' "$PKG" > "$W/shl/debian/control"
+DEPS=$(cd "$W/shl" && dpkg-shlibdeps -l"/usr/lib/$MA" --ignore-missing-info -O "$P/usr/lib/$MA/libmupdf.so.$SOVER" | sed -n 's/^shlibs:Depends=//p' || true)
+for need in libc6 libfreetype6 libgumbo3 libharfbuzz0b libjbig2dec0 libjpeg62-turbo libmujs3 libopenjp2-7 zlib1g; do
+    case "$DEPS" in *"$need"*) ;; *) DEPS="${DEPS:+$DEPS, }$need" ;; esac
+done
+SIZE=$(du -k -s "$P/usr" | cut -f1)
+cat > "$P/DEBIAN/control" <<CTL
+Package: $PKG
+Source: mupdf ($VERSION)
+Version: $FVERSION
+Architecture: $ARCH
+Multi-Arch: same
+Maintainer: Ferrix developers <dev@ferrix.invalid>
+Section: libs
+Priority: optional
+Installed-Size: $SIZE
+Depends: $DEPS
+Homepage: https://mupdf.com/
+Description: MuPDF library (Ferrix's build, without fonts for other scripts)
+ MuPDF from Debian's mupdf $VERSION source with Debian's flags, built with
+ MuPDF's TOFU switches: only the Base-14 fonts are inside. Used by Ferrix
+ Reader's sealed book reader alone, which takes other scripts' letters from
+ the system's fonts. No C++ library.
+CTL
+
+# libmupdf-dev: what ferrix-reader-book is compiled with
+P2="$BUILDDIR/pkg-dev"
+rm -rf "$P2"
+mkdir -p "$P2/DEBIAN" "$P2/usr/include/mupdf/fitz" "$P2/usr/include/mupdf/pdf" "$P2/usr/lib/$MA/pkgconfig" "$P2/usr/share/doc/libmupdf-dev"
+install -m 0644 include/mupdf/*.h "$P2/usr/include/mupdf/"
+install -m 0644 include/mupdf/fitz/*.h "$P2/usr/include/mupdf/fitz/"
+install -m 0644 include/mupdf/pdf/*.h "$P2/usr/include/mupdf/pdf/"
+ln -s "libmupdf.so.$SOVER" "$P2/usr/lib/$MA/libmupdf.so"
+cat > "$P2/usr/lib/$MA/pkgconfig/mupdf.pc" <<PC
+prefix=/usr
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib/$MA
+includedir=\${prefix}/include
+
+Name: mupdf
+Description: Library for rendering PDF documents and laying out EPUB books
+Version: $(v MAJOR).$SOVER
+Libs: -L\${libdir} -lmupdf
+Cflags: -I\${includedir}
+PC
+install -m 0644 debian/copyright "$P2/usr/share/doc/libmupdf-dev/copyright"
+printf '%s\n' "$README" > "$P2/usr/share/doc/libmupdf-dev/README.Ferrix"
+SIZE2=$(du -k -s "$P2/usr" | cut -f1)
+cat > "$P2/DEBIAN/control" <<CTL
+Package: libmupdf-dev
+Source: mupdf ($VERSION)
+Version: $FVERSION
+Architecture: $ARCH
+Multi-Arch: same
+Maintainer: Ferrix developers <dev@ferrix.invalid>
+Section: libdevel
+Priority: optional
+Installed-Size: $SIZE2
+Depends: $PKG (= $FVERSION)
+Homepage: https://mupdf.com/
+Description: MuPDF headers (Ferrix's build, without fonts for other scripts)
+ The C headers, libmupdf.so and mupdf.pc for Ferrix's build of $PKG.
+ No C++ headers or library.
+CTL
+
+mkdir -p "$BUILDDIR/deb"
+rm -f "$BUILDDIR/deb/"*.deb
+dpkg-deb --root-owner-group --build "$P" "$BUILDDIR/deb/${PKG}_${FVERSION}_${ARCH}.deb"
+dpkg-deb --root-owner-group --build "$P2" "$BUILDDIR/deb/libmupdf-dev_${FVERSION}_${ARCH}.deb"
+echo "$PKG installed size: $SIZE KB (Debian's 1.25.1+ds1-6+deb13u1: 72111 KB); depends: $DEPS"
+ls -l "$BUILDDIR/deb"

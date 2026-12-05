@@ -9,6 +9,7 @@
 #   "Enter your PIN to start Ferrix", the recovery key and the start-up
 #   password (unlocking the encrypted disk; board "Start-up screens", step 5),
 #   and "Too many tries. Use your recovery key" (the chip's lockout)
+#   "Getting the firmware update ready" (restarting for a firmware update)
 # Versions are drawn from single characters (digits and the dot). Every piece
 # of one style has the same height and baseline; only the sides are trimmed,
 # and the script adds the spaces between pieces.
@@ -29,7 +30,9 @@ PIECES = {
             "pin": "Enter your PIN to start Ferrix", "couldnt": "This computer couldn’t unlock by itself.",
             "password": "Enter your start-up password", "unlockdisk": "Enter the key that unlocks the disk",
             # The chip's lockout after too many wrong PINs (it refuses even the right one for a while)
-            "toomany": "Too many tries. Use your recovery key"},
+            "toomany": "Too many tries. Use your recovery key",
+            # Restarting for a firmware update (ferrix-firmware-helper)
+            "firmware": "Getting the firmware update ready"},
     "gold": {"dot": "·", "try": "try", "of": "of", "recovery": "Enter your recovery key"},
     "small": {"ifnot": "If it doesn’t start, this computer goes back to", "byitself": "by itself.",
               "nothing": "Nothing of yours is changed. Ferrix tells you more once it’s running.",
@@ -40,7 +43,8 @@ PIECES = {
               "recoverytoo": "Your recovery key works here too. Then Enter.",
               "lockout": "After too many wrong PINs the security chip waits a while before it takes one again.",
               "lockoutpin": "Type any digits and press Enter until Ferrix asks for your recovery key.",
-              "enter": "Then press Enter."},
+              "enter": "Then press Enter.",
+              "dontoff": "Don’t turn off your computer. It may restart a few times."},
     "warn": {"wrong": "That wasn’t right. Try again."},
 }
 CHARS = {"big": "0123456789.", "gold": "0123456789", "small": "0123456789."}

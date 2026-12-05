@@ -8,12 +8,35 @@ import "Paint.js" as Paint
 // the top, the computer drawn as a board: its processor with a square for
 // each core, the memory sticks filled as far as memory is in use, the
 // graphics, the disk (locked when encrypted) and the ports, each lit when
-// it's there and counted; a part takes you to its card. Under it, each kind
-// of part with the driver each one uses, and a report to share.
+// it's there and counted; a part takes you to its card. Under it, the
+// firmware (fwupd's security ladder, this computer's firmware and where each
+// part's updates come from: HwFirmware.qml), each kind of part with the
+// driver each one uses, and a report to share. The disk opens Hardware ›
+// Storage (each disk's health: HwStorage.qml; --page hardware/storage, or
+// hardware/storage/<disk> for one disk's every reading).
 Column {
     id: page
     property var host
     spacing: 14
+    // "" (this page) or "storage"; storageKey: one disk's every reading
+    property string view: ""
+    property string storageKey: ""
+    function go(v) {
+        const parts = (v || "").split("/")
+        view = parts[0] === "storage" ? "storage" : ""
+        storageKey = parts[0] === "storage" ? (parts[1] || "") : ""
+        let p = page.parent
+        while (p && p.contentY === undefined) p = p.parent
+        if (p) p.contentY = 0
+    }
+    onHostChanged: if (host && host.subPage) Qt.callLater(() => page.go(host.subPage))
+    Connections {
+        target: ControlPanel
+        function onPageRequested(p) {
+            if (p === "hardware") page.go("")
+            else if (p.startsWith("hardware/")) page.go(p.slice(9))
+        }
+    }
     readonly property var t: Theme.t
     readonly property var c: Theme.c
     readonly property color hueColor: "#334155"
@@ -26,6 +49,7 @@ Column {
         return g ? g.rows.length : 0
     }
     function show(key) {
+        if (key === "Storage") { go("storage"); return }
         const i = Hardware.groups.findIndex((x) => x.key === key)
         if (i >= 0 && page.host) page.host.scrollToItem(groups.itemAt(i))
     }
@@ -95,7 +119,7 @@ Column {
             id: partMouse
             anchors.fill: parent
             hoverEnabled: true
-            enabled: part.key !== "" && page.count(part.key) > 0
+            enabled: part.key !== "" && (page.count(part.key) > 0 || part.key === "Storage")
             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: page.show(part.key)
         }
@@ -109,8 +133,21 @@ Column {
         color: board.fgMuted; font.family: page.t.font; font.pixelSize: Theme.fs(9.5)
     }
 
+    // ---- Hardware › Storage: the disks' health ------------------------------------------
+    Loader {
+        active: page.view === "storage"
+        visible: active
+        width: parent.width
+        source: "HwStorage.qml"
+        onLoaded: {
+            item.host = Qt.binding(() => page.host)
+            item.hwPage = page
+            item.key = Qt.binding(() => page.storageKey)
+        }
+    }
+
     Text {
-        visible: !Hardware.ready
+        visible: !Hardware.ready && page.view === ""
         text: qsTr("Looking at this computer…")
         color: page.c.muted
         font.family: page.t.font; font.pixelSize: Theme.fs(13)
@@ -119,7 +156,7 @@ Column {
     // ---- The picture -------------------------------------------------------------
     PageHero {
         id: hero
-        visible: Hardware.ready
+        visible: Hardware.ready && page.view === ""
         width: parent.width
         hue: page.hueColor
         padding: 18
@@ -324,6 +361,16 @@ Column {
                         anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                         px: 14; d: "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3"; ink: board.litColor
                     }
+                    // Its health (Ferrix's disk watcher): a dot in the corner; Hardware › Storage says more
+                    Rectangle {
+                        visible: DiskHealth.worst === "ok" || DiskHealth.worst === "warn" || DiskHealth.worst === "bad"
+                        x: parent.width - 6; y: -4
+                        width: 10; height: 10; radius: page.c.square ? 0 : 5
+                        color: page.c.mono ? page.c.bg : DiskHealth.worst === "bad" ? "#EF4444" : DiskHealth.worst === "warn" ? "#F59E0B" : "#22C55E"
+                        border.width: page.c.mono ? 1.5 : 1; border.color: page.c.mono ? page.c.text : Paint.alpha("#000000", 0.35)
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: DiskHealth.worst === "bad" ? qsTr("A disk may fail soon") : DiskHealth.worst === "warn" ? qsTr("A disk needs care") : qsTr("Disks healthy")
+                    }
                 }
             }
 
@@ -383,10 +430,25 @@ Column {
         }
     }
 
+    // ---- Firmware: fwupd's security ladder, this computer's firmware, every part's ----
+    Loader {
+        active: Hardware.ready && page.view === ""
+        visible: active && status === Loader.Ready
+        width: parent.width
+        source: "HwFirmware.qml"
+        onLoaded: item.host = Qt.binding(() => page.host)
+    }
+
+    // ---- The fingerprint reader (fingerprint login) --------------------------------
+    FingerReaderCard {
+        visible: Fingers.service && page.view === ""
+        width: parent.width
+    }
+
     // ---- Each kind of part --------------------------------------------------------
     Repeater {
         id: groups
-        model: Hardware.groups
+        model: page.view === "" ? Hardware.groups : []
         delegate: Card {
             id: group
             required property var modelData
@@ -462,7 +524,7 @@ Column {
 
     // ---- A report to share ----------------------------------------------------------
     Card {
-        visible: Hardware.ready
+        visible: Hardware.ready && page.view === ""
         width: parent.width
         padding: 14
         Item {

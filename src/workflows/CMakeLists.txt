@@ -1,6 +1,6 @@
 # Ferrix Workflows (canvas boards "Workflows" and "WorkflowsDesktop", designed
 # and decided 4 December 2026): workflows drawn as diagrams. Boxes are actions
-# Ferrix's own apps offer (Files, Ferrix Pictures, Ferrix PDF first), wires
+# Ferrix's own apps offer (Files, Ferrix Pictures, Ferrix Reader first), wires
 # carry files between them, and starters run them: files dropped on its icon,
 # right-click in Files, new files in a folder, a USB drive, set times (a job
 # in Ferrix Jobs, Ferrix's only scheduler), logging in, a Wi-Fi network.
@@ -15,12 +15,12 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui DBus Qml Quick Concurrent)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(WF_ARCHIVE REQUIRED IMPORTED_TARGET libarchive)
 
-# The apps' own engines: Ferrix Pictures' (picturesengine) and Ferrix PDF's safe reader
+# The apps' own engines: Ferrix Pictures' (picturesengine) and Ferrix Reader's safe reader
 if(NOT TARGET picturesengine)
     include(${CMAKE_SOURCE_DIR}/pictures/engine.cmake)
 endif()
 if(NOT TARGET ferrix-pdf-render)
-    add_subdirectory(${CMAKE_SOURCE_DIR}/pdf/render ${CMAKE_BINARY_DIR}/pdf/render)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/reader/render ${CMAKE_BINARY_DIR}/reader/render)
 endif()
 
 # Ferrix Jobs' schedule and job code, for "At set times": Jobs' own library

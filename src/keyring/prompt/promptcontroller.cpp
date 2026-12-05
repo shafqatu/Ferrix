@@ -69,6 +69,14 @@ void PromptController::onReadable()
         emit errorChanged();
         emit clearFields();
         if (first) emit shown();
+        // The card says whether a finger may work here; the daemon then says how it goes
+        const QString f = msg.value("finger").toBool() ? QStringLiteral("waiting") : QString();
+        if (first || f.isEmpty()) { m_finger = f; m_fingerTries = 0; emit fingerChanged(); }
+    } else if (type == "finger") {
+        const QString state = msg.value("state").toString();
+        m_finger = state == "off" || state == "stopped" ? QString() : state;
+        m_fingerTries = msg.value("tries").toInt();
+        emit fingerChanged();
     } else if (type == "result") {
         if (msg.value("done").toBool()) {
             QCoreApplication::quit();
@@ -265,6 +273,17 @@ void PromptController::loadDemo(const QString &spec)
         c.insert("detail", tr("Asked by /usr/bin/ferrix-mail"));
         c.insert("primary", tr("Start New Keyring"));
         c.insert("danger", true);
+    }
+    // "reask:finger[:missed]": Passwords' question with a finger (canvas board Fingerprints, step Passwords)
+    if (spec.section(':', 1, 1) == "finger") {
+        c.insert("finger", true);
+        c.insert("title", tr("Show the password for harbourbank.example?"));
+        c.insert("message", tr("Touch the reader, or type your login password. Then Passwords and Firefox don’t ask again for 5 minutes."));
+        c.insert("detail", tr("Asked by Ferrix Passwords"));
+        c.insert("app", "Passwords");
+        c.insert("primary", tr("Show"));
+        m_finger = spec.section(':', 2, 2).isEmpty() ? QStringLiteral("waiting") : spec.section(':', 2, 2);
+        m_fingerTries = m_finger == "missed" ? 1 : 0;
     }
     m_card = c;
     m_error.clear();

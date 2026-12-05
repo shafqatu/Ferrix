@@ -30,6 +30,9 @@ Item {
 
     Rectangle { anchors.fill: parent; color: mouse.containsMouse ? Theme.c.hover : "transparent" }
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Look.line }
+    Accessible.role: Accessible.ListItem
+    Accessible.name: row.running ? qsTr("%1, running").arg(row.name) : row.name
+    Accessible.onPressAction: win.open(row.name)
     MouseArea {
         id: mouse
         anchors.fill: parent

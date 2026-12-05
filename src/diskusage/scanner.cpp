@@ -1,4 +1,5 @@
 #include "scanner.h"
+#include "../diskhealth/healthwords.h"
 #include "opener.h"
 #include "sysfacts.h"
 
@@ -6,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QFutureWatcher>
 #include <QLocale>
 #include <QSet>
@@ -121,6 +123,15 @@ DiskScanner::DiskScanner(QObject *parent)
     : QObject(parent), m_counter(new QAtomicInt(0)), m_cancel(new QAtomicInt(0))
 {
     loadDrives();
+    // The disk watcher writes its findings every 10 minutes (a new file each time: the folder is watched)
+    auto *health = new QFileSystemWatcher(this);
+    const QString healthDir = QFileInfo(diskhealth::runFile()).path();
+    if (QFileInfo::exists(healthDir)) health->addPath(healthDir);
+    auto *healthSoon = new QTimer(this);
+    healthSoon->setSingleShot(true);
+    healthSoon->setInterval(1000);
+    connect(health, &QFileSystemWatcher::directoryChanged, healthSoon, qOverload<>(&QTimer::start));
+    connect(healthSoon, &QTimer::timeout, this, &DiskScanner::loadDrives);
     auto *tick = new QTimer(this);
     tick->setInterval(300);
     connect(tick, &QTimer::timeout, this, [this] { if (m_scanning) emit progress(); });
@@ -149,17 +160,37 @@ void DiskScanner::loadDrives()
             if (!source.startsWith("/dev/")) continue;
             if (at.startsWith("/media/") || at.startsWith("/run/media/") || at.startsWith("/mnt/")) mounts << QString(at).replace("\\040", " ");
         }
+    // Each disk's health, by where its file systems are mounted ("/": the system disk)
+    const QVariantList health = diskhealth::drives();
+    auto healthOf = [&health](const QString &mount) -> QVariantMap {
+        for (const QVariant &v : health) {
+            const QVariantMap h = v.toMap();
+            if (mount == QLatin1String("/") ? h.value("system").toBool() : h.value("mounts").toStringList().contains(mount)) return h;
+        }
+        return {};
+    };
     for (const QString &m : mounts) {
         struct statvfs vfs;
         if (statvfs(m.toUtf8().constData(), &vfs) != 0) continue;
         const qint64 total = qint64(vfs.f_blocks) * vfs.f_frsize, free = qint64(vfs.f_bavail) * vfs.f_frsize;
         const bool root = m == "/";
         const QString label = root ? tr("This computer · %1").arg(humanSize(total)) : tr("%1 · %2").arg(QFileInfo(m).fileName(), humanSize(total));
+        QVariantMap h = healthOf(m);
+        if (!h.isEmpty()) {
+            const QString level = h.value("level").toString();
+            const bool bad = h.value("bad").toDouble() > 0 || h.value("badWeek").toDouble() > 0;
+            h.insert("weeks", diskhealth::weekly(h.value("key").toString(), bad ? QStringLiteral("bad") : QStringLiteral("media")));
+            h.insert("weeksOf", bad ? QStringLiteral("bad") : QStringLiteral("media"));
+        }
         m_drives << QVariantMap{{"mount", m}, {"label", label}, {"total", total}, {"free", free}, {"root", root},
-                                {"note", root ? (ferrix::rootIsEncrypted() ? tr("Encrypted") : tr("Not encrypted")) : tr("Removable")}};
+                                {"note", root ? (ferrix::rootIsEncrypted() ? tr("Encrypted") : tr("Not encrypted")) : tr("Removable")},
+                                {"health", h}};
     }
     emit drivesChanged();
 }
+
+void DiskScanner::healthDetails(const QString &key) const { diskhealth::openDetails(key); }
+void DiskScanner::backUpNow() const { diskhealth::backUpNow(); }
 
 void DiskScanner::setDrive(const QString &mount)
 {

@@ -4,8 +4,10 @@ import Ferrix.Welcome
 
 // Step 7, Privacy, as the board has it: what Ferrix sends (nothing, said
 // plainly, with the counts Control Panel › Privacy shows), the camera and
-// the microphone (the same switches as Control Panel › Privacy); and what's always on, for the camera, microphone and
-// screen.
+// the microphone (the same switches as Control Panel › Privacy), whether
+// Ferrix looks for firmware updates ("Once a day" picked; the same choice as
+// Updates & Recovery's firmware card); and what's always on, for the camera,
+// microphone and screen.
 Item {
     id: page
     property var host
@@ -62,7 +64,7 @@ Item {
                 width: parent.width
                 wrapMode: Text.Wrap
                 lineHeight: 1.2
-                text: qsTr("No usage tracking and no ads. The only automatic connection is the check for updates, and Security Center lists it.")
+                text: qsTr("No usage tracking and no ads. The only automatic connections are the checks for updates, and Security Center lists them.")
                 color: page.k.muted
                 font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
             }
@@ -92,12 +94,12 @@ Item {
         }
     }
 
-    // The two choices
+    // The three choices
     Tile {
         id: choices
         y: hero.y + hero.height + 14
         width: parent.width
-        height: 140
+        height: 210
         big: true
         // The camera
         Item {
@@ -146,6 +148,36 @@ Item {
                 name: qsTr("Microphone")
                 checked: page.h.mic !== false
                 onToggled: (on) => page.host.mic = on
+            }
+        }
+        Rectangle { x: 16; y: 140; width: parent.width - 32; height: 1; color: page.k.line }
+        // Firmware updates: the parts' makers' fixes, from the LVFS's public list
+        Item {
+            x: 16; y: 140
+            width: parent.width - 32; height: 70
+            RowIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                hue: "#D97706"
+                path: "M8 8h8v8H8z M5 5h14v14H5z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3"
+            }
+            Column {
+                x: 50; anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - x - firmwareChoice.width - 16
+                spacing: 2
+                Text { text: qsTr("Firmware updates"); color: page.k.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold }
+                Text { width: parent.width; wrapMode: Text.Wrap
+                       text: page.h.firmware === "never" ? qsTr("Off: Ferrix never looks. You can turn it on in Control Panel › Updates & Recovery.")
+                             : page.h.firmware === "manual" ? qsTr("Ferrix looks at the makers’ public list only when you press Look now.")
+                             : qsTr("Ferrix fetches the makers’ public list (the LVFS); which parts you have is never sent.")
+                       color: page.k.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(12) }
+            }
+            Segmented {
+                id: firmwareChoice
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                options: [{ label: qsTr("Once a day"), value: "daily" }, { label: qsTr("When I ask"), value: "manual" }, { label: qsTr("Never"), value: "never" }]
+                current: page.h.firmware || "daily"
+                onPicked: (v) => page.host.firmware = v
+                Accessible.name: qsTr("Look for firmware updates")
             }
         }
     }

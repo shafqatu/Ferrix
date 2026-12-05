@@ -89,6 +89,7 @@ SidePanel {
                     text: qsTr("Clear (L)")
                     color: Tokens.sideAccent
                     font.family: Theme.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Clear the loop")
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: panel.player.clearLoop() }
                 }
             }
@@ -188,6 +189,9 @@ SidePanel {
                 text: qsTr("Save…")
                 color: Tokens.sideAccent
                 font.family: Theme.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Save A to B as a clip")
+                Accessible.onPressAction: if (panel.looping) panel.player.saveClip()
                 MouseArea { anchors.fill: parent; enabled: panel.looping; cursorShape: Qt.PointingHandCursor; onClicked: panel.player.saveClip() }
             }
         }

@@ -17,6 +17,7 @@ Item {
     property bool badge: false
     property bool large: false          // the details pane: a bigger shadow
     property string glyph: ""           // a special folder's line drawing (Documents, Pictures…), pressed into its front
+    property string cloud: ""           // in a cloud drive: kept, here, online, uploading, fetching, needs (CloudBadge)
     readonly property var t: Theme.t
     readonly property bool mono: t.style === "mono"
     readonly property real drawScale: Math.min(width / 68, height / 56)
@@ -163,5 +164,12 @@ Item {
             path: "M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5l8-4.5 M12 12v9"
             color: icon.mono ? "#000000" : "#B45309"
         }
+    }
+    // In a cloud drive: where the file is, on its bottom right corner
+    CloudBadge {
+        state_: icon.cloud
+        size: Math.max(10, Math.min(20, Math.round(Math.min(icon.width, icon.height) * 0.27)))
+        x: Math.round(icon.width / 2 + Math.min(icon.width, icon.height * 1.2) * 0.32 - size / 2)
+        y: Math.round(icon.height - size * 0.95)
     }
 }

@@ -22,6 +22,8 @@
 //       level=standard             or strict
 //       theme=Frosted              dark=yes|no, accent=#2563EB (or empty: the theme's own)
 //       camera=on                  on|off (the system's camera switch); mic=on|off (the person's)
+//       firmware=daily             daily|manual|never: whether Ferrix looks for firmware updates
+//                                  (fwupd's list from the LVFS; ferrix-firmware-helper set-check)
 //       ai=off                     on|off: the AI assistant (Welcome's step 8), and aimodel=qwen3-8b,
 //                                  the listed model to download after setup
 //       picture=/run/user/…/ferrix-welcome/picture.png   (a round PNG Welcome drew; may be empty)
@@ -158,6 +160,8 @@ int finish()
     const std::string level = v["level"], theme = v["theme"], accent = v["accent"];
     const bool dark = v["dark"] == "yes", camera = v["camera"] != "off", mic = v["mic"] != "off";
     const bool ai = v["ai"] == "on";
+    const std::string firmware = v["firmware"].empty() ? "daily" : v["firmware"];
+    if (firmware != "daily" && firmware != "manual" && firmware != "never") return refuse("That firmware choice isn’t known.", 2);
     const std::string aiModel = v["aimodel"];
     static const std::set<std::string> themes{"Frosted", "Glass", "Gel", "Unix Classic", "Gray Classic", "Mono"};
     if (!match(user, "^[a-z][a-z0-9_-]{0,30}$")) return refuse("That account name can’t be used.", 2);
@@ -231,6 +235,10 @@ int finish()
     prefs += std::string("\"privacy.mic\": ") + (mic ? "true" : "false");
     // The camera is one switch for everyone (Control Panel › Privacy uses the same helper)
     if (!camera && helper::run({kSettingsHelper, "camera", "off"}).status != 0) notes.push_back("The camera wasn’t turned off; turn it off in Control Panel › Privacy");
+    // Firmware updates: one setting for the computer (Control Panel › Updates & Recovery changes it)
+    if (access("/usr/libexec/ferrix/ferrix-firmware-helper", X_OK) == 0
+        && helper::run({"/usr/libexec/ferrix/ferrix-firmware-helper", "set-check", firmware}).status != 0)
+        notes.push_back("Firmware updates weren’t set; choose in Control Panel › Updates & Recovery");
     const std::string shell = "{\n    \"theme\": \"" + theme + "\",\n    \"dark\": " + (dark ? "true" : "false") + ",\n"
                             + (accent.empty() ? std::string() : "    \"accent\": \"" + accent + "\",\n")
                             + "    \"prefs\": { " + prefs + " }\n}\n";

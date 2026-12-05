@@ -6,7 +6,7 @@
 # Ferrix's safe PDF reader (printpages.h over src/common/pdfrender), so no app
 # that shows the sheet parses a PDF itself.
 #
-# Brought in by whoever uses it (Pictures, Notes, Ferrix PDF, Mail,
+# Brought in by whoever uses it (Pictures, Notes, Ferrix Reader, Mail,
 # Whiteboard, the print portal):
 #   if(NOT TARGET ferrixprint)
 #       add_subdirectory(${CMAKE_SOURCE_DIR}/common/print ${CMAKE_BINARY_DIR}/common/print)
@@ -16,7 +16,7 @@
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(FXPRINT_CUPS REQUIRED IMPORTED_TARGET GLOBAL cups)
 if(NOT TARGET ferrixpdfrender)
-    add_subdirectory(${CMAKE_SOURCE_DIR}/pdf/render ${CMAKE_BINARY_DIR}/pdf/render)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/reader/render ${CMAKE_BINARY_DIR}/reader/render)
 endif()
 
 qt_add_library(ferrixprint STATIC)

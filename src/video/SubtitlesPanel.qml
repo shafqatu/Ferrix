@@ -41,6 +41,7 @@ SidePanel {
             text: qsTr("Add a subtitle file…")
             color: Tokens.sideAccent
             font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+            Accessible.role: Accessible.Button; Accessible.name: qsTr("Add a subtitle file…")
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: panel.addFile() }
         }
     }
@@ -89,6 +90,9 @@ SidePanel {
                         styleColor: "#000000"
                         font.family: "Inter"; font.pixelSize: 13; font.weight: Font.Bold
                     }
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: qsTr("Subtitle look: %1").arg(lookItem.modelData.name)
+                    Accessible.onPressAction: panel.player.setSubLook(lookItem.modelData.id)
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: panel.player.setSubLook(lookItem.modelData.id) }
                 }
                 Text {

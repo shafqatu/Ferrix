@@ -139,7 +139,8 @@ class BackupSettings : public QObject
     Q_INVOKABLE void setLeaveOut(const QStringList &topLevel);
 
     // ---- Running ----
-    Q_INVOKABLE void backUpNow();
+    // first: after a disk warning, the most important folders first (ferrix-backup run --first)
+    Q_INVOKABLE void backUpNow(bool first = false);
     Q_INVOKABLE void stop();
     Q_INVOKABLE void unlock();
     Q_INVOKABLE void revealPassword();

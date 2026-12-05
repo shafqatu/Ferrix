@@ -30,7 +30,7 @@ namespace ferrix
 class InstanceSocket : public QObject
 {
   public:
-    /** `name` is the socket's file name before ".instance" ("ferrix-pdf"). */
+    /** `name` is the socket's file name before ".instance" ("ferrix-reader"). */
     explicit InstanceSocket(const QString &name, QObject *parent = nullptr) : QObject(parent)
     {
         const QString run = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);

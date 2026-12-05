@@ -32,6 +32,9 @@ Window {
     readonly property var nearbyCards: Nearby.cards
     // Printing: the pages on their way to the printer, with Stop (PrintCard.qml)
     readonly property var printCards: PrintJobs.cards
+    // Ferrix Phone's cards (PhoneCard.qml): Do Not Disturb holds texts and other apps'
+    // notifications back (they stay in Phone); calls, pairing and what you did on the phone come through
+    readonly property var phoneCards: PhoneLink.cards.filter(c => !(Notifications.quiet && (c.kind === "text" || c.kind === "note" || c.kind === "missed")))
     readonly property bool square: t.popRadius === 0
 
     Component.onCompleted: {
@@ -41,7 +44,7 @@ Window {
         visible = true
     }
     function updateInput() {
-        if (list.length === 0 && banners.length === 0 && nearbyCards.length === 0 && printCards.length === 0) Layer.setInputRect(win, 0, 0, 1, 1)
+        if (list.length === 0 && banners.length === 0 && nearbyCards.length === 0 && printCards.length === 0 && phoneCards.length === 0) Layer.setInputRect(win, 0, 0, 1, 1)
         else Layer.setInputRect(win, Math.round(cards.x), Math.round(cards.y), Math.ceil(cards.width), Math.ceil(cards.height))
     }
     onListChanged: {
@@ -52,6 +55,7 @@ Window {
     onBannersChanged: { Qt.callLater(updateInput); repaint.kick() }
     onNearbyCardsChanged: { Qt.callLater(updateInput); repaint.kick() }
     onPrintCardsChanged: { Qt.callLater(updateInput); repaint.kick() }
+    onPhoneCardsChanged: { Qt.callLater(updateInput); repaint.kick() }
 
     Repainter { id: repaint }
     Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
@@ -480,6 +484,16 @@ Window {
             Repeater {
                 model: win.nearbyCards.slice(0, 3)
                 delegate: NearbyCard {
+                    required property var modelData
+                    width: cards.width
+                    item: modelData
+                }
+            }
+
+            // Ferrix Phone: at most three cards, the newest first
+            Repeater {
+                model: win.phoneCards.slice(0, 3)
+                delegate: PhoneCard {
                     required property var modelData
                     width: cards.width
                     item: modelData

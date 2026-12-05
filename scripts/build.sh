@@ -160,7 +160,8 @@ done
 # --- prebuilt ---
 # Programs Ferrix builds from their own source once per version and
 # architecture, kept as packages in out/prebuilt/ (Rosenpass, post-quantum
-# keys for VPNs: scripts/build-rosenpass.sh ARCH, run by hand). The image
+# keys for VPNs: scripts/build-rosenpass.sh ARCH, run by hand; rclone for
+# cloud drives: scripts/build-rclone.sh ARCH, run from here). The image
 # gets Rosenpass when this architecture's package is there; without it the
 # build carries on with a warning (that image has no post-quantum VPN keys).
 case "$ARCH" in arm64) PREARCH=arm64 ;; x86-64) PREARCH=amd64 ;; esac
@@ -169,6 +170,40 @@ if ls "$ROOT/out/prebuilt/"rosenpass_*_"$PREARCH".deb > /dev/null 2>&1; then
   PREBUILT_ARGS="--package=rosenpass"
 else
   echo "WARNING: no Rosenpass package for $ARCH in out/prebuilt/: this image gets no post-quantum VPN keys (make it with scripts/build-rosenpass.sh $ARCH)" >&2
+fi
+# Cloud drives' engine (rclone 1.76 with only the services Files uses,
+# scripts/build-rclone.sh, about 27 MB): made here the first time for this
+# architecture (Go cross-compiles in the build VM, a few minutes). If that
+# fails the image is built anyway, without cloud drives (Files and Control
+# Panel say the engine is missing); this never fails the build.
+if ! ls "$ROOT/out/prebuilt/"ferrix-rclone_*_"$PREARCH".deb > /dev/null 2>&1; then
+  echo "No cloud drives engine for $ARCH in out/prebuilt/ yet: building it (scripts/build-rclone.sh $ARCH)" >&2
+  FERRIX_BUILD_LOCK_HELD=1 "$ROOT/scripts/build-rclone.sh" "$ARCH" >&2 \
+    || echo "WARNING: the cloud drives engine didn't build for $ARCH: this image has no cloud drives (try scripts/build-rclone.sh $ARCH)" >&2
+fi
+if ls "$ROOT/out/prebuilt/"ferrix-rclone_*_"$PREARCH".deb > /dev/null 2>&1; then
+  PREBUILT_ARGS="$PREBUILT_ARGS --package=ferrix-rclone"
+fi
+# Ferrix Phone's obexd (an iPhone's texts over Bluetooth MAP), rebuilt from
+# Debian's BlueZ 5.82 source without Evolution's libraries
+# (scripts/build-obexd.sh ARCH, run by hand). Without it the image is built
+# anyway: Ferrix Phone then says an iPhone's texts can't come; never fails.
+if ls "$ROOT/out/prebuilt/"bluez-obexd_*ferrix*_"$PREARCH".deb > /dev/null 2>&1; then
+  PREBUILT_ARGS="$PREBUILT_ARGS --package=bluez-obexd"
+else
+  echo "Note: no Ferrix obexd for $ARCH in out/prebuilt/: this image's Ferrix Phone gets no iPhone texts (make it with scripts/build-obexd.sh $ARCH)" >&2
+fi
+# Ferrix Reader's MuPDF (books, in the sealed ferrix-reader-book), rebuilt from
+# Debian's mupdf source without the fonts MuPDF carries for other scripts
+# (scripts/build-mupdf.sh ARCH, run by hand). Its libmupdf25.1 and
+# libmupdf-dev carry Debian's version + "ferrix1", so apt takes them over
+# Debian's from Ferrix's own repository (every out/prebuilt/*.deb goes there)
+# and nothing is added here. Without them, or once Debian ships a newer mupdf
+# (a security fix), the image gets Debian's libmupdf25.1 (about 72 MB) and
+# books still open; this never fails the build.
+if ! ls "$ROOT/out/prebuilt/"libmupdf25.1_*ferrix*_"$PREARCH".deb > /dev/null 2>&1 \
+    || ! ls "$ROOT/out/prebuilt/"libmupdf-dev_*ferrix*_"$PREARCH".deb > /dev/null 2>&1; then
+  echo "Note: no lean MuPDF for $ARCH in out/prebuilt/: this image gets Debian's libmupdf25.1, about 72 MB (make it with scripts/build-mupdf.sh $ARCH)" >&2
 fi
 # --- end prebuilt ---
 

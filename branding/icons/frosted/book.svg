@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Book">
+    <defs>
+      <linearGradient id="ti-Frosted-book-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#f9d8d8"/>
+        <stop offset="1" stop-color="#f1a8a8"/>
+      </linearGradient>
+      <linearGradient id="bl-Frosted-book-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#e87272"/>
+        <stop offset="1" stop-color="#DC2626"/>
+      </linearGradient>
+      <radialGradient id="br-Frosted-book-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#e87272"/>
+        <stop offset="0.55" stop-color="#DC2626"/>
+        <stop offset="1" stop-color="#9a1b1b"/>
+      </radialGradient>
+      <radialGradient id="ar-Frosted-book-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#faca79"/>
+        <stop offset="1" stop-color="#dd8e0a"/>
+      </radialGradient>
+      <linearGradient id="pa-Frosted-book-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Frosted-book-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Frosted-book-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Frosted-book-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#791515"/>
+        <rect x="1" y="1" width="1" height="1" fill="#791515"/>
+      </pattern>
+      <pattern id="dg-Frosted-book-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Frosted-book-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>
+
+    <g filter="url(#sh-Frosted-book-128)">
+      <path d="M4 18a14 14 0 0 1 14-14h28a14 14 0 0 1 14 14v28a14 14 0 0 1-14 14H18a14 14 0 0 1-14-14z" fill="url(#ti-Frosted-book-128)" stroke="rgba(15,23,42,0.08)" stroke-width="1"/>
+    </g>
+    <g transform="translate(8.96 8.96) scale(0.72)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 6a4 4 0 0 1 4-4h34a3 3 0 0 1 3 3v47a3 3 0 0 1-3 3H16a4 4 0 0 1-4-4z" fill="url(#bl-Frosted-book-128)" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M12 51a4 4 0 0 1 4-4h37v11H16a4 4 0 0 1-4-4z" fill="#FFFFFF" stroke="#ef9d9d" stroke-width="1.2" opacity="1"/>
+      <path d="M18 51.5h30 M18 55h26" fill="none" stroke="#791515" stroke-width="1.6" opacity="1"/>
+      <path d="M12 6a4 4 0 0 1 4-4h2v45h-2a4 4 0 0 0-4 4z" fill="#ef9d9d" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M25 14h20 M25 20h14" fill="none" stroke="#FFFFFF" stroke-width="3" opacity="1"/>
+      <path d="M40 2h7v20l-3.5-3-3.5 3z" fill="#F59E0B" stroke="none" stroke-width="0" opacity="1"/>
+      </g>
+  </svg>

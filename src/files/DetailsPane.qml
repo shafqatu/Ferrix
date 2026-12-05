@@ -3,6 +3,7 @@ import QtQuick.Window
 import Ferrix.Ui
 import Ferrix.App
 import Ferrix.Files
+import Ferrix.Clouds
 
 // The details pane: a big preview of what's chosen, its name and kind,
 // quick actions, and what's known about it (size, dates, where it is,
@@ -118,7 +119,7 @@ Item {
     }
     readonly property var actions: {
         const open = { id: "open", label: qsTr("Open"), icon: "M14 4h6v6 M20 4l-9 9 M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" }
-        const trashIt = { id: "trash", label: qsTr("Trash"), icon: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6", danger: true }
+        const trashIt = { id: "trash", label: pane.host.inCloud ? qsTr("Delete") : qsTr("Trash"), icon: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6", danger: true }
         if (count === 0) {
             if (apps || fm.isRecent || fm.isNetwork) return []
             if (trash) return FileOps.trashEmpty ? [] : [{ id: "empty", label: qsTr("Empty"), icon: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13", danger: true }]
@@ -370,6 +371,17 @@ Item {
             }
 
             // ---- what's known ----
+            // In a cloud drive: where it is, keeping a folder here, a conflict, links
+            Item { width: 1; height: cloudCard.visible ? 16 : 0 }
+            CloudCard {
+                id: cloudCard
+                width: parent.width
+                host: pane.host
+                visible: cloudCard.drive.id !== undefined && (pane.count === 1 || (pane.count === 0 && !pane.fm.isTrash))
+                path: pane.count === 1 ? (pane.sel[0] || "") : (pane.count === 0 ? pane.fm.path : "")
+                isDir: pane.count === 1 ? (pane.item ? pane.item.isDir === true : false) : true
+                size: pane.count === 1 && pane.item ? pane.item.size : 0
+            }
             Item { width: 1; height: pane.rows.length ? 18 : 0 }
             Rectangle { visible: pane.rows.length > 0; width: parent.width; height: 1; color: pane.mono ? pane.t.sideText : pane.c.divider }
             Item { width: 1; height: pane.rows.length ? 12 : 0 }

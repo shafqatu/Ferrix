@@ -173,6 +173,9 @@ Column {
         Rectangle { x: 3; y: ms.height * 0.43 + 3; width: ms.width - 6; height: 1; color: page.c.mono ? page.c.text : page.t.dark ? "#18181B" : "#CBD5E1" }
     }
 
+    // Keyboard & Mouse, or Typing (clipboard history and emoji: KeyTypingPage.qml)
+    KeyTabs { host: page.host; current: "keyboard" }
+
     // ================= Keyboard & Mouse =================
     Column {
         visible: !page.showShortcuts

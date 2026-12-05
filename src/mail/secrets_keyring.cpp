@@ -28,6 +28,12 @@
 
 #include <chrono>
 
+// The same code keeps the calendar service's passwords (src/pim), under its own name
+#ifndef FERRIX_SECRETS_SCHEMA
+#define FERRIX_SECRETS_SCHEMA "org.ferrix.Mail"
+#define FERRIX_SECRETS_LABEL "Ferrix Mail: "
+#endif
+
 namespace mail
 {
 namespace
@@ -46,7 +52,7 @@ void wipe(QByteArray &b)
 
 QByteArray attributes(const QString &account, const QString &key = QString())
 {
-    QJsonObject o{{"xdg:schema", "org.ferrix.Mail"}, {"account", account}};
+    QJsonObject o{{"xdg:schema", FERRIX_SECRETS_SCHEMA}, {"account", account}};
     if (!key.isEmpty()) o.insert("key", key);
     return QJsonDocument(o).toJson(QJsonDocument::Compact);
 }
@@ -132,7 +138,7 @@ class KeyringSecretStore : public SecretStore
     bool write(const QString &account, const QString &key, const QByteArray &secret) override
     {
         QMutexLocker lock(&m_mutex);
-        const QByteArray label = ("Ferrix Mail: " + account + " " + key).toUtf8();
+        const QByteArray label = (FERRIX_SECRETS_LABEL + account + " " + key).toUtf8();
         return request('P', {attributes(account, key), label, secret}) == 0;
     }
     QByteArray read(const QString &account, const QString &key) override

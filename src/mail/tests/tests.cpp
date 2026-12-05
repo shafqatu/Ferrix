@@ -18,6 +18,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -416,6 +417,55 @@ static void testSecrets()
     CHECK_EQ(other.imap.host, QString("imap.mail.example.org"));
 }
 
+static void testSharedAccounts()
+{
+    // Mail's old list moves into the shared one (Control Panel › Accounts) with the same ids
+    QTemporaryDir tmp;
+    qputenv("FERRIX_ACCOUNTS_FILE", (tmp.path() + "/accounts.json").toUtf8());
+    QFile old(tmp.path() + "/mail.json");
+    CHECK(old.open(QIODevice::WriteOnly));
+    Account g = preset("google", "alex@example.com");
+    g.id = "k3j2m0q9zt";
+    g.name = "Alex Morgan";
+    Account o = preset("other", "alex@example.net");
+    o.id = "p8x1w2r7aa";
+    old.write(QJsonDocument(QJsonObject{{"version", 1}, {"accounts", QJsonArray{g.toJson(), o.toJson()}}}).toJson());
+    old.close();
+    const QList<Account> list = loadAccounts();
+    CHECK_EQ(list.size(), qsizetype(2));
+    CHECK(QFile::exists(tmp.path() + "/accounts.json"));
+    CHECK(QFile::exists(tmp.path() + "/mail.json"));   // left as it was
+    CHECK(!list.isEmpty() && list.first().id == "k3j2m0q9zt" && list.first().imap.host == "imap.gmail.com");
+    // A calendar part added elsewhere stays when Mail saves; removing in Mail drops only the Mail part
+    QFile shared(tmp.path() + "/accounts.json");
+    CHECK(shared.open(QIODevice::ReadOnly));
+    QJsonObject root = QJsonDocument::fromJson(shared.readAll()).object();
+    shared.close();
+    QJsonArray entries = root.value("accounts").toArray();
+    QJsonObject first = entries.first().toObject();
+    first["calendar"] = QJsonObject{{"on", true}};
+    first["files"] = QJsonObject{{"on", false}};   // a part Mail doesn't know is kept
+    entries[0] = first;
+    root["accounts"] = entries;
+    CHECK(shared.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    shared.write(QJsonDocument(root).toJson());
+    shared.close();
+    CHECK(saveAccounts({list.at(1)}));
+    CHECK(shared.open(QIODevice::ReadOnly));
+    entries = QJsonDocument::fromJson(shared.readAll()).object().value("accounts").toArray();
+    shared.close();
+    CHECK_EQ(entries.size(), qsizetype(2));
+    CHECK(!entries.first().toObject().contains("mail") && entries.first().toObject().value("calendar").toObject().value("on").toBool());
+    CHECK(entries.first().toObject().contains("files"));
+    CHECK_EQ(loadAccounts().size(), qsizetype(1));
+    CHECK(saveAccounts({}));
+    CHECK(shared.open(QIODevice::ReadOnly));
+    entries = QJsonDocument::fromJson(shared.readAll()).object().value("accounts").toArray();
+    shared.close();
+    CHECK_EQ(entries.size(), qsizetype(1));   // the iCloud-less "other" one had nothing else: gone
+    qunsetenv("FERRIX_ACCOUNTS_FILE");
+}
+
 static void testOAuth()
 {
     // S256: base64url(sha256("abc")), as `openssl dgst -sha256 -binary | base64` (url alphabet) gives it
@@ -505,6 +555,7 @@ int main(int argc, char *argv[])
     testSanitizer(samples);
     testSmime(samples);
     testSecrets();
+    testSharedAccounts();
     testKeyringSocket();
     testOAuth();
     testTls();

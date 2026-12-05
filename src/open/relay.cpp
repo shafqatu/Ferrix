@@ -32,7 +32,7 @@ const QString kOpener = QStringLiteral("/usr/libexec/ferrix-open");
 const QHash<QString, QString> &sealedApps()
 {
     static const QHash<QString, QString> apps{
-        {QStringLiteral("/usr/bin/ferrix-pdf"), QStringLiteral("ferrix-pdf")},
+        {QStringLiteral("/usr/bin/ferrix-reader"), QStringLiteral("ferrix-reader")},
         {QStringLiteral("/usr/bin/ferrix-mail"), QStringLiteral("ferrix-mail")},
         {QStringLiteral("/usr/bin/ferrix-pictures"), QStringLiteral("ferrix-pictures")},
         {QStringLiteral("/usr/bin/ferrix-video"), QStringLiteral("ferrix-video")},
@@ -92,7 +92,7 @@ qint64 parentOf(qint64 pid)
     return 0;
 }
 
-// The AppArmor label ("ferrix-pdf (enforce)"), or "" when AppArmor is off
+// The AppArmor label ("ferrix-reader (enforce)"), or "" when AppArmor is off
 QString labelOf(qint64 pid)
 {
     QFile f(QStringLiteral("/proc/%1/attr/current").arg(pid));

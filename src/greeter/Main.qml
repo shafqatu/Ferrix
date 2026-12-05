@@ -32,6 +32,30 @@ Window {
     readonly property color goldInk: "#2A1C05"
     readonly property string displayFont: "Sora"
 
+    // Fingerprint login (pam_ferrix_finger and the finger broker): the ring,
+    // the badge and the line under Sign in
+    readonly property bool fingerOn: Greeter.finger !== "" && Greeter.finger !== "password"
+    readonly property color fingerInk: Greeter.finger === "missed" || Greeter.finger === "retry" ? "#FBBF24"
+                                     : (Greeter.finger === "matched" ? "#4ADE80" : gold)
+    readonly property string fingerPath: "M12 10.8v4.2 M9.2 9.6a2.9 2.9 0 0 1 5.6 0v6.2 M14.8 18.6a6.6 6.6 0 0 1-.7 1.7 M6.6 15.2V9.8a5.4 5.4 0 0 1 10.8 0v2.4 M9.2 13.4v2.8a5 5 0 0 0 1.4 3.4 M4 12.4V9.8a8 8 0 0 1 16 0v3 M5.8 4.6a10.2 10.2 0 0 1 12.4 0"
+    readonly property string fingerLine: {
+        const f = Greeter.finger
+        if (f === "waiting") return qsTr("Touch the reader, or type your password")
+        if (f === "retry") return qsTr("Lift your finger, then touch the reader again")
+        if (f === "missed") return qsTr("Not a match. Try again, or type your password.")
+        if (f === "matched") return qsTr("That’s you")
+        return ({ "restart": qsTr("After a restart, your password first. Then your finger works again."),
+                  "hours": qsTr("It’s been 48 hours: your password this time."),
+                  "misses": qsTr("Fingers rest after 5 misses in a row: type your password."),
+                  "tries": qsTr("Three tries: now your password."),
+                  "reader": qsTr("A different fingerprint reader: your password first."),
+                  "fingers-changed": qsTr("Your fingers changed: your password first, then a finger works again."),
+                  "password-changed": qsTr("Your password changed: type it once, then a finger works again."),
+                  "level": qsTr("The security level changed: your password first."),
+                  "lid": qsTr("The lid is closed, so the reader is too: type your password."),
+                  "strict": qsTr("At Strict, a finger works only on the lock screen.") })[Greeter.fingerNote] || ""
+    }
+
     Image {
         anchors.fill: parent
         source: "file:///usr/share/ferrix/login.png"
@@ -46,11 +70,11 @@ Window {
 
     // ---- top left: the clock ----------------------------------------------------
     Column {
-        anchors { left: parent.left; leftMargin: 48; top: parent.top; topMargin: 40 }
+        anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 56 }
         spacing: 4
-        scale: win.textScale; transformOrigin: Item.TopLeft
-        Text { text: Greeter.timeText; color: win.silver; font.family: win.displayFont; font.pixelSize: Theme.fs(72); font.weight: Font.Medium; font.letterSpacing: -1 }
-        Text { text: Greeter.dateText; color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(18) }
+        scale: win.textScale; transformOrigin: Item.Top
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Greeter.timeText; color: win.silver; font.family: win.displayFont; font.pixelSize: Theme.fs(72); font.weight: Font.Medium; font.letterSpacing: -1 }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Greeter.dateText; color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(18) }
     }
 
     // ---- top right: the mark, network and battery --------------------------------
@@ -116,16 +140,36 @@ Window {
                         color: index === win.userIndex ? Qt.rgba(221 / 255, 174 / 255, 72 / 255, 0.22) : win.steelFill
                         border.width: 1; border.color: index === win.userIndex ? win.gold : win.steelLine
                         Text { id: personText; anchors.centerIn: parent; text: modelData.fullName; color: win.silver; font.family: win.t.font; font.pixelSize: Theme.fs(12) }
-                        MouseArea { anchors.fill: parent; onClicked: { win.userIndex = index; Greeter.cancel(); password.text = ""; password.forceActiveFocus() } }
+                        MouseArea { anchors.fill: parent; onClicked: { win.userIndex = index; Greeter.cancel(); password.text = ""; Greeter.prepare(win.user.name); password.forceActiveFocus() } }
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: modelData.fullName
                     }
                 }
             }
 
-            // The picture in a gold ring
-            Rectangle {
+            // The picture in a gold ring; with fingers set up, a second ring
+            // goes round it and a badge says a finger works here
+            Item {
                 anchors.horizontalCenter: parent.horizontalCenter
+                width: 104; height: 104
+                Rectangle {
+                    id: fingerRing
+                    anchors.centerIn: parent
+                    width: 104; height: 104; radius: 52
+                    color: "transparent"
+                    visible: win.fingerOn
+                    border.width: 2
+                    border.color: win.fingerInk
+                    opacity: Greeter.finger === "waiting" ? 0.9 : 1
+                    SequentialAnimation on opacity {
+                        running: Greeter.finger === "waiting"
+                        loops: Animation.Infinite
+                        NumberAnimation { to: 0.35; duration: 900; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 0.9; duration: 900; easing.type: Easing.InOutSine }
+                    }
+                }
+            Rectangle {
+                anchors.centerIn: parent
                 width: 84; height: 84; radius: 42
                 gradient: Gradient {
                     orientation: Gradient.Vertical
@@ -155,6 +199,20 @@ Window {
                         sourceSize: Qt.size(152, 152)
                         smooth: true
                         asynchronous: false
+                    }
+                }
+            }
+                // The badge: a finger works (gold), not now (a lock)
+                Rectangle {
+                    visible: win.fingerOn || Greeter.fingerNote !== ""
+                    x: 72; y: 72
+                    width: 28; height: 28; radius: 14
+                    color: win.fingerOn ? win.fingerInk : "#3A3D44"
+                    border.width: 2; border.color: "#17181C"
+                    PathIcon {
+                        anchors.centerIn: parent; size: 16; lineWidth: 2
+                        path: win.fingerOn ? win.fingerPath : "M7 11h10v8H7z M9 11V8a3 3 0 0 1 6 0v3"
+                        color: win.fingerOn ? win.goldInk : win.silverMuted
                     }
                 }
             }
@@ -189,12 +247,13 @@ Window {
                     focus: true
                     enabled: Greeter.state !== "busy" && Greeter.state !== "starting" && Greeter.users.length > 0
                     onAccepted: win.submit()
-                    Keys.onEscapePressed: { text = ""; Greeter.cancel() }
+                    Keys.onEscapePressed: { text = ""; Greeter.cancel(); Greeter.prepare(win.user.name) }
                     Accessible.name: "Password"
                     Text {
                         visible: password.text === ""
                         anchors.verticalCenter: parent.verticalCenter
-                        text: Greeter.state === "prompt" && Greeter.prompt !== "" ? Greeter.prompt : "Password"
+                        text: Greeter.state === "prompt" && Greeter.prompt !== "" ? Greeter.prompt
+                            : (win.fingerOn && Greeter.finger !== "password" ? qsTr("Password, or touch the reader") : qsTr("Password"))
                         color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(15)
                     }
                 }
@@ -223,15 +282,51 @@ Window {
                 Accessible.name: "Sign in"
             }
 
-            Text {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: Greeter.state === "error" ? Greeter.message
-                    : (Greeter.state === "starting" ? "Starting your desktop…"
-                    : (Greeter.users.length === 0 ? "No one can log in yet: this image has no user accounts." : "Keyboard: " + Greeter.keyboardLayout))
-                color: Greeter.state === "error" ? win.goldLight : win.silverMuted
-                font.family: win.t.font; font.pixelSize: Theme.fs(12)
+            // What's happening: the finger, or why the password this time
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 8
+                width: Math.min(implicitWidth, parent.width)
+                PathIcon {
+                    id: statusIcon
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: win.fingerLine !== ""
+                    size: 16; lineWidth: 2
+                    path: Greeter.finger === "missed" || Greeter.finger === "retry" ? "M12 4l9 16H3z M12 10v4 M12 17h.01"
+                        : win.fingerOn ? win.fingerPath : "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 8h.01 M11 12h1v5h1"
+                    color: Greeter.finger === "missed" || Greeter.finger === "retry" ? "#FBBF24" : (win.fingerOn ? win.silver : win.goldLight)
+                }
+                Text {
+                    width: Math.min(implicitWidth, cardColumn.width - (statusIcon.visible ? 24 : 0))
+                    anchors.verticalCenter: parent.verticalCenter
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: Greeter.state === "error" ? Greeter.message
+                        : (Greeter.state === "starting" ? "Starting your desktop…"
+                        : (Greeter.users.length === 0 ? "No one can log in yet: this image has no user accounts."
+                        : (win.fingerLine !== "" ? win.fingerLine : "Keyboard: " + Greeter.keyboardLayout)))
+                    color: Greeter.state === "error" || Greeter.finger === "missed" ? (Greeter.finger === "missed" ? "#FBBF24" : win.goldLight)
+                         : (win.fingerOn ? win.silver : (Greeter.fingerNote !== "" ? win.goldLight : win.silverMuted))
+                    font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                }
+            }
+            // Three tries on this screen
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: Greeter.fingerTries > 0 && win.fingerOn
+                spacing: 5
+                Repeater {
+                    model: 3
+                    delegate: Rectangle {
+                        required property int index
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 10; height: 10; radius: 5
+                        color: index < Greeter.fingerTries ? "#FBBF24" : "transparent"
+                        border.width: index < Greeter.fingerTries ? 0 : 1.5
+                        border.color: Qt.rgba(1, 1, 1, 0.4)
+                    }
+                }
+                Text { text: qsTr("tries on this screen"); color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(11) }
             }
         }
     }
@@ -342,6 +437,9 @@ Window {
             }
         }
     }
+
+    // Open the first person's sign-in at once, so a finger works before anything is typed
+    Component.onCompleted: if (Greeter.users.length > 0) Greeter.prepare(win.user.name)
 
     function submit() {
         if (Greeter.state === "busy" || Greeter.state === "starting") return

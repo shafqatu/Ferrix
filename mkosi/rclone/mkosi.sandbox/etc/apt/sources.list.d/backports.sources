@@ -1,0 +1,8 @@
+# Debian 13's backports, for this build only: rclone 1.76 needs Go 1.26 or
+# newer and Debian 13 has 1.24. BuildPackages= asks for golang-1.27-go from
+# here (apt priority 100: nothing else is taken from it).
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie-backports
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg

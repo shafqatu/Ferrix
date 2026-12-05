@@ -23,18 +23,28 @@ class AdminAgent : public QObject
     Q_OBJECT
     QML_NAMED_ELEMENT(Admin)
     QML_SINGLETON
-    // A request for the generic prompt: {message, action, user, program}; empty when none
+    // A request for the generic prompt: {message, action, user, program}; empty when none.
+    // sudo (run0) adds what is being approved, read from the process polkit names as
+    // the one asking (describeAsker() in polkitagent.cpp): {app, command, asUser,
+    // shell, doubt}
     Q_PROPERTY(QVariantMap request READ request NOTIFY requestChanged)
     Q_PROPERTY(bool checking READ checking NOTIFY checkingChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(bool registered READ registered CONSTANT)
+    // Fingerprint login: "", waiting, retry, missed, matched, password (the
+    // finger broker's word for this question, src/securityd/fingerbroker.h)
+    Q_PROPERTY(QString finger READ finger NOTIFY fingerChanged)
+    Q_PROPERTY(int fingerTries READ fingerTries NOTIFY fingerChanged)
   public:
     explicit AdminAgent(QObject *parent = nullptr);
     ~AdminAgent() override;
     static AdminAgent *instance();
 
     QVariantMap request() const;
-    bool checking() const { return m_session != nullptr; }
+    // Checking a typed password or a finger (not while the card waits for either)
+    bool checking() const { return m_session != nullptr && !m_promptWaiting; }
+    QString finger() const { return m_finger; }
+    int fingerTries() const { return m_fingerTries; }
     QString error() const { return m_error; }
     bool registered() const { return m_handle != nullptr; }
 
@@ -60,10 +70,17 @@ class AdminAgent : public QObject
     void preparedFailed(const QString &why);
     /** The prepared request was answered and accepted. */
     void preparedAccepted();
+    void fingerChanged();
+
+  private slots:
+    void fingerState(const QString &token, const QString &state, const QString &json);
 
   private:
     struct Pending;
+    /** The PAM conversation for the first request; an empty password waits for the person (or a finger). */
     void startSession(const QString &password);
+    void setFinger(const QString &state, int tries = 0);
+    static void onSessionInfo(PolkitAgentSession *session, const char *text, void *self);
     void finish(bool ok, bool cancelled);
     void setError(const QString &e);
     static void onSessionRequest(PolkitAgentSession *session, const char *request, int echoOn, void *self);
@@ -80,4 +97,10 @@ class AdminAgent : public QObject
     QByteArray m_preparedPassword;
     QString m_error;
     QString m_sessionError;
+    bool m_promptWaiting = false;      // PAM asked; the card waits for the password or a finger
+    bool m_haveAnswer = false;         // m_password holds the answer for the next question
+    bool m_lastWasFinger = false;
+    QString m_fingerToken, m_finger;
+    int m_fingerTries = 0;
+    QVariantMap m_demo;                // a made-up question for pictures
 };

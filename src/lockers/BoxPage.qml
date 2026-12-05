@@ -120,6 +120,9 @@ Item {
                                         required property string modelData
                                         height: 24
                                         tone: "info"; text: modelData + "  ✕"
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: qsTr("Remove %1").arg(modelData)
+                                        Accessible.onPressAction: Boxes.removeCommand(modelData)
                                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Boxes.removeCommand(parent.modelData) }
                                     }
                                 }
@@ -230,6 +233,7 @@ Item {
                             Text {
                                 text: qsTr("Open in Files")
                                 color: Look.accent; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
+                                Accessible.role: Accessible.Button; Accessible.name: qsTr("Open in Files")
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.openUrlExternally("file://" + (page.row.boxHome || Boxes.homeOf(page.name))) }
                             }
                         }

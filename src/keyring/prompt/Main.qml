@@ -198,6 +198,25 @@ Window {
                 }
             }
 
+            // A finger works here too: "Touch the reader, or type your login password"
+            Rectangle {
+                visible: Prompt.finger !== ""
+                width: parent.width
+                height: fingerZone.implicitHeight + 20
+                radius: win.t.tileRadius
+                color: win.mono ? "#FFFFFF" : Qt.alpha(fingerZone.ink, win.t.dark ? 0.10 : 0.06)
+                border.width: 1
+                border.color: win.mono ? "#000000" : Qt.alpha(fingerZone.ink, 0.35)
+                FingerZone {
+                    id: fingerZone
+                    x: 10; y: 10
+                    width: parent.width - 20
+                    compact: true
+                    state: Prompt.finger
+                    tries: Prompt.fingerTries
+                    text: qsTr("or type your login password below, whichever comes first")
+                }
+            }
             Repeater {
                 id: fieldRepeater
                 model: win.sheet ? [] : Prompt.fields

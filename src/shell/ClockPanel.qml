@@ -2,8 +2,9 @@ import QtQuick
 import Ferrix.Ui
 import Ferrix.Shell
 
-// Calendar and notifications (the desktop mockup's clock panel): the month,
-// then what apps have told you, newest first, each with its buttons. Opening
+// Calendar and notifications (the desktop mockup's clock panel): the month
+// (with dots on days that have events), today's events from Calendar, then
+// what apps have told you, newest first, each with its buttons. Opening
 // the panel counts as having seen them (the bell's number goes).
 Item {
     id: panel
@@ -58,9 +59,12 @@ Item {
                 model: {
                     const out = []
                     const days = calGrid.days
+                    // Each day's date, for the dots of days with events (Calendar; agenda.h)
+                    const y = panel.shown.getFullYear(), m = panel.shown.getMonth()
+                    const back = (new Date(y, m, 1).getDay() + 6) % 7
                     for (let i = 0; i < days.length; ++i) {
                         if (i % 7 === 0) out.push({ isWeek: true, week: days[i].week, now: days.slice(i, i + 7).some((d) => d.today) })
-                        out.push(days[i])
+                        out.push(Object.assign({ iso: Qt.formatDate(new Date(y, m, 1 - back + i), "yyyy-MM-dd") }, days[i]))
                     }
                     return out
                 }
@@ -83,7 +87,106 @@ Item {
                         font.weight: !parent.isWeek && modelData.today || parent.thisWeek ? Font.DemiBold : Font.Normal
                         font.underline: parent.thisWeek && panel.t.style === "mono"   // Mono has no colour to mark it with
                     }
+                    // Something on that day (Calendar)
+                    Rectangle {
+                        visible: !parent.isWeek && !modelData.today && Agenda.busy.indexOf(modelData.iso || "") >= 0
+                        anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+                        width: 4; height: 4; radius: panel.t.style === "mono" || panel.t.style === "gray" ? 0 : 2
+                        color: panel.t.style === "mono" ? panel.t.text : panel.t.accent
+                        opacity: modelData.inMonth ? 0.9 : 0.4
+                    }
                 }
+            }
+        }
+
+        // Today, from Calendar (the design's board "Top bar"): each event with
+        // its calendar's colour, Join when it has a call; tomorrow's first last
+        Column {
+            id: todayCol
+            visible: Agenda.connected
+            width: parent.width
+            spacing: 4
+            Rectangle { width: parent.width; height: 1; color: panel.t.divider }
+            Row {
+                width: parent.width
+                topPadding: 4
+                Text { width: parent.width - openCal.width; text: qsTr("Today"); color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Medium }
+                Text {
+                    id: openCal
+                    text: qsTr("Open Calendar"); color: panel.t.accent; font.family: panel.t.font; font.pixelSize: Theme.fs(11)
+                    MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; Accessible.role: Accessible.Button; Accessible.name: qsTr("Open Calendar"); onClicked: { Shell.closePanels(); Agenda.openCalendar("") } }
+                }
+            }
+            Text {
+                visible: Agenda.events.length === 0
+                text: qsTr("Nothing on today.")
+                color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12)
+            }
+            Repeater {
+                model: Agenda.events.slice(0, 5)
+                delegate: Rectangle {
+                    id: ev
+                    required property var modelData
+                    // Again on every tick of Calendar's link (every 30 seconds), so "In 3 min" keeps up
+                    readonly property double nowSecs: (Agenda.pill, Date.now() / 1000)
+                    readonly property bool over: !modelData.allDay && modelData.end <= nowSecs
+                    readonly property bool onNow: !modelData.allDay && modelData.start <= nowSecs && modelData.end > nowSecs
+                    readonly property bool soon: !modelData.allDay && modelData.start > nowSecs && modelData.start - nowSecs < 3600
+                    width: todayCol.width; height: 36
+                    radius: panel.t.popRadius > 0 ? 7 : 0
+                    color: evMouse.containsMouse ? panel.t.hover : (ev.onNow || ev.soon) && panel.t.style !== "mono" ? Qt.rgba(panel.t.accent.r, panel.t.accent.g, panel.t.accent.b, 0.08) : "transparent"
+                    border.width: (ev.onNow || ev.soon) ? 1 : 0
+                    border.color: panel.t.style === "mono" ? panel.t.text : Qt.rgba(panel.t.accent.r, panel.t.accent.g, panel.t.accent.b, 0.35)
+                    opacity: ev.over ? 0.55 : 1
+                    MouseArea { id: evMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Shell.closePanels(); Agenda.openCalendar(ev.modelData.key || "") } }
+                    Text {
+                        x: 6; width: 44; anchors.verticalCenter: parent.verticalCenter
+                        text: ev.modelData.allDay ? qsTr("All day") : Qt.formatTime(new Date(ev.modelData.start * 1000), "HH:mm")
+                        color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11)
+                    }
+                    Rectangle {
+                        x: 52; anchors.verticalCenter: parent.verticalCenter
+                        width: 8; height: 8; radius: panel.t.style === "mono" || panel.t.style === "gray" ? 0 : 4
+                        color: panel.t.style === "mono" ? panel.t.text : (ev.modelData.color || panel.t.accent)
+                    }
+                    Column {
+                        x: 66; anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 66 - (joinBtn.visible ? joinBtn.width + 10 : 6)
+                        Text {
+                            width: parent.width; elide: Text.ElideRight
+                            text: ev.modelData.summary + (ev.modelData.turns ? qsTr(" · turns %1").arg(ev.modelData.turns) : "")
+                            color: panel.t.text; font.family: panel.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.Medium
+                        }
+                        Text {
+                            width: parent.width; elide: Text.ElideRight
+                            visible: text !== ""
+                            text: ev.soon ? qsTr("In %n min", "", Math.ceil((ev.modelData.start - ev.nowSecs) / 60)) + (ev.modelData.location ? " · " + ev.modelData.location : "")
+                                  : ev.modelData.kind === "birthday" ? qsTr("from Contacts") : (ev.modelData.location || "")
+                            color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(10.5)
+                        }
+                    }
+                    Rectangle {
+                        id: joinBtn
+                        visible: !!ev.modelData.link && !ev.over
+                        anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                        width: joinText.implicitWidth + 16; height: 22
+                        radius: panel.t.popRadius > 0 ? 11 : 0
+                        color: panel.t.accent
+                        Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); color: panel.t.onAccent; font.family: panel.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; Accessible.role: Accessible.Button; Accessible.name: qsTr("Join %1").arg(ev.modelData.summary); onClicked: { Shell.closePanels(); Agenda.join(ev.modelData.link) } }
+                    }
+                }
+            }
+            Text {
+                visible: Agenda.events.length > 5
+                text: qsTr("%n more today", "", Agenda.events.length - 5)
+                color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11)
+            }
+            Text {
+                visible: !!Agenda.tomorrow.summary
+                width: parent.width; elide: Text.ElideRight
+                text: qsTr("Tomorrow: %1 at %2").arg(Agenda.tomorrow.summary || "").arg(Agenda.tomorrow.start ? Qt.formatTime(new Date(Agenda.tomorrow.start * 1000), "HH:mm") : "")
+                color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11)
             }
         }
 

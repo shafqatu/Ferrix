@@ -1,0 +1,16 @@
+{
+  "comment": "Live captions' speech models (docs/design.md, 'Live captions'): whisper.cpp's own conversions of OpenAI's Whisper (MIT), from the whisper.cpp project's Hugging Face page at the fixed revision below. ferrix-captions-fetch takes a file only when its size and SHA-256 match these, which ship inside the sealed /usr. Checked 4 December 2026. needGB: the engine's memory with that model; it is used only when that is at most half the computer's memory and 1 GB, as the AI's models. The .en models are English only and better at it; the others work out which language is spoken.",
+  "repo": "ggerganov/whisper.cpp",
+  "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+  "license": "MIT",
+  "models": [
+    { "id": "base.en", "name": "Base", "language": "en", "file": "ggml-base.en.bin", "bytes": 147964211, "needGB": 0.5,
+      "sha256": "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002", "what": "Better words. The one to have." },
+    { "id": "tiny.en", "name": "Tiny", "language": "en", "file": "ggml-tiny.en.bin", "bytes": 77704715, "needGB": 0.3,
+      "sha256": "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f", "what": "Quicker, for slow computers." },
+    { "id": "base", "name": "Base", "language": "", "file": "ggml-base.bin", "bytes": 147951465, "needGB": 0.5,
+      "sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe", "what": "Other languages; quality varies by language." },
+    { "id": "tiny", "name": "Tiny", "language": "", "file": "ggml-tiny.bin", "bytes": 77691713, "needGB": 0.3,
+      "sha256": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21", "what": "Other languages, quicker; quality varies by language." }
+  ]
+}

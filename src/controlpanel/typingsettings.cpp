@@ -1,0 +1,394 @@
+#include "typingsettings.h"
+
+#include "passwordwait.h"
+
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDebug>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QDateTime>
+
+namespace {
+const char *kShell = "org.ferrix.Shell";
+const char *kPath = "/org/ferrix/Shell/Typing";
+const char *kIface = "org.ferrix.Shell.Typing";
+
+QDBusMessage shellCall(const char *method)
+{
+    return QDBusMessage::createMethodCall(QString::fromLatin1(kShell), QString::fromLatin1(kPath), QString::fromLatin1(kIface),
+                                          QString::fromLatin1(method));
+}
+
+struct Offer
+{
+    const char *id, *shortName, *name, *lang, *langName, *script, *about, *sample, *addon, *size;
+};
+// What Ferrix offers. Rime isn't in Ferrix yet (its schemas are 75 MB); Mozc
+// comes as an add-on. Sizes are the download.
+const Offer kOffers[] = {
+    {"pinyin", "拼", "Pinyin", "zh", "Chinese", "Simplified",
+     QT_TRANSLATE_NOOP("TypingSettings", "Type the sound in Latin letters, whole phrases at once. Shuangpin and Wubi come with it."),
+     "nihao → 你好", "", ""},
+    {"shuangpin", "双", "Shuangpin", "zh", "Chinese", "Simplified",
+     QT_TRANSLATE_NOOP("TypingSettings", "Pinyin with two keys for each syllable."), "nihk → 你好", "", ""},
+    {"wbx", "五", "Wubi", "zh", "Chinese", "Simplified",
+     QT_TRANSLATE_NOOP("TypingSettings", "Type by the parts of a character, for people who know them."), "wqvb → 你好", "", ""},
+    {"cangjie", "倉", "Cangjie", "zh", "Chinese", "Traditional",
+     QT_TRANSLATE_NOOP("TypingSettings", "Type by the shapes of a character; Traditional characters."), "onf vnd → 你好", "", ""},
+    {"mozc", "あ", "Mozc", "ja", "Japanese", "",
+     QT_TRANSLATE_NOOP("TypingSettings", "Romaji or kana keys; Space turns them into kanji. Google’s open engine, on this computer."),
+     "kaigi → 会議", "mozc", "16 MB"},
+    {"hangul", "한", "Hangul", "ko", "Korean", "",
+     QT_TRANSLATE_NOOP("TypingSettings", "Letters join into syllables as you type; Hanja gives Chinese characters."),
+     "gksrmf → 한글", "", ""},
+};
+
+const char *kUpdates = "org.ferrix.Updates";
+const char *kUpdatesPath = "/org/ferrix/Updates";
+const char *kUpdatesIface = "org.ferrix.Updates1";
+
+QDBusMessage updatesCall(const char *method)
+{
+    return QDBusMessage::createMethodCall(QString::fromLatin1(kUpdates), QString::fromLatin1(kUpdatesPath), QString::fromLatin1(kUpdatesIface),
+                                          QString::fromLatin1(method));
+}
+}   // namespace
+
+bool TypingSettings::needsCjkFonts(const QString &lang)
+{
+    return lang.startsWith(QLatin1String("zh")) || lang.startsWith(QLatin1String("ja")) || lang.startsWith(QLatin1String("ko"));
+}
+
+TypingSettings::TypingSettings(QObject *parent) : QObject(parent)
+{
+    QDBusConnection::sessionBus().connect(QString::fromLatin1(kShell), QString::fromLatin1(kPath), QString::fromLatin1(kIface),
+                                          QStringLiteral("Changed"), this, SLOT(shellChanged()));
+    m_watch.setInterval(2000);
+    connect(&m_watch, &QTimer::timeout, this, &TypingSettings::checkFetches);
+    refresh();
+    // The fonts on their way already (asked for before this window opened):
+    // follow them. Only where the update service runs (sealed Ferrix: its
+    // unit's condition), so a development image isn't asked at every start.
+    if (!fonts() && qEnvironmentVariableIsEmpty("FERRIX_TYPING_SAMPLE") && QFileInfo(QStringLiteral("/usr/lib/sysupdate.d")).isDir()) {
+        auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(updatesCall("Addons"), 15000), this);
+        connect(w, &QDBusPendingCallWatcher::finished, this, [this, w] {
+            w->deleteLater();
+            QDBusPendingReply<QString> r = *w;
+            if (r.isError() || m_fetches.contains(QStringLiteral("fonts-cjk"))) return;
+            for (const QJsonValue &v : QJsonDocument::fromJson(r.value().toUtf8()).array()) {
+                const QJsonObject o = v.toObject();
+                if (o.value(QLatin1String("name")).toString() != QLatin1String("fonts-cjk")) continue;
+                if (o.value(QLatin1String("state")).toString() != QLatin1String("installing")) return;
+                m_fontsGetting = true;
+                m_fontsProgress = o.value(QLatin1String("progress")).toInt();
+                m_fetches.insert(QStringLiteral("fonts-cjk"), Fetch{[this](bool ok, const QString &state) { fetched(QStringLiteral("fonts-cjk"), ok, state); },
+                                                                    QDateTime::currentMSecsSinceEpoch()});
+                m_watch.start();
+                emit changed();
+            }
+        });
+    }
+}
+
+void TypingSettings::shellChanged()
+{
+    refresh();
+}
+
+void TypingSettings::refresh()
+{
+    // Pictures of this page (FERRIX_TYPING_SAMPLE=1): made-up ways to type
+    if (!qEnvironmentVariableIsEmpty("FERRIX_TYPING_SAMPLE")) {
+        auto way = [](const char *id, const char *shortName, const QString &name, const char *sub, const char *lang) {
+            return QVariantMap{{"id", QString::fromLatin1(id)}, {"short", QString::fromUtf8(shortName)}, {"name", name},
+                               {"sub", QString::fromLatin1(sub)}, {"lang", QString::fromLatin1(lang)}};
+        };
+        m_ready = true;
+        m_current = QStringLiteral("keyboard-gb");
+        m_methods = {way("keyboard-gb", "EN", tr("English (UK)"), "Keyboard layout", "en"),
+                     way("pinyin", "拼", tr("Chinese (Simplified)"), "Pinyin", "zh_CN"),
+                     way("mozc", "あ", tr("Japanese"), "Mozc", "ja")};
+        m_available = {way("pinyin", "拼", tr("Chinese (Simplified)"), "Pinyin", "zh_CN"), way("shuangpin", "双", tr("Chinese (Simplified)"), "Shuangpin", "zh_CN"),
+                       way("wbx", "五", tr("Chinese (Simplified)"), "Wubi", "zh_CN"), way("cangjie", "倉", tr("Chinese (Traditional)"), "Cangjie", "zh_CN"),
+                       way("hangul", "한", tr("Korean"), "Hangul", "ko"), way("mozc", "あ", tr("Japanese"), "Mozc", "ja")};
+        emit changed();
+        return;
+    }
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(shellCall("State"), 3000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w] {
+        w->deleteLater();
+        QDBusPendingReply<QString> r = *w;
+        if (r.isError()) {
+            m_ready = false;
+            emit changed();
+            return;
+        }
+        const QJsonObject o = QJsonDocument::fromJson(r.value().toUtf8()).object();
+        m_ready = o.value(QStringLiteral("ready")).toBool();
+        m_current = o.value(QStringLiteral("current")).toString();
+        m_methods = o.value(QStringLiteral("methods")).toArray().toVariantList();
+        m_available = o.value(QStringLiteral("available")).toArray().toVariantList();
+        emit changed();
+        if (!m_adding.isEmpty()) finishAdd();
+    });
+}
+
+QStringList TypingSettings::ids() const
+{
+    QStringList out;
+    for (const QVariant &v : m_methods) out.append(v.toMap().value(QStringLiteral("id")).toString());
+    return out;
+}
+
+bool TypingSettings::hasEngine(const QString &id) const
+{
+    for (const QVariant &v : m_available)
+        if (v.toMap().value(QStringLiteral("id")).toString() == id) return true;
+    return false;
+}
+
+bool TypingSettings::fonts() const
+{
+    return QFile::exists(QStringLiteral("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"));
+}
+
+QString TypingSettings::fontsState() const
+{
+    if (fonts()) return QStringLiteral("have");
+    if (m_fontsGetting) return QStringLiteral("getting");
+    if (m_fontsRestart) return QStringLiteral("restart");
+    if (!m_fontsNote.isEmpty()) return QStringLiteral("failed");
+    return QString();
+}
+
+QVariantList TypingSettings::offers() const
+{
+    const QStringList have = ids();
+    QVariantList out;
+    for (const Offer &o : kOffers) {
+        const QString id = QString::fromLatin1(o.id);
+        const bool addon = *o.addon;
+        // Only what this computer has, or can get as an add-on
+        if (!addon && !hasEngine(id)) continue;
+        out.append(QVariantMap{{"id", id}, {"short", QString::fromUtf8(o.shortName)}, {"name", QString::fromLatin1(o.name)},
+                               {"lang", QString::fromLatin1(o.lang)}, {"langName", tr(o.langName)},
+                               {"script", tr(o.script)}, {"about", tr(o.about)}, {"sample", QString::fromUtf8(o.sample)},
+                               {"addon", QString::fromLatin1(o.addon)}, {"size", QString::fromLatin1(o.size)},
+                               {"installed", hasEngine(id)}, {"added", have.contains(id)}});
+    }
+    return out;
+}
+
+void TypingSettings::setMethods(const QStringList &list)
+{
+    QDBusMessage m = shellCall("SetMethods");
+    m.setArguments({list});
+    QDBusConnection::sessionBus().asyncCall(m, 3000);
+}
+
+void TypingSettings::remove(const QString &id)
+{
+    QStringList list = ids();
+    list.removeAll(id);
+    if (!list.isEmpty()) setMethods(list);
+}
+
+void TypingSettings::moveFirst(const QString &id)
+{
+    QStringList list = ids();
+    list.removeAll(id);
+    list.prepend(id);
+    setMethods(list);
+}
+
+void TypingSettings::switchTo(const QString &id)
+{
+    QDBusMessage m = shellCall("SwitchTo");
+    m.setArguments({id});
+    QDBusConnection::sessionBus().asyncCall(m, 3000);
+}
+
+// ---- Add-ons -------------------------------------------------------------------
+
+bool TypingSettings::askedPassword(const QDBusError &e)
+{
+    return e.type() == QDBusError::AccessDenied || e.name().startsWith(QLatin1String("org.freedesktop.PolicyKit1.Error"))
+        || e.message().contains(QLatin1String("uthoriz"));
+}
+
+// Asks ferrix-updated for the add-on (an administrator's password, through
+// the shell's polkit agent). Its answer only says the download is queued:
+// checkFetches() follows it until it's on, or failed.
+void TypingSettings::installAddon(const QString &name, Done done)
+{
+    QDBusMessage m = updatesCall("InstallAddon");
+    m.setArguments({name});
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, FerrixPassword::kCallerWaitMs), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, name, done] {
+        w->deleteLater();
+        QDBusPendingReply<> r = *w;
+        if (r.isError()) {
+            qInfo().noquote() << "ferrix-controlpanel: typing: add-on" << name << "not fetched:" << r.error().name() << r.error().message();
+            done(false, askedPassword(r.error()) ? QStringLiteral("password") : QStringLiteral("unreachable"));
+            return;
+        }
+        m_fetches.insert(name, Fetch{done, QDateTime::currentMSecsSinceEpoch()});
+        m_watch.start();
+        checkFetches();
+    });
+}
+
+void TypingSettings::checkFetches()
+{
+    if (m_fetches.isEmpty()) {
+        m_watch.stop();
+        return;
+    }
+    if (m_checking) return;
+    m_checking = true;
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(updatesCall("Addons"), 15000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w] {
+        w->deleteLater();
+        m_checking = false;
+        QDBusPendingReply<QString> r = *w;
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        QHash<QString, QJsonObject> by;
+        if (!r.isError())
+            for (const QJsonValue &v : QJsonDocument::fromJson(r.value().toUtf8()).array())
+                by.insert(v.toObject().value(QLatin1String("name")).toString(), v.toObject());
+        const QStringList names = m_fetches.keys();
+        bool moved = false;
+        for (const QString &name : names) {
+            const Fetch f = m_fetches.value(name);
+            const QJsonObject o = by.value(name);
+            const QString state = o.value(QLatin1String("state")).toString();
+            QString outcome;   // "on" | "failed" | "restart" | "" (still coming)
+            if ((name == QLatin1String("fonts-cjk") && fonts()) || state == QLatin1String("on")) outcome = QStringLiteral("on");
+            else if (o.contains(QLatin1String("error")) || state == QLatin1String("bad")) outcome = QStringLiteral("failed");
+            else if (state == QLatin1String("waiting") || state == QLatin1String("ready")) {
+                // Fetched, but not joined yet: a live add-on joins within
+                // moments; otherwise at the next start
+                if (now - f.since > 20000) outcome = QStringLiteral("restart");
+            } else if (state == QLatin1String("installing")) {
+                const int pc = o.value(QLatin1String("progress")).toInt();
+                if (name == QLatin1String("fonts-cjk") && pc != m_fontsProgress) { m_fontsProgress = pc; moved = true; }
+                if (name == QLatin1String("mozc") && pc != m_progress) { m_progress = pc; moved = true; }
+            } else if (r.isError() ? now - f.since > 60000 : now - f.since > 15000) {
+                // The service went away, or forgot it
+                outcome = QStringLiteral("failed");
+            }
+            if (outcome.isEmpty()) continue;
+            if (!o.value(QLatin1String("error")).toString().isEmpty())
+                qInfo().noquote() << "ferrix-controlpanel: typing: add-on" << name << "failed:" << o.value(QLatin1String("error")).toString();
+            m_fetches.remove(name);
+            f.done(outcome == QLatin1String("on"), outcome);
+        }
+        if (m_fetches.isEmpty()) m_watch.stop();
+        if (moved) emit changed();
+    });
+}
+
+// The fonts came, or didn't
+void TypingSettings::fetched(const QString &name, bool ok, const QString &state)
+{
+    if (name != QLatin1String("fonts-cjk")) return;
+    m_fontsGetting = false;
+    m_fontsProgress = 0;
+    m_fontsRestart = state == QLatin1String("restart");
+    m_fontsNote = ok || m_fontsRestart ? QString()
+                : state == QLatin1String("password")
+                    ? tr("The fonts need an administrator’s password to come. Typing works; the letters show once the fonts arrive.")
+                    : tr("Ferrix couldn’t get the fonts right now. Typing works; the letters show once the fonts arrive.");
+    // The top bar shows 拼, あ, 한 instead of ZH, JA, KO now
+    if (ok) QDBusConnection::sessionBus().asyncCall(shellCall("Refresh"), 3000);
+    emit changed();
+}
+
+void TypingSettings::getFonts()
+{
+    if (fonts() || m_fontsGetting) return;
+    m_fontsGetting = true;
+    m_fontsRestart = false;
+    m_fontsProgress = 0;
+    m_fontsNote.clear();
+    emit changed();
+    if (!qEnvironmentVariableIsEmpty("FERRIX_TYPING_SAMPLE")) return;   // pictures: "getting" stays
+    installAddon(QStringLiteral("fonts-cjk"), [this](bool ok, const QString &state) { fetched(QStringLiteral("fonts-cjk"), ok, state); });
+}
+
+void TypingSettings::add(const QString &id)
+{
+    if (!m_busy.isEmpty() || ids().contains(id)) return;
+    const Offer *offer = nullptr;
+    for (const Offer &o : kOffers)
+        if (id == QLatin1String(o.id)) offer = &o;
+    if (!offer) return;
+    m_adding = id;
+    m_tries = 0;
+    m_error.clear();
+    const QString addon = QString::fromLatin1(offer->addon);
+    if (addon.isEmpty() || hasEngine(id)) {
+        // In Ferrix already: added at once; the fonts follow (finishAdd)
+        m_busy = QStringLiteral("adding");
+        emit changed();
+        finishAdd();
+        return;
+    }
+    // Mozc: Fcitx can't have it before its add-on is here
+    m_busy = addon;
+    m_progress = 0;
+    emit changed();
+    installAddon(addon, [this, addon](bool ok, const QString &state) {
+        if (!ok) {
+            m_adding.clear();
+            m_busy.clear();
+            m_progress = 0;
+            m_error = state == QLatin1String("password") ? tr("Mozc needs an administrator’s password to come, so Japanese wasn’t added.")
+                    : state == QLatin1String("restart") ? tr("Mozc is here and comes into use after a restart. Add Japanese again then.")
+                    : tr("Ferrix couldn’t get Mozc right now, so Japanese wasn’t added. Try again later.");
+            emit changed();
+            return;
+        }
+        m_busy = QStringLiteral("adding");
+        emit changed();
+        // Fcitx loads the new input method when asked what it has
+        QDBusConnection::sessionBus().asyncCall(shellCall("Refresh"), 3000);
+        QTimer::singleShot(600, this, &TypingSettings::refresh);
+    });
+}
+
+void TypingSettings::finishAdd()
+{
+    if (m_adding.isEmpty()) return;
+    if (!hasEngine(m_adding)) {
+        // Wait for Fcitx to say it has it (an add-on just came), a few times
+        if (++m_tries > 8) {
+            m_error = tr("It came, but the typing service doesn’t have it yet. Log out and in, then try again.");
+            m_adding.clear();
+            m_busy.clear();
+            emit changed();
+            return;
+        }
+        QDBusConnection::sessionBus().asyncCall(shellCall("Refresh"), 3000);
+        QTimer::singleShot(700, this, &TypingSettings::refresh);
+        return;
+    }
+    QString lang;
+    for (const Offer &o : kOffers)
+        if (m_adding == QLatin1String(o.id)) lang = QString::fromLatin1(o.lang);
+    QStringList list = ids();
+    if (!list.contains(m_adding)) list.append(m_adding);
+    setMethods(list);
+    m_adding.clear();
+    m_busy.clear();
+    m_progress = 0;
+    emit changed();
+    // The letters need the fonts: they come in the background
+    if (needsCjkFonts(lang)) getFonts();
+}

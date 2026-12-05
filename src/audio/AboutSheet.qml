@@ -126,7 +126,7 @@ Item {
         Text { text: qsTr("Walls around it"); color: Tokens.ink; font.family: Theme.t.font; font.pixelSize: Theme.fs(17); font.weight: Font.Bold }
         Text {
             width: parent.width; wrapMode: Text.WordWrap
-            text: qsTr("Music files come from anywhere, so Ferrix Audio runs inside an AppArmor wall, like Ferrix Video and Ferrix PDF.")
+            text: qsTr("Music files come from anywhere, so Ferrix Audio runs inside an AppArmor wall, like Ferrix Video and Ferrix Reader.")
             color: Tokens.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
         }
         Wall { icon: Icons.folder; tint: "#16A34A"; title: qsTr("Your music, and the tags you change"); text: qsTr("Reads your files and drives; writes only tags, playlists and its own library") }

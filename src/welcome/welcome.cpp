@@ -462,6 +462,8 @@ void Welcome::finishAccount(const QVariantMap &choices, const QString &password)
     input += line("accent", choices.value("accent"));
     input += line("camera", choices.value("camera").toBool() ? "on" : "off");
     input += line("mic", choices.value("mic").toBool() ? "on" : "off");
+    // Firmware updates: daily (picked), manual or never (ferrix-firmware-helper set-check)
+    input += line("firmware", choices.value("firmware").toString().isEmpty() ? QStringLiteral("daily") : choices.value("firmware").toString());
     // The assistant: on, and its model downloads after setup (Ferrix's AI service)
     input += line("ai", choices.value("ai").toBool() ? "on" : "off");
     if (choices.value("ai").toBool()) input += line("aimodel", choices.value("aiModel"));

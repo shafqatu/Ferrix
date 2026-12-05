@@ -136,6 +136,7 @@ Item {
                         visible: page.info.waiting > 0
                         text: qsTr("See Updates")
                         color: Look.accent; font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("See Updates")
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.go("updates") }
                     }
                 }
@@ -194,6 +195,7 @@ Item {
                         anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Open Software")
                         color: Look.accent; font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Open Software")
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Store.startProgram("ferrix-control-panel", ["--page", "software"]) }
                     }
                 }

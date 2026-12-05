@@ -89,6 +89,7 @@ Window {
                 color: Tokens.playBg
                 border.width: Tokens.mono ? 2 : 0; border.color: "#000000"
                 PathIcon { anchors.centerIn: parent; size: 15; lineWidth: AudioApp.playing ? 2.6 : 2.2; path: AudioApp.playing ? Icons.pause : Icons.play; color: Tokens.playInk }
+                Accessible.role: Accessible.Button; Accessible.name: AudioApp.playing ? qsTr("Pause") : qsTr("Play")
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: AudioApp.togglePause() }
             }
             IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.next; size: 28; iconSize: 15; onClicked: AudioApp.next() }

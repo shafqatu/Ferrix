@@ -82,8 +82,10 @@ install(PROGRAMS ferrix-box DESTINATION bin)
 # The Debian apps box and the Fedora box, which software packages install
 # into (the Installer, Control Panel › Software, the shell's uninstall and a
 # daily user timer use it; see appsbox.cpp)
-qt_add_executable(ferrix-apps-box appsbox.cpp registry.cpp registry.h unixhttp.cpp unixhttp.h)
-target_include_directories(ferrix-apps-box PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+qt_add_executable(ferrix-apps-box appsbox.cpp registry.cpp registry.h unixhttp.cpp unixhttp.h
+    # Chromium-based and Electron apps get Wayland and typing switches (chromiumflags.h)
+    ${CMAKE_SOURCE_DIR}/common/chromiumflags.cpp ${CMAKE_SOURCE_DIR}/common/chromiumflags.h)
+target_include_directories(ferrix-apps-box PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/common)
 target_link_libraries(ferrix-apps-box PRIVATE Qt6::Core Qt6::Network Qt6::DBus)
 install(TARGETS ferrix-apps-box RUNTIME DESTINATION libexec/ferrix)
 install(FILES ferrix-apps-box-update.service ferrix-apps-box-update.timer DESTINATION lib/systemd/user)

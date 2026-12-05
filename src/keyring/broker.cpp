@@ -2,9 +2,11 @@
 #include "testhooks.h"
 
 #include <QDateTime>
+#include <QTimer>
 #include <QFileInfo>
 #include <QJsonArray>
 
+#include <cstring>
 #include <memory>
 #include <pwd.h>
 #include <unistd.h>
@@ -298,10 +300,19 @@ void Broker::reask(const Caller &caller, const QString &purpose, const QString &
             return {{"show", s}};
         }
         if (r != Keyring::Result::Ok) return passwordCheckResult(r);
+        if (m_finger) m_finger->stop();
+        // A finger may answer next time: keep the key the password makes, if the broker wants it
+        if (m_passwordsKey.isEmpty()) afterPassword(pw.copy(), false);
         grant(caller);
         return {{"done", true}};
     };
-    m_prompter.ask(show, caller.busName, handler, [this, caller, done](bool) { done(hasGrace(caller)); });
+    show.insert("finger", !m_passwordsKey.isEmpty());
+    m_prompter.ask(show, caller.busName, handler,
+                   [this, caller, done](bool) {
+                       if (m_finger) m_finger->stop();
+                       done(hasGrace(caller));
+                   },
+                   [this, caller](int id) { offerFinger(id, caller); });
 }
 
 // ---- app access -------------------------------------------------------------------------------------
@@ -447,9 +458,86 @@ Broker::HandoffResult Broker::handoffUnlock(SecureBytes password)
     }
     if (result == Failed && !password.isEmpty())
         qWarning("ferrix-keyring: the login password couldn't be used: %s", qPrintable(m_keyring.lastError()));
+    // Fingerprint login: the keys a finger may use later (after this answer)
+    if ((result == Opened || result == Created) && !password.isEmpty()) afterPassword(password.copy(), true);
     if (m_keyring.isOpen()) finishWaiting(true);
     else if (waited) showUnlock();
     return result;
+}
+
+Broker::HandoffResult Broker::handoffKeys(SecureBytes keys)
+{
+    m_handoffSeen = true;
+    const bool waited = m_handoffWait.isActive();
+    m_handoffWait.stop();
+    HandoffResult result = Failed;
+    // login key ‖ passwords key, 32 bytes each (fingerlink.h)
+    if (keys.size() == 64 && m_keyring.exists()) {
+        SecureBytes login(keys.data(), 32), passwords(keys.data() + 32, 32);
+        if (m_keyring.unlockWithKey(login) == Keyring::Result::Ok) {
+            result = Opened;
+            m_passwordsKey = std::move(passwords);
+        }
+    }
+    keys.clear();
+    if (result == Failed) qWarning("ferrix-keyring: the keys from a finger login didn't open the keyring; it asks when needed");
+    if (m_keyring.isOpen()) finishWaiting(true);
+    else if (waited) showUnlock();
+    return result;
+}
+
+void Broker::afterPassword(SecureBytes password, bool login)
+{
+    auto pw = std::make_shared<SecureBytes>(std::move(password));
+    // Ask the finger broker which keys it wants; derive only those (Argon2id)
+    QTimer::singleShot(0, this, [this, pw, login] {
+        FingerLink::wants(this, [this, pw, login](bool wantLogin, bool wantPasswords) {
+            if (wantPasswords || (login && wantLogin)) {
+                SecureBytes passwordsKey = m_keyring.passwordsKey(*pw);
+                if (login && wantLogin) {
+                    SecureBytes loginKey = m_keyring.loginKey(*pw);
+                    if (loginKey.size() == 32 && passwordsKey.size() == 32) {
+                        SecureBytes both(64);
+                        std::memcpy(both.data(), loginKey.data(), 32);
+                        std::memcpy(both.data() + 32, passwordsKey.data(), 32);
+                        FingerLink::keep(std::move(both));
+                    }
+                }
+                if (wantPasswords && passwordsKey.size() == 32) m_passwordsKey = std::move(passwordsKey);
+            }
+            pw->clear();
+        });
+    });
+}
+
+// A finger at Passwords' question: the broker checks it with fprintd; on its
+// word the passwords key kept since the password opens the secrets
+void Broker::offerFinger(int promptId, const Caller &caller)
+{
+    if (m_passwordsKey.isEmpty()) return;
+    if (!m_finger) m_finger = new FingerLink(this);
+    m_finger->disconnect(this);
+    const struct passwd *pw = ::getpwuid(::getuid());
+    if (!pw) return;
+    connect(m_finger, &FingerLink::offered, this, [this, promptId](bool ok, const QString &reason) {
+        m_prompter.notify(promptId, {{"type", "finger"}, {"state", ok ? "waiting" : "off"}, {"reason", reason}});
+    });
+    connect(m_finger, &FingerLink::state, this, [this, promptId, caller](const QString &state, int tries, const QString &reason) {
+        m_prompter.notify(promptId, {{"type", "finger"}, {"state", state}, {"tries", tries}, {"reason", reason}});
+        if (state != QLatin1String("matched")) return;
+        m_finger->result([this, promptId, caller](bool match) {
+            if (!match) return;
+            if (m_keyring.openPasswordsWithKey(m_passwordsKey) != Keyring::Result::Ok) {
+                // The key no longer fits (the password changed): the password then
+                m_passwordsKey.clear();
+                m_prompter.notify(promptId, {{"type", "finger"}, {"state", "off"}, {"reason", "password-changed"}});
+                return;
+            }
+            grant(caller);
+            m_prompter.complete(promptId);
+        });
+    });
+    m_finger->offer(QString::fromLocal8Bit(pw->pw_name));
 }
 
 Broker::HandoffResult Broker::handoffChange(SecureBytes oldPassword, SecureBytes newPassword)
@@ -498,6 +586,8 @@ void Broker::cancelFor(const QString &busName)
 
 void Broker::lockAll()
 {
+    m_passwordsKey.clear();
+    if (m_finger) m_finger->stop();
     m_grace.clear();
     m_once.clear();
     m_graceTimer.stop();

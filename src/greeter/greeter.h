@@ -27,6 +27,12 @@ class Greeter : public QObject
     Q_PROPERTY(bool developmentBuild READ developmentBuild CONSTANT)
     Q_PROPERTY(bool canPower READ canPower CONSTANT)
     Q_PROPERTY(bool accelerated READ accelerated CONSTANT)
+    // Fingerprint login: "", waiting, retry, missed, matched, password (the
+    // finger broker's word, src/securityd/fingerbroker.h), the misses on this
+    // try, and why a finger isn't offered now ("restart", "hours", "misses"…)
+    Q_PROPERTY(QString finger READ finger NOTIFY fingerChanged)
+    Q_PROPERTY(int fingerTries READ fingerTries NOTIFY fingerChanged)
+    Q_PROPERTY(QString fingerNote READ fingerNote NOTIFY fingerChanged)
 
 public:
     explicit Greeter(QObject *parent = nullptr);
@@ -43,8 +49,13 @@ public:
     bool developmentBuild() const;
     bool canPower() const { return true; }
     bool accelerated() const { return !qEnvironmentVariableIsSet("QT_QUICK_BACKEND"); }
+    QString finger() const { return m_finger; }
+    int fingerTries() const { return m_fingerTries; }
+    QString fingerNote() const { return m_fingerNote; }
 
     Q_INVOKABLE void login(const QString &user, const QString &secret);
+    /** Open the sign-in for this person before anything is typed, so a finger works at once. */
+    Q_INVOKABLE void prepare(const QString &user);
     Q_INVOKABLE void answer(const QString &response);   // to a non-password prompt
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void restart();
@@ -55,6 +66,10 @@ signals:
     void clockChanged();
     void factsChanged();
     void sessionStarted();
+    void fingerChanged();
+
+private slots:
+    void fingerState(const QString &token, const QString &state, const QString &json);
 
 private:
     // What each request was, so its reply is read as the answer to it:
@@ -81,4 +96,14 @@ private:
     QTimer m_clock, m_facts;
     QString m_timeText, m_dateText;
     QVariantMap m_network, m_battery;
+    // Fingerprint login
+    void setFinger(const QString &state, int tries = 0, const QString &note = QString());
+    bool m_promptPending = false;      // greetd's password prompt waits for an answer
+    bool m_lastWasFinger = false;
+    bool m_acted = true;               // the person pressed Sign in or touched the reader on this try
+    bool m_authedWaiting = false;      // PAM said yes without a question (no password): waits for Sign in
+    int m_secretPrompts = 0;           // the first is the password (or a finger); later ones are PAM's own
+    QString m_fingerToken, m_finger, m_fingerNote;
+    int m_fingerTries = 0;
+    QTimer m_again;                    // after a wrong try: open the sign-in again
 };

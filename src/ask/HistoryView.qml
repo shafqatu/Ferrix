@@ -50,7 +50,7 @@ Item {
 
     // Where a question came from, as that app's icon (the assistant's otherwise)
     readonly property var sourceApps: ({ "Notes": "org.ferrix.Notes", "Mail": "org.ferrix.Mail", "Files": "org.ferrix.Files", "Terminal": "org.ferrix.Terminal",
-                                         "Calculator": "org.ferrix.Calculator", "Ferrix PDF": "org.ferrix.PDF", "Whiteboard": "org.ferrix.Whiteboard" })
+                                         "Calculator": "org.ferrix.Calculator", "Ferrix Reader": "org.ferrix.Reader", "Ferrix PDF": "org.ferrix.Reader", "Whiteboard": "org.ferrix.Whiteboard" })
 
     function deletesWords(at) {
         if (!at) return ""

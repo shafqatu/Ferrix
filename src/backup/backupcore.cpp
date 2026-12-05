@@ -267,6 +267,12 @@ QStringList leaveOutArgs(const Config &c)
         ".cache", ".local/share/Trash", ".thumbnails",
         ".var/app/*/cache",                                   // Flatpak apps' caches (a pattern)
         ".npm/_cacache", ".cargo/registry/cache", ".gradle/caches",
+        // Cloud drives (src/clouds): the drives themselves are mounts (left out
+        // above) and kept folders' local copies are the service's files
+        "Clouds", ".local/share/ferrix/clouds",
+        // Ferrix Phone (src/phone): messages kept from linked phones (encrypted;
+        // the phone keeps the real copies; the user's answer, "not in Backup")
+        ".local/share/ferrix/phone/messages",
     };
     for (const char *p : always) args << QStringLiteral("--exclude") << base + QLatin1String(p);
     for (const QString &rel : c.leaveOut) {

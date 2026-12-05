@@ -1,5 +1,5 @@
 #pragma once
-// How Ferrix's confined apps (Ferrix PDF, Mail) start other apps: never
+// How Ferrix's confined apps (Ferrix Reader, Mail) start other apps: never
 // themselves, always by asking ferrix-open (src/open), which checks the
 // request as if a stranger made it and starts the app outside their AppArmor
 // profile. Their profiles let them run that and nothing else. Header only,

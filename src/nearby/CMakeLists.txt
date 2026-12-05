@@ -23,11 +23,11 @@ qt_add_library(ferrix-nearby-engine STATIC
     linkdoor.cpp linkdoor.h
     ${CMAKE_SOURCE_DIR}/capture/trust.cpp ${CMAKE_SOURCE_DIR}/capture/trust.hpp
 )
-# Share by link: the phone's page (link/), with Ferrix PDF's copy of TweetNaCl and the mark
-set_source_files_properties(${CMAKE_SOURCE_DIR}/pdf/phone/nacl-fast.min.js PROPERTIES QT_RESOURCE_ALIAS nacl-fast.min.js)
-set_source_files_properties(${CMAKE_SOURCE_DIR}/pdf/phone/mark.svg PROPERTIES QT_RESOURCE_ALIAS mark.svg)
+# Share by link: the phone's page (link/), with Ferrix Reader's copy of TweetNaCl and the mark
+set_source_files_properties(${CMAKE_SOURCE_DIR}/reader/phone/nacl-fast.min.js PROPERTIES QT_RESOURCE_ALIAS nacl-fast.min.js)
+set_source_files_properties(${CMAKE_SOURCE_DIR}/reader/phone/mark.svg PROPERTIES QT_RESOURCE_ALIAS mark.svg)
 qt_add_resources(ferrix-nearby-engine "nearby-link" PREFIX "/nearby-link" BASE link
-    FILES link/index.html link/page.css link/page.js ${CMAKE_SOURCE_DIR}/pdf/phone/nacl-fast.min.js ${CMAKE_SOURCE_DIR}/pdf/phone/mark.svg)
+    FILES link/index.html link/page.css link/page.js ${CMAKE_SOURCE_DIR}/reader/phone/nacl-fast.min.js ${CMAKE_SOURCE_DIR}/reader/phone/mark.svg)
 target_include_directories(ferrix-nearby-engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/capture)
 target_link_libraries(ferrix-nearby-engine PUBLIC Qt6::Core Qt6::Network Qt6::DBus OpenSSL::Crypto PkgConfig::SODIUM PkgConfig::QRENCODE)
 target_compile_options(ferrix-nearby-engine PRIVATE -Wall -Wextra)
@@ -48,6 +48,8 @@ qt_add_executable(ferrix-nearby
     ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
     ${CMAKE_SOURCE_DIR}/common/activation.cpp ${CMAKE_SOURCE_DIR}/common/activation.h ${CMAKE_SOURCE_DIR}/common/launchtoken.h
     ${CMAKE_SOURCE_DIR}/common/appactivation.cpp ${CMAKE_SOURCE_DIR}/common/appactivation.h
+    # Names for devices from Contacts (Calendar and Contacts' service, src/pim)
+    ${CMAKE_SOURCE_DIR}/pim/client/pimclient.cpp ${CMAKE_SOURCE_DIR}/pim/client/pimclient.h
 )
 qt_add_qml_module(ferrix-nearby
     URI Ferrix.Nearby
@@ -68,11 +70,13 @@ qt_add_qml_module(ferrix-nearby
         AddressSheet.qml
         PickSheet.qml
         LinkSheet.qml
+        PersonLink.qml
         Glyphs.js
     SOURCES
         client.cpp client.h
 )
-target_include_directories(ferrix-nearby PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ferrix-nearby PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR}
+                           ${CMAKE_SOURCE_DIR}/pim/client ${CMAKE_SOURCE_DIR}/pim/core)
 target_link_libraries(ferrix-nearby PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Network
     ferrix-nearby-engine ferrixuiplugin

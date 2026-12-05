@@ -45,6 +45,9 @@ Item {
             Text { width: parent.width; elide: Text.ElideRight; text: choice.label; color: Tokens.sideText; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
             Text { width: parent.width; elide: Text.ElideRight; visible: text !== ""; text: choice.detail; color: Tokens.sideMuted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11) }
         }
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: choice.detail !== "" ? choice.label + ", " + choice.detail : choice.label
+        Accessible.onPressAction: choice.clicked()
         MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: choice.clicked() }
     }
 
@@ -143,6 +146,7 @@ Item {
                     text: qsTr("Measure…")
                     color: Tokens.sideAccent
                     font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Measure…")
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: panel.measureClicked() }
                 }
             }
@@ -191,6 +195,9 @@ Item {
                             color: Tokens.sideMuted
                             font.family: Theme.t.font; font.pixelSize: Theme.fs(10)
                         }
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: qsTr("Loudness: %1").arg(card.modelData.label)
+                        Accessible.onPressAction: panel.player.setReplayGain(card.modelData.id)
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: panel.player.setReplayGain(card.modelData.id) }
                     }
                 }

@@ -80,6 +80,7 @@ Item {
                 radius: Tokens.square ? 0 : 7
                 color: "transparent"; border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.5)
                 Text { id: addText; anchors.centerIn: parent; text: qsTr("Add to library"); color: "#FFFFFF"; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Add to library")
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: AudioApp.addToLibrary(stage.now.path) }
             }
         }
@@ -122,6 +123,8 @@ Item {
                 font.family: Theme.t.font
                 font.pixelSize: Theme.fs(now ? 27 : (stage.lyrics.synced ? 20 : 17))
                 font.weight: now ? Font.Bold : Font.DemiBold
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
                 MouseArea {
                     anchors.fill: parent
                     enabled: stage.lyrics.synced && line.modelData.time >= 0

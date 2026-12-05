@@ -27,6 +27,9 @@ Rectangle {
             text: toast.action
             color: Tokens.accent
             font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.Bold
+            Accessible.role: Accessible.Button
+            Accessible.name: toast.action
+            Accessible.onPressAction: { timer.stop(); toast.actionClicked() }
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { timer.stop(); toast.actionClicked() } }
         }
     }

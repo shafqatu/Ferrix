@@ -213,6 +213,8 @@ Item {
                                 visible: fact.index === 4 || (fact.index === 6 && !!page.v.disc) || fact.index === 3
                                 text: fact.index === 4 ? qsTr("Show") : fact.index === 6 ? qsTr("Take out") : (page.v.network === "none" ? qsTr("Go online") : qsTr("Go offline"))
                                 color: Look.accent; font.family: Theme.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium
+                                Accessible.role: Accessible.Button
+                                Accessible.name: text
                                 MouseArea {
                                     anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor
                                     onClicked: {
@@ -261,6 +263,9 @@ Item {
                             border.width: snap.on ? 3 : 1
                             border.color: snap.on ? Look.accent : Look.cardBorder
                             VmPicture { anchors.fill: parent; anchors.margins: snap.on ? 3 : 1; source: snap.modelData.screen || ""; look: page.v.look || "linux"; dim: !snap.modelData.now && !snap.on }
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: qsTr("Snapshot %1").arg(snap.modelData.name || snap.modelData.label || "")
+                            Accessible.checked: snap.on
                             MouseArea { anchors.fill: parent; enabled: !snap.modelData.now; cursorShape: Qt.PointingHandCursor; onClicked: page.picked = snap.on ? "" : snap.modelData.tag }
                         }
                         Rectangle {

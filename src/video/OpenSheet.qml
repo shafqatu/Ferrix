@@ -43,6 +43,7 @@ Item {
                     radius: Tokens.smallR
                     color: sheet.folder === modelData.path ? sheet.c.selBg : (pm.containsMouse ? sheet.c.hover : "transparent")
                     Text { x: 10; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 20; elide: Text.ElideRight; text: modelData.name; color: sheet.folder === modelData.path ? sheet.c.selText : sheet.c.text; font.family: sheet.t.font; font.pixelSize: Theme.fs(12.5) }
+                    Accessible.role: Accessible.ListItem; Accessible.name: modelData.name
                     MouseArea { id: pm; anchors.fill: parent; hoverEnabled: true; onClicked: sheet.go(modelData.path) }
                 }
             }
@@ -59,6 +60,7 @@ Item {
                 Row { x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                     PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 15; lineWidth: 2; path: Icons.back; color: sheet.c.muted }
                     Text { text: qsTr("Up a folder"); color: sheet.c.muted; font.family: sheet.t.font; font.pixelSize: Theme.fs(12.5) } }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Up a folder")
                 MouseArea { id: hm; anchors.fill: parent; hoverEnabled: true; onClicked: sheet.go(VideoApp.folderOf(sheet.folder)) }
             }
             delegate: Rectangle {
@@ -71,6 +73,7 @@ Item {
                     PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 16; lineWidth: 1.9; path: modelData.folder ? Icons.folder : (modelData.audio ? Icons.audio : Icons.film); color: modelData.folder ? sheet.c.accent : sheet.c.muted }
                     Text { width: list.width - 60; elide: Text.ElideMiddle; text: modelData.name; color: sheet.c.text; font.family: sheet.t.font; font.pixelSize: Theme.fs(12.5) }
                 }
+                Accessible.role: Accessible.ListItem; Accessible.name: modelData.folder ? qsTr("Folder %1").arg(modelData.name) : modelData.name
                 MouseArea { id: em; anchors.fill: parent; hoverEnabled: true; onClicked: modelData.folder ? sheet.go(modelData.path) : sheet.chosen(modelData.path) }
             }
             Text {

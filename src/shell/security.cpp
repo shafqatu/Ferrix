@@ -256,7 +256,8 @@ void SecurityAgent::openNetworkMonitor()
     if (ShellController *s = ShellController::instance()) s->launchOrFocus(QStringLiteral("org.ferrix.NetworkMonitor"));
 }
 
-// The lock screen is up when swaylock runs in this account
+// The lock screen is up when Ferrix's lock screen (ferrix-lock; swaylock
+// before it) runs in this account
 bool SecurityAgent::locked() const
 {
     const QDir proc(QStringLiteral("/proc"));
@@ -264,7 +265,9 @@ bool SecurityAgent::locked() const
     for (const QString &pid : proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         if (!pid.front().isDigit() || QFileInfo(proc.filePath(pid)).ownerId() != me) continue;
         QFile comm(proc.filePath(pid) + QStringLiteral("/comm"));
-        if (comm.open(QIODevice::ReadOnly) && comm.readAll().trimmed() == "swaylock") return true;
+        if (!comm.open(QIODevice::ReadOnly)) continue;
+        const QByteArray name = comm.readAll().trimmed();
+        if (name == "ferrix-lock" || name == "swaylock") return true;
     }
     return false;
 }

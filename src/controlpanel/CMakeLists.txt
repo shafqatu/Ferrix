@@ -40,6 +40,13 @@ qt_add_qml_module(ferrix-control-panel
         BluetoothPage.qml
         SoundPage.qml
         UsersPage.qml
+        # Fingerprint login: Users' fingers, the administrator's card, Hardware's reader
+        FingersCard.qml
+        FingerHands.qml
+        FingerPrint.qml
+        FingerAddSheet.qml
+        FingerAdminCard.qml
+        FingerReaderCard.qml
         PowerPage.qml
         KeyboardPage.qml
         ScreenshotPage.qml
@@ -51,9 +58,34 @@ qt_add_qml_module(ferrix-control-panel
         WorldMapView.qml
         DesktopPage.qml
         NotificationsPage.qml
+        # Search everything: Control Panel › Search (searchcenter.h asks ferrix-search)
+        SearchPage.qml
         LanguagePage.qml
         AccessibilityPage.qml
+        # Accessibility › Typing help: sticky, slow and bounce keys (src/a11y-plugin)
+        TypingHelpPage.qml
+        # Accessibility › Hearing: live captions (src/captions), visual alerts, mono sound
+        HearingPage.qml
+        # Accessibility › Screen reader: Orca from its add-on, drawn by Ferrix (src/shell/reader.cpp)
+        ReaderPage.qml
+        # Accessibility › On-screen keyboard: when it comes up and its size (the shell draws it)
+        OskPage.qml
+        # Language & Region › Typing: the ways to type (Fcitx 5) and adding one
+        TypingCard.qml
+        AddTypingSheet.qml
+        # Keyboard & Mouse › Typing: clipboard history and the emoji picker
+        KeyTabs.qml
+        KeyTypingPage.qml
         UpdatesPage.qml
+        # Firmware updates: Updates & Recovery's card, the restart sheet and the drawing; Hardware's
+        # firmware (fwupd's security ladder, every part's firmware); disk health in Hardware › Storage
+        FirmwareArt.qml
+        FirmwareCard.qml
+        FirmwareSheet.qml
+        HwFirmware.qml
+        HwStorage.qml
+        HealthChart.qml
+        HealthTones.qml
         PrivacyPage.qml
         PrintersPage.qml
         ScanDialog.qml
@@ -115,12 +147,28 @@ qt_add_qml_module(ferrix-control-panel
         AiLog.js
         AiSecurity.qml
         AiLogView.qml
+        # Accounts: one list for Mail, Calendar and Contacts (ferrix-pim, src/pim)
+        AccountsPage.qml
+        AccountsHero.qml
+        AccountCard.qml
+        AccountsAdd.qml
+        AccountsSignIn.qml
+        AccountsServer.qml
+        AccountsSmall.qml
+        AccountsWhere.qml
+        AccountsHow.qml
+        # …and its Files part: cloud drives (ferrix-clouds, src/clouds)
+        AccountsFiles.qml
+        AccountsParts.js
+        # Phones: Ferrix Phone's settings (src/phone; canvas board PhoneSettings)
+        PhonesPage.qml
     SOURCES
         cpapp.cpp cpapp.h
         fonts.cpp fonts.h
         environment.cpp environment.h
         hardware.cpp hardware.h
         security.cpp security.h
+        fingerprints.cpp fingerprints.h
         sharing.cpp sharing.h
         webapps.cpp webapps.h
         ${CMAKE_SOURCE_DIR}/common/netcontrol.cpp ${CMAKE_SOURCE_DIR}/common/netcontrol.h
@@ -138,21 +186,47 @@ qt_add_qml_module(ferrix-control-panel
         inputsettings.cpp inputsettings.h
         screenshotsettings.cpp screenshotsettings.h
         notifysettings.cpp notifysettings.h
+        # Accessibility › Screen reader's settings (~/.config/ferrix/reader.json), sample and voices
+        readersettings.cpp readersettings.h
         region.cpp region.h
         updatesinfo.cpp updatesinfo.h
+        # Firmware (fwupd, src/firmware) and disk health (the disk watcher's findings, src/diskhealth)
+        firmware.cpp firmware.h ${CMAKE_SOURCE_DIR}/firmware/fwupdbus.h
+        diskhealthinfo.cpp diskhealthinfo.h ${CMAKE_SOURCE_DIR}/diskhealth/healthwords.h
         # Drivers: system add-ons such as NVIDIA's driver (ferrix-updated's Addons())
         addons.cpp addons.h
         diskkey.cpp diskkey.h
         qrreader.cpp qrreader.h
         privacycenter.cpp privacycenter.h
+        searchcenter.cpp searchcenter.h
+        # Phones (Ferrix Phone's service, org.ferrix.Phone)
+        phonesettings.cpp phonesettings.h ${CMAKE_SOURCE_DIR}/phone/client/phonebus.h
+        # Accessibility › Hearing: live captions' speech models and settings
+        captionsmodels.cpp captionsmodels.h
+        # Language & Region › Typing (the shell's org.ferrix.Shell.Typing, Mozc and CJK font add-ons)
+        typingsettings.cpp typingsettings.h
+        clipsettings.cpp clipsettings.h
         printing.cpp printing.h
         scanning.cpp scanning.h
         backupsettings.cpp backupsettings.h
+        # Accounts: signing in to Google and Microsoft (Mail's OAuth code), the shared accounts.json
+        accountsignin.cpp accountsignin.h
+        ${CMAKE_SOURCE_DIR}/mail/oauth.cpp ${CMAKE_SOURCE_DIR}/mail/oauth.h
+        ${CMAKE_SOURCE_DIR}/mail/accounts.cpp ${CMAKE_SOURCE_DIR}/mail/accounts.h
+        ${CMAKE_SOURCE_DIR}/mail/secrets.cpp ${CMAKE_SOURCE_DIR}/mail/secrets_keyring.cpp ${CMAKE_SOURCE_DIR}/mail/secrets.h
+        ${CMAKE_SOURCE_DIR}/pim/core/accountsfile.cpp ${CMAKE_SOURCE_DIR}/pim/core/accountsfile.h ${CMAKE_SOURCE_DIR}/pim/core/signin.h
+        # …and ferrix-pim's socket (built in here, so the Control Panel needs nothing of src/pim's build)
+        ${CMAKE_SOURCE_DIR}/pim/client/pimclient.cpp ${CMAKE_SOURCE_DIR}/pim/client/pimclient.h ${CMAKE_SOURCE_DIR}/pim/core/wire.h
+        # …and cloud drives' service socket (the Files part; src/clouds)
+        ${CMAKE_SOURCE_DIR}/clouds/client/cloudsclient.cpp ${CMAKE_SOURCE_DIR}/clouds/client/cloudsclient.h ${CMAKE_SOURCE_DIR}/clouds/common/cloudswire.h
         ${CMAKE_SOURCE_DIR}/backup/backupcore.cpp ${CMAKE_SOURCE_DIR}/backup/backupcore.h
         ${CMAKE_SOURCE_DIR}/backup/backupsecret.cpp ${CMAKE_SOURCE_DIR}/backup/backupsecret.h
         ${CMAKE_SOURCE_DIR}/common/shortcuts.h ${CMAKE_SOURCE_DIR}/common/wayfireini.h
 )
-target_include_directories(ferrix-control-panel PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/backup ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ferrix-control-panel PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/phone/client ${CMAKE_SOURCE_DIR}/backup ${CMAKE_SOURCE_DIR}/firmware ${CMAKE_SOURCE_DIR}/diskhealth ${CMAKE_CURRENT_SOURCE_DIR}
+    # Accounts: Mail's sign-in code, the shared accounts list and ferrix-pim's socket (last, so their names never shadow ours)
+    ${CMAKE_SOURCE_DIR}/mail ${CMAKE_SOURCE_DIR}/pim/core ${CMAKE_SOURCE_DIR}/pim/client
+    ${CMAKE_SOURCE_DIR}/clouds/client ${CMAKE_SOURCE_DIR}/clouds/common)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 # Printers & Scanners: printers, queues, ink and toner
 find_package(Cups 2.4 REQUIRED)

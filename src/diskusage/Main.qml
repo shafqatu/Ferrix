@@ -8,6 +8,9 @@ import Ferrix.DiskUsage
 // removable drive) to click through, the largest things in it, and ways to
 // free space. The window as USB Maker draws it: the theme's backdrop with
 // the drives in a sidebar and the chosen one floating beside it as panels.
+// Each drive carries its health (Ferrix's disk watcher, every 10 minutes): a
+// pill in the sidebar, and for a disk that needs care a card over the map
+// with what to do and its bad blocks (or read errors) week by week.
 Window {
     id: win
     width: 1120; height: 760
@@ -48,6 +51,15 @@ Window {
         return Disk.drives.length ? Disk.drives[0] : ({})
     }
     Connections { target: Disk; function onDriveChanged() { win.path = [] } }
+    // A health tone's colours (ok, warn, bad, none), the same in every Ferrix picture of a disk
+    function toneInk(k) { return c.mono ? c.text : k === "ok" ? c.ok : k === "warn" ? (t.dark ? "#FBBF24" : "#B45309") : k === "bad" ? c.bad : c.muted }
+    function toneSoft(k) {
+        if (c.mono) return "transparent"
+        const base = k === "ok" ? c.ok : k === "warn" ? "#F59E0B" : k === "bad" ? c.bad : c.muted
+        return Qt.rgba(Qt.color(base).r, Qt.color(base).g, Qt.color(base).b, k === "none" ? 0.1 : 0.14)
+    }
+    readonly property var health: drive.health || ({})
+    readonly property bool needsCare: health.tone === "warn" || health.tone === "bad"
 
     readonly property var hues: ["#2563EB", "#059669", "#7C3AED", "#DB2777", "#D97706", "#0891B2", "#64748B", "#4F46E5", "#B45309"]
     function mix(a, b, amount) {
@@ -242,6 +254,26 @@ Window {
                                 opacity: 0.8
                                 font.family: win.t.font; font.pixelSize: Theme.fs(11.5)
                             }
+                            // Its health, in a word or two
+                            Rectangle {
+                                readonly property var h: driveRow.modelData.health || ({})
+                                visible: h.pill !== undefined
+                                width: healthRow.implicitWidth + 14; height: 20
+                                radius: win.c.square ? 0 : 10
+                                color: win.c.mono ? "transparent" : (driveRow.on && Qt.color(win.t.selBg).a > 0.9 ? Qt.rgba(1, 1, 1, 0.92) : win.toneSoft(h.tone))
+                                border.width: win.c.mono ? 1 : 0; border.color: driveRow.ink
+                                Row {
+                                    id: healthRow
+                                    x: 7; anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 4
+                                    PathIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        size: 10; lineWidth: 2.6; color: win.toneInk(parent.parent.h.tone)
+                                        path: parent.parent.h.tone === "ok" ? "M5 12.5l4.5 4.5L19 7.5" : parent.parent.h.tone === "none" ? "M6 12h12" : "M12 4l9 16H3z M12 10v4 M12 17h.01"
+                                    }
+                                    Text { anchors.verticalCenter: parent.verticalCenter; text: parent.parent.h.pill || ""; color: win.toneInk(parent.parent.h.tone); font.family: win.t.font; font.pixelSize: Theme.fs(10.5); font.weight: Font.DemiBold }
+                                }
+                            }
                         }
                         MouseArea { id: driveMouse; anchors.fill: parent; hoverEnabled: true; onClicked: Disk.drive = driveRow.modelData.mount }
                     }
@@ -380,6 +412,110 @@ Window {
                                 Text { text: modelData.text; color: win.c.text; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
                             }
                         }
+                    }
+                }
+
+                // A disk that needs care: what it found, what to do, and how it's going week by week
+                Rectangle {
+                    id: careCard
+                    visible: win.needsCare
+                    width: parent.width
+                    height: Math.max(careTexts.implicitHeight, 84) + 28
+                    radius: win.c.square ? 0 : 10
+                    color: win.c.mono ? win.c.bg : win.toneSoft(win.health.tone)
+                    border.width: 1
+                    border.color: win.c.mono ? win.c.text : Qt.rgba(Qt.color(win.toneInk(win.health.tone)).r, Qt.color(win.toneInk(win.health.tone)).g, Qt.color(win.toneInk(win.health.tone)).b, 0.4)
+                    // The disk, drawn: a platter with its bad spots and the arm
+                    Rectangle {
+                        id: careArt
+                        x: 16; anchors.verticalCenter: parent.verticalCenter
+                        width: 70; height: 56; radius: win.c.square ? 0 : 8
+                        color: win.c.mono ? win.c.bg : (win.t.dark ? Qt.rgba(1, 1, 1, 0.08) : "#F1F5F9")
+                        border.width: 1.5; border.color: win.c.mono ? win.c.text : "#64748B"
+                        Rectangle { x: 10; y: 7; width: 42; height: 42; radius: 21; color: "transparent"; border.width: 1.5; border.color: win.c.mono ? win.c.text : "#64748B" }
+                        Rectangle { x: 28; y: 25; width: 6; height: 6; radius: 3; color: win.c.mono ? win.c.text : "#64748B" }
+                        Repeater {
+                            model: [[16, 16], [40, 12], [18, 36], [42, 34], [30, 42]]
+                            delegate: Rectangle { required property var modelData; x: modelData[0]; y: modelData[1]; width: 4; height: 4; radius: 2; color: win.c.mono ? win.c.text : win.c.bad }
+                        }
+                        PathIcon { x: 34; y: 4; size: 30; lineWidth: 2; color: win.c.mono ? win.c.text : "#475569"; path: "M20 3 L9 17" }
+                    }
+                    Column {
+                        id: careTexts
+                        anchors.left: careArt.right; anchors.leftMargin: 16
+                        anchors.right: careChart.visible ? careChart.left : parent.right; anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: win.health.tone === "bad" ? qsTr("%1: back up now").arg(win.health.title || "") : (win.health.pill || "") + ": " + qsTr("copy off what you need")
+                            color: win.toneInk(win.health.tone)
+                            font.family: win.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold
+                            Accessible.role: Accessible.Heading
+                        }
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: (win.health.text || "") + (win.drive.root ? "" : " " + qsTr("Don’t keep the only copy of anything here."))
+                            color: win.c.text
+                            font.family: win.t.font; font.pixelSize: Theme.fs(12.5)
+                        }
+                        Row {
+                            spacing: 14
+                            PushButton {
+                                visible: win.drive.root === true
+                                text: qsTr("Back up now")
+                                primary: win.health.tone === "bad"
+                                onClicked: Disk.backUpNow()
+                            }
+                            PushButton {
+                                visible: win.drive.root !== true
+                                text: qsTr("Copy to this computer…")
+                                onClicked: Disk.showInFiles(win.drive.mount)
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("Details in Hardware")
+                                color: win.c.mono ? win.c.text : win.t.accent
+                                font.family: win.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+                                font.underline: win.c.mono || detailsMouse.containsMouse
+                                Accessible.role: Accessible.Link; Accessible.name: text
+                                MouseArea { id: detailsMouse; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Disk.healthDetails(win.health.key || "") }
+                            }
+                        }
+                    }
+                    // Bad blocks (or read errors), week by week
+                    Item {
+                        id: careChart
+                        readonly property var weeks: win.health.weeks || []
+                        readonly property real peak: Math.max(1, ...weeks)
+                        visible: weeks.length > 0 && careCard.width > 640
+                        anchors.right: parent.right; anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 160; height: 76
+                        Accessible.role: Accessible.Graphic
+                        Accessible.name: chartTitle.text + ": " + weeks.join(", ")
+                        Text { id: chartTitle; text: win.health.weeksOf === "bad" ? qsTr("Bad blocks, by week") : qsTr("Read errors, by week"); color: win.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(10.5) }
+                        Row {
+                            y: 18; height: 42
+                            spacing: 4
+                            Repeater {
+                                model: careChart.weeks
+                                delegate: Item {
+                                    required property var modelData
+                                    required property int index
+                                    width: (careChart.width - 7 * 4) / 8; height: parent.height
+                                    Rectangle {
+                                        anchors.bottom: parent.bottom
+                                        width: parent.width
+                                        height: Math.max(2, parent.height * modelData / careChart.peak)
+                                        radius: win.c.square ? 0 : 1.5
+                                        color: win.c.mono ? win.c.text : index === careChart.weeks.length - 1 || modelData >= careChart.peak * 0.6 ? "#F59E0B" : (win.t.dark ? Qt.rgba(1, 1, 1, 0.3) : "#CBD5E1")
+                                    }
+                                }
+                            }
+                        }
+                        Text { y: 64; text: qsTr("8 weeks ago"); color: win.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(10) }
+                        Text { y: 64; anchors.right: parent.right; text: qsTr("this week"); color: win.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(10) }
                     }
                 }
 

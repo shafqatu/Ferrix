@@ -1,3 +1,5 @@
+#include "chromiumflags.h"
+#include <QtConcurrent/QtConcurrentRun>
 #include "store.h"
 #include "walls.h"
 
@@ -937,6 +939,9 @@ void Store::runHelper(const QString &id, const QString &kind, bool admin, const 
         if (!ok && (code == 126 || code == 127) && text.isEmpty()) text = tr("No password was given, so nothing changed.");
         if (!ok && text.isEmpty()) text = QString::fromUtf8(p->readAllStandardError()).trimmed().section(QLatin1Char('\n'), -1);
         emit done(id, kind, ok, text);
+        // Chromium-based and Electron apps: Wayland and typing switches (chromiumflags.h)
+        if (ok && (kind == QLatin1String("install") || kind == QLatin1String("update")))
+            (void)QtConcurrent::run([] { ferrix::chromium::sweep(); });
         // The first list couldn't be fetched: say so instead of waiting forever
         if (kind == QLatin1String("refresh") && !ok && m_apps.isEmpty()) {
             setStatus(QStringLiteral("error"), tr("Ferrix Store couldn’t get the list of apps from Flathub: %1 It tries again when you press F5, and by itself in a while.")

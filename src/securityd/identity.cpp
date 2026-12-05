@@ -498,6 +498,14 @@ Identity Identities::identify(uint pid, uint uid, const QString &exePath, const 
         id.name = QStringLiteral("Web Apps");
         id.icon = QStringLiteral("org.ferrix.ControlPanel");
     }
+    // Cloud drives in Files (src/clouds): rclone, the engine, and the service
+    // that signs in and makes share links; one name for both, their own key
+    if (real == QLatin1String("/usr/libexec/ferrix/ferrix-rclone") || real == QLatin1String("/usr/libexec/ferrix-clouds")) {
+        id.key = QStringLiteral("ferrix:clouds");
+        id.name = QStringLiteral("Cloud drives");
+        id.icon = QStringLiteral("org.ferrix.Files");
+        id.origin = QStringLiteral("Came with Ferrix: Files’ cloud drives, to the services you signed in to");
+    }
     id.from = app.found ? app.name : QString();
     id.origin = id.builtin ? QStringLiteral("Came with Ferrix") : QString();
     id.helper = Containers::isHelper(real);

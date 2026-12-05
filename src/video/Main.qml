@@ -287,6 +287,8 @@ Window {
                         color: Qt.rgba(1, 1, 1, 0.5)
                     }
 
+                    Accessible.role: Accessible.Graphic
+                    Accessible.name: root.hasFile ? qsTr("The video. Click to play or pause, double-click for full screen") : qsTr("No video open")
                     MouseArea {
                         anchors.fill: parent
                         hoverEnabled: true
@@ -317,6 +319,7 @@ Window {
                             radius: Tokens.square ? 0 : 8
                             color: "transparent"; border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.4)
                             Text { id: backText; anchors.centerIn: parent; text: qsTr("Bring it back here"); color: "#FFFFFF"; font.family: root.t.font; font.pixelSize: Theme.fs(12.5) }
+                            Accessible.role: Accessible.Button; Accessible.name: qsTr("Bring it back here")
                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: VideoApp.setPip(false) }
                         }
                     }

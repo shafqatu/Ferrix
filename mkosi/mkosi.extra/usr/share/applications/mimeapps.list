@@ -1,6 +1,12 @@
 [Default Applications]
 # Folders open in Ferrix Files.
 inode/directory=org.ferrix.Files.desktop
+# Calendars (.ics) open in Ferrix Calendar (it shows what it would add first);
+# contact cards (.vcf) in Ferrix Contacts.
+text/calendar=org.ferrix.Calendar.desktop
+text/vcard=org.ferrix.Contacts.desktop
+text/x-vcard=org.ferrix.Contacts.desktop
+text/directory=org.ferrix.Contacts.desktop
 # Text opens in Ferrix Notes.
 text/plain=org.ferrix.Notes.desktop
 text/x-log=org.ferrix.Notes.desktop
@@ -26,11 +32,12 @@ text/html=firefox-esr.desktop
 application/xhtml+xml=firefox-esr.desktop
 x-scheme-handler/http=firefox-esr.desktop
 x-scheme-handler/https=firefox-esr.desktop
-# PDFs and Markdown open in Ferrix PDF (Markdown with its pictures; "Open in
+# PDFs and Markdown open in Ferrix Reader (Markdown with its pictures; "Open in
 # Notes to edit" is one click away there).
-application/pdf=org.ferrix.PDF.desktop
-text/markdown=org.ferrix.PDF.desktop
-text/x-markdown=org.ferrix.PDF.desktop
+application/pdf=org.ferrix.Reader.desktop
+text/markdown=org.ferrix.Reader.desktop
+text/x-markdown=org.ferrix.Reader.desktop
+application/epub+zip=org.ferrix.Reader.desktop
 # Exported passwords (.ferrixpasswords) open in Passwords' Import sheet.
 application/x-ferrix-passwords=org.ferrix.Passwords.desktop
 # Email links open in Ferrix Mail.

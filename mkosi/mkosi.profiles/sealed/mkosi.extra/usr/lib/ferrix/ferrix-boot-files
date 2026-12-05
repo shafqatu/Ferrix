@@ -97,6 +97,26 @@ for dir in EFI/ferrix EFI/BOOT; do
 done
 refresh "EFI/systemd/systemd-boot$a.efi" "$SDBOOT" systemd-boot
 
+# Firmware updates (fwupd): when the firmware can't take an update as a file
+# on the ESP by itself (capsule on disk), Debian's signed updater
+# (fwupd<arch>.efi, fwupd-<arch>-signed) starts once through shim, so Secure
+# Boot stays on. Debian's fwupd looks for shim in \EFI\debian\, not in
+# \EFI\ferrix\, so a copy is kept there, by the same rules as above. It's
+# only made where none is: a Debian installed beside Ferrix keeps its own
+# (refreshed only when this one is newer).
+if [ -f "/usr/libexec/fwupd/efi/fwupd$a.efi.signed" ] && [ -f "$SHIM" ]; then
+    if [ ! -e "$esp/EFI/debian/shim$a.efi" ]; then
+        mkdir -p "$esp/EFI/debian"
+        cp "$SHIM" "$esp/EFI/debian/shim$a.efi.new"
+        sync "$esp/EFI/debian/shim$a.efi.new"
+        mv -f "$esp/EFI/debian/shim$a.efi.new" "$esp/EFI/debian/shim$a.efi"
+        echo "EFI/debian/shim$a.efi: made for fwupd's updater"
+        changed=$((changed + 1))
+    else
+        refresh "EFI/debian/shim$a.efi" "$SHIM" shim
+    fi
+fi
+
 # FAT has no journal: everything on the ESP's disk before the next power cut
 [ "$changed" = 0 ] || sync -f "$esp"
 if [ "$changed" = 0 ]; then

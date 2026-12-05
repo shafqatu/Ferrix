@@ -159,6 +159,7 @@ Item {
                                     visible: [80, 443, 8080, 8000, 3000, 5000, 8888, 8443].includes(modelData.inside) || modelData.host >= 3000
                                     text: qsTr("Open in the browser")
                                     color: Look.accent; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5)
+                                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Open in the browser")
                                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.openUrlExternally("http://localhost:" + modelData.host) }
                                 }
                             }

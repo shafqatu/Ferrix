@@ -248,6 +248,9 @@ Window {
                             onTextEdited: searchDelay.restart()
                             Keys.onEscapePressed: { text = ""; Mail.search = "" }
                             Timer { id: searchDelay; interval: 200; onTriggered: Mail.search = searchInput.text }
+                            // Words from the search box's "Search Mail for …" (ferrix-mail --search)
+                            Component.onCompleted: text = Mail.search
+                            Connections { target: Mail; function onSearchChanged() { if (searchInput.text !== Mail.search) searchInput.text = Mail.search } }
                         }
                         Text {
                             x: 31; anchors.verticalCenter: parent.verticalCenter

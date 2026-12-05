@@ -35,6 +35,7 @@ Item {
                 radius: Tokens.square ? 0 : 8
                 color: Tokens.mono ? "#FFFFFF" : "#FFFFFF"
                 Text { id: openText; anchors.centerIn: parent; text: qsTr("Open…"); color: "#0B0F19"; font.family: Theme.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Open…")
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: empty.openClicked() }
             }
             Rectangle {
@@ -47,6 +48,7 @@ Item {
                     PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 14; lineWidth: 2; path: Icons.globe; color: "#FFFFFF" }
                     Text { text: qsTr("Open a web address…"); color: "#FFFFFF"; font.family: Theme.t.font; font.pixelSize: Theme.fs(13) }
                 }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Open a web address…")
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: empty.addressClicked() }
             }
         }
@@ -78,6 +80,7 @@ Item {
                         }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 3; color: Qt.rgba(0, 0, 0, 0.5) }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width * rec.modelData.watched; height: 3; color: Tokens.mono ? "#FFFFFF" : "#EF4444" }
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Play %1").arg(rec.modelData.name)
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: VideoApp.open(rec.modelData.path) }
                     }
                     Text { width: 160; elide: Text.ElideRight; text: rec.modelData.name; color: "#FFFFFF"; font.family: Theme.t.font; font.pixelSize: Theme.fs(12) }

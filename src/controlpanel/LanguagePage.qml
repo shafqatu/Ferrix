@@ -32,6 +32,11 @@ Column {
     property bool tzOpen: false
 
     Connections { target: Appearance; function onChanged() { Region.refresh() } }
+    // "language/fonts" (ferrix-open language: Ferrix Reader's book needs the
+    // CJK fonts): the Typing card, where "Get the fonts" is
+    onHostChanged: if (host && host.subPage === "fonts") fontsLater.start()
+    Connections { target: ControlPanel; function onPageRequested(p) { if (p === "language/fonts") fontsLater.start() } }
+    Timer { id: fontsLater; interval: 150; onTriggered: if (page.host) page.host.scrollToItem(typingCard) }   // once laid out
     // The samples' time and the map's night move on
     Timer { interval: 30000; repeat: true; running: true; onTriggered: Region.refresh() }
     Component.onCompleted: Region.refresh()
@@ -126,11 +131,31 @@ Column {
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Add a language")
                     onClicked: if (page.host) page.host.picker.open(qsTr("Add a language"), Region.languageChoices().filter((l) => page.codes().indexOf(l.value) < 0), "",
-                                                                    (v) => Region.setLanguages(page.codes().concat([v])))
+                                                                    (v) => {
+                                                                        Region.setLanguages(page.codes().concat([v]))
+                                                                        // Chinese, Japanese, Korean: their fonts come in the background (the Typing
+                                                                        // card shows how), after the language's own password if it asks one
+                                                                        if (TypingSettings.needsCjkFonts(v)) { if (Region.busy) page.fontsAfterLanguage = v; else TypingSettings.getFonts() }
+                                                                    })
                 }
             }
         }
-        Small { width: parent.width; text: Region.busy ? qsTr("Adding it to this computer…") : qsTr("Ferrix itself speaks English for now, and follows as it’s translated.") }
+        Small { width: parent.width
+                text: Region.busy ? qsTr("Adding it to this computer…")
+                    : TypingSettings.fontsState === "getting" ? qsTr("The fonts for Chinese, Japanese and Korean are on their way; Typing below shows how far.")
+                    : qsTr("Ferrix itself speaks English for now, and follows as it’s translated.") }
+    }
+    // A Chinese, Japanese or Korean language's fonts, once the language is made
+    property string fontsAfterLanguage: ""
+    Connections {
+        target: Region
+        enabled: page.fontsAfterLanguage !== ""
+        function onChanged() {
+            if (Region.busy) return
+            const added = Region.error === ""   // its locale was made (or the password was refused: then no fonts either)
+            page.fontsAfterLanguage = ""
+            if (added) TypingSettings.getFonts()
+        }
     }
     // The languages' menu (the window's shared one)
     property string menuTarget: ""
@@ -145,6 +170,9 @@ Column {
         }
         function onClosed() { Qt.callLater(() => page.menuAwaiting = false) }
     }
+
+    // ---- Typing: the ways to type (Fcitx 5), TypingCard.qml --------------------
+    TypingCard { id: typingCard; width: parent.width; host: page.host }
 
     // ---- Formats, shown ------------------------------------------------------
     PageHero {
@@ -283,7 +311,6 @@ Column {
             }
         }
     }
-    Small { width: parent.width; text: qsTr("Typing in Chinese, Japanese, Korean and other scripts that need an input method comes later.") }
 
     // ---- The time zone picker ----------------------------------------------
     Item {

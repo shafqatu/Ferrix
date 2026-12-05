@@ -1,0 +1,27 @@
+#%PAM-1.0
+# Ferrix's login screen (ferrix-greeter through greetd). Debian's "login"
+# stack, with "password or finger" (ferrix-finger-auth) in place of
+# common-auth, and the keyring's hand-offs: the typed password unlocks it
+# (pam_ferrix_keyring); after a finger, the keyring's sealed keys do
+# (pam_ferrix_finger's session step). su, text consoles and SSH keep
+# Debian's own stacks: no finger there.
+auth       optional   pam_faildelay.so  delay=3000000
+auth       requisite  pam_nologin.so
+@include ferrix-finger-auth
+auth       optional   pam_group.so
+-auth      optional   pam_ferrix_keyring.so
+
+@include common-account
+
+session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so close
+session    required   pam_loginuid.so
+session [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so open
+session    required   pam_env.so readenv=1
+session    required   pam_env.so readenv=1 envfile=/etc/default/locale
+session    required   pam_limits.so
+session    optional   pam_keyinit.so force revoke
+@include common-session
+-session   optional   pam_ferrix_keyring.so
+-session   optional   pam_ferrix_finger.so
+
+@include common-password

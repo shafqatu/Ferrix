@@ -24,7 +24,7 @@ function kindPlural(k) {
 function iconFor(source) {
     const s = (source || "").toLowerCase()
     const known = { "ask ferrix": "ai", "ai assistant": "ai", "notes": "notes", "mail": "mail", "security": "security", "files": "files",
-                    "terminal": "terminal", "control panel": "controlpanel", "ferrix pdf": "pdf", "pdf": "pdf", "pictures": "pictures",
+                    "terminal": "terminal", "control panel": "controlpanel", "ferrix pdf": "reader", "ferrix reader": "reader", "pdf": "reader", "pictures": "pictures",
                     "ferrix pictures": "pictures", "calculator": "calculator", "passwords": "passwords", "network monitor": "netmonitor" }
     return known[s] || ""
 }

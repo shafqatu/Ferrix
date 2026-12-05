@@ -84,9 +84,11 @@ QString answerText(const QString &action, const QString &why)
         if (why == "quiet") return tr("Blocked · in Quiet mode");
         if (why == "noanswer") return tr("Blocked · no answer");
         if (why == "builtin") return tr("Blocked · came with Ferrix");
+        if (why == "clouds") return tr("Blocked · not one of its drives’ servers");
         return tr("Blocked");
     }
     if (why == "builtin") return tr("Allowed · came with Ferrix");
+    if (why == "clouds") return tr("Allowed · one of its drives’ servers");
     if (why == "you") return tr("Allowed · by you");
     return tr("Allowed");
 }
@@ -102,6 +104,7 @@ QString reasonText(const QString &action, const QString &why)
     if (why.startsWith("list:")) return tr("It’s on a blocklist, so it’s blocked for every app.");
     if (why == "quiet") return tr("It was blocked while Quiet mode was on.");
     if (why == "noanswer") return tr("It was blocked because nobody answered the question in time.");
+    if (why == "clouds") return tr("Cloud drives may reach only the servers of the drives you added (Control Panel › Accounts), so everything else is blocked.");
     return tr("It’s blocked.");
 }
 
@@ -149,8 +152,24 @@ netmon::Digest digest(const Input &in)
                 QVariantList sites;
                 QSet<QString> services, seen;
                 bool unknownService = false, anyPlaced = false, byYou = false, byList = false;
+                // One row per named site and answer: a site reached at several
+                // addresses (big services answer from many) adds up into one
+                QList<QJsonObject> merged;
+                QHash<QString, qsizetype> rowOf;
                 for (const QJsonValue &sv : a.value("sites").toArray()) {
                     const QJsonObject s = sv.toObject();
+                    const QString name = s.value("host").toString();
+                    if (name.isEmpty()) { merged.append(s); continue; }
+                    const QString mergeKey = name + "|" + QString::number(s.value("port").toInt()) + "/" + s.value("proto").toString("tcp") + "|"
+                                             + s.value("action").toString("allow") + "|" + s.value("why").toString();
+                    const auto at = rowOf.constFind(mergeKey);
+                    if (at == rowOf.cend()) { rowOf.insert(mergeKey, merged.size()); merged.append(s); continue; }
+                    QJsonObject &m = merged[*at];
+                    m.insert("bytes", m.value("bytes").toDouble() + s.value("bytes").toDouble());
+                    m.insert("count", m.value("count").toInt() + s.value("count").toInt());
+                    m.insert("last", qMax(m.value("last").toDouble(), s.value("last").toDouble()));
+                }
+                for (const QJsonObject &s : std::as_const(merged)) {
                     const QString host = s.value("host").toString(), ip = s.value("ip").toString();
                     const int port = s.value("port").toInt();
                     const QString proto = s.value("proto").toString("tcp");

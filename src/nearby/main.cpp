@@ -13,6 +13,7 @@
 #include "client.h"
 #include "engine.h"
 #include "ferrixapp.h"
+#include "pimclient.h"
 #include "fullframes.h"
 #include "service.h"
 
@@ -158,6 +159,8 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine qml;
     ferrix::registerAppTypes(qml);
+    // Names and pictures for devices you know, from Contacts (by the device's key)
+    registerPim(qml, true);
     qml.loadFromModule("Ferrix.Nearby", "Main");
     if (qml.rootObjects().isEmpty()) return 1;
     ferrix::paintWholeFramesForAllWindows();

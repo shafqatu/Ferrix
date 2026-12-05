@@ -40,8 +40,35 @@ qt_add_executable(ferrix-shell
     ${CMAKE_SOURCE_DIR}/common/aiclient.cpp ${CMAKE_SOURCE_DIR}/common/aiclient.h
     ${CMAKE_SOURCE_DIR}/common/aihistory.cpp ${CMAKE_SOURCE_DIR}/common/aihistory.h
     aishell.cpp aishell.h
+    # The screen reader: Orca from its add-on, its key monitor and speech panel
+    reader.cpp reader.h
+    # Typing help (sticky, slow and bounce keys, src/a11y-plugin) and visual alerts
+    a11ykeys.cpp a11ykeys.h
+    # Live captions (src/captions' listener and walled engine) and mono sound
+    captions.cpp captions.h
+    # Typing: Fcitx 5 started and linked here, the virtual keyboard, the on-screen keyboard
+    typing.cpp typing.h
+    # Wayland and typing switches for Chromium-based and Electron apps, at login
+    ${CMAKE_SOURCE_DIR}/common/chromiumflags.cpp ${CMAKE_SOURCE_DIR}/common/chromiumflags.h
+    virtualkeyboard.cpp virtualkeyboard.h
+    # Clipboard history (Super+V) on the shell's own data-control link, and the
+    # emoji picker (Super+.); emoji/emoji.json is made by emoji/make-emoji.py
+    clipwatch.cpp clipwatch.h
+    clipboard.cpp clipboard.h
+    emoji.cpp emoji.h
+    # Search everything: the launcher's side of Ferrix's search service (ferrix-search)
+    searchclient.cpp searchclient.h
+    # Calendar and Contacts (src/pim): today in the clock's panel, the next-event pill, reminders
+    agenda.cpp agenda.h
+    ${CMAKE_SOURCE_DIR}/pim/client/pimclient.cpp ${CMAKE_SOURCE_DIR}/pim/client/pimclient.h
+    # Ferrix Phone (src/phone): the top bar's phone, its panel, the phone's cards, the shared clipboard
+    phone.cpp phone.h ${CMAKE_SOURCE_DIR}/phone/client/phonebus.h
+    # Cloud drives (src/clouds): the top bar's capsule and its panel ask ferrix-clouds
+    ${CMAKE_SOURCE_DIR}/clouds/client/cloudsclient.cpp ${CMAKE_SOURCE_DIR}/clouds/client/cloudsclient.h ${CMAKE_SOURCE_DIR}/clouds/common/cloudswire.h
 )
 set_source_files_properties(AiLook.qml SecurityExplain.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+# Search finds Control Panel's pages from Control Panel's own list (one list, two programs)
+set_source_files_properties(${CMAKE_SOURCE_DIR}/controlpanel/Items.js PROPERTIES QT_RESOURCE_ALIAS CpItems.js)
 qt_add_qml_module(ferrix-shell
     URI Ferrix.Shell
     VERSION 1.0
@@ -84,8 +111,42 @@ qt_add_qml_module(ferrix-shell
         AiLook.qml
         AiPanel.qml
         SecurityExplain.qml
+        ReaderLight.qml
+        ReaderPanel.qml
+        KeysLight.qml
+        AlertFlash.qml
+        CaptionsBar.qml
+        # Typing (typing.h): Fcitx's look, the Ctrl+Space strip, the top bar's
+        # "EN" and its menu, the on-screen keyboard
+        TypingLook.qml
+        TypingSwitch.qml
+        TypingLight.qml
+        TypingMenu.qml
+        OnScreenKeyboard.qml
+        ClipboardPanel.qml
+        EmojiPicker.qml
+        # Search everything (the launcher in search; canvas board Search)
+        SearchView.qml
+        SearchRow.qml
+        SearchPreview.qml
+        SearchFilters.qml
+        SearchBadge.qml
+        SearchSettings.js
+        # Calendar: the next event in the top bar (agenda.h)
+        NextEventLight.qml
+        # Ferrix Phone (phone.h): the teal phone item, its panel, cards and reply box
+        PhoneLight.qml
+        PhonePanel.qml
+        PhoneCard.qml
+        PhoneReply.qml
+        # Cloud drives (src/clouds): the capsule while files go up or something needs you, and its panel
+        CloudsLight.qml
+        CloudsPanel.qml
+        ${CMAKE_SOURCE_DIR}/controlpanel/Items.js
 )
-target_include_directories(ferrix-shell PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/capture)
+target_include_directories(ferrix-shell PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/capture ${CMAKE_SOURCE_DIR}/phone/client
+                           ${CMAKE_SOURCE_DIR}/pim/client ${CMAKE_SOURCE_DIR}/pim/core
+                           ${CMAKE_SOURCE_DIR}/clouds/client ${CMAKE_SOURCE_DIR}/clouds/common)
 # The session's password prompt for administrator actions (polkit agent)
 find_package(Qt6 REQUIRED COMPONENTS Network)   # remote desktop's door
 find_package(PkgConfig REQUIRED)
@@ -93,11 +154,34 @@ pkg_check_modules(POLKIT_AGENT REQUIRED IMPORTED_TARGET polkit-agent-1)
 # The printing card (printjobs.h) asks CUPS how a job is going
 pkg_check_modules(SHELL_CUPS REQUIRED IMPORTED_TARGET cups)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)   # AiHistory (the panel reads its counts)
+# Typing (typing.cpp, virtualkeyboard.cpp) and clipboard history: Wayland
+# connections of the shell's own, apart from Qt's, for the virtual keyboard
+# and data-control (the compositor's gate offers both to the shell only);
+# the protocols are wlroots' (protocols/, MIT)
+enable_language(C)   # wayland-scanner writes C
+pkg_check_modules(SHELL_WL REQUIRED IMPORTED_TARGET wayland-client xkbcommon)
+pkg_get_variable(SHELL_WAYLAND_SCANNER wayland-scanner wayland_scanner)
+if(NOT SHELL_WAYLAND_SCANNER)
+    find_program(SHELL_WAYLAND_SCANNER wayland-scanner REQUIRED)
+endif()
+set(SHELL_WL_GEN ${CMAKE_CURRENT_BINARY_DIR}/protocol)
+file(MAKE_DIRECTORY ${SHELL_WL_GEN})
+foreach(proto virtual-keyboard-unstable-v1 wlr-data-control-unstable-v1)
+    add_custom_command(OUTPUT ${SHELL_WL_GEN}/${proto}-client-protocol.h ${SHELL_WL_GEN}/${proto}-protocol.c
+        COMMAND ${SHELL_WAYLAND_SCANNER} client-header ${CMAKE_CURRENT_SOURCE_DIR}/protocols/${proto}.xml ${SHELL_WL_GEN}/${proto}-client-protocol.h
+        COMMAND ${SHELL_WAYLAND_SCANNER} private-code ${CMAKE_CURRENT_SOURCE_DIR}/protocols/${proto}.xml ${SHELL_WL_GEN}/${proto}-protocol.c
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/protocols/${proto}.xml
+        COMMENT "wayland-scanner ${proto}")
+    target_sources(ferrix-shell PRIVATE ${SHELL_WL_GEN}/${proto}-client-protocol.h ${SHELL_WL_GEN}/${proto}-protocol.c)
+endforeach()
+target_include_directories(ferrix-shell PRIVATE ${SHELL_WL_GEN})
+qt_add_resources(ferrix-shell "ferrix-emoji" PREFIX "/ferrix" FILES emoji/emoji.json)
 target_link_libraries(ferrix-shell PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Svg Qt6::Concurrent Qt6::Network
     PkgConfig::POLKIT_AGENT PkgConfig::SHELL_CUPS
     OpenSSL::Crypto
     LayerShellQt::Interface
+    PkgConfig::SHELL_WL
     ferrixuiplugin
 )
 install(TARGETS ferrix-shell RUNTIME DESTINATION bin)

@@ -4,6 +4,7 @@ import QtCore
 import Ferrix.Ui
 import Ferrix.App
 import Ferrix.Files
+import Ferrix.Clouds
 
 // Ferrix Files. The window as USB Maker draws it: the theme's backdrop with
 // the sidebar, the folder and the details pane floating on it as panels.
@@ -15,7 +16,8 @@ Window {
     visible: true
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
-    title: folder.filter ? qsTr("“%1” in %2").arg(folder.filter).arg(folder.title) : folder.title
+    title: cloudPage === "all" ? qsTr("Cloud drives") : cloudPage.startsWith("bin:") ? qsTr("Recently deleted")
+         : folder.filter ? qsTr("“%1” in %2").arg(folder.filter).arg(folder.title) : folder.title
 
     // The desktop's look, live
     Binding { target: Theme; property: "name"; value: Appearance.theme }
@@ -69,7 +71,7 @@ Window {
     function setMode(m) { prefs.mode = m; Qt.callLater(() => { win.revealCurrent(); win.focusView() }) }
     property bool detailsOn: prefs.details
     onDetailsOnChanged: prefs.details = detailsOn
-    readonly property bool detailsShown: detailsOn && frame.width >= 860 && !sideBySide
+    readonly property bool detailsShown: detailsOn && frame.width >= 860 && !sideBySide && cloudPage === ""
 
     // ---- tabs: several folders in one window, each with its own history ----
     property var tabs: [({})]
@@ -132,6 +134,7 @@ Window {
             win.anchorRow = -1
             win.renamingPath = ""
             win.updateVolume()
+            win.cloudPage = ""
         }
         onErrorChanged: if (error) win.toast(error)
         onContentsChanged: {
@@ -376,6 +379,21 @@ Window {
     function openRow(row) {
         const p = folder.pathAt(row)
         if (!p) return
+        // A big file that's only at the service, on a metered network: ask first
+        if (inCloud && !folder.isDirAt(row) && Clouds.metered && (Clouds.state.settings || {}).metered !== "normal") {
+            const it = folder.itemAt(row)
+            if (it.cloud === "online" && it.size > 50e6 && askedBig !== p) {
+                confirm.ask(qsTr("Fetch “%1” on a metered network?").arg(it.name),
+                            qsTr("It’s %1, and this network counts what comes down.").arg(it.sizeText), qsTr("Fetch it"),
+                            () => { win.askedBig = p; win.openRow(row) }, { danger: false })
+                return
+            }
+        }
+        if (inCloud && !folder.isDirAt(row) && (!Clouds.online || cloudDrive.status === "offline") && folder.itemAt(row).cloud === "online") {
+            toast(!Clouds.online ? qsTr("“%1” is only at %2, and there’s no internet now.").arg(folder.nameAt(row)).arg(cloudDrive.label)
+                                 : qsTr("“%1” is only at %2, which can’t be reached right now.").arg(folder.nameAt(row)).arg(cloudDrive.name))
+            return
+        }
         if (folder.isApps) { const why = FileOps.openApp(folder.appIdAt(row)); if (why) toast(why); return }
         if (folder.isTrash) { toast(qsTr("Put it back to open it.")); return }
         if (folder.isDirAt(row)) { folder.path = p; return }
@@ -403,6 +421,7 @@ Window {
     function trashSelection() {
         if (!selection.length) return
         if (folder.isApps) { uninstallSelection(); return }
+        if (inCloud) { cloudDelete(selection); return }
         if (folder.isTrash) { deleteSelection(); return }
         const msg = FileOps.moveToTrash(selection)
         const n = selection.length
@@ -516,6 +535,78 @@ Window {
     }
     function unlockDrive(d) { unlockDialog.ask(d) }
     function connectToServer(address) { connectDialog.ask(address) }
+
+    // ---- cloud drives (src/clouds: the sidebar's section, the banner, the
+    // details pane's card, Share a link, Recently deleted, All drives) ----
+    property string cloudPage: ""          // "all" or "bin:<drive id>"; "" shows the folder
+    property string askedBig: ""
+    readonly property var cloudDrive: { Clouds.state; return Clouds.driveFor(folder.path) }
+    readonly property bool inCloud: cloudDrive.id !== undefined
+    readonly property var cloudPageDrive: { if (!cloudPage.startsWith("bin:")) return ({}); for (const d of Clouds.drives) if (d.id === cloudPage.slice(4)) return d; return ({}) }
+    function showCloudPage(p) { cloudPage = p; setSelection([]) }
+    function askConfirm(title, body, action, accept, options) { confirm.ask(title, body, action, accept, options) }
+    function openCloud(path) { cloudPage = ""; toolbar.clearSearch(); folder.path = path; focusView() }
+    property var menuCloud: null
+    function cloudMenu(x, y, d) {
+        menuCloud = d
+        menu.openAt(x, y, [
+            { id: "clouddrive:open", label: qsTr("Open"), enabled: d.mounted === true },
+            { id: "clouddrive:bin", label: qsTr("Recently deleted") },
+            { id: "clouddrive:sync", label: qsTr("Look for changes now"), enabled: d.mounted === true },
+            { separator: true },
+            { id: "clouddrive:pause", label: Clouds.paused ? qsTr("Resume uploads") : qsTr("Pause uploads") },
+            { id: "clouddrive:all", label: qsTr("All drives") },
+            { id: "clouddrive:accounts", label: qsTr("Accounts…") } ])
+    }
+    function cloudDriveAction(id, d) {
+        if (id === "clouddrive:open") openCloud(d.mount)
+        else if (id === "clouddrive:bin") showCloudPage("bin:" + d.id)
+        else if (id === "clouddrive:sync") Clouds.ask("syncNow", {}, () => toast(qsTr("Looking for changes in %1…").arg(d.name)))
+        else if (id === "clouddrive:pause") Clouds.ask("pause", { on: !Clouds.paused }, () => {})
+        else if (id === "clouddrive:all") showCloudPage("all")
+        else if (id === "clouddrive:accounts") { const why = Clouds.openAccounts(""); if (why) toast(why) }
+    }
+    function keepFolder(path, room) {
+        const go = () => Clouds.ask("keep", { path: path }, (r) => {
+            if (r.error) toast(r.error)
+            else toast(qsTr("Keeping “%1” on this computer: its files are coming down.").arg(path.split("/").pop()))
+        })
+        if (room && room.bytes > room.free) { toast(qsTr("“%1” is bigger than the room this computer has.").arg(path.split("/").pop())); return }
+        if (room && room.bytes > 2e9)
+            confirm.ask(qsTr("Keep “%1” on this computer?").arg(path.split("/").pop()),
+                        qsTr("Its %1 come down and stay, in step with %2.").arg(Clouds.sizeText(room.bytes)).arg(cloudDrive.label), qsTr("Keep it"), go, { danger: false })
+        else go()
+    }
+    function stopKeeping(path) {
+        confirm.ask(qsTr("Stop keeping “%1” on this computer?").arg(path.split("/").pop()),
+                    qsTr("Changes made here go up first. Then the copy here is removed; the files stay at %1, and open from there.").arg(cloudDrive.label || qsTr("the service")),
+                    qsTr("Stop keeping"), () => Clouds.ask("unkeep", { path: path }, (r) => toast(r.error || qsTr("“%1” is online only again.").arg(path.split("/").pop()))), { danger: false })
+    }
+    function shareLink(path) { shareSheet.ask(path) }
+    function openOnWeb(path) {
+        Clouds.ask("web", { path: path }, (r) => {
+            if (r.error) { toast(r.error); return }
+            const why = Clouds.openUrl(r.url)
+            if (why) toast(why)
+        })
+    }
+    function sendLinkNearby(url) {
+        const why = FileOps.sendNearby([url])
+        if (why) toast(why)
+    }
+    // Deleting in a cloud drive: to the service's bin (not this computer's
+    // Trash, which would fetch it all first), or gone at once where there's none
+    function cloudDelete(list) {
+        const d = cloudDrive
+        const none = d.bin === "none"
+        const n = list.length
+        const what = n === 1 ? qsTr("“%1”").arg(list[0].split("/").pop()) : qsTr("%1 items").arg(n)
+        confirm.ask(none ? qsTr("Delete %1 for good?").arg(what) : qsTr("Move %1 to %2’s bin?").arg(what).arg(d.label),
+                    none ? qsTr("This server has no bin, so it can’t be put back.")
+                         : qsTr("It goes from every device. %1").arg(d.bin === "list" ? qsTr("Put it back from Recently deleted.") : qsTr("Put it back from the bin on %1’s web page.").arg(d.label)),
+                    none ? qsTr("Delete") : qsTr("Move to bin"),
+                    () => { const msg = FileOps.deleteForever(list); setSelection([]); folder.refresh(); toast(msg || (none ? qsTr("Deleted.") : qsTr("Moved to %1’s bin.").arg(d.label))) })
+    }
     // A locked drive plugged in while Files is open: ask for its password then
     property var lockedSeen: ({})
     property bool drivesListed: false
@@ -630,6 +721,19 @@ Window {
         }
         // To a phone or computer nearby (Nearby Share, LocalSend's protocol)
         if (folder.path.startsWith("/")) list.push({ id: "nearby", label: qsTr("Send to a Nearby Device…") })
+        // Cloud drives: keep a folder here, share a link, the service's page
+        if (inCloud && one) {
+            const kept = Clouds.keptFor(selection[0])
+            const cloudItems = []
+            if (isDir && kept.path === undefined) cloudItems.push({ id: "cloud:keep", label: qsTr("Keep on This Computer") })
+            if (isDir && kept.path !== undefined && cloudDrive.mount + "/" + kept.path === selection[0]) cloudItems.push({ id: "cloud:unkeep", label: qsTr("Stop Keeping (Free Up Space)") })
+            if (cloudDrive.canShare) cloudItems.push({ id: "cloud:share", label: qsTr("Share a Link…") })
+            cloudItems.push({ id: "cloud:web", label: qsTr("Open on the Web") })
+            list.push({ separator: true })
+            for (const c of cloudItems) list.push(c)
+        }
+        const trashItem = inCloud ? { id: "trash", label: cloudDrive.bin === "none" ? qsTr("Delete…") : qsTr("Delete (to %1’s Bin)…").arg(cloudDrive.label), shortcut: "Delete" }
+                                  : { id: "trash", label: qsTr("Move to Trash"), shortcut: "Delete" }
         menu.openAt(x, y, list.concat([
             { separator: true },
             { id: "copy", label: qsTr("Copy"), shortcut: "Ctrl+C" },
@@ -640,7 +744,7 @@ Window {
             { separator: true },
             { id: "details", label: qsTr("Show Details"), shortcut: "Ctrl+I", checked: win.detailsOn },
             { separator: true },
-            { id: "trash", label: qsTr("Move to Trash"), shortcut: "Delete" } ]))
+            trashItem ]))
     }
     // ---- Workflows › (Ferrix Workflows that start from "Right-click in Files") ----
     readonly property string flowMark: "M3 5h7v5H3z M14 14h7v5h-7z M10 7.5c4 0 0 9 4 9"
@@ -730,6 +834,12 @@ Window {
         if (id.startsWith("sort:")) { prefs.sortKey = id.slice(5); return }
         if (id.startsWith("crumb:")) { toolbar.clearSearch(); folder.path = id.slice(6); return }
         if (id.startsWith("drive:")) { driveAction(id, menuDrive); return }
+        if (id.startsWith("clouddrive:")) { if (menuCloud) cloudDriveAction(id, menuCloud); return }
+        if (id === "cloud:keep") { const p = selection[0]; Clouds.ask("keepInfo", { path: p }, (r) => win.keepFolder(p, r.error ? null : r)); return }
+        if (id === "cloud:unkeep") { stopKeeping(selection[0]); return }
+        if (id === "cloud:share") { shareLink(selection[0]); return }
+        if (id === "cloud:web") { openOnWeb(selection[0]); return }
+        if (id.startsWith("cloudpage:")) { showCloudPage(id.slice(10)); return }   // (tests: "cloudpage:all", "cloudpage:bin:<id>")
         if (id.startsWith("tag:")) { toggleTag(id.slice(4)); return }
         if (id.startsWith("wf:")) { const why = FileWorkflows.run(id.slice(3), workflowFiles); if (why) toast(why); return }
         switch (id) {
@@ -807,7 +917,7 @@ Window {
                 anchors.fill: parent
                 host: win
                 currentPath: folder.path
-                onPlaceClicked: (path) => { toolbar.clearSearch(); folder.path = path; win.focusView() }
+                onPlaceClicked: (path) => { win.cloudPage = ""; toolbar.clearSearch(); folder.path = path; win.focusView() }
             }
         }
 
@@ -834,9 +944,20 @@ Window {
                 host: win
                 visible: win.tabs.length > 1
             }
+            // In a cloud drive: the drive, how full, what it's doing
+            CloudBanner {
+                id: cloudBanner
+                host: win
+                drive: win.cloudDrive
+                visible: win.inCloud && win.cloudPage === ""
+                anchors.top: tabBar.bottom; anchors.topMargin: 10
+                x: 14; width: parent.width - 28
+            }
             Item {
                 id: viewArea
-                anchors.top: tabBar.bottom; anchors.bottom: statusBar.top
+                anchors.top: cloudBanner.visible ? cloudBanner.bottom : tabBar.bottom
+                anchors.topMargin: cloudBanner.visible ? 4 : 0
+                anchors.bottom: statusBar.top
                 width: parent.width
                 clip: true
 
@@ -855,6 +976,15 @@ Window {
                     active: win.listMode
                 }
 
+                // All cloud drives, and a drive's Recently deleted
+                Rectangle {
+                    anchors.fill: parent
+                    visible: win.cloudPage !== ""
+                    z: 3
+                    color: win.c.bg
+                    CloudDrives { anchors.fill: parent; host: win; visible: win.cloudPage === "all" }
+                    CloudBin { anchors.fill: parent; host: win; visible: win.cloudPage.startsWith("bin:"); driveId: win.cloudPage.startsWith("bin:") ? win.cloudPage.slice(4) : "" }
+                }
                 // Network: other computers' shared folders
                 NetworkView {
                     anchors.fill: parent
@@ -957,7 +1087,7 @@ Window {
                     id: freeRow
                     anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
-                    visible: !folder.isTrash && win.volume.freeText !== undefined
+                    visible: !folder.isTrash && win.volume.freeText !== undefined && !win.inCloud
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 54; height: 5; radius: win.square ? 0 : 2.5
@@ -983,6 +1113,35 @@ Window {
                     Accessible.role: Accessible.Button
                     Accessible.name: text
                 }
+            }
+
+            // In a cloud drive: what the badges mean
+            Row {
+                visible: win.inCloud && win.cloudPage === ""
+                anchors.right: parent.right; anchors.rightMargin: 16
+                anchors.verticalCenter: statusBar.verticalCenter
+                spacing: 12
+                Repeater {
+                    model: [{ s: "kept", w: qsTr("Kept here") }, { s: "here", w: qsTr("Here for now") }, { s: "online", w: qsTr("Online only") },
+                            { s: "uploading", w: qsTr("Uploading") }, { s: "needs", w: qsTr("Needs you") }]
+                    delegate: Row {
+                        required property var modelData
+                        spacing: 4
+                        visible: contentPanel.width > 760 || modelData.s !== "uploading"
+                        CloudBadge { state_: modelData.s; size: 13; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: modelData.w; anchors.verticalCenter: parent.verticalCenter; color: win.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11) }
+                    }
+                }
+            }
+            // Cloud drives: what's going up
+            CloudUploads {
+                z: 21
+                host: win
+                drive: win.cloudDrive
+                visible: win.inCloud && win.cloudPage === "" && (win.cloudDrive.queue || []).length > 0 && !jobPanel.visible
+                anchors.right: parent.right; anchors.rightMargin: 14
+                anchors.bottom: statusBar.top; anchors.bottomMargin: 14
+                width: Math.min(380, contentPanel.width - 28)
             }
 
             // The long job: copying, moving, unpacking, zipping
@@ -1131,6 +1290,7 @@ Window {
         UnlockDialog { id: unlockDialog; onClosed: win.focusView() }
         ConnectDialog { id: connectDialog; onClosed: win.focusView(); onOpened: (path) => { toolbar.clearSearch(); folder.path = path } }
         RenameDialog { id: renameMany; onClosed: win.focusView(); onDone: (text) => { folder.refresh(); win.toast(text, true) } }
+        ShareSheet { id: shareSheet; host: win }
     }
     property alias dragCarrier: itemDrag
     property alias popupMenu: menu

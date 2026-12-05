@@ -269,6 +269,9 @@ Column {
         }
     }
 
+    // ---- Your fingers (fingerprint login; only with a reader Ferrix can use) ----
+    FingersCard { width: parent.width; host: page.host }
+
     // ---- Logging in by itself ----
     Card {
         width: parent.width
@@ -389,6 +392,9 @@ Column {
                text: qsTr("Adding, removing and changing other people’s accounts asks for an administrator’s password.")
                color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
     }
+
+    // ---- Everyone's fingers, for administrators ----
+    FingerAdminCard { width: parent.width }
 
     // ================= Add a person =================
     DialogCard {

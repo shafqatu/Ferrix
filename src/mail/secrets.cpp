@@ -85,9 +85,13 @@ class FileSecretStore : public SecretStore
 };
 }
 
+#ifndef FERRIX_SECRETS_FOLDER
+#define FERRIX_SECRETS_FOLDER "mail"   // the calendar service (src/pim) keeps its own in "pim"
+#endif
+
 QString defaultSecretsFile()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/ferrix/mail/secrets.json";
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/ferrix/" FERRIX_SECRETS_FOLDER "/secrets.json";
 }
 
 std::unique_ptr<SecretStore> makeFileSecretStore(const QString &path) { return std::make_unique<FileSecretStore>(path); }

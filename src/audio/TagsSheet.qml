@@ -203,6 +203,7 @@ Item {
                             color: index === sheet.lyricsSong ? Tokens.rowOnInk : Tokens.ink
                             font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5)
                         }
+                        Accessible.role: Accessible.ListItem; Accessible.name: modelData.title
                         MouseArea { anchors.fill: parent; onClicked: sheet.lyricsSong = index }
                     }
                 }
@@ -334,6 +335,9 @@ Item {
                         text: modelData.name; color: Tokens.muted
                         font.family: Theme.t.font; font.pixelSize: Theme.fs(10.5)
                     }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Use %1 as the cover").arg(modelData.name)
+                    Accessible.onPressAction: { editor.setArtFile(modelData.path); pictures.visible = false }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { editor.setArtFile(modelData.path); pictures.visible = false } }
                 }
             }

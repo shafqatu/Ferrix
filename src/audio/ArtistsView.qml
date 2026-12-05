@@ -56,6 +56,9 @@ Item {
                 color: Tokens.muted
                 font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
             }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Artist %1").arg(cell.name)
+            Accessible.onPressAction: artistsView.artistClicked(cell.artistId, cell.name)
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor

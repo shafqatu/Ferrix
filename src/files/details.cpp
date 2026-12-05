@@ -3,6 +3,7 @@
 #include "folder.h"
 #include "opener.h"
 #include "pdfpreview.h"
+#include "cloudsclient.h"
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -197,8 +198,14 @@ void ItemDetails::reload()
 
     // The slow parts, off the window's thread: a folder's contents, a
     // picture's size, a PDF's pages. Not the whole computer.
-    const bool worth = isDir ? (m_path != "/" && !m_path.startsWith("/proc") && !m_path.startsWith("/sys"))
-                             : (mime.name().startsWith("image/") || mime.name() == QLatin1String("application/pdf"));
+    bool worth = isDir ? (m_path != "/" && !m_path.startsWith("/proc") && !m_path.startsWith("/sys"))
+                       : (mime.name().startsWith("image/") || mime.name() == QLatin1String("application/pdf"));
+    // Cloud drives (src/clouds): nothing is read from a file that's only at
+    // the service (that would fetch it), and a whole drive isn't walked
+    if (CloudsClient *c = CloudsClient::instance(); c && worth && c->isCloud(m_path)) {
+        const QString state = c->stateOf(m_path, fi.size(), isDir);
+        if ((!isDir && (state == QLatin1String("online") || state == QLatin1String("fetching"))) || c->isDriveTop(m_path)) worth = false;
+    }
     m_measuring = worth;
     emit measuredChanged();
     if (!worth) return;

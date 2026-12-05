@@ -46,6 +46,8 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Open in Ferrix Terminal")
                 color: Look.lightTerm ? Look.ink : Qt.rgba(1, 1, 1, 0.7); font.family: Theme.t.font; font.pixelSize: Theme.fs(11); font.underline: openMouse.containsMouse
+                Accessible.role: Accessible.Button
+                Accessible.name: text
                 MouseArea { id: openMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Lockers.openTerminal(pane.command) }
             }
             Text {

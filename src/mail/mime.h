@@ -89,6 +89,9 @@ struct Outgoing
     QString subject, text;
     QList<Part> attachments;
     QString inReplyTo, references;
+    // An invitation's answer (iMIP): a text/calendar part beside the text, with its METHOD
+    QByteArray calendar;
+    QString calendarMethod;
 };
 QByteArray toCrlf(const QByteArray &text);
 QByteArray newBoundary();

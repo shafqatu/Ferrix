@@ -38,6 +38,8 @@ qt_add_qml_module(ferrixui
         AppIcon.qml
         BarIcon.qml
         StatusRow.qml
+        # "Touch the reader": fingerprint login's ring, for every screen that offers a finger
+        FingerZone.qml
         barmodel.js
     SOURCES
         wallpaperindex.cpp wallpaperindex.h

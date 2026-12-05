@@ -303,6 +303,8 @@ void ControlServer::handle(Client &c, char op, std::vector<SecureBytes> &fields)
     QByteArray text;
     if (op == 'U' && fields.size() == 1) {
         code = m_broker.handoffUnlock(std::move(fields[0]));
+    } else if (op == 'K' && fields.size() == 1) {
+        code = m_broker.handoffKeys(std::move(fields[0]));
     } else if (op == 'C' && fields.size() == 2) {
         code = m_broker.handoffChange(std::move(fields[0]), std::move(fields[1]));
     } else if (op == 'S') {

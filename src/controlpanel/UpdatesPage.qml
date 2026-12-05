@@ -136,7 +136,21 @@ Column {
     Timer { interval: 30000; running: true; repeat: true; onTriggered: page.now = Date.now() }
     // "All history…": every version, with the ways to recover (Control Panel opened at "updates/history" goes there too)
     property bool showHistory: false
-    onHostChanged: if (host && host.subPage === "history") showHistory = true
+    onHostChanged: {
+        if (host && host.subPage === "history") showHistory = true
+        // updates/firmware: the firmware card at the top (a notification's "Show history", pictures)
+        if (host && host.subPage === "firmware") firmwareScroll.start()
+    }
+    // (tried for a while: the card shows once the update service has answered)
+    Timer {
+        id: firmwareScroll
+        property int tries: 0
+        interval: 400; repeat: true
+        onTriggered: {
+            if (firmwareCard.visible && firmwareCard.item && page.host) { page.host.scrollToItem(firmwareCard); stop() }
+            else if (++tries > 60) stop()
+        }
+    }
     property bool askingBack: false        // Updated: "Go back to …?" is open
 
     // none (no update service), loading, uptodate, downloading, ready, wentback, updated
@@ -2084,6 +2098,16 @@ Column {
                 delegate: NewsItem { required property var modelData; width: (updNews.width - 32 - 14) / 2; note: modelData }
             }
         }
+    }
+
+    // ================= firmware from the makers (fwupd and the LVFS: FirmwareCard.qml) =================
+    Loader {
+        id: firmwareCard
+        active: page.view !== "history" && page.view !== "loading"
+        visible: active && status === Loader.Ready
+        width: parent.width
+        source: "FirmwareCard.qml"
+        onLoaded: item.host = Qt.binding(() => page.host)
     }
 
     // ================= recovery, in a row =================

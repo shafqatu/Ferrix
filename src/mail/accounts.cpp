@@ -1,8 +1,12 @@
 #include "accounts.h"
 
+#include "accountsfile.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
+#include <QSet>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRandomGenerator>
@@ -74,17 +78,23 @@ Account Account::fromJson(const QJsonObject &o)
 
 QString accountsFile()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/ferrix/mail.json";
+    // One list for Mail, Calendar and Contacts (Control Panel › Accounts; src/pim/core/accountsfile.h)
+    return pim::accountsPath();
 }
 
 QList<Account> loadAccounts()
 {
-    QFile f(accountsFile());
+    // The shared list: every entry with a Mail part that's on. The first
+    // program to start after the update moves mail.json over (same ids, so
+    // the passwords in the keyring still match); mail.json stays as it was.
     QList<Account> out;
-    if (!f.open(QIODevice::ReadOnly)) return out;
-    const QJsonObject root = QJsonDocument::fromJson(f.read(1024 * 1024)).object();
-    for (const QJsonValue &v : root.value("accounts").toArray()) {
-        const Account a = Account::fromJson(v.toObject());
+    for (const QJsonValue &v : pim::readAccounts()) {
+        const QJsonObject entry = v.toObject();
+        QJsonObject m = entry.value("mail").toObject();
+        if (m.isEmpty() || !m.value("on").toBool(true)) continue;
+        if (m.value("id").toString().isEmpty()) m["id"] = entry.value("id").toString();
+        if (m.value("email").toString().isEmpty()) m["email"] = entry.value("email").toString();
+        const Account a = Account::fromJson(m);
         if (!a.id.isEmpty() && !a.email.isEmpty() && a.provider != "demo") out << a;
     }
     return out;
@@ -92,14 +102,51 @@ QList<Account> loadAccounts()
 
 bool saveAccounts(const QList<Account> &accounts)
 {
-    QJsonArray list;
+    // Only the Mail parts change: an account Mail no longer has loses its Mail
+    // part (and goes when it has no calendars or contacts either); the others'
+    // parts, and keys Mail doesn't know, stay as they were.
+    QHash<QString, Account> mine;
     for (const Account &a : accounts)
-        if (a.provider != "demo") list << a.toJson();
-    QDir().mkpath(QFileInfo(accountsFile()).path());
-    QSaveFile f(accountsFile());
-    if (!f.open(QIODevice::WriteOnly)) return false;
-    f.write(QJsonDocument(QJsonObject{{"version", 1}, {"accounts", list}}).toJson());
-    return f.commit();
+        if (a.provider != "demo") mine.insert(a.id, a);
+    return pim::changeAccounts([&](QJsonArray &list) {
+        bool changed = false;
+        QSet<QString> seen;
+        for (int i = list.size() - 1; i >= 0; --i) {
+            QJsonObject entry = list[i].toObject();
+            const QString id = entry.value("id").toString();
+            QJsonObject old = entry.value("mail").toObject();
+            if (mine.contains(id)) {
+                seen.insert(id);
+                QJsonObject m = mine.value(id).toJson();
+                m["on"] = true;
+                if (old != m) {
+                    entry["mail"] = m;
+                    if (entry.value("email").toString().isEmpty()) entry["email"] = m.value("email");
+                    if (entry.value("name").toString().isEmpty()) entry["name"] = m.value("name");
+                    list[i] = entry;
+                    changed = true;
+                }
+            } else if (!old.isEmpty() && old.value("on").toBool(true)) {
+                // Removed in Mail (a Mail part that's off was turned off in Control Panel: kept)
+                entry.remove("mail");
+                const bool others = entry.value("calendar").toObject().value("on").toBool() || entry.value("contacts").toObject().value("on").toBool()
+                                    || entry.value("files").toObject().value("on").toBool();
+                if (others) list[i] = entry;
+                else list.removeAt(i);
+                changed = true;
+            }
+        }
+        for (const Account &a : accounts) {
+            if (a.provider == "demo" || seen.contains(a.id)) continue;
+            QJsonObject m = a.toJson();
+            m["on"] = true;
+            QJsonObject entry{{"id", a.id}, {"kind", pim::kindForMailAccount(m)}, {"email", a.email}, {"name", a.name}, {"mail", m}};
+            entry["label"] = pim::accountLabel(entry);
+            list << entry;
+            changed = true;
+        }
+        return changed;
+    });
 }
 
 QString newAccountId()

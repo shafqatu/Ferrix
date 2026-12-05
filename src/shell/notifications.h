@@ -92,6 +92,8 @@ signals:
     void changed();
     void closed(uint id, uint reason);          // 1 expired, 2 dismissed, 3 closed by the app
     void actionInvoked(uint id, const QString &actionKey);
+    // A notification that asked for a sound came in (visual alerts, a11ykeys.h)
+    void rang(const QString &appId);
 
 private:
     struct Note {

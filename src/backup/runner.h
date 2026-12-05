@@ -15,7 +15,7 @@ namespace ferrix::backup
 class Runner
 {
   public:
-    explicit Runner(bool now) : m_now(now) {}
+    explicit Runner(bool now, bool first = false) : m_now(now), m_first(first) {}
     int exec();
 
   private:
@@ -26,7 +26,9 @@ class Runner
         QByteArray err;
     };
     Result restic(const QStringList &args, const std::function<void(const QJsonObject &)> &onLine = {});
-    bool backUp();
+    bool backUp(const QStringList &paths = {}, const QString &tag = {});
+    // --first: the most important folders, one backup each, before everything
+    bool backUpFirst();
     void thinOut();
     void makeRoom(bool urgent);
     void rememberSnapshots();
@@ -37,6 +39,7 @@ class Runner
     void save(bool now);
 
     bool m_now = false;
+    bool m_first = false;
     Config m_config;
     QString m_repo;
     QString m_mount;   // the drive's, for a drive

@@ -20,10 +20,12 @@ set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml")
 # (for working on some apps while others are half-written); empty builds them
 # all. A folder not on the list yet (still being written) builds only this way.
 set(FERRIX_ONLY "" CACHE STRING "Build only these program folders (and src/ui)")
-set(FERRIX_PROGRAMS shell greeter decoration desktop-plugin files notes terminal controlpanel taskmanager console diskusage
-                    calculator pdf mail open admin keyring passwords passwords-firefox installer securityd netmonitor
-                    # ferrix-seal: the walls Ferrix PDF, Mail and Pictures start behind (src/common/seal.h)
+set(FERRIX_PROGRAMS shell greeter lock decoration desktop-plugin a11y-plugin files notes terminal controlpanel taskmanager console diskusage
+                    calculator reader mail open admin keyring passwords passwords-firefox installer securityd netmonitor
+                    # ferrix-seal: the walls Ferrix Reader, Mail and Pictures start behind (src/common/seal.h)
                     seal
+                    # Typing: Ferrix's add-on inside Fcitx 5, the shell's private link to it
+                    typing-fcitx
                     downloads downloads-firefox
                     # Backup: the hourly backups (ferrix-backup, restic) behind Control Panel › Backup
                     backup
@@ -43,6 +45,10 @@ set(FERRIX_PROGRAMS shell greeter decoration desktop-plugin files notes terminal
                     # Updates: the system-bus service (ferrix-updated) behind Control Panel ›
                     # Updates & Recovery and the power button's "Restart to update" (sealed Ferrix)
                     updated
+                    # Firmware updates (fwupd and the LVFS: ferrix-firmware-helper, its polkit
+                    # rule and the daily look) and the disk watcher (ferrix-disk-health, with
+                    # ferrix-health-notices in every session); Control Panel builds their headers in
+                    firmware diskhealth
                     # Lockers: containers and Linux boxes (Podman, rootless); builds Ferrix
                     # Terminal's view in, so after terminal
                     lockers
@@ -58,6 +64,9 @@ set(FERRIX_PROGRAMS shell greeter decoration desktop-plugin files notes terminal
                     # (LocalSend's protocol); its trust checks are capture's trust.cpp. Its
                     # Firefox add-on ("Send to a Nearby Device…") reuses the Downloads bridge's framing
                     nearby nearby-firefox
+                    # Ferrix Phone: the phone link (Android over KDE Connect protocol 8, iPhones
+                    # over Bluetooth): the window, its service (bridge) and its sealed engine
+                    phone
                     # Ferrix Audio: the music player (mpv's library, as Ferrix Video),
                     # with its sealed tag and picture reader (ferrix-audio-scan); Ferrix
                     # Recorder: recordings from microphones and the computer's sound
@@ -72,11 +81,20 @@ set(FERRIX_PROGRAMS shell greeter decoration desktop-plugin files notes terminal
                     # the engine itself (Debian's llama-server, built from Debian's source);
                     # Ask Ferrix, the window people ask it in (ferrix-ask)
                     ai ask
+                    # Live captions: whisper.cpp built from Debian's source on the same ggml as
+                    # the AI's llama.cpp, its walled engine, the model download and the listener
+                    captions
                     jobs
                     # Ferrix Workflows: diagrams of the apps' actions (Pictures' engine and
-                    # PDF's safe reader, so after pictures and pdf); "At set times" makes
+                    # PDF's safe reader, so after pictures and reader); "At set times" makes
                     # Ferrix Jobs' jobs with its own copy of Jobs' schedule code
-                    workflows)
+                    workflows
+                    # Calendar and Contacts: the per-person service (ferrix-pim, on libical) and
+                    # its client library first, then Ferrix Calendar and Ferrix Contacts
+                    pim calendar contacts
+                    # Search everything: Ferrix's own index of each person's files
+                    # (SQLite FTS5, ferrix-search) and its sealed reader (ferrix-search-read)
+                    search)
 add_subdirectory(ui)
 foreach(extra IN LISTS FERRIX_ONLY)
     if(NOT extra IN_LIST FERRIX_PROGRAMS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${extra}/CMakeLists.txt")

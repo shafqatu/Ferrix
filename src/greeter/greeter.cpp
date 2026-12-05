@@ -11,6 +11,7 @@
 #include <QUrl>
 #include <QProcess>
 #include <QDebug>
+#include <QDBusConnection>
 #include <pwd.h>
 
 static QString clockFormat(const QLocale &loc)
@@ -41,6 +42,19 @@ Greeter::Greeter(QObject *parent) : QObject(parent)
     const QString sock = qEnvironmentVariable("GREETD_SOCK");
     if (sock.isEmpty()) setState("error", "GREETD_SOCK is not set: this program is started by greetd");
     else m_socket.connectToServer(sock);
+
+    // Fingerprint login: the finger broker says how a finger goes (by the
+    // token PAM's step gave this try); only its word counts, and only in PAM
+    QDBusConnection::systemBus().connect(QStringLiteral("org.ferrix.Security"), QStringLiteral("/org/ferrix/Security/Fingers"),
+                                         QStringLiteral("org.ferrix.Security.Fingers1"), QStringLiteral("State"), this,
+                                         SLOT(fingerState(QString,QString,QString)));
+    // After a wrong try greetd's session is gone: open a new one for the same
+    // person, so the finger keeps working while the message shows
+    m_again.setSingleShot(true);
+    m_again.setInterval(1200);
+    connect(&m_again, &QTimer::timeout, this, [this] {
+        if (m_state == "error" && !m_user.isEmpty()) { const QString msg = m_message; prepare(m_user); m_message = msg; emit stateChanged(); }
+    });
 
     tick();
     m_clock.setInterval(1000);
@@ -124,9 +138,82 @@ void Greeter::setState(const QString &s, const QString &m, const QString &p)
     emit stateChanged();
 }
 
+void Greeter::setFinger(const QString &state, int tries, const QString &note)
+{
+    if (m_finger == state && m_fingerTries == tries && m_fingerNote == note) return;
+    m_finger = state;
+    m_fingerTries = tries;
+    m_fingerNote = note;
+    emit fingerChanged();
+}
+
+void Greeter::fingerState(const QString &token, const QString &state, const QString &json)
+{
+    if (token.isEmpty() || token != m_fingerToken) return;
+    const QJsonObject o = QJsonDocument::fromJson(json.toUtf8()).object();
+    if (state == "stopped") { setFinger({}); return; }
+    setFinger(state, o.value("tries").toInt(), state == "password" ? o.value("reason").toString() : QString());
+    // A match: answer the waiting prompt with nothing; PAM's step then asks
+    // the broker itself whether it was really a match
+    if (state == "matched" && m_promptPending) {
+        m_promptPending = false;
+        m_lastWasFinger = true;
+        m_acted = true;
+        m_message.clear();
+        answer(QString());
+    }
+}
+
+void Greeter::prepare(const QString &user)
+{
+    if (m_state == "busy" || m_state == "starting" || user.isEmpty()) return;
+    // Only when a finger could work: otherwise the sign-in opens on Sign in, as
+    // always. At boot the security service may start after this screen: look
+    // again for half a minute
+    if (!QFileInfo::exists(QStringLiteral("/run/ferrix-finger/pam.sock"))) {
+        static int looks = 0;
+        if (looks++ < 15) QTimer::singleShot(2000, this, [this, user] { if (m_state != "busy" && m_state != "starting" && !m_sessionCreated) prepare(user); });
+        return;
+    }
+    if (!ensureConnected()) return;
+    m_again.stop();
+    m_user = user;
+    m_secret.clear();
+    m_promptPending = false;
+    m_authedWaiting = false;
+    m_acted = false;
+    m_secretPrompts = 0;
+    m_fingerToken.clear();
+    setFinger({});
+    sendCancel();
+    m_sessionCreated = true;
+    send({{"type", "create_session"}, {"username", user}}, Req::Create);
+}
+
 void Greeter::login(const QString &user, const QString &secret)
 {
     if (m_state == "busy" || m_state == "starting") return;
+    m_again.stop();
+    m_acted = true;
+    if (m_authedWaiting && m_sessionCreated && user == m_user) {
+        m_authedWaiting = false;
+        m_sessionCreated = false;
+        setState("starting", "Welcome, " + m_user);
+        send({{"type", "start_session"}, {"cmd", QJsonArray{"ferrix-session"}},
+              {"env", QJsonArray{"XDG_SESSION_TYPE=wayland", "XDG_CURRENT_DESKTOP=Ferrix", "XDG_SESSION_DESKTOP=ferrix"}}},
+             Req::Start);
+        return;
+    }
+    // The sign-in is open already (prepare): the password answers its prompt
+    if (m_promptPending && m_sessionCreated && user == m_user) {
+        m_promptPending = false;
+        m_lastWasFinger = false;
+        m_message.clear();
+        answer(secret);
+        return;
+    }
+    m_lastWasFinger = false;
+    m_secretPrompts = 0;
     if (!ensureConnected()) {
         setState("error", "Can't reach the login service. Try again in a moment.");
         return;
@@ -151,6 +238,11 @@ void Greeter::answer(const QString &response)
 void Greeter::cancel()
 {
     if (m_state == "starting") return;   // greetd has the session already
+    m_again.stop();
+    m_promptPending = false;
+    m_authedWaiting = false;
+    m_fingerToken.clear();
+    setFinger({});
     // Replies still on their way belong to the try being given up
     for (Pending &p : m_pending) p.dropped = true;
     if (m_sessionCreated) sendCancel();
@@ -187,10 +279,27 @@ void Greeter::handle(const QJsonObject &r)
         const QString text = r.value("auth_message").toString();
         if (kind == "secret") {
             // The password prompt. Answer with what the person typed, once.
+            ++m_secretPrompts;
             if (!m_secret.isEmpty()) { const QString s = m_secret; m_secret.clear(); answer(s); }
+            else if (m_secretPrompts == 1 && m_finger == "matched") { m_lastWasFinger = true; m_acted = true; answer(QString()); }
+            else if (m_secretPrompts == 1) {
+                // "Password, or touch the reader": it waits for whichever comes first
+                m_promptPending = true;
+                if (m_state != "error") setState("ready");
+            }
             else setState("prompt", {}, text);
         } else if (kind == "visible") {
             setState("prompt", {}, text);
+        } else if (kind == "info" && text.startsWith("ferrix-finger:")) {
+            // Fingerprint login: a finger works on this try (pam_ferrix_finger)
+            m_fingerToken = text.mid(14).trimmed();
+            setFinger("waiting");
+            send({{"type", "post_auth_message_response"}}, Req::Answer);
+        } else if (kind == "info" && text.startsWith("ferrix-finger-off:")) {
+            // Why not now: after a restart, 48 hours, 5 misses…
+            m_fingerToken.clear();
+            setFinger({}, 0, text.mid(18).trimmed());
+            send({{"type", "post_auth_message_response"}}, Req::Answer);
         } else if (kind == "info") {
             setState("busy", text);
             send({{"type", "post_auth_message_response"}}, Req::Answer);
@@ -204,6 +313,9 @@ void Greeter::handle(const QJsonObject &r)
             QCoreApplication::exit(0);   // greetd starts the session once the greeter quits
             return;
         }
+        // Opened early (prepare) for an account without a password: start only
+        // when the person presses Sign in
+        if (!m_acted) { m_authedWaiting = true; setState("ready"); return; }
         // Authenticated: start the Ferrix session. start_session hands greetd's
         // session over whatever its answer, so there's nothing left to cancel.
         m_sessionCreated = false;
@@ -215,9 +327,13 @@ void Greeter::handle(const QJsonObject &r)
         const QString kind = r.value("error_type").toString();
         const QString desc = r.value("description").toString();
         m_secret.clear();
+        m_promptPending = false;
+        m_fingerToken.clear();
         // Free greetd's failed session now (see sendCancel); its reply is ignored
         if (m_sessionCreated) { sendCancel(); m_sessionCreated = false; }
-        setState("error", signInProblem(kind, desc));
+        setState("error", m_lastWasFinger ? QStringLiteral("Not a match. Try again, or type your password.") : signInProblem(kind, desc));
+        m_lastWasFinger = false;
+        m_again.start();
     }
 }
 

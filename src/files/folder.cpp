@@ -1,4 +1,12 @@
 #include "folder.h"
+// Cloud drives (src/clouds): Files builds this with FERRIX_FILES_CLOUDS and
+// links their client; other programs that build this model (the file picker
+// portal, Pictures) don't, and treat everything under ~/Clouds as not on
+// this computer (no previews, no states)
+#ifdef FERRIX_FILES_CLOUDS
+#include "cloudsclient.h"
+#include "cloudswire.h"
+#endif
 #include "recent.h"
 
 #include <sys/xattr.h>
@@ -163,6 +171,15 @@ FolderModel::FolderModel(QObject *parent) : QAbstractListModel(parent)
     m_refresh.setInterval(200);
     connect(&m_refresh, &QTimer::timeout, this, &FolderModel::refresh);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_refresh, qOverload<>(&QTimer::start));
+    // Cloud drives: the service says what changed (uploads, kept folders) and
+    // refreshes listings from the service; changes made elsewhere aren't
+    // seen by the folder watcher, so the folder is listed again now and then
+    m_cloudTimer.setInterval(15000);
+    connect(&m_cloudTimer, &QTimer::timeout, this, &FolderModel::refresh);
+#ifdef FERRIX_FILES_CLOUDS
+    if (CloudsClient *c = CloudsClient::instance())
+        connect(c, &CloudsClient::changed, this, [this] { if (m_inCloud) updateCloudStates(); });
+#endif
 }
 
 FolderModel::~FolderModel()
@@ -233,6 +250,7 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
     case WhereRole: return it.where;
     case TagsRole: return it.tags;
     case MimeRole: return it.mime;
+    case CloudRole: return it.cloud;
     default: return {};
     }
 }
@@ -243,7 +261,8 @@ QHash<int, QByteArray> FolderModel::roleNames() const
             {KindRole, "kind"}, {SubRole, "sub"}, {HiddenRole, "hidden"},
             {IconRole, "icon"}, {AppIdRole, "appId"}, {BadgeRole, "badge"}, {FadedRole, "faded"},
             {SizeRole, "size"}, {ModifiedRole, "modified"}, {KindLabelRole, "kindLabel"}, {SizeTextRole, "sizeText"},
-            {ModifiedTextRole, "modifiedText"}, {ThumbRole, "thumb"}, {WhereRole, "where"}, {MimeRole, "mime"}, {TagsRole, "tags"}};
+            {ModifiedTextRole, "modifiedText"}, {ThumbRole, "thumb"}, {WhereRole, "where"}, {MimeRole, "mime"}, {TagsRole, "tags"},
+            {CloudRole, "cloud"}};
 }
 
 void FolderModel::setPath(const QString &path)
@@ -264,6 +283,8 @@ bool FolderModel::go(const QString &path, bool record)
         }
         if (!m_watcher.directories().isEmpty()) m_watcher.removePaths(m_watcher.directories());
         m_path = path;
+        m_inCloud = false;
+        m_cloudTimer.stop();
         if (isApps()) watchApps();
         setError({});
         emit pathChanged();
@@ -295,6 +316,14 @@ bool FolderModel::go(const QString &path, bool record)
     if (!m_watcher.directories().isEmpty()) m_watcher.removePaths(m_watcher.directories());
     m_path = clean;
     m_watcher.addPath(m_path);
+    m_inCloud = m_path.startsWith(QDir::homePath() + QStringLiteral("/Clouds/"));
+    if (m_inCloud) {
+        m_cloudTimer.start();
+#ifdef FERRIX_FILES_CLOUDS
+        // The service looks at the folder again now (and while Files shows it)
+        if (CloudsClient *c = CloudsClient::instance()) c->ask(QStringLiteral("refresh"), QJsonObject{{"path", m_path}}, [](const QJsonObject &) {});
+#endif
+    } else m_cloudTimer.stop();
     setError({});
     emit pathChanged();
     if (!m_filter.isEmpty()) {
@@ -471,7 +500,7 @@ FolderModel::Item FolderModel::describe(const QFileInfo &info, int &dirsCounted)
     // A package is known by its first bytes: one with its extension but not
     // the contents (a broken download) stays a file, and a single-file app
     // without an extension is still a package
-    if (!it.isDir && info.size() > 64
+    if (!it.isDir && info.size() > 64 && !(m_inCloud && it.kind == "pkg")
         && (it.kind == "pkg" || (info.suffix().isEmpty() && info.isExecutable()))) {
         const QString pkg = ferrix::packageKind(it.path);
         if (!pkg.isEmpty()) describePackage(it, it.path);
@@ -480,6 +509,25 @@ FolderModel::Item FolderModel::describe(const QFileInfo &info, int &dirsCounted)
         it.kind = "doc";
     }
     if (it.kind != "pkg") it.thumb = !it.isDir && info.isReadable() && previewable(it.mime, it.size);
+    // In a cloud drive: where it is; a file that isn't on this computer gets
+    // no preview (that would fetch it), and folders aren't counted (each
+    // would be a question to the service)
+    if (m_inCloud) {
+#ifdef FERRIX_FILES_CLOUDS
+        if (CloudsClient *c = CloudsClient::instance()) it.cloud = c->stateOf(it.path, it.size, it.isDir);
+        else it.cloud = QStringLiteral("online");
+        // "Changed in two places": bisync's two copies say whose they are
+        if (!it.isDir) {
+            const auto [original, n] = clouds::conflictOf(it.name);
+            if (n == 1) it.kindLabel = tr("Your copy of “%1”").arg(original);
+            else if (n == 2) it.kindLabel = tr("The service’s copy of “%1”").arg(original);
+        }
+#else
+        if (!it.isDir) it.thumb = false;
+#endif
+        if (it.cloud == QLatin1String("online") || it.cloud == QLatin1String("fetching")) it.thumb = false;
+        if (it.isDir) dirsCounted = kMaxCountedDirs;
+    }
 
     const QLocale locale;
     if (it.isDir && dirsCounted++ < kMaxCountedDirs) {
@@ -916,4 +964,23 @@ QList<FolderModel::Item> FolderModel::installedApps() const
     for (const Item &it : std::as_const(byId))
         if (!it.name.isEmpty()) items.append(it);
     return items;
+}
+
+void FolderModel::updateCloudStates()
+{
+#ifndef FERRIX_FILES_CLOUDS
+    return;
+#else
+    CloudsClient *c = CloudsClient::instance();
+    if (!c) return;
+    for (int i = 0; i < m_items.size(); ++i) {
+        Item &it = m_items[i];
+        const QString state = c->stateOf(it.path, it.size, it.isDir);
+        if (state == it.cloud) continue;
+        it.cloud = state;
+        if (state == QLatin1String("online") || state == QLatin1String("fetching")) it.thumb = false;
+        const QModelIndex at = index(i);
+        emit dataChanged(at, at, {CloudRole, ThumbRole});
+    }
+#endif
 }

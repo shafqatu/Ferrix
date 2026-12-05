@@ -19,8 +19,11 @@ Item {
     onCurChanged: if (!prot) why = false
 
     // Links in the theme's accent
+    // An invitation from someone you don't know: its links are only words (the stranger card says so)
+    readonly property bool linksOff: !!cur.invitation && cur.invitation.known === false && !cur.invitation.loading
     readonly property string bodyHtml: {
-        const css = "<style>a { color: " + reader.c.accent + "; }</style>"
+        const css = reader.linksOff ? "<style>a { color: " + reader.c.muted + "; text-decoration: line-through; }</style>"
+                                    : "<style>a { color: " + reader.c.accent + "; }</style>"
         const h = cur.html || ""
         return h.indexOf("</head>") >= 0 ? h.replace("</head>", css + "</head>") : css + h
     }
@@ -157,6 +160,13 @@ Item {
                 }
             }
 
+            // An invitation, update, cancellation or answer (read by Calendar and Contacts' service)
+            InviteCard {
+                width: Math.min(parent.width, 760)
+                visible: !!reader.cur.invitation
+                inv: reader.cur.invitation || ({})
+            }
+
             // Pictures from the internet, held back
             Rectangle {
                 width: parent.width
@@ -211,9 +221,9 @@ Item {
                 selectionColor: reader.c.accent
                 selectedTextColor: "#FFFFFF"
                 font.family: reader.t.font; font.pixelSize: Theme.fs(14)
-                onLinkActivated: (link) => Mail.openLink(link)
+                onLinkActivated: (link) => { if (!reader.linksOff) Mail.openLink(link) }
                 Accessible.role: Accessible.Document
-                HoverHandler { cursorShape: body.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.IBeamCursor }
+                HoverHandler { cursorShape: body.hoveredLink !== "" && !reader.linksOff ? Qt.PointingHandCursor : Qt.IBeamCursor }
             }
             Text {
                 visible: !!reader.cur.empty && !reader.cur.loading && !reader.cur.error

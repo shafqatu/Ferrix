@@ -167,7 +167,11 @@ QVariantList Region::languageChoices() const
         seen << m.captured(1);
         const QLocale loc(m.captured(1));
         if (loc.language() == QLocale::C) continue;
-        out << QVariantMap{{"value", m.captured(1)}, {"label", languageLabel(loc)}, {"sub", QLocale::languageToString(loc.language())}};
+        // The line below in English with the place: tells 中文 (中国) from 中文 (台湾),
+        // which show as boxes until the CJK fonts are here
+        const QString english = QLocale::languageToString(loc.language()) + QStringLiteral(" (") + QLocale::territoryToString(loc.territory()) + u')';
+        out << QVariantMap{{"value", m.captured(1)}, {"label", languageLabel(loc)},
+                           {"sub", english.compare(languageLabel(loc), Qt::CaseInsensitive) == 0 ? QLocale::languageToString(loc.language()) : english}};
     }
     QCollator col;
     std::sort(out.begin(), out.end(), [&](const QVariant &a, const QVariant &b) { return col.compare(a.toMap().value("label").toString(), b.toMap().value("label").toString()) < 0; });

@@ -85,6 +85,10 @@ Item {
             text: r.number; color: r.on ? Tokens.sideAccent : Tokens.sideMuted
             font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5); font.weight: r.on ? Font.DemiBold : Font.Normal
         }
+        Accessible.role: Accessible.Button
+        Accessible.name: r.number !== "" ? qsTr("%1, %2").arg(r.label).arg(r.number) : r.label
+        Accessible.checked: r.on
+        Accessible.onPressAction: r.clicked()
         MouseArea {
             id: rowMouse
             anchors.fill: parent

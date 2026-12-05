@@ -47,6 +47,8 @@ add_library(ferrix-keyring-core STATIC
     callers.cpp callers.h
     prompter.cpp prompter.h
     broker.cpp broker.h
+    # Fingerprint login: the finger broker's socket (src/securityd/fingerbroker.h)
+    fingerlink.cpp fingerlink.h
     control.cpp control.h
     secretservice.cpp secretservice.h
     ferrixapi.cpp ferrixapi.h
@@ -58,7 +60,8 @@ target_include_directories(ferrix-keyring-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR
 target_compile_definitions(ferrix-keyring-core PUBLIC
     FERRIX_KEYRING_PROMPT="${KEYRING_PROMPT}"
     FERRIX_KEYRING_HELPER="${KEYRING_HELPER}")
-target_link_libraries(ferrix-keyring-core PUBLIC ferrix-keyring-client Qt6::Core Qt6::DBus OpenSSL::Crypto)
+find_package(Qt6 REQUIRED COMPONENTS Network)
+target_link_libraries(ferrix-keyring-core PUBLIC ferrix-keyring-client Qt6::Core Qt6::DBus Qt6::Network OpenSSL::Crypto)
 set_target_properties(ferrix-keyring-core ferrix-keyring-client PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 qt_add_executable(ferrix-keyring main.cpp)

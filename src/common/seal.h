@@ -5,7 +5,7 @@
 // AppArmor can't keep an app from connecting to them). Call this first thing
 // in main(), before Qt starts and before anything is read:
 //
-//   ferrix::seal("pdf", argc, argv);
+//   ferrix::seal("reader", argc, argv);
 //
 // Sealed already (its /run/user/<uid> is its own folder, ferrix-apps/<spec>,
 // as /proc/self/mountinfo shows): it returns. Otherwise the process becomes

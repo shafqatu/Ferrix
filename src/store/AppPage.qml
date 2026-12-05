@@ -51,6 +51,7 @@ Item {
                 Text {
                     text: page.crumb
                     color: Look.accent; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Back to %1").arg(page.crumb)
                     MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: win.back() }
                 }
             }
@@ -172,6 +173,7 @@ Item {
                         color: Look.mono ? "#FFFFFF" : (Look.dark ? "#1E1E21" : (Look.unix ? "#C3C7D2" : (Look.gray ? "#EEEEEE" : "#EEF2F7")))
                         border.width: 1; border.color: Look.cardBorder
                         Shot { anchors.fill: parent; anchors.margins: 6; source: modelData }
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Screenshot %1, larger").arg(index + 1)
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: viewer.open((page.app.shots || [])[index] || modelData) }
                     }
                 }
@@ -305,6 +307,7 @@ Item {
                         visible: (page.app.homepage || "") !== ""
                         text: qsTr("Website: %1").arg(page.app.homepage || "")
                         color: Look.accent; font.family: page.t.font; font.pixelSize: Theme.fs(12)
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Open the website")
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.openUrlExternally(page.app.homepage) }
                     }
                 }
@@ -324,6 +327,8 @@ Item {
         color: Qt.rgba(0, 0, 0, 0.72)
         radius: Theme.t.panelRadius
         Shot { anchors.fill: parent; anchors.margins: 30; source: viewer.source }
+        Accessible.role: Accessible.Graphic
+        Accessible.name: qsTr("Screenshot, larger. Escape or a click closes it")
         MouseArea { anchors.fill: parent; onClicked: viewer.visible = false }
         Keys.onEscapePressed: viewer.visible = false
     }

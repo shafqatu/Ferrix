@@ -65,6 +65,7 @@ Glass {
                     color: addMouse.containsMouse ? Theme.c.hover : "transparent"
                     border.width: 1; border.color: Look.cardBorder
                     Text { anchors.centerIn: parent; text: panel.picking ? qsTr("Which folder?") : qsTr("+ Share a folder…"); color: Look.accent; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.Medium }
+                    Accessible.role: Accessible.Button; Accessible.name: panel.picking ? qsTr("Which folder?") : qsTr("Share a folder…")
                     MouseArea { id: addMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: panel.picking = !panel.picking }
                 }
                 // Folders in your home: share read and write, or read only
@@ -87,10 +88,14 @@ Glass {
                                 Text { anchors.verticalCenter: parent.verticalCenter; text: pickF.modelData; color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12) }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter; text: qsTr("Write"); color: Look.accent; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Share %1 to write").arg(pickF.modelData)
                                     MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: { const f = pickF.modelData; panel.picking = false; Machines.addShare(panel.v.name, Machines.homePath() + "/" + f, false) } }
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter; text: qsTr("Read"); color: Look.accent; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Share %1 to read only").arg(pickF.modelData)
                                     MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: { const f = pickF.modelData; panel.picking = false; Machines.addShare(panel.v.name, Machines.homePath() + "/" + f, true) } }
                                 }
                             }

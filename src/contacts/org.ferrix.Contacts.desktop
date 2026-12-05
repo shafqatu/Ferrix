@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrix Contacts
+GenericName=Contacts
+Comment=Everyone from every account in one list: cards, pictures, birthdays, vCard and CSV
+Keywords=contacts;address book;people;vcard;vcf;csv;phone;email;birthday;carddav;
+Exec=ferrix-contacts %f
+Icon=org.ferrix.Contacts
+Terminal=false
+StartupNotify=true
+DBusActivatable=false
+MimeType=text/vcard;text/x-vcard;text/directory;
+Categories=Office;ContactManagement;

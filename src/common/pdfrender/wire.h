@@ -1,7 +1,8 @@
 #pragma once
-// Ferrix's safe PDF reader: what its client (client.h, in Ferrix PDF and
-// Files) and the reader itself (src/pdf/render, /usr/libexec/ferrix-pdf-render)
-// both need to know. QtCore only.
+// Ferrix's safe PDF reader: what its client (client.h, in Ferrix Reader and
+// Files) and the reader itself (src/reader/render, /usr/libexec/ferrix-pdf-render)
+// both need to know. QtCore only. Ferrix Reader's safe book reader
+// (src/reader/book, /usr/libexec/ferrix-reader-book) speaks the same wire.
 //
 // The reader is a child process with one socket, fd 3. Each message is a
 // 4-byte big-endian length, then that many bytes of CBOR, always a map:
@@ -35,7 +36,7 @@ inline constexpr char kRedactPrefix[] = "ferrix-pdf-redact-";
 // Memory a reader may use (RLIMIT_DATA): a base for Qt, Poppler, fonts and
 // the largest picture Ferrix PDF asks for, plus room for the document itself
 // several times over (its bytes as sent, as Poppler holds them, as qpdf
-// rewrites them, and the reply). How it was measured: src/pdf/render/main.cpp.
+// rewrites them, and the reply). How it was measured: src/reader/render/main.cpp.
 constexpr qint64 kBaseDataMB = 1024;
 constexpr qint64 kDataPerDocumentByte = 6;
 inline qint64 dataLimitMB(qint64 documentBytes)

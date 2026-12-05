@@ -251,6 +251,51 @@ Keyring::Result Keyring::openPasswords(const SecureBytes &password)
     return Result::Ok;
 }
 
+SecureBytes Keyring::loginKey(const SecureBytes &password) const
+{
+    const Collection *login = m_cols.value(kLogin);
+    return login && login->kdf ? crypto::argon2id(password, *login->kdf) : SecureBytes();
+}
+
+SecureBytes Keyring::passwordsKey(const SecureBytes &password) const
+{
+    const Collection *pw = m_cols.value(kPasswords);
+    return pw && pw->kdf ? crypto::argon2id(password, *pw->kdf) : SecureBytes();
+}
+
+Keyring::Result Keyring::unlockWithKey(const SecureBytes &key)
+{
+    Collection *login = m_cols.value(kLogin);
+    if (!login || key.isEmpty()) return fail(Result::Failed, QStringLiteral("no keyring yet"));
+    if (isOpen()) {
+        SecureBytes meta;
+        return login->unwrapMeta(key, &meta) ? Result::Ok : fail(Result::WrongPassword, QStringLiteral("wrong key"));
+    }
+    SecureBytes meta, secret;
+    if (!login->unwrapMeta(key, &meta) || !login->unwrapSecret(key, &secret))
+        return fail(Result::WrongPassword, QStringLiteral("wrong key"));
+    QString why;
+    if (!login->openMeta(std::move(meta), &why)) return fail(Result::Damaged, why);
+    login->openSecret(std::move(secret));
+    if (!openOthers(login->metaKey)) m_error = QStringLiteral("some collections didn't open");
+    purgeExpired();
+    emit stateChanged();
+    return Result::Ok;
+}
+
+Keyring::Result Keyring::openPasswordsWithKey(const SecureBytes &key)
+{
+    Collection *pw = m_cols.value(kPasswords);
+    if (!isOpen() || !pw || !pw->kdf || key.isEmpty()) return fail(Result::Failed, QStringLiteral("the keyring is locked"));
+    SecureBytes secret;
+    if (!pw->unwrapSecret(key, &secret)) return fail(Result::WrongPassword, QStringLiteral("wrong key"));
+    if (!pw->isSecretOpen()) {
+        pw->openSecret(std::move(secret));
+        emit stateChanged();
+    }
+    return Result::Ok;
+}
+
 void Keyring::closePasswords()
 {
     Collection *pw = m_cols.value(kPasswords);

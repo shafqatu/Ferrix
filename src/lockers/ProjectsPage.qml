@@ -68,6 +68,9 @@ Item {
                             tone: pr.total === 0 ? "none" : (pr.running === pr.total ? "ok" : (pr.running > 0 ? "warn" : "none"))
                             text: pr.total === 0 ? qsTr("Not started") : qsTr("%1 of %2 running").arg(pr.running).arg(pr.total)
                         }
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: pr.name
+                        Accessible.onPressAction: win.go("project", pr.name)
                         MouseArea { id: prMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.go("project", pr.name) }
                     }
                 }
@@ -103,6 +106,9 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: modelData.replace(Lockers.homePath(), "~")
                                     color: Look.accent; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5)
+                                    Accessible.role: Accessible.Link
+                                    Accessible.name: qsTr("Open %1").arg(text)
+                                    Accessible.onPressAction: Lockers.openProject(modelData)
                                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Lockers.openProject(modelData) }
                                 }
                             }
@@ -313,6 +319,7 @@ Item {
                     visible: page.project && page.project.dir !== ""
                     text: qsTr("Open its folder")
                     color: Look.accent; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Open its folder")
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.openUrlExternally("file://" + page.project.dir) }
                 }
                 Rectangle {

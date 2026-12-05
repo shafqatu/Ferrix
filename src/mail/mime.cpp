@@ -777,6 +777,19 @@ QByteArray buildContent(const Outgoing &o)
     QByteArray body = o.text.toUtf8();
     if (!body.endsWith('\n')) body += '\n';
     text += quotedPrintable(body);
+    if (!o.calendar.isEmpty()) {
+        // iMIP (RFC 6047): the text and the calendar part as alternatives of one another
+        const QByteArray b = newBoundary();
+        const QByteArray method = o.calendarMethod.isEmpty() ? QByteArray("REPLY") : o.calendarMethod.toLatin1().toUpper();
+        QByteArray out = "Content-Type: multipart/alternative;\r\n boundary=\"" + b + "\"\r\n\r\n";
+        out += "--" + b + "\r\n" + text + "\r\n";
+        out += "--" + b + "\r\n";
+        out += "Content-Type: text/calendar; charset=utf-8; method=" + method + "\r\n";
+        out += "Content-Transfer-Encoding: base64\r\n\r\n";
+        out += base64Lines(o.calendar);
+        out += "--" + b + "--\r\n";
+        return out;
+    }
     if (o.attachments.isEmpty()) return text;
 
     const QByteArray boundary = newBoundary();

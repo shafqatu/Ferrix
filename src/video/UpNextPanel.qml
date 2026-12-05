@@ -70,6 +70,9 @@ SidePanel {
                         }
                     }
                 }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Play %1").arg(entry.modelData.name)
+                Accessible.onPressAction: VideoApp.playIndex(entry.index)
                 MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: VideoApp.playIndex(entry.index) }
             }
         }
@@ -132,6 +135,7 @@ SidePanel {
                     color: Tokens.sideText
                     font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: ch.current ? Font.DemiBold : Font.Normal
                 }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Chapter %1").arg(ch.modelData.title)
                 MouseArea { id: cmouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: panel.player.seekTo(ch.modelData.time) }
             }
         }

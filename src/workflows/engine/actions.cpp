@@ -1,6 +1,6 @@
 // What each box does. Pictures go through Ferrix Pictures' engine (reading
 // every kind it reads, saving with the camera details carried over); PDFs are
-// only ever opened by Ferrix PDF's safe reader (ferrix-pdf-render), never here.
+// only ever opened by Ferrix's safe PDF reader (ferrix-pdf-render), never here.
 #include "actions.h"
 
 #include "catalog.h"
@@ -357,7 +357,7 @@ QByteArray jpegOf(const QImage &img, int quality)
 bool readPdfBytes(const Item &it, QByteArray *bytes, QString *error)
 {
     QFile f(it.path);
-    if (f.size() > pdfrender::kMaxPdfBytes) { *error = QStringLiteral("%1 is too big for Ferrix PDF").arg(fileName(it.path)); return false; }
+    if (f.size() > pdfrender::kMaxPdfBytes) { *error = QStringLiteral("%1 is too big for Ferrix Reader").arg(fileName(it.path)); return false; }
     if (!f.open(QIODevice::ReadOnly)) { *error = QStringLiteral("%1 couldn’t be read").arg(fileName(it.path)); return false; }
     *bytes = f.readAll();
     return true;
@@ -369,7 +369,7 @@ bool openPdf(ActionContext &ctx, const Item &it, QList<QSizeF> *pages, QString *
     QByteArray bytes;
     if (!readPdfBytes(it, &bytes, error)) return false;
     pdfrender::Client *c = ctx.pdf();
-    if (!c || !c->ensure(bytes.size())) { *error = QStringLiteral("Ferrix PDF’s reader didn’t start"); return false; }
+    if (!c || !c->ensure(bytes.size())) { *error = QStringLiteral("the safe PDF reader didn’t start"); return false; }
     const pdfrender::Reply r = c->call(QStringLiteral("open"), QCborMap{{QLatin1String("pdf"), bytes}}, 60000);
     if (!r.ok) { *error = QStringLiteral("%1 couldn’t be opened (%2)").arg(fileName(it.path), r.error); return false; }
     const QCborMap m = r.result.toMap();
@@ -379,7 +379,7 @@ bool openPdf(ActionContext &ctx, const Item &it, QList<QSizeF> *pages, QString *
     for (const QCborValue &p : ps) {
         const QCborArray a = p.toArray();
         double w = 0, h = 0;
-        if (!pdfrender::Reader::realOf(a.at(0), 1, 20000, &w) || !pdfrender::Reader::realOf(a.at(1), 1, 20000, &h)) { *error = QStringLiteral("Ferrix PDF’s reader gave a page it shouldn’t"); return false; }
+        if (!pdfrender::Reader::realOf(a.at(0), 1, 20000, &w) || !pdfrender::Reader::realOf(a.at(1), 1, 20000, &h)) { *error = QStringLiteral("the safe PDF reader gave a page it shouldn’t"); return false; }
         pages->append(QSizeF(w, h));
         if (pages->size() > 5000) break;
     }
@@ -442,13 +442,13 @@ ActionOutcome pdfCombine(ActionContext &ctx, const QList<Item> &items)
         total += b.size();
         pdfs.append(b);
     }
-    if (total > pdfrender::kMaxPdfBytes) return fail(QStringLiteral("Together they’re too big for Ferrix PDF"));
+    if (total > pdfrender::kMaxPdfBytes) return fail(QStringLiteral("Together they’re too big for Ferrix Reader"));
     pdfrender::Client *c = ctx.pdf();
-    if (!c || !c->ensure(total)) return fail(QStringLiteral("Ferrix PDF’s reader didn’t start"));
+    if (!c || !c->ensure(total)) return fail(QStringLiteral("the safe PDF reader didn’t start"));
     const pdfrender::Reply r = c->call(QStringLiteral("combine"), QCborMap{{QLatin1String("pdfs"), pdfs}}, 300000, total * 3 + (64 << 20));
     if (!r.ok) return fail(QStringLiteral("The PDFs couldn’t be combined (%1)").arg(r.detail.isEmpty() ? r.error : r.detail));
     const QByteArray pdf = r.result.toMap().value(QLatin1String("pdf")).toByteArray();
-    if (!pdf.startsWith("%PDF")) return fail(QStringLiteral("Ferrix PDF’s reader gave something that isn’t a PDF"));
+    if (!pdf.startsWith("%PDF")) return fail(QStringLiteral("the safe PDF reader gave something that isn’t a PDF"));
     const QString stem = patternName(ctx.set.value("pattern").toString(), items.first().stem, 1, 1);
     const QString to = ctx.dir + u'/' + stem + QStringLiteral(".pdf");
     QSaveFile f(to);

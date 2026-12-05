@@ -61,6 +61,7 @@ Rectangle {
             radius: Tokens.square ? 0 : 7
             color: "transparent"; border.width: 1; border.color: Tokens.cardBorder
             Text { id: cancelText; anchors.centerIn: parent; text: qsTr("Cancel"); color: Tokens.cardInk; font.family: Theme.t.font; font.pixelSize: Theme.fs(12) }
+            Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: card.cancelled() }
         }
         Rectangle {
@@ -73,6 +74,7 @@ Rectangle {
                 PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 11; lineWidth: 2.6; path: Icons.play; color: Tokens.mono ? "#FFFFFF" : "#0B0F19" }
                 Text { text: qsTr("Play now"); color: Tokens.mono ? "#FFFFFF" : "#0B0F19"; font.family: Theme.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
             }
+            Accessible.role: Accessible.Button; Accessible.name: qsTr("Play now")
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: VideoApp.next() }
         }
     }

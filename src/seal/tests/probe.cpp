@@ -1,5 +1,5 @@
 // ferrix-seal-probe: what a taken-over app would try, from inside its walls.
-// Put in an app's place (/usr/bin/ferrix-pdf on a test disk) and started the
+// Put in an app's place (/usr/bin/ferrix-reader on a test disk) and started the
 // way the app is, it runs with the app's AppArmor profile and namespaces.
 // Prints one line per try ("refused" or "OPEN"/"works") and exits 1 if a way
 // out was open. Not installed.

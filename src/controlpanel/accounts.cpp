@@ -1,5 +1,8 @@
 #include "accounts.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -37,6 +40,14 @@ Accounts::Accounts(QObject *parent) : QObject(parent) { refresh(); }
 
 void Accounts::refresh()
 {
+    // Pictures for the docs (FERRIX_USERS_SAMPLE=file.json, a list of made-up
+    // people as below, "me" marking you): never the computer's own accounts
+    if (const QString sample = qEnvironmentVariable("FERRIX_USERS_SAMPLE"); !sample.isEmpty()) {
+        QFile f(sample);
+        if (f.open(QIODevice::ReadOnly)) m_people = QJsonDocument::fromJson(f.readAll()).array().toVariantList();
+        emit changed();
+        return;
+    }
     const QSet<QString> admins = membersOf("sudo");
     const uid_t myUid = getuid();
     QVariantList people;

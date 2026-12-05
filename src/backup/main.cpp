@@ -4,6 +4,10 @@
 //   ferrix-backup run [--now]       back up if one is due (the user timer looks
 //                                   every 15 minutes), or now; then thin out the
 //                                   old backups by the keeping rule
+//   ferrix-backup run --first       now, the most important folders first (after a
+//                                   disk warning): passwords and keys, documents,
+//                                   desktop, pictures, mail, each its own backup,
+//                                   then everything as usual
 //   ferrix-backup status            what happened, as JSON
 //   ferrix-backup init --drive UUID [--folder F] [--existing]
 //   ferrix-backup init --sftp sftp:user@host:/path [--existing]
@@ -50,7 +54,7 @@ void complain(const QString &words) { std::fprintf(stderr, "%s\n", qPrintable(wo
 void usage(FILE *to)
 {
     std::fputs("Usage:\n"
-               "  ferrix-backup run [--now]\n"
+               "  ferrix-backup run [--now] [--first]\n"
                "  ferrix-backup status\n"
                "  ferrix-backup init (--drive UUID [--folder FOLDER] | --sftp sftp:user@host:/path) [--existing]\n"
                "  ferrix-backup restic snapshots|ls|find|dump|restore|stats|unlock [ARGS…]\n",
@@ -330,11 +334,15 @@ int main(int argc, char *argv[])
     const QString command = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
     if (command == QLatin1String("run")) {
         const QStringList rest = app.arguments().mid(2);
-        if (!rest.isEmpty() && rest != QStringList{QStringLiteral("--now")}) {
-            usage(stderr);
-            return 2;
-        }
-        return Runner(rest.contains(QStringLiteral("--now"))).exec();
+        // --first: "Back up now" after a disk warning (the shell's notice, Hardware › Storage):
+        // the most important folders first, each its own backup, then everything
+        for (const QString &a : rest)
+            if (a != QLatin1String("--now") && a != QLatin1String("--first")) {
+                usage(stderr);
+                return 2;
+            }
+        const bool first = rest.contains(QStringLiteral("--first"));
+        return Runner(rest.contains(QStringLiteral("--now")) || first, first).exec();
     }
     if (command == QLatin1String("status")) return status();
     if (command == QLatin1String("init")) return init(app.arguments().mid(2));

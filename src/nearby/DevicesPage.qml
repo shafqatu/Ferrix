@@ -48,7 +48,8 @@ Item {
                         required property var modelData
                         readonly property var d: modelData
                         readonly property color hue: G.hueOf(d.type, d.type === "mobile" ? "phone" : "computer")
-                        width: (col.width - 12) / 2; height: 126
+                        width: (col.width - 12) / 2; height: 148
+                        z: plink.picking ? 5 : 0
                         radius: win.c.square ? 0 : 10
                         color: page.c.card; border.width: 1; border.color: page.c.cardBorder
                         Rectangle {
@@ -72,6 +73,14 @@ Item {
                             }
                             Text { width: parent.width; elide: Text.ElideRight; text: [dev.d.model, "LocalSend", dev.d.lastSeen ? qsTr("seen %1").arg(win.ago(dev.d.lastSeen)) : ""].filter(x => x).join(" · ")
                                    color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                            // Whose it is, from Contacts (by the device's key; PersonLink.qml)
+                            PersonLink {
+                                id: plink
+                                width: dev.width - 86
+                                key: dev.d.fingerprint || ""
+                                device: dev.d.alias || ""
+                                Rectangle { visible: plink.picking; z: -1; anchors.fill: parent; anchors.margins: -6; radius: win.c.square ? 0 : 8; color: page.c.card; border.width: 1; border.color: page.c.cardBorder }
+                            }
                         }
                         Rectangle {
                             id: pill
@@ -83,14 +92,14 @@ Item {
                                    color: win.tone(parent.auto ? "ok" : "accent"); font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
                         }
                         Row {
-                            x: 14; y: 68; spacing: 8
+                            x: 14; y: 90; spacing: 8
                             PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 14; lineWidth: 2.2; path: G.key; color: page.c.muted }
                             Text { anchors.verticalCenter: parent.verticalCenter; text: (dev.d.fingerprint || "").slice(0, 16).replace(/(.{4})/g, "$1 ").trim()
                                    color: page.c.text; font.family: page.t.mono || "monospace"; font.pixelSize: Theme.fs(11.5) }
                         }
                         // Bytes each day, last 12 days
                         Row {
-                            anchors.right: parent.right; anchors.rightMargin: 14; y: 66; height: 20
+                            anchors.right: parent.right; anchors.rightMargin: 14; y: 88; height: 20
                             spacing: 2
                             readonly property var vals: {
                                 const out = [], days = dev.d.days || {}
@@ -104,14 +113,14 @@ Item {
                                                       height: 2 + 16 * modelData / parent.peak; color: win.mono ? page.c.text : Qt.alpha("#0D9488", 0.6) }
                             }
                         }
-                        Rectangle { x: 14; y: 92; width: parent.width - 28; height: 1; color: page.c.divider }
+                        Rectangle { x: 14; y: 114; width: parent.width - 28; height: 1; color: page.c.divider }
                         Row {
-                            x: 14; y: 98; height: 24; spacing: 10
+                            x: 14; y: 120; height: 24; spacing: 10
                             Toggle { anchors.verticalCenter: parent.verticalCenter; checked: !!dev.d.autoAccept; onToggled: (on) => Nearby.setAutoAccept(dev.d.fingerprint, on) }
                             Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Accept without asking"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12) }
                         }
                         Row {
-                            anchors.right: parent.right; anchors.rightMargin: 10; y: 96
+                            anchors.right: parent.right; anchors.rightMargin: 10; y: 118
                             spacing: 2
                             FButton { text: qsTr("Rename"); padding: 8; onClicked: page.renaming = page.renaming === dev.d.fingerprint ? "" : dev.d.fingerprint }
                             FButton { text: qsTr("Forget"); padding: 8; onClicked: Nearby.forget(dev.d.fingerprint) }

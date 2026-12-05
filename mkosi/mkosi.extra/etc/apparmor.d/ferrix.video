@@ -1,5 +1,5 @@
 # Ferrix: Ferrix Video plays video and music from anywhere, so a booby-trapped
-# file must not reach the rest of your account. As Ferrix PDF's walls: it may
+# file must not reach the rest of your account. As Ferrix Reader's walls: it may
 # read your files and drives and save frames and clips into your home
 # folder's own (visible) folders, keep its own settings and where you stopped,
 # but not read the secret dotfiles (keys, passwords, browser data:
@@ -35,7 +35,7 @@ profile ferrix-video /usr/bin/ferrix-video {
   network inet6 dgram,
   network netlink raw,
   # Unix sockets: Wayland, sound, the session bus (one copy runs; the media
-  # keys over MPRIS). As Ferrix PDF's profile explains, Debian 6.12's
+  # keys over MPRIS). As Ferrix Reader's profile explains, Debian 6.12's
   # AppArmor doesn't check Unix sockets by path or D-Bus messages, so these
   # say what the app needs for a kernel that does.
   network unix,
@@ -106,7 +106,7 @@ profile ferrix-video /usr/bin/ferrix-video {
   owner @{run}/user/@{uid}/bus rw,
 
   # ---- Never what runs later, or another app's data -----------------------
-  # (As Ferrix PDF's: a deny wins over every allow above.)
+  # (As Ferrix Reader's: a deny wins over every allow above.)
 
   # Hidden files and folders inside the visible ones: .git, .envrc, editors'
   # and build tools' settings; on drives, the ones that run or configure

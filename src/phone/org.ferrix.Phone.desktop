@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Phone
+GenericName=Phone link
+Comment=Your phone’s texts, notifications and battery on this computer: Android with KDE Connect, iPhone over Bluetooth
+Exec=ferrix-phone
+Icon=org.ferrix.Phone
+Terminal=false
+Categories=Network;Telephony;Utility;
+Keywords=phone;android;iphone;sms;text;messages;kde connect;notifications;link;
+StartupNotify=true
+X-Ferrix-Name=Ferrix Phone

@@ -158,8 +158,14 @@ Item {
                         anchors.fill: parent; anchors.margins: 6
                         source: page.hero ? page.hero.shot : ""
                     }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Screenshot of %1, open it").arg(page.hero ? page.hero.name : "")
+                    Accessible.onPressAction: win.openApp(page.hero.id)
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.openApp(page.hero.id) }
                 }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Featured: %1, open it").arg(page.hero ? page.hero.name : "")
+                Accessible.onPressAction: win.openApp(page.hero.id)
                 MouseArea { anchors.fill: parent; z: -1; cursorShape: Qt.PointingHandCursor; onClicked: win.openApp(page.hero.id) }
             }
 

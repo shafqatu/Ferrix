@@ -2,7 +2,7 @@
 // What ferrix-open agrees to open, apart from starting anything (so the tests
 // can ask it): which links, and which files and folders from where.
 //
-// Ferrix PDF and Mail read files from anyone, so they run confined (AppArmor)
+// Ferrix Reader and Mail read files from anyone, so they run confined (AppArmor)
 // and ask ferrix-open to start other apps for them. Whatever they ask is
 // checked here as if a stranger had asked: a taken-over app may ask for
 // anything.

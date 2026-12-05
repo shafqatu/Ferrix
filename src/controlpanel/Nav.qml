@@ -49,6 +49,7 @@ Item {
         property string label: ""
         property bool bold: false
         property bool external: false
+        property bool fresh: false          // a new page: a small "New" beside it
         default property alias icon: iconSlot.data
         signal activated()
         width: parent ? parent.width : 0
@@ -68,7 +69,7 @@ Item {
         Text {
             id: text
             x: 39; anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - x - (row.external ? 24 : 6)
+            width: parent.width - x - (row.external ? 24 : row.fresh ? newTag.width + 12 : 6)
             elide: Text.ElideRight
             text: row.label
             color: row.on ? nav.t.selText : nav.t.sideText
@@ -80,6 +81,15 @@ Item {
             size: 11; lineWidth: 2.4
             path: "M7 17L17 7 M9 7h8v8"
             color: nav.t.sideText
+        }
+        Rectangle {
+            id: newTag
+            visible: row.fresh
+            anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+            width: newText.implicitWidth + 10; height: 16
+            radius: nav.t.appRadius > 0 ? 8 : 0
+            color: nav.t.style === "mono" ? "#000000" : Qt.rgba(0.05, 0.65, 0.91, 0.18)
+            Text { id: newText; anchors.centerIn: parent; text: qsTr("New"); color: nav.t.style === "mono" ? "#FFFFFF" : nav.t.sideText; font.family: nav.t.font; font.pixelSize: Theme.fs(10); font.weight: Font.DemiBold }
         }
         MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; onClicked: row.activated() }
     }
@@ -136,6 +146,7 @@ Item {
                             label: modelData.label
                             on: modelData.id === nav.current
                             external: !!modelData.app
+                            fresh: modelData.isNew === true
                             onActivated: nav.opened(modelData.id)
                             Tile { item: entry.modelData; size: 22 }
                         }

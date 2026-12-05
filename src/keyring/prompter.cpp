@@ -92,7 +92,7 @@ bool Prompter::available()
            || (keyringTestMode() && qEnvironmentVariableIsSet("FERRIX_KEYRING_PROMPTER"));
 }
 
-int Prompter::ask(const QJsonObject &card, const QString &owner, Handler handler, Finished finished)
+int Prompter::ask(const QJsonObject &card, const QString &owner, Handler handler, Finished finished, Shown shown)
 {
     Request r;
     r.id = m_next++;
@@ -100,9 +100,20 @@ int Prompter::ask(const QJsonObject &card, const QString &owner, Handler handler
     r.owner = owner;
     r.handler = std::move(handler);
     r.finished = std::move(finished);
+    r.shown = std::move(shown);
     m_queue.append(std::move(r));
     QMetaObject::invokeMethod(this, &Prompter::startNext, Qt::QueuedConnection);
     return m_next - 1;
+}
+
+void Prompter::notify(int id, const QJsonObject &message)
+{
+    if (m_current && m_current->id == id) send(message);
+}
+
+void Prompter::complete(int id)
+{
+    if (m_current && m_current->id == id) finish(true);
 }
 
 void Prompter::cancel(int id)
@@ -171,6 +182,7 @@ void Prompter::startNext()
     show.insert("type", "show");
     send(show);
     m_timeout.start();
+    if (m_current->shown) m_current->shown(m_current->id);
 }
 
 void Prompter::send(const QJsonObject &message)

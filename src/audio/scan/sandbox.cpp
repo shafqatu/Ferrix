@@ -1,5 +1,5 @@
-// The sealing (sandbox.h says what it does). Copied from Ferrix PDF's reader
-// (src/pdf/render/sandbox.cpp) and adapted: the folders it may read are the
+// The sealing (sandbox.h says what it does). Copied from Ferrix Reader's reader
+// (src/reader/render/sandbox.cpp) and adapted: the folders it may read are the
 // music folders it was given, and --check-sandbox tries what matters here.
 #include "sandbox.h"
 

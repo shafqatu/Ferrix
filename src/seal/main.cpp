@@ -4,7 +4,7 @@
 //   ferrix-seal SPEC -- ARGS…     start SPEC's program with ARGS behind its walls
 //
 // Why: AppArmor's file and network rules hold on 6.12, but its unix-socket and
-// D-Bus rules don't (they came upstream later), so a taken-over Ferrix PDF or
+// D-Bus rules don't (they came upstream later), so a taken-over Ferrix Reader or
 // Mail could still connect to the session bus or systemd's private socket and
 // have any program started. Here those sockets are simply not there:
 //
@@ -111,14 +111,20 @@ struct Spec
 const std::vector<Spec> &specs()
 {
     static const std::vector<Spec> all{
-        // Ferrix PDF: no network (scanning's network part runs as its own
-        // service: ferrix-pdf-scan.socket); its folder, shared with that helper
-        {"pdf", "/usr/bin/ferrix-pdf", true, false,
-         {{"ferrix-pdf", true, true}, {"ferrix-pdf-scan", false, false}, {"ferrix-open", false, false},
+        // Ferrix Reader: no network (scanning's network part runs as its own
+        // service: ferrix-reader-scan.socket); its folder, shared with that helper
+        {"reader", "/usr/bin/ferrix-reader", true, false,
+         {{"ferrix-reader", true, true}, {"ferrix-reader-scan", false, false}, {"ferrix-open", false, false},
           {"ferrix-print-jobs", true, true}, {"ferrix-mail", false, true}}},
         // Mail: the network, and the keyring's own socket for account passwords
         {"mail", "/usr/bin/ferrix-mail", true, true,
-         {{"ferrix-mail", true, true}, {"ferrix-keyring", false, false}, {"ferrix-open", false, false}, {"ferrix-print-jobs", true, true}}},
+         {{"ferrix-mail", true, true}, {"ferrix-keyring", false, false}, {"ferrix-open", false, false}, {"ferrix-print-jobs", true, true},
+          // Calendar and Contacts' service, its narrow door for Mail only (src/pim/core/wire.h)
+          {"ferrix-pim-mail", false, true}}},
+        // Calendar and Contacts' service (src/pim): no screen; the network to the
+        // person's account servers, its two sockets' folders, the keyring's socket
+        {"pim", "/usr/libexec/ferrix-pim", false, true,
+         {{"ferrix-pim", true, true}, {"ferrix-pim-mail", true, true}, {"ferrix-keyring", false, false}}},
         // Ferrix Pictures: no network
         {"pictures", "/usr/bin/ferrix-pictures", true, false,
          {{"ferrix-open", false, false}, {"ferrix-print-jobs", true, true}, {"ferrix-mail", false, true}}},
@@ -126,6 +132,10 @@ const std::vector<Spec> &specs()
         // network, nothing but the folder the preview is written to
         {"pictures-preview", "/usr/bin/ferrix-pictures", false, false, {{"ferrix-files-previews", true, true}}},
         {"video-preview", "/usr/bin/ferrix-video", false, false, {{"ferrix-files-previews", true, true}}},
+        // Ferrix Phone's engine (src/phone): no screen; the network to phones,
+        // the phone link's own folder (its socket to the bridge, icons, the
+        // iPhone's saved messages), the keyring's socket for the message key
+        {"phone", "/usr/libexec/ferrix-phone-engine", false, true, {{"ferrix-phone", true, true}, {"ferrix-keyring", false, false}}},
     };
     return all;
 }
@@ -246,7 +256,7 @@ bool landlockScope()
     if (fd < 0) return false;
     // Allowed without no_new_privs: it holds CAP_SYS_ADMIN in its own user
     // namespace. The app keeps the right to change AppArmor profiles at exec
-    // (no_new_privs would stop Ferrix PDF starting its reader under its own).
+    // (no_new_privs would stop Ferrix Reader starting its reader under its own).
     const long rc = ::syscall(__NR_landlock_restrict_self, fd, 0);
     ::close(fd);
     return rc == 0;

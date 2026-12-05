@@ -58,7 +58,36 @@
 //   ferrix-disk-helper auto-reseal         at start-up: the chip refused only because Secure Boot's
 //                                          settings changed (PCR 7), Secure Boot is on and Ferrix's
 //                                          key trusted, the chip alone (Standard): sealed again by
-//                                          itself with the management key
+//                                          itself with the management key. Or this start came through
+//                                          a firmware pass (the initrd found one and the chip, not the
+//                                          recovery key, opened the disk while PCR 7 isn't what the main
+//                                          slot was sealed under): sealed again under the new PCR 7, at
+//                                          Strict with the PIN typed on the restart sheet. That PIN is
+//                                          wiped here either way, used or not
+//   ferrix-disk-helper firmware-pass       before a restart for a firmware update or a new Secure Boot
+//                                          block list (ferrix-firmware-helper restart-update only: the
+//                                          polkit rule refuses it through pkexec). Standard input: the
+//                                          start-up PIN at Strict, else an empty line. Such a restart
+//                                          changes what Secure Boot measures (PCR 7), so the main chip
+//                                          slot would refuse once. This makes the disk a one-restart
+//                                          "firmware pass" (ferrix-pass-tpm make, firmware-pass-tpm.c):
+//                                          a key slot of its own whose key the chip keeps under the same
+//                                          signed PCR 11 and PCR 12 with nothing added, without PCR 7,
+//                                          plus Ferrix's chip counter at its value now (and the PIN at
+//                                          Strict), in a LUKS2 token of type "ferrix-firmware-pass". At
+//                                          Strict the PIN is kept for the one reseal after
+//                                          (/var/lib/ferrix/disk/pass-pin, root only, on the encrypted
+//                                          disk). The initrd's ferrix-pass-end ends the pass at the next
+//                                          start, whatever opened the disk, before anything on the disk
+//                                          runs: the counter moves on (so no copy of the header opens
+//                                          anything again), the slot and token go; tidy-start sweeps
+//                                          what's left.
+//                                          Refused: a pass already there (never two), no management
+//                                          key, a PIN that isn't 6 to 32 digits at Strict. Not made
+//                                          ("not needed", exit 0): no chip slot, or Secure Boot off or
+//                                          Ferrix's key not trusted (the disk asks for the recovery key
+//                                          once then, as it would without Ferrix's help).
+//   ferrix-disk-helper firmware-pass-end   the pass goes now, and its PIN (the restart didn't happen)
 //   ferrix-disk-helper reset               "Reset this computer" (standard input: the word "erase"):
 //                                          the data partition (every account, file and setting) is
 //                                          erased for good and made new at the next start, which is
@@ -83,6 +112,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <ctime>
 #include <map>
 #include <regex>
 #include <set>
@@ -120,6 +150,16 @@ const char *kChipRenewed = "/run/ferrix/disk-chip-renewed";
 // Set when auto-reseal sealed it again by itself at this start (Security Center says so)
 const char *kResealed = "/run/ferrix/disk-resealed";
 
+// The firmware pass (see firmware-pass above): the token type marking its key slot, the PIN kept
+// for the one reseal after it (Strict), what the initrd's ferrix-pass-end found at this start,
+// the initrd's mark that the pass opened the disk at this start (ferrix-unlock), and the program
+// that makes and ends passes (ferrix-pass-tpm.c)
+const char *kPassToken = "ferrix-firmware-pass";
+const char *kPassPin = "/var/lib/ferrix/disk/pass-pin";
+const char *kPassEnded = "/run/ferrix-pass/ended";
+const char *kPassUsed = "/run/ferrix-pass/used";
+const char *kPassTool = "/usr/libexec/ferrix/ferrix-pass-tpm";
+
 struct Disk
 {
     bool encrypted = false, tpm = false, chip = false, hasPin = false, hasPassword = false, emptyKey = false,
@@ -133,6 +173,7 @@ struct Disk
     std::string device;               // the LUKS partition under the mapping (/dev/nvme0n1p8)
     std::vector<int> passwordSlots;   // keyslots no token holds: start-up passwords (or the empty key)
     int managementSlot = -1;          // the management key's
+    std::vector<int> passSlots;       // a firmware pass's (normally none; never more than one made)
     unsigned long long dataOffset = 0;   // where the encrypted data starts: the header and key slots are before it
 };
 
@@ -418,6 +459,36 @@ bool emptyKeyOpens(const std::string &device, const std::vector<int> &slots)
     return keyslotOpenedBy(device, slots, "") >= 0;
 }
 
+// Firmware-pass markers whose key slot is gone (libcryptsetup leaves a token with no slots when
+// its slot is wiped some other way): removed, so the header stays tidy
+void dropEmptyPassMarkers(const std::string &device)
+{
+    const std::string text = luks2Json(device);
+    JsonReader r{text};
+    const J h = r.value();
+    std::vector<int> empty;
+    for (const auto &[id, token] : h["tokens"].o)
+        if (token["type"].s == kPassToken && token["keyslots"].a.empty()) empty.push_back(std::atoi(id.c_str()));
+    if (empty.empty()) return;
+    void *lib = dlopen("libcryptsetup.so.12", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return;
+    using Init = int (*)(void **, const char *);
+    using Load = int (*)(void *, const char *, void *);
+    using TokenSet = int (*)(void *, int, const char *);
+    using Free = void (*)(void *);
+    auto init = reinterpret_cast<Init>(dlsym(lib, "crypt_init"));
+    auto load = reinterpret_cast<Load>(dlsym(lib, "crypt_load"));
+    auto tokenSet = reinterpret_cast<TokenSet>(dlsym(lib, "crypt_token_json_set"));
+    auto release = reinterpret_cast<Free>(dlsym(lib, "crypt_free"));
+    void *cd = nullptr;
+    if (init && load && tokenSet && release && init(&cd, device.c_str()) == 0) {
+        if (load(cd, "LUKS2", nullptr) == 0)
+            for (int id : empty) tokenSet(cd, id, nullptr);
+        release(cd);
+    }
+    dlclose(lib);
+}
+
 // The management key, as its file has it (empty: none, or not root's alone)
 std::string managementKey()
 {
@@ -519,6 +590,53 @@ bool chipFailedAtStart()
     return !said("TPM2 PIN unlock failed") && !said("No locks available") && !said("security chip is locked out");
 }
 
+// The initrd's ferrix-pass-end found a firmware pass at this start (root only, in /run)
+bool passAtStart()
+{
+    struct stat st{};
+    if (lstat(kPassEnded, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != 0) return false;
+    return readFile(kPassEnded, 1024).find("present=yes\n") != std::string::npos;
+}
+
+// The pass itself opened the disk at this start: the initrd's ferrix-unlock marks it once
+// systemd-cryptsetup opened the disk with the key the chip unsealed (root only, in /run)
+bool passUsedAtStart()
+{
+    struct stat st{};
+    if (lstat(kPassUsed, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != 0) return false;
+    return readFile(kPassUsed, 64).find("used=yes\n") != std::string::npos;
+}
+
+// The PIN kept for the pass's one reseal: there, and root's alone
+bool passPinKept()
+{
+    struct stat st{};
+    return lstat(kPassPin, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == 0 && (st.st_mode & 077) == 0 && st.st_size > 0;
+}
+
+// Read it once and wipe it, whatever happens next
+std::string takePassPin()
+{
+    std::string pin;
+    if (passPinKept()) pin = trim(readFile(kPassPin, 128));
+    struct stat st{};
+    if (lstat(kPassPin, &st) == 0 && S_ISREG(st.st_mode)) {
+        if (const int fd = open(kPassPin, O_WRONLY | O_CLOEXEC | O_NOFOLLOW); fd >= 0) {
+            const std::string zeros(size_t(std::max<off_t>(st.st_size, 64)), '\0');
+            ssize_t w = write(fd, zeros.data(), zeros.size());
+            (void)w;
+            fsync(fd);
+            close(fd);
+        }
+        unlink(kPassPin);
+    }
+    if (!std::regex_match(pin, std::regex("^[0-9]{6,32}$"))) {
+        std::fill(pin.begin(), pin.end(), '\0');
+        pin.clear();
+    }
+    return pin;
+}
+
 Disk look(bool checkEmptyKey = true)
 {
     Disk d;
@@ -542,6 +660,8 @@ Disk look(bool checkEmptyKey = true)
             d.hasRecoveryKey = true;
         } else if (type == kManagementToken && token["keyslots"].a.size() == 1) {
             d.managementSlot = std::atoi(token["keyslots"].a[0].s.c_str());
+        } else if (type == kPassToken) {
+            for (const J &k : token["keyslots"].a) d.passSlots.push_back(std::atoi(k.s.c_str()));
         }
     }
     for (const auto &[id, slot] : h["keyslots"].o)
@@ -580,6 +700,19 @@ Disk look(bool checkEmptyKey = true)
             return d;
         }
     }
+    // This start came through a firmware pass: the initrd found one (and ended it), the pass's key
+    // opened the disk (no recovery key), on the same chip, with nothing added (PCR 12 zero), and
+    // PCR 7 isn't what the main slot was sealed under, so the main slot couldn't have opened it
+    if (d.chip && d.tpm && d.managed && passAtStart() && passUsedAtStart() && !fellBackAtStart()) {
+        const auto st = chipState();
+        const auto p7 = st.find("pcr7"), srk = st.find("srk");
+        const std::string now7 = pcrValue(7), now12 = pcrValue(12);
+        if (p7 != st.end() && !now7.empty() && p7->second != now7 && srk != st.end() && !srk->second.empty()
+            && srk->second == srkHash() && !now12.empty() && now12.find_first_not_of('0') == std::string::npos) {
+            d.sealWait = !secureBootOn() || !ferrixKeyTrusted() ? "sb-off" : (d.hasPin && !passPinKept()) ? "pin" : "pass";
+            return d;
+        }
+    }
     if (d.chip && d.tpm && d.managed) {
         const auto st = chipState();
         const auto p7 = st.find("pcr7"), srk = st.find("srk");
@@ -600,7 +733,8 @@ std::string json(const Disk &d)
          + ",\"hasPin\":" + b(d.hasPin) + ",\"hasPassword\":" + b(d.hasPassword) + ",\"emptyKey\":" + b(d.emptyKey)
          + ",\"hasRecoveryKey\":" + b(d.hasRecoveryKey) + ",\"chipFailed\":" + b(d.chipFailed)
          + ",\"managed\":" + b(d.managed) + ",\"resealed\":" + b(d.resealed) + ",\"sealWait\":\"" + d.sealWait
-         + "\",\"secureBoot\":" + b(secureBootOn()) + ",\"device\":\"" + d.device + "\"}";
+         + "\",\"secureBoot\":" + b(secureBootOn()) + ",\"firmwarePass\":" + b(!d.passSlots.empty())
+         + ",\"device\":\"" + d.device + "\"}";
 }
 
 // What Control Panel and the shell read without asking anyone (no secrets in it)
@@ -851,6 +985,98 @@ int reset()
     return 0;
 }
 
+// ---- the firmware pass -------------------------------------------------------------------
+
+// The pass ends (ferrix-pass-tpm end): Ferrix's chip counter moves on and goes first, so no copy
+// of the pass opens anything again, then its key slots and tokens (wiping a slot needs no key).
+// Done whether or not the header still shows a pass: the counter may be there without one. Then
+// the header is read again.
+bool wipePass(const Disk &d)
+{
+    if (!d.encrypted) return true;
+    const Run r = runWithCredentials({kPassTool, "end", d.device}, {});
+    if (r.status != 0) std::fprintf(stderr, "The firmware pass wasn't removed: %s\n", lastWords(r).c_str());
+    dropEmptyPassMarkers(d.device);
+    return r.status == 0 && look(false).passSlots.empty();
+}
+
+// See the usage at the top. Refusals first, then the pass (ferrix-pass-tpm make does it all or
+// nothing: the counter, the sealed key, its slot and token), then the PIN; any failure takes
+// everything back.
+int firmwarePass()
+{
+    const std::vector<std::string> in = inputLines(256);
+    std::string pin = in.size() > 0 ? in[0] : "";
+    auto wipePin = [&pin] { std::fill(pin.begin(), pin.end(), '\0'); pin.clear(); };
+    const Disk d = look(false);
+    if (!d.encrypted || !d.chip || !d.tpm) {
+        wipePin();
+        std::printf("not needed: the disk isn't locked to a security chip\n");
+        return 0;
+    }
+    if (!d.passSlots.empty()) {
+        wipePin();
+        return refuse("A firmware pass is there already; it goes at the next start. No second one is made.", 3);
+    }
+    if (!secureBootOn() || !ferrixKeyTrusted()) {
+        wipePin();
+        std::printf("not needed: Secure Boot is off or doesn't trust Ferrix's key, so the disk asks for its recovery key once\n");
+        return 0;
+    }
+    if (!d.managed) {
+        wipePin();
+        return refuse("The disk has no management key (it was set up by an older Ferrix), so it can't be readied: it will ask for its recovery key once.", 3);
+    }
+    if (d.hasPin && !std::regex_match(pin, std::regex("^[0-9]{6,32}$"))) {
+        wipePin();
+        return refuse("Type your start-up PIN: 6 to 32 digits.", 3);
+    }
+    if (!d.hasPin) wipePin();
+    if (access(kPcrKey, R_OK) != 0) {
+        wipePin();
+        return refuse("Ferrix’s signing key for the security chip is missing from this system.", 4);
+    }
+
+    // The pass: its own key slot, the key sealed by the chip under Ferrix's signed PCR 11, PCR 12
+    // with nothing added and Ferrix's counter at its value now (and the PIN at Strict), without
+    // PCR 7. The PIN goes as a credential (a file only root reads), never an argument.
+    std::map<std::string, std::string> creds;
+    if (d.hasPin) creds["pass-pin"] = pin;
+    const Run r = runWithCredentials({kPassTool, "make", d.device, "--unlock-key-file", kManagementKey,
+                                      "--pcr-key", kPcrKey},
+                                     creds);
+    if (r.status != 0) {
+        wipePin();
+        return refuse("The firmware pass wasn’t made: " + lastWords(r), r.status == 1 ? 3 : 4);
+    }
+    // Strict: the PIN for the one reseal after (on the encrypted disk, root only)
+    if (d.hasPin) {
+        mkdir("/var/lib/ferrix/disk", 0700);
+        if (!writeFile(kPassPin, pin + "\n", 0600)) {
+            wipePin();
+            wipePass(look(false));
+            return refuse("The firmware pass wasn’t made: the PIN couldn’t be kept for the reseal after.", 4);
+        }
+    }
+    wipePin();
+    keep(look());
+    std::printf("%s, for the next start only\n", trim(r.out).c_str());
+    return 0;
+}
+
+// The restart didn't happen: the pass goes now, and its PIN
+int firmwarePassEnd()
+{
+    std::string pin = takePassPin();
+    std::fill(pin.begin(), pin.end(), '\0');
+    const Disk d = look(false);
+    if (!d.encrypted) return 0;
+    if (!wipePass(d)) return refuse("The firmware pass couldn’t be removed now; it goes at the next start.", 4);
+    keep(look());
+    std::printf("removed\n");
+    return 0;
+}
+
 // At start-up (ferrix-disk-status.service): the chip refused only because Secure Boot's settings
 // changed (a db/dbx update, Secure Boot turned on again after it was sealed with it off), the
 // recovery key opened the disk, Secure Boot is on now and Ferrix's key trusted: the key is sealed
@@ -860,6 +1086,21 @@ int reset()
 int autoReseal()
 {
     const Disk d = look(false);
+    // The PIN kept for a firmware pass's reseal: taken (and wiped) whatever happens below; used
+    // only when this start provably came through the pass
+    std::string passPin = takePassPin();
+    if (d.sealWait == "pass" && d.managed) {
+        std::string pin = d.hasPin ? passPin : std::string(), none;
+        std::fill(passPin.begin(), passPin.end(), '\0');
+        if (d.hasPin && pin.empty()) return 0;   // Security Center asks for the PIN
+        const int rc = changePin(pin, none);
+        if (rc == 0) {
+            writeFile(kResealed, "The security chip's key was sealed again by itself after a firmware update (the firmware pass).\n", 0644);
+            std::printf("sealed again under the new PCR 7 after the firmware pass%s\n", d.hasPin ? ", with the PIN" : "");
+        }
+        return rc;
+    }
+    std::fill(passPin.begin(), passPin.end(), '\0');
     if (d.sealWait != "auto" || d.hasPin || !d.managed) return 0;
     std::string none, current;
     const int rc = changePin(none, current);
@@ -892,6 +1133,19 @@ std::vector<std::string> bootDirs()
 // isn't Ferrix's (and the chip then rightly asks for the recovery key).
 int tidyStart()
 {
+    // A firmware pass the initrd couldn't end (or one from a start without Ferrix's initrd): its
+    // counter (which may be there without a token: ferrix-pass-tpm end looks at the chip), slots
+    // and tokens
+    if (const Disk d = look(false); d.encrypted && (d.tpm || !d.passSlots.empty())) {
+        const Run r = runWithCredentials({kPassTool, "end", d.device}, {});
+        if (r.out.find("present=yes") != std::string::npos && r.status == 0)
+            std::printf("ended a firmware pass left on the disk\n");
+        else if (r.out.find("present=yes") != std::string::npos)
+            std::printf("a firmware pass is left on the disk: it couldn't be ended (%s)\n", lastWords(r).c_str());
+        dropEmptyPassMarkers(d.device);
+    } else if (d.encrypted) {
+        dropEmptyPassMarkers(d.device);
+    }
     static const std::regex pcrlock("^pcrlock\\.[A-Za-z0-9_.-]+\\.cred$");
     for (const std::string &boot : bootDirs()) {
         const std::string creds = boot + "/loader/credentials", own = boot + "/loader/ferrix";
@@ -998,5 +1252,8 @@ int main(int argc, char **argv)
     if (a.size() == 1 && a[0] == "reset") return reset();
     if (a.size() == 1 && a[0] == "tidy-start") return tidyStart();
     if (a.size() == 1 && a[0] == "auto-reseal") return autoReseal();
-    return refuse("usage: ferrix-disk-helper status | set-pin | set-up-chip | set-password | make-recovery-key | set-level standard|strict | reset", 2);
+    if (a.size() == 1 && a[0] == "firmware-pass") return firmwarePass();
+    if (a.size() == 1 && a[0] == "firmware-pass-end") return firmwarePassEnd();
+    return refuse("usage: ferrix-disk-helper status | set-pin | set-up-chip | set-password | make-recovery-key | set-level standard|strict | reset"
+                  " | firmware-pass | firmware-pass-end", 2);
 }

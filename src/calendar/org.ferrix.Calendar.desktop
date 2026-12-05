@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrix Calendar
+GenericName=Calendar
+Comment=Every calendar of every account in one week: Google, Microsoft 365, your own server and this computer
+Keywords=calendar;events;meetings;appointments;schedule;agenda;reminders;holidays;birthdays;ics;caldav;
+Exec=ferrix-calendar %U
+Icon=org.ferrix.Calendar
+Terminal=false
+StartupNotify=true
+DBusActivatable=false
+Categories=Office;Calendar;
+MimeType=text/calendar;

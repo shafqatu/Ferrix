@@ -18,6 +18,9 @@ Item {
 
     Rectangle { visible: !item.first; width: parent.width; height: 1; color: Look.line }
     Rectangle { anchors.fill: parent; anchors.topMargin: 1; color: hover.containsMouse && !item.shared ? Look.accentSoft : "transparent" }
+    Accessible.role: Accessible.ListItem
+    Accessible.name: (item.row.name || item.row.id || "") + (item.shared ? ", " + qsTr("shared") : "")
+    Accessible.onPressAction: if (!item.shared) item.open()
     MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; enabled: !item.shared; cursorShape: Qt.PointingHandCursor; onClicked: item.open() }
 
     AppTile {

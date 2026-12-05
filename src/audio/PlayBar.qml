@@ -112,6 +112,7 @@ Rectangle {
                 width: 46; height: 46
                 radius: Tokens.square ? 0 : 4
                 source: bar.now.artUrl || ""
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Show what’s playing")
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: bar.songClicked() }
             }
             Column {

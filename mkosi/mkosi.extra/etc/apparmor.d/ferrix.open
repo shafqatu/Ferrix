@@ -1,4 +1,4 @@
-# Ferrix: ferrix-open (src/open) is the one way Ferrix PDF and Mail start
+# Ferrix: ferrix-open (src/open) is the one way Ferrix Reader and Mail start
 # other apps, so whatever a taken-over app asks of it is checked before
 # anything starts: only web and email links; only documents and folders in
 # your home folder's own (visible) folders, on your drives or among Mail's
@@ -61,7 +61,7 @@ profile ferrix-open /usr/libexec/ferrix-open {
   # process's program and profile is a ptrace read)
   owner @{run}/user/@{uid}/ferrix-open/socket rw,
   owner @{PROC}/@{pid}/{exe,attr/current} r,
-  ptrace (read) peer={ferrix-open,ferrix-pdf,ferrix-mail,ferrix-pictures,ferrix-video},
+  ptrace (read) peer={ferrix-open,ferrix-reader,ferrix-mail,ferrix-pictures,ferrix-video},
   # The sealed apps live in user namespaces of the person's own (src/seal);
   # reading their /proc entries from outside counts as CAP_SYS_PTRACE in that
   # namespace, which the kernel gives the namespace's owner. ferrix-open has
@@ -85,7 +85,7 @@ profile ferrix-open /usr/libexec/ferrix-open {
   owner @{run}/user/@{uid}/ferrix-mail/** r,
 
   # The apps that ask may stop it if it doesn't answer
-  signal (receive) set=(term, kill) peer={ferrix-pdf,ferrix-mail,ferrix-pictures,ferrix-video,ferrix-audio,ferrix-recorder},
+  signal (receive) set=(term, kill) peer={ferrix-reader,ferrix-mail,ferrix-pictures,ferrix-video,ferrix-audio,ferrix-recorder},
 
   # No programs of its own, and nothing written: the only writable paths are
   # the abstractions' /dev/null, the journal and the session bus's socket

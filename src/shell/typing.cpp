@@ -1,0 +1,717 @@
+#include "typing.h"
+
+#include "a11ykeys.h"
+#include "shell.h"
+#include "virtualkeyboard.h"
+
+#include <QDBusConnection>
+#include <QDateTime>
+#include <QDebug>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QImage>
+#include <QInputDevice>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPainter>
+#include <QPainterPath>
+#include <QProcess>
+#include <QSaveFile>
+#include <QSocketNotifier>
+#include <QStandardPaths>
+#include <cerrno>
+#include <fcntl.h>
+#include <linux/close_range.h>
+#include <sys/socket.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+static QVariantMap methodFrom(const QString &entry);
+namespace {
+Typing *s_instance = nullptr;
+
+const char *kFcitx = "/usr/bin/fcitx5";
+// Fcitx's add-ons, and nothing else (--disable=all): the Wayland frontend and
+// its input-method-v1 link, the candidate list, keyboard layouts, Ferrix's
+// own link, and the language engines in the image (fcitx5-chinese-addons,
+// fcitx5-hangul) or in add-ons (Mozc). Never: dbus, dbusfrontend, kimpanel,
+// virtualkeyboard, clipboard, notificationitem, xcb/xim, cloudpinyin.
+const char *kAddons = "wayland,waylandim,classicui,keyboard,ferrix,"
+                      "pinyin,table,punctuation,fullwidth,chttrans,pinyinhelper,hangul,mozc";
+constexpr int kMaxCommit = 32 * 1024;     // bigger text goes by the clipboard
+constexpr int kWaitMs = 600;              // for a text box to have the focus again
+
+QString configDir()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/fcitx5");
+}
+
+bool writeFile(const QString &path, const QByteArray &data)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    f.write(data);
+    return f.commit();
+}
+
+// Fcitx's settings Ferrix decides: Ctrl+Space steps through the ways to type
+// (one choice for every window), Super+Space stays search's, Fcitx's own
+// "which input method" popups stay off (the shell draws its strip), and no
+// input method in password fields
+const char *kGlobalConfig =
+    "# Written by the Ferrix shell (src/shell/typing.cpp); Language & Region › Typing changes it\n"
+    "[Hotkey]\nEnumerateWithTriggerKeys=False\nEnumerateSkipFirst=False\nModifierOnlyKeyTimeout=250\n"
+    "[Hotkey/TriggerKeys]\n0=Zenkaku_Hankaku\n1=Hangul\n"
+    "%ALT%"
+    "[Hotkey/EnumerateForwardKeys]\n0=Control+space\n"
+    "[Hotkey/EnumerateBackwardKeys]\n0=Control+Shift+space\n"
+    "[Hotkey/EnumerateGroupForwardKeys]\n[Hotkey/EnumerateGroupBackwardKeys]\n"
+    "[Hotkey/ActivateKeys]\n[Hotkey/DeactivateKeys]\n"
+    "[Hotkey/PrevPage]\n0=Up\n[Hotkey/NextPage]\n0=Down\n"
+    "[Hotkey/PrevCandidate]\n0=Shift+Tab\n[Hotkey/NextCandidate]\n0=Tab\n"
+    "[Hotkey/TogglePreedit]\n"
+    "[Behavior]\nActiveByDefault=False\nresetStateWhenFocusIn=No\nShareInputState=All\nPreeditEnabledByDefault=True\n"
+    "ShowInputMethodInformation=False\nshowInputMethodInformationWhenFocusIn=False\nCompactInputMethodInformation=True\n"
+    "ShowFirstInputMethodInformation=False\nDefaultPageSize=5\nOverrideXkbOption=False\nPreloadInputMethod=True\n"
+    "AllowInputMethodForPassword=False\nShowPreeditForPassword=False\nAutoSavePeriod=30\n";
+}   // namespace
+
+// ---- Control Panel's door: org.ferrix.Shell.Typing at /org/ferrix/Shell/Typing
+class TypingBus : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ferrix.Shell.Typing")
+public:
+    explicit TypingBus(Typing *t) : QObject(t), m_t(t)
+    {
+        connect(t, &Typing::methodsChanged, this, &TypingBus::Changed);
+        connect(t, &Typing::currentChanged, this, &TypingBus::Changed);
+        connect(t, &Typing::readyChanged, this, &TypingBus::Changed);
+        connect(t, &Typing::availableChanged, this, &TypingBus::Changed);
+    }
+public slots:
+    /** {"ready", "current", "methods": [...], "available": [...]} as JSON */
+    QString State() { return m_t->stateJson(); }
+    void SetMethods(const QStringList &ids) { m_t->setMethods(ids); }
+    void SwitchTo(const QString &id) { m_t->switchTo(id); }
+    /** Ask Fcitx again for what's installed (after an add-on came) */
+    void Refresh() { m_t->refresh(); }
+signals:
+    void Changed();
+private:
+    Typing *m_t;
+};
+
+Typing::Typing(QObject *parent) : QObject(parent)
+{
+    s_instance = this;
+    m_waitTimer.setSingleShot(true);
+    connect(&m_waitTimer, &QTimer::timeout, this, [this] { flushWaiting(false); });
+    m_switchTimer.setSingleShot(true);
+    m_switchTimer.setInterval(1400);
+    connect(&m_switchTimer, &QTimer::timeout, this, [this] { m_switching = false; emit switchingChanged(); });
+
+    auto *bus = new TypingBus(this);
+    QDBusConnection::sessionBus().registerObject(QStringLiteral("/org/ferrix/Shell/Typing"), bus,
+                                                 QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
+    // After the shell's own windows are up: the virtual keyboard, then Fcitx
+    // Pictures of the shell (FERRIX_SHELL_PICTURE): made-up ways to type, and
+    // Pinyin composing on the on-screen keyboard's strip
+    if (!qEnvironmentVariableIsEmpty("FERRIX_SHELL_PICTURE")) {
+        for (const char *e : {"keyboard-gb\x1fKeyboard - English (UK)\x1f\x1f\x1f" "en", "pinyin\x1fPinyin\x1f拼音\x1f拼\x1fzh_CN",
+                              "mozc\x1fMozc\x1f\x1fあ\x1fja"})
+            m_methods.append(methodFrom(QString::fromUtf8(e)));
+        m_current = qEnvironmentVariable("FERRIX_SHELL_PICTURE_OPEN") == QLatin1String("keyboard-pinyin") ? QStringLiteral("pinyin") : QStringLiteral("keyboard-gb");
+        m_ready = true;
+        if (m_current == QLatin1String("pinyin")) {
+            m_textFocus = true;
+            m_preedit = QStringLiteral("jian'mian");
+            m_candidates = {QStringLiteral("见面"), QStringLiteral("见"), QStringLiteral("件"), QStringLiteral("建"), QStringLiteral("间")};
+            m_hasNext = true;
+        }
+        return;
+    }
+    QTimer::singleShot(0, this, [this] {
+        // Language & Region's switch for Shift: Fcitx's settings again, read again
+        if (ShellController *c = ShellController::instance()) {
+            m_shiftLatin = shiftLatin();
+            connect(c, &ShellController::settingsChanged, this, [this] {
+                if (shiftLatin() == m_shiftLatin) return;
+                m_shiftLatin = shiftLatin();
+                writeConfig();
+                send({QStringLiteral("reload"), QStringLiteral("all")});
+            });
+        }
+        m_vk = new VirtualKeyboard(this);
+        start();
+    });
+}
+
+Typing::~Typing()
+{
+    m_quitting = true;
+    stopFcitx();
+    if (s_instance == this) s_instance = nullptr;
+}
+
+Typing *Typing::instance()
+{
+    return s_instance;
+}
+
+Typing *Typing::create(QQmlEngine *, QJSEngine *)
+{
+    if (!s_instance) new Typing();
+    QJSEngine::setObjectOwnership(s_instance, QJSEngine::CppOwnership);
+    return s_instance;
+}
+
+QString Typing::currentShort() const
+{
+    for (const QVariant &v : m_methods) {
+        const QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == m_current) return m.value(QStringLiteral("short")).toString();
+    }
+    return m_methods.isEmpty() ? QString() : m_methods.first().toMap().value(QStringLiteral("short")).toString();
+}
+
+bool Typing::shiftLatin() const
+{
+    ShellController *c = ShellController::instance();
+    return !c || c->prefs().value(QStringLiteral("typing.shiftLatin"), true).toBool();
+}
+
+QString Typing::stateJson() const
+{
+    QJsonObject o{{"ready", m_ready}, {"current", m_current},
+                  {"methods", QJsonArray::fromVariantList(m_methods)},
+                  {"available", QJsonArray::fromVariantList(m_available)}};
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+bool Typing::touchScreen() const
+{
+    for (const QInputDevice *d : QInputDevice::devices())
+        if (d->type() == QInputDevice::DeviceType::TouchScreen) return true;
+    return false;
+}
+
+void Typing::setKeyboardShown(bool on)
+{
+    if (m_keyboardShown == on) return;
+    m_keyboardShown = on;
+    send({QStringLiteral("osk"), on ? QStringLiteral("1") : QStringLiteral("0")});
+    if (!on) {
+        m_preedit.clear();
+        m_candidates.clear();
+        m_hasPrev = m_hasNext = false;
+        emit candidatesChanged();
+    }
+    emit keyboardChanged();
+}
+
+// ---- Starting Fcitx ------------------------------------------------------------
+
+void Typing::writeConfig()
+{
+    const QString dir = configDir();
+    // Ferrix's global settings, unless the person has never had them: written
+    // each start so an old or hand-made file can't move Ctrl+Space or turn the
+    // input method on in password fields
+    // Shift types English letters for a moment (Language & Region › Typing):
+    // Fcitx's "temporarily switch to the first input method" key
+    QByteArray global(kGlobalConfig);
+    global.replace("%ALT%", shiftLatin() ? "[Hotkey/AltTriggerKeys]\n0=Shift_L\n" : "[Hotkey/AltTriggerKeys]\n");
+    writeFile(dir + QStringLiteral("/config"), global);
+    // The first list: the keyboard layout Keyboard & Mouse has (Welcome set it)
+    const QString profile = dir + QStringLiteral("/profile");
+    if (!QFile::exists(profile)) {
+        QString layout = ShellController::instance() ? ShellController::instance()->keyboardLayout().toLower() : QString();
+        if (layout.isEmpty()) layout = QStringLiteral("us");
+        const QByteArray text = QStringLiteral("[Groups/0]\nName=Default\nDefault Layout=%1\nDefaultIM=\n\n"
+                                               "[Groups/0/Items/0]\nName=keyboard-%1\nLayout=\n\n"
+                                               "[GroupOrder]\n0=Default\n").arg(layout).toUtf8();
+        writeFile(profile, text);
+    }
+    writeLook();
+}
+
+void Typing::start()
+{
+    if (m_fcitx || m_quitting) return;
+    if (!QFileInfo(QString::fromLatin1(kFcitx)).isExecutable()) {
+        qWarning() << "ferrix-shell: typing: Fcitx 5 isn't installed";
+        return;
+    }
+    // At most five starts a minute: something is wrong otherwise
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    m_starts.append(now);
+    while (!m_starts.isEmpty() && now - m_starts.first() > 60000) m_starts.removeFirst();
+    if (m_starts.size() > 5) {
+        qWarning() << "ferrix-shell: typing: Fcitx 5 keeps stopping; not starting it again for a minute";
+        QTimer::singleShot(60000, this, &Typing::start);
+        return;
+    }
+    writeConfig();
+
+    int sv[2];
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv) != 0) {
+        qWarning() << "ferrix-shell: typing: no socket pair:" << strerror(errno);
+        return;
+    }
+    m_link = sv[0];
+    const int theirs = sv[1];
+    fcntl(m_link, F_SETFL, fcntl(m_link, F_GETFL) | O_NONBLOCK);
+    m_linkNotifier = new QSocketNotifier(m_link, QSocketNotifier::Read, this);
+    connect(m_linkNotifier, &QSocketNotifier::activated, this, &Typing::readLink);
+
+    // A clean environment of the shell's choosing: nothing an app could have
+    // put in the session's (loader or Fcitx variables, other add-on folders)
+    const QProcessEnvironment sys = QProcessEnvironment::systemEnvironment();
+    QProcessEnvironment env;
+    for (const char *name : {"HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES",
+                             "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP",
+                             "XDG_SESSION_ID", "XCURSOR_THEME", "XCURSOR_SIZE"}) {
+        const QString n = QString::fromLatin1(name);
+        if (sys.contains(n)) env.insert(n, sys.value(n));
+    }
+    env.insert(QStringLiteral("PATH"), QStringLiteral("/usr/bin:/bin"));
+    env.insert(QStringLiteral("FERRIX_TYPING_FD"), QStringLiteral("3"));
+    // No X11 here (Ferrix has no Xwayland), and no D-Bus doors (Fcitx's D-Bus add-ons are off)
+    env.insert(QStringLiteral("DISPLAY"), QString());
+    env.remove(QStringLiteral("DISPLAY"));
+
+    m_fcitx = new QProcess(this);
+    m_fcitx->setProcessEnvironment(env);
+    m_fcitx->setProcessChannelMode(QProcess::ForwardedChannels);
+    m_fcitx->setWorkingDirectory(QDir::homePath());
+    m_fcitx->setChildProcessModifier([theirs] {
+        if (theirs == 3) fcntl(3, F_SETFD, 0);
+        else dup2(theirs, 3);
+        // Nothing else of the shell's goes along (its Wayland and D-Bus
+        // connections): everything above the link closes at exec
+        syscall(SYS_close_range, 4u, ~0u, CLOSE_RANGE_CLOEXEC);
+    });
+    connect(m_fcitx, &QProcess::finished, this, [this](int code, QProcess::ExitStatus st) {
+        if (!m_quitting)
+            qWarning("ferrix-shell: typing: Fcitx 5 stopped (%s %d); starting it again",
+                     st == QProcess::CrashExit ? "crash" : "exit", code);
+        linkGone();
+        m_fcitx->deleteLater();
+        m_fcitx = nullptr;
+        if (!m_quitting) QTimer::singleShot(1000, this, &Typing::start);
+    });
+    connect(m_fcitx, &QProcess::errorOccurred, this, [](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart) qWarning() << "ferrix-shell: typing: Fcitx 5 couldn't start";
+    });
+    m_fcitx->start(QString::fromLatin1(kFcitx),
+                   {QStringLiteral("--disable=all"), QStringLiteral("--enable=%1").arg(QString::fromLatin1(kAddons)),
+                    QStringLiteral("--replace")});
+    ::close(theirs);
+}
+
+void Typing::stopFcitx()
+{
+    linkGone();
+    if (m_fcitx) {
+        m_fcitx->disconnect(this);
+        m_fcitx->terminate();
+        if (!m_fcitx->waitForFinished(1500)) m_fcitx->kill();
+        delete m_fcitx;
+        m_fcitx = nullptr;
+    }
+}
+
+void Typing::linkGone()
+{
+    if (m_linkNotifier) {
+        m_linkNotifier->setEnabled(false);
+        m_linkNotifier->deleteLater();
+        m_linkNotifier = nullptr;
+    }
+    if (m_link >= 0) {
+        ::close(m_link);
+        m_link = -1;
+    }
+    if (m_ready) {
+        m_ready = false;
+        emit readyChanged();
+    }
+    if (m_textFocus) {
+        m_textFocus = false;
+        emit focusChanged();
+    }
+    flushWaiting(false);
+}
+
+void Typing::refresh()
+{
+    send({QStringLiteral("list")});
+}
+
+// ---- The link ------------------------------------------------------------------
+
+void Typing::send(const QStringList &fields)
+{
+    if (m_link < 0) return;
+    const QByteArray packet = fields.join(QLatin1Char('\t')).toUtf8();
+    if (::send(m_link, packet.constData(), size_t(packet.size()), MSG_NOSIGNAL | MSG_DONTWAIT) < 0)
+        qWarning() << "ferrix-shell: typing: couldn't reach Fcitx:" << strerror(errno);
+}
+
+void Typing::readLink()
+{
+    QByteArray buffer(256 * 1024, Qt::Uninitialized);
+    while (m_link >= 0) {
+        const ssize_t n = recv(m_link, buffer.data(), size_t(buffer.size()), MSG_DONTWAIT);
+        if (n == 0) {
+            linkGone();
+            return;
+        }
+        if (n < 0) {
+            if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) linkGone();
+            return;
+        }
+        heard(QString::fromUtf8(buffer.constData(), int(n)).split(QLatin1Char('\t')));
+    }
+}
+
+// The CJK fonts are here (the fonts add-on): until then the top bar says
+// "ZH", "JA", "KO" instead of signs that would show as boxes
+static bool cjkFonts()
+{
+    return QFile::exists(QStringLiteral("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"));
+}
+
+static QVariantMap methodFrom(const QString &entry)
+{
+    const QStringList f = entry.split(QChar(0x1f));
+    const QString id = f.value(0), engine = f.value(1), native = f.value(2), label = f.value(3), lang = f.value(4);
+    // A name people know: the language, with the engine below it
+    QString name = engine, sub = engine, shortName = label;
+    if (id.startsWith(QLatin1String("keyboard-"))) {
+        name = engine;
+        if (name.startsWith(QLatin1String("Keyboard - "))) name = name.mid(11);
+        sub = QObject::tr("Keyboard layout");
+        shortName = (lang.isEmpty() ? id.mid(9) : lang).left(2).toUpper();
+    } else {
+        const QString l = lang.toLower();
+        const bool traditional = l.startsWith(QLatin1String("zh_tw")) || l.startsWith(QLatin1String("zh_hk")) || id == QLatin1String("cangjie");
+        if (l.startsWith(QLatin1String("zh"))) name = traditional ? QObject::tr("Chinese (Traditional)") : QObject::tr("Chinese (Simplified)");
+        else if (l.startsWith(QLatin1String("ja"))) name = QObject::tr("Japanese");
+        else if (l.startsWith(QLatin1String("ko"))) name = QObject::tr("Korean");
+        if (id == QLatin1String("pinyin")) shortName = QStringLiteral("拼");
+        else if (id == QLatin1String("mozc")) shortName = QStringLiteral("あ");
+        else if (id == QLatin1String("hangul")) shortName = QStringLiteral("한");
+        else if (id == QLatin1String("cangjie")) shortName = QStringLiteral("倉");
+        if ((l.startsWith(QLatin1String("zh")) || l.startsWith(QLatin1String("ja")) || l.startsWith(QLatin1String("ko"))) && !cjkFonts())
+            shortName = l.left(2).toUpper();
+    }
+    if (shortName.isEmpty()) shortName = id.left(2).toUpper();
+    return QVariantMap{{"id", id}, {"name", name}, {"engine", engine}, {"native", native}, {"lang", lang},
+                       {"short", shortName}, {"sub", sub}};
+}
+
+void Typing::heard(const QStringList &f)
+{
+    const QString what = f.value(0);
+    if (what == QLatin1String("hello")) {
+        m_ready = true;
+        emit readyChanged();
+        // Fcitx started again (it stopped or was stopped): Wayfire hands it
+        // the text box, but the app took no keys until its window was focused
+        // afresh. Do that for the person (docs/design.md "Typing").
+        if (m_hadFcitx)
+            QTimer::singleShot(300, this, [] {
+                if (A11yKeys *k = A11yKeys::instance()) k->refocus();
+            });
+        m_hadFcitx = true;
+        send({QStringLiteral("osk"), m_keyboardShown ? QStringLiteral("1") : QStringLiteral("0")});
+        send({QStringLiteral("list")});
+        // The look may have been written after Fcitx read its settings
+        if (!m_look.isEmpty()) send({QStringLiteral("reload"), QStringLiteral("classicui")});
+    } else if (what == QLatin1String("methods")) {
+        QVariantList list;
+        for (int i = 2; i < f.size(); ++i) list.append(methodFrom(f.at(i)));
+        m_methods = list;
+        emit methodsChanged();
+        setCurrent(f.value(1), false);
+    } else if (what == QLatin1String("available")) {
+        QVariantList list;
+        for (int i = 1; i < f.size(); ++i) list.append(methodFrom(f.at(i)));
+        m_available = list;
+        emit availableChanged();
+    } else if (what == QLatin1String("current")) {
+        setCurrent(f.value(1), true);
+    } else if (what == QLatin1String("focus")) {
+        const bool in = f.value(1) == QLatin1String("1");
+        const QString purpose = f.value(2, QStringLiteral("normal"));
+        if (in != m_textFocus || purpose != m_purpose) {
+            m_textFocus = in;
+            m_purpose = purpose;
+            emit focusChanged();
+        }
+        if (in) flushWaiting(true);
+    } else if (what == QLatin1String("panel")) {
+        m_preedit = f.value(1);
+        m_hasPrev = f.value(2) == QLatin1String("1");
+        m_hasNext = f.value(3) == QLatin1String("1");
+        m_candidates = f.mid(4);
+        emit candidatesChanged();
+    } else if (what == QLatin1String("committed")) {
+        // Nothing to do: a text that found no text box was given to the
+        // fallback before it was sent (insert() checks the focus first)
+    }
+}
+
+void Typing::setCurrent(const QString &id, bool announce)
+{
+    if (id.isEmpty() || id == m_current) return;
+    const bool first = m_current.isEmpty();
+    m_current = id;
+    emit currentChanged();
+    // Ctrl+Space: the strip shows where you landed (not at start)
+    if (announce && !first && m_methods.size() > 1) {
+        m_switching = true;
+        emit switchingChanged();
+        m_switchTimer.start();
+    }
+}
+
+// ---- Typing for others ------------------------------------------------------------
+
+void Typing::insert(const QString &text, std::function<void()> otherwise)
+{
+    // Anything earlier still waiting goes its own way first
+    if (!m_waiting.isEmpty()) flushWaiting(false);
+    if (text.isEmpty()) return;
+    if (!m_ready || text.size() > kMaxCommit) {
+        if (otherwise) otherwise();
+        return;
+    }
+    m_waiting = text;
+    m_otherwise = std::move(otherwise);
+    // The panel that had the keyboard closes now; the app's text box gets the
+    // focus back a moment later (a "focus" message). If it has it already,
+    // still wait a beat: that focus may be the one about to go.
+    m_waitTimer.start(m_textFocus && !QGuiApplication::focusWindow() ? 80 : kWaitMs);
+}
+
+void Typing::flushWaiting(bool focused)
+{
+    if (m_waiting.isEmpty()) return;
+    // The shell's own windows (Super+V's search box) have text boxes too: only
+    // a text box in an app counts, once the shell has let go of the keyboard
+    const bool appHasIt = m_textFocus && !QGuiApplication::focusWindow();
+    if (focused && !appHasIt) return;
+    if (focused && m_waitTimer.isActive() && m_waitTimer.remainingTime() > 60) {
+        // Focus came back: type now, after the app settles
+        m_waitTimer.start(60);
+        return;
+    }
+    const QString text = m_waiting;
+    auto otherwise = std::move(m_otherwise);
+    m_waiting.clear();
+    m_otherwise = nullptr;
+    m_waitTimer.stop();
+    if (m_ready && appHasIt && m_purpose != QLatin1String("password")) {
+        send({QStringLiteral("commit"), text});
+    } else if (otherwise) {
+        otherwise();
+    }
+}
+
+QString Typing::focusedAppId() const
+{
+    ShellController *c = ShellController::instance();
+    return c ? c->focused().value(QStringLiteral("appId")).toString() : QString();
+}
+
+void Typing::pasteKeys(int delayMs)
+{
+    QTimer::singleShot(qMax(0, delayMs), this, [this] {
+        const QString app = focusedAppId();
+        // Terminals paste with Ctrl+Shift+V (Ctrl+V is a control character there)
+        const bool terminal = app == QLatin1String("org.ferrix.Terminal") || m_purpose == QLatin1String("terminal");
+        pressKeys(terminal ? QStringLiteral("ctrl+shift+v") : QStringLiteral("ctrl+v"));
+    });
+}
+
+// The session is locked (the lock screen runs): the shell never types then
+static bool sessionLocked()
+{
+    const QDir proc(QStringLiteral("/proc"));
+    const uint me = getuid();
+    for (const QString &pid : proc.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        if (!pid.front().isDigit() || QFileInfo(proc.filePath(pid)).ownerId() != me) continue;
+        QFile comm(proc.filePath(pid) + QStringLiteral("/comm"));
+        if (!comm.open(QIODevice::ReadOnly)) continue;
+        const QByteArray name = comm.readAll().trimmed();
+        if (name == "swaylock" || name == "ferrix-lock") return true;
+    }
+    return false;
+}
+
+bool Typing::pressKeys(const QString &combo)
+{
+    if (!m_vk || sessionLocked()) return false;
+    return m_vk->press(combo);
+}
+
+void Typing::switchTo(const QString &id)
+{
+    send({QStringLiteral("switch"), id});
+}
+
+void Typing::next()
+{
+    send({QStringLiteral("next")});
+}
+
+void Typing::setMethods(const QStringList &ids)
+{
+    QStringList fields{QStringLiteral("methods")};
+    for (const QString &id : ids)
+        if (!id.contains(QLatin1Char('\t'))) fields.append(id);
+    if (fields.size() > 1) send(fields);
+}
+
+// ---- The on-screen keyboard -----------------------------------------------------
+
+void Typing::key(const QString &name, const QStringList &mods)
+{
+    if (m_ready && m_textFocus) {
+        // Fcitx's key names: "Control+a", "Shift+Tab", "Return"
+        QString fk;
+        for (const QString &m : mods) {
+            const QString low = m.toLower();
+            fk += low == QLatin1String("ctrl") ? QStringLiteral("Control+")
+                  : low == QLatin1String("shift") ? QStringLiteral("Shift+")
+                  : low == QLatin1String("alt") ? QStringLiteral("Alt+")
+                  : low == QLatin1String("super") ? QStringLiteral("Super+") : QString();
+        }
+        send({QStringLiteral("key"), fk + name});
+        return;
+    }
+    QString combo = mods.join(QLatin1Char('+'));
+    if (!combo.isEmpty()) combo += QLatin1Char('+');
+    pressKeys(combo + name);
+}
+
+void Typing::pick(int index)
+{
+    send({QStringLiteral("pick"), QString::number(index)});
+}
+
+void Typing::page(int dir)
+{
+    send({QStringLiteral("page"), dir > 0 ? QStringLiteral("1") : QStringLiteral("-1")});
+}
+
+// ---- Fcitx's look -----------------------------------------------------------------
+
+void Typing::setLook(const QVariantMap &look)
+{
+    if (look == m_look) return;
+    m_look = look;
+    writeLook();
+    send({QStringLiteral("reload"), QStringLiteral("classicui")});
+}
+
+// Fcitx's candidate list in the desktop's look: a theme of Ferrix's own
+// (~/.local/share/fcitx5/themes/ferrix), drawn here from the shell's theme
+// tokens (TypingLook.qml), with rounded corners as nine-slice pictures
+void Typing::writeLook()
+{
+    if (m_look.isEmpty()) return;
+    const QString themeDir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                             + QStringLiteral("/fcitx5/themes/ferrix");
+    QDir().mkpath(themeDir);
+    // Colours come from QML as colours (with their alpha) or as "#RRGGBB"
+    const auto color = [this](const char *key, const char *fallback) {
+        const QVariant v = m_look.value(QString::fromLatin1(key));
+        QColor c = v.typeId() == QMetaType::QColor ? v.value<QColor>() : QColor(v.toString());
+        return c.isValid() ? c : QColor(QString::fromLatin1(fallback));
+    };
+    const QColor bg = color("bg", "#FFFFFF"), border = color("border", "#D0D5DD"), text = color("text", "#0F172A");
+    const QColor muted = color("muted", "#64748B"), accent = color("accent", "#2563EB"), accentText = color("accentText", "#FFFFFF");
+    const int radius = qBound(0, m_look.value(QStringLiteral("radius"), 8).toInt(), 14);
+    const int borderWidth = qBound(1, m_look.value(QStringLiteral("borderWidth"), 1).toInt(), 3);
+
+    const auto slice = [&](const QString &file, const QColor &fill, const QColor &edge, int r, int bw) {
+        const int side = 2 * r + 2 * bw + 4;
+        QImage img(side, side, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing);
+        QPainterPath path;
+        const qreal inset = bw / 2.0;
+        path.addRoundedRect(QRectF(inset, inset, side - 2 * inset, side - 2 * inset), r, r);
+        p.fillPath(path, fill);
+        if (bw > 0 && edge.alpha() > 0) {
+            p.setPen(QPen(edge, bw));
+            p.drawPath(path);
+        }
+        p.end();
+        img.save(themeDir + QLatin1Char('/') + file, "PNG");
+        return r + bw + 1;   // the nine-slice margin
+    };
+    const int panelMargin = slice(QStringLiteral("panel.png"), bg, border, radius, borderWidth);
+    const int hlRadius = radius > 0 ? qMax(3, radius - 3) : 0;
+    const int hlMargin = slice(QStringLiteral("highlight.png"), accent, Qt::transparent, hlRadius, 0);
+
+    const auto margins = [](int l, int r, int t, int b) {
+        return QStringLiteral("Left=%1\nRight=%2\nTop=%3\nBottom=%4\n").arg(l).arg(r).arg(t).arg(b);
+    };
+    QString conf;
+    conf += QStringLiteral("[Metadata]\nName=Ferrix\nVersion=1\nAuthor=Ferrix\nDescription=The desktop's look (drawn by the Ferrix shell)\nScaleWithDPI=True\n\n");
+    conf += QStringLiteral("[InputPanel]\nNormalColor=%1\nHighlightCandidateColor=%2\nHighlightColor=%3\nHighlightBackgroundColor=%4\n"
+                           "PageButtonAlignment=Last Candidate\nEnableBlur=False\nFullWidthHighlight=False\nSpacing=2\n\n")
+                .arg(text.name(), accentText.name(), muted.name(), accent.name());
+    conf += QStringLiteral("[InputPanel/TextMargin]\n") + margins(7, 7, 5, 5);
+    conf += QStringLiteral("\n[InputPanel/ContentMargin]\n") + margins(panelMargin + 2, panelMargin + 2, panelMargin, panelMargin);
+    conf += QStringLiteral("\n[InputPanel/Background]\nImage=panel.png\nColor=%1\n\n[InputPanel/Background/Margin]\n").arg(bg.name())
+            + margins(panelMargin, panelMargin, panelMargin, panelMargin);
+    conf += QStringLiteral("\n[InputPanel/Highlight]\nImage=highlight.png\nColor=%1\n\n[InputPanel/Highlight/Margin]\n").arg(accent.name())
+            + margins(hlMargin, hlMargin, hlMargin, hlMargin);
+    conf += QStringLiteral("\n[InputPanel/PrevPage]\nImage=prev.png\n[InputPanel/NextPage]\nImage=next.png\n");
+    conf += QStringLiteral("\n[Menu]\nNormalColor=%1\nHighlightCandidateColor=%2\n\n[Menu/Background]\nImage=panel.png\nColor=%3\n\n[Menu/Background/Margin]\n")
+                .arg(text.name(), accentText.name(), bg.name())
+            + margins(panelMargin, panelMargin, panelMargin, panelMargin);
+    conf += QStringLiteral("\n[Menu/ContentMargin]\n") + margins(panelMargin, panelMargin, panelMargin, panelMargin);
+    conf += QStringLiteral("\n[Menu/Highlight]\nImage=highlight.png\nColor=%1\n\n[Menu/Highlight/Margin]\n").arg(accent.name())
+            + margins(hlMargin, hlMargin, hlMargin, hlMargin);
+    conf += QStringLiteral("\n[Menu/Separator]\nColor=%1\n\n[Menu/TextMargin]\n").arg(border.name()) + margins(6, 6, 5, 5);
+
+    // The page arrows: small chevrons in the muted colour
+    for (const bool nextArrow : {false, true}) {
+        QImage img(12, 16, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter p(&img);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(muted, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        if (nextArrow) p.drawPolyline(QPolygonF({QPointF(4, 4), QPointF(8, 8), QPointF(4, 12)}));
+        else p.drawPolyline(QPolygonF({QPointF(8, 4), QPointF(4, 8), QPointF(8, 12)}));
+        p.end();
+        img.save(themeDir + (nextArrow ? QStringLiteral("/next.png") : QStringLiteral("/prev.png")), "PNG");
+    }
+    writeFile(themeDir + QStringLiteral("/theme.conf"), conf.toUtf8());
+
+    // classicui.conf: the theme, the theme's font, across or down
+    const QString font = m_look.value(QStringLiteral("font"), QStringLiteral("Sans")).toString();
+    const double pt = qBound(8.0, m_look.value(QStringLiteral("fontPx"), 14).toDouble() * 0.75, 24.0);
+    const bool down = m_look.value(QStringLiteral("vertical")).toBool();
+    const QString ui = QStringLiteral("# Written by the Ferrix shell (src/shell/typing.cpp)\n"
+                                      "Vertical Candidate List=%1\nWheelForPaging=True\nFont=\"%2 %3\"\nMenuFont=\"%2 %3\"\n"
+                                      "TrayFont=\"%2 Bold %3\"\nPreferTextIcon=True\nShowLayoutNameInIcon=True\n"
+                                      "UseInputMethodLanguageToDisplayText=True\nTheme=ferrix\nDarkTheme=ferrix\nUseDarkTheme=False\n"
+                                      "UseAccentColor=False\nPerScreenDPI=False\nForceWaylandDPI=0\nEnableFractionalScale=True\n")
+                           .arg(down ? QStringLiteral("True") : QStringLiteral("False"), font, QString::number(pt, 'f', 1));
+    writeFile(configDir() + QStringLiteral("/conf/classicui.conf"), ui.toUtf8());
+}
+
+#include "typing.moc"

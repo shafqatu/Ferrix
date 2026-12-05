@@ -1,12 +1,12 @@
 #pragma once
 // The actions a workflow's boxes can be, as Ferrix's own apps offer them
-// (decided 4 December 2026: Files, Ferrix Pictures and Ferrix PDF first, with
+// (decided 4 December 2026: Files, Ferrix Pictures and Ferrix Reader first, with
 // If, Notify me, and Run a command under Advanced). Each says what it takes
 // and gives (pictures, pdf, text, files = any), its settings, and in words
 // what one box with its settings does ("1600 px wide, keeps its shape").
 //
 // The actions themselves run in ferrix-workflow-run (actions.cpp) with the
-// apps' own engines: Ferrix Pictures' (picturesengine) and Ferrix PDF's safe
+// apps' own engines: Ferrix Pictures' (picturesengine) and Ferrix Reader's safe
 // reader (ferrix-pdf-render).
 #include "flow.h"
 

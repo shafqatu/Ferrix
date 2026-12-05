@@ -105,6 +105,9 @@ Item {
                 color: Tokens.muted
                 font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
             }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Album %1 by %2").arg(cell.title).arg(cell.artist)
+            Accessible.onPressAction: grid.albumClicked(cell.albumId)
             MouseArea {
                 anchors.fill: parent
                 acceptedButtons: Qt.LeftButton | Qt.RightButton

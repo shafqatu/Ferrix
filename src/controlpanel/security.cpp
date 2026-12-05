@@ -219,7 +219,7 @@ void SecurityStatus::refresh()
     const int confined = QDir(QStringLiteral("/etc/apparmor.d")).entryList({QStringLiteral("ferrix.*")}, QDir::Files).size();
     key = "apparmor";
     if (apparmor && confined > 0)
-        add(tr("App isolation"), tr("Ferrix PDF, Mail and the Installer are confined by AppArmor."), tr("On"), "ok");
+        add(tr("App isolation"), tr("Ferrix Reader, Mail and the Installer are confined by AppArmor."), tr("On"), "ok");
     else if (apparmor)
         add(tr("App isolation"), tr("AppArmor is on, but Ferrix’s profiles aren’t installed."), tr("On"), "warn");
     else

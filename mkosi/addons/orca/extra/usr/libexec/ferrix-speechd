@@ -1,0 +1,9 @@
+#!/bin/sh
+# speech-dispatcher for the screen reader add-on (mkosi/addons/orca): an
+# add-on can only add to /usr, so Debian's /etc/speech-dispatcher isn't here.
+# Before Orca or Control Panel's sample talk to it, start it with the
+# packaged settings (/usr/share/speech-dispatcher/conf, the same files);
+# when it already runs, or someone has settings of their own, nothing.
+[ -f /etc/speech-dispatcher/speechd.conf ] && exit 0
+[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/speech-dispatcher/speechd.conf" ] && exit 0
+exec /usr/bin/speech-dispatcher --spawn --config-dir /usr/share/speech-dispatcher/conf

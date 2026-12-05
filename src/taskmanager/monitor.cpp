@@ -221,7 +221,7 @@ QString friendlyProcess(const QString &comm)
         {"wayfire", QT_TRANSLATE_NOOP("Monitor", "Window manager")}, {"ferrix-shell", QT_TRANSLATE_NOOP("Monitor", "Desktop (shell)")},
         {"swayidle", QT_TRANSLATE_NOOP("Monitor", "Screen lock timer")}, {"systemd-cat", QT_TRANSLATE_NOOP("Monitor", "Log helper")},
         {"ferrix-session", QT_TRANSLATE_NOOP("Monitor", "Session")}, {"greetd", QT_TRANSLATE_NOOP("Monitor", "Sign-in")},
-        {"wlsunset", QT_TRANSLATE_NOOP("Monitor", "Night light")}, {"swaylock", QT_TRANSLATE_NOOP("Monitor", "Lock screen")},
+        {"wlsunset", QT_TRANSLATE_NOOP("Monitor", "Night light")}, {"ferrix-lock", QT_TRANSLATE_NOOP("Monitor", "Lock screen")},
         {"ferrix-greeter", QT_TRANSLATE_NOOP("Monitor", "Sign-in screen")}};
     const QString n = names.value(comm);
     return n.isEmpty() ? comm : QCoreApplication::translate("Monitor", n.toUtf8().constData());

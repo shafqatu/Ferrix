@@ -9,7 +9,9 @@
 #include "oauth.h"
 #include "smime.h"
 
+#include <QFileSystemWatcher>
 #include <QHash>
+#include <QJSValue>
 #include <QObject>
 #include <QPointer>
 #include <QQmlEngine>
@@ -21,6 +23,7 @@
 #include <memory>
 
 namespace ferrix { class RowsModel; }
+class PimClient;
 class QAbstractItemModel;
 
 class MailApp : public QObject
@@ -134,6 +137,13 @@ class MailApp : public QObject
     Q_INVOKABLE void setSaveSent(const QString &id, bool on);
     Q_INVOKABLE void updatePassword(const QString &id, const QString &password);
     Q_INVOKABLE void removeAccount(const QString &id);
+    // ---- Calendar and Contacts (ferrix-pim, over Mail's narrow socket) ----
+    /** Answer the open message's invitation: ACCEPTED, TENTATIVE or DECLINED (quiet: tell nobody). */
+    Q_INVOKABLE void answerInvitation(const QString &how, const QString &comment, bool quiet, const QString &calendar);
+    /** "Keep it anyway" after a cancellation took the event off. */
+    Q_INVOKABLE void keepCancelled();
+    /** Who matches what was typed (Contacts, then people written to; 8 at most): callback(list). */
+    Q_INVOKABLE void complete(const QString &text, const QJSValue &callback);
 
   public slots:
     /** From a second start (its instance socket): a mailto: link opens a new message here. */
@@ -236,6 +246,16 @@ class MailApp : public QObject
     QList<QByteArray> m_currentImages;
     mail::smime::Layers m_currentLayers;
     mail::mime::Body m_currentBody;
+    // The open message's invitation (its calendar part) and what the calendar service said of it
+    QByteArray m_currentIcs;
+    QString m_inviteKey;
+    QVariantMap m_invite;
+    PimClient *pim();
+    PimClient *m_pim = nullptr;
+    void askInvitation(const QString &key);
+    // accounts.json changed (Control Panel › Accounts): accounts added or taken away here too
+    QFileSystemWatcher m_accountsWatch;
+    void reloadAccounts();
     mail::mime::Envelope m_currentEnvelope;
     mail::mime::Protection m_currentProtection;
     bool m_remoteAllowed = false;

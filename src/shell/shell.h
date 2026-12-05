@@ -167,6 +167,9 @@ public:
     // A hot corner was reached (tl, bl, br): do what it was set to
     Q_INVOKABLE void corner(const QString &which);
     Q_INVOKABLE void toggleInvert();
+    // Super+V and Super+.: clipboard history and the emoji picker (ClipboardPanel.qml, EmojiPicker.qml)
+    Q_INVOKABLE void openClipboard() { closePanels(); emit clipboardRequested(); }
+    Q_INVOKABLE void openEmoji() { closePanels(); emit emojiRequested(); }
     // The pointer's size changed (Keyboard & Mouse, Accessibility): apps opened from now on, and the next login
     void pointerChanged();
     int barHeight() const;
@@ -235,6 +238,9 @@ public:
 
 public slots:
     void toggleLauncher();
+    // Super+Space, Super+S: the launcher opens straight into search, or closes
+    // when it's already searching (Launcher.qml decides, on searchRequested)
+    void openSearch() { emit searchRequested(); }
     // Ask every shell window for one full repaint (see Main.qml).
     void requestRepaint() { emit repaintRequested(); }
 
@@ -252,6 +258,9 @@ signals:
     void activityChanged();
     void privacyChanged();
     void launcherToggled();
+    void searchRequested();
+    void clipboardRequested();
+    void emojiRequested();
     void repaintRequested();
     void screensChanged();
 

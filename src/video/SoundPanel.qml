@@ -55,6 +55,7 @@ SidePanel {
                 font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5)
             }
             PathIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; size: 13; lineWidth: 2.4; path: "M6 9l6 6 6-6"; color: Theme.c.fieldText }
+            Accessible.role: Accessible.Button; Accessible.name: qsTr("Where the sound plays")
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: panel.deviceMenu(deviceBox) }
         }
     }

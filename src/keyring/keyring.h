@@ -72,6 +72,15 @@ class Keyring : public QObject
     Result openPasswords(const SecureBytes &password);
     /** Wipe the passwords secret key (the grace ended). */
     void closePasswords();
+    // ---- fingerprint login (fingerlink.h): the keys the password makes, used without it
+    /** Argon2id of the password with the login collection's own settings ("" if none). */
+    SecureBytes loginKey(const SecureBytes &password) const;
+    /** The same with the passwords collection's settings. */
+    SecureBytes passwordsKey(const SecureBytes &password) const;
+    /** Open the login keyring with its key (after a finger login: the broker's sealed copy). */
+    Result unlockWithKey(const SecureBytes &key);
+    /** Open the passwords' secrets with their key (a finger at Passwords' question). */
+    Result openPasswordsWithKey(const SecureBytes &key);
     void lock();
     /** Wrap the keys with a new password (works locked or open). */
     Result changePassword(const SecureBytes &oldPassword, const SecureBytes &newPassword);

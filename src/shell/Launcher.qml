@@ -4,21 +4,32 @@ import Ferrix.Ui
 import Ferrix.Shell
 
 // The launcher: search, then a grid of apps. Super opens and closes it;
-// typing filters; Enter starts the selected app; Esc closes. When what's
+// Super+Space and Super+S open it straight into search (canvas board Search;
+// SearchView.qml), which finds apps, settings, sums and the person's files by
+// name and by what's in them (Ferrix's own index, ferrix-search). Typing
+// switches to search; Enter opens the picked row; Esc closes. When what's
 // typed reads like a question and the built-in assistant is on, "Ask Ferrix"
 // comes first (canvas board AIDesktop "Ask Ferrix"): Tab or a click hands
-// the words to Ask Ferrix; Enter still opens the top app. Searching apps
-// never involves the assistant.
+// the words to Ask Ferrix; Enter still opens the top row. Searching never
+// involves the assistant.
 Window {
     id: win
     color: "transparent"
     flags: Qt.FramelessWindowHint
-    width: 740
+    // The surface is as wide as search's card; the app grid's card is
+    // narrower, in the middle of it (only the card takes the pointer)
+    width: searchW
+    readonly property int appsW: 740
+    readonly property int searchW: Math.min(1020, (screen ? screen.width : 1280) - 40)
+    readonly property int cardW: searching ? searchW : appsW
+    readonly property int cardX: Math.round((width - cardW) / 2)
+    // Search's card: a fixed height, between the top bar and the dock
+    readonly property int searchH: Math.max(420, Math.min(600, (screen ? screen.height : 900) - 28 - 90 - 24))
     // The surface only grows, and only while closed (see Popup.qml). The
     // visible card follows the content, so a short result list leaves a
     // transparent, click-through strip under the card.
-    readonly property int contentH: content.implicitHeight + 36
-    height: 400
+    readonly property int contentH: searching ? searchH : content.implicitHeight + 36
+    height: Math.max(400, searchH)
     onContentHChanged: { if (!open && contentH > height) height = contentH; updateInput() }
     readonly property var t: Theme.t
     property string query: ""
@@ -38,20 +49,107 @@ Window {
     function updateInput() {
         // While the app menu is open it may hang below the card: take the whole surface
         if (open && appMenu.visible) Layer.setInputRect(win, 0, 0, width, height)
-        else if (open) Layer.setInputRect(win, 0, 0, width, Math.min(height, contentH))
+        else if (open) Layer.setInputRect(win, cardX, 0, cardW, Math.min(height, contentH))
         else Layer.setInputRect(win, 0, 0, 1, 1)
         Layer.setKeyboard(win, open ? Layer.KeyboardOnDemand : Layer.KeyboardNone)
     }
     onOpenChanged: {
         if (!open && contentH > height) height = contentH
+        if (open) {
+            mode = searchNext ? "search" : "apps"
+            searchNext = false
+            clearPicked()
+            Search.loadStatus()
+            if (mode === "search") Search.loadRecent()
+        }
         updateInput()
         if (open) { query = ""; selected = 0; search.text = ""; flick.contentY = 0; Qt.callLater(() => search.forceActiveFocus()); shownAt = Date.now(); repaint.kick() }
+        else { Search.clear(); searchView.filtersOpen = false }
     }
+    onSearchingChanged: updateInput()
+    onCardWChanged: updateInput()
+    // Super+Space, Super+S: straight into search; again, while searching: closed
+    Connections {
+        target: Shell
+        function onSearchRequested() {
+            if (win.open && win.mode === "search") { Shell.closePanels(); return }
+            if (win.open) { win.mode = "search"; Search.loadRecent(); search.forceActiveFocus(); return }
+            win.searchNext = true
+            Shell.openPanel = "launcher"
+        }
+    }
+
+    // ---- search ----
+    // "apps": the grid until something is typed; "search": search's list even when empty (recent things)
+    property string mode: "apps"
+    property bool searchNext: false
+    readonly property bool searching: mode === "search" || query.trim() !== "" || pickedChips.length > 0
+    // Filters picked (Tab) or typed ("kind:pdf" turns into a chip)
+    property var pickedKinds: []
+    property string pickedWhen: ""
+    property string pickedWhere: ""
+    property var pickedTyped: []          // [{text: "kind:pdf", label: "PDF"}]
+    readonly property var pickedChips: {
+        const out = pickedTyped.map(c => ({ label: c.label, what: "typed", value: c.text }))
+        for (const k of pickedKinds) out.push({ label: ({ document: qsTr("Documents"), pdf: qsTr("PDF"), picture: qsTr("Pictures"), music: qsTr("Music"), video: qsTr("Videos"),
+                                                          sheet: qsTr("Spreadsheets"), folder: qsTr("Folders"), app: qsTr("Apps"), setting: qsTr("Settings") })[k] || k, what: "kind", value: k })
+        if (pickedWhen) out.push({ label: ({ today: qsTr("Today"), week: qsTr("This week"), month: qsTr("This month") })[pickedWhen] || pickedWhen.replace("year:", ""), what: "when", value: pickedWhen })
+        if (pickedWhere) out.push({ label: qsTr("in %1").arg(pickedWhere), what: "where", value: pickedWhere })
+        return out
+    }
+    readonly property string fullQuery: (pickedTyped.map(c => c.text).join(" ") + " " + query).trim()
+    // Kinds picked or typed (kind:pdf), for Narrow it down's choices
+    readonly property var allKinds: pickedKinds.concat(pickedTyped.filter(c => c.kind === "kind").map(c => c.value))
+    function clearPicked() { pickedKinds = []; pickedWhen = ""; pickedWhere = ""; pickedTyped = [] }
+    function setKinds(list) { pickedKinds = list; ask() }
+    function toggleKind(k) { const l = pickedKinds.slice(); const i = l.indexOf(k); if (i >= 0) l.splice(i, 1); else l.push(k); pickedKinds = l; ask() }
+    function setWhen(w) { pickedWhen = w; ask() }
+    function setWhere(w) { pickedWhere = w; ask() }
+    function removeChip(c) {
+        if (c.what === "typed") pickedTyped = pickedTyped.filter(x => x.text !== c.value)
+        else if (c.what === "kind") pickedKinds = pickedKinds.filter(x => x !== c.value)
+        else if (c.what === "when") pickedWhen = ""
+        else if (c.what === "where") pickedWhere = ""
+        ask()
+    }
+    function removeLastChip() { const c = pickedChips; if (c.length) removeChip(c[c.length - 1]) }
+    function ask() {
+        // Worked out here, not read from fullQuery: in onQueryChanged that
+        // binding may not have caught up yet (it asked for the words before the last key)
+        const words = (pickedTyped.map(c => c.text).join(" ") + " " + query).trim()
+        if (!(mode === "search" || words !== "" || pickedChips.length > 0)) return
+        if (words === "" && pickedKinds.length === 0 && !pickedWhen && !pickedWhere) { Search.clear(); Search.loadRecent(); return }
+        Search.query(words, { kinds: pickedKinds, when: pickedWhen, where: pickedWhere, limit: 6 })
+    }
+    onQueryChanged: ask()
+    // Typed filters become chips once the service has read them
+    Connections {
+        target: Search
+        function onResultsChanged() {
+            const r = Search.results || {}
+            if (!r.chips || r.query !== win.fullQuery) return
+            let text = search.text, typed = win.pickedTyped.slice(), changed = false
+            for (const c of r.chips) {
+                if (!c.text || typed.some(t => t.text === c.text)) continue
+                const at = text.indexOf(c.text)
+                if (at < 0) continue
+                text = (text.slice(0, at) + text.slice(at + c.text.length)).replace(/\s+/g, " ").replace(/^\s/, "")
+                typed.push({ text: c.text, label: c.label, kind: c.kind, value: c.value })
+                changed = true
+            }
+            if (changed) { win.pickedTyped = typed; search.text = text }
+        }
+    }
+    // A word in the field's corner ("Copied 561")
+    property string flashText: ""
+    function flash(text) { flashText = text; flashTimer.restart() }
+    Timer { id: flashTimer; interval: 1800; onTriggered: win.flashText = "" }
     onWidthChanged: updateInput()
     onHeightChanged: updateInput()
     onActiveChanged: if (!active && open && Date.now() - shownAt > 400) Shell.closePanels()
 
     readonly property var results: {
+        if (searching) return []
         const q = query.trim().toLowerCase()
         const all = Shell.apps
         // Web apps (Control Panel › Web Apps, Make App) come after the other apps
@@ -80,6 +178,16 @@ Window {
         if (!askShown) return
         AiShell.ask(query)
     }
+    function enter(ctrl) {
+        if (searching) {
+            const c = searchView.current
+            if (c) searchView.activate(c, ctrl)
+            else if (askShown) askFerrix()
+            return
+        }
+        if (results.length === 0 && askShown) askFerrix()
+        else start(selected)
+    }
 
     // Rows of the grid; more than fit between the top bar and the dock scroll
     // (wheel, arrow keys). 28: the launcher's top margin; 150: the search field
@@ -106,6 +214,7 @@ Window {
 
     function start(index) {
         if (index < 0 || index >= results.length) return
+        Search.noteUsed("app", results[index].id, results[index].name, "")
         Shell.launch(results[index].id)
         Shell.closePanels()
     }
@@ -114,14 +223,14 @@ Window {
     id: all
     anchors.fill: parent
     opacity: win.open && win.sized ? 1 : 0   // not "visible": see Popup.qml
-    Glass { kind: "pop"; x: 0; y: 0; width: parent.width; height: Math.min(parent.height, win.contentH) }
+    Glass { kind: "pop"; x: win.cardX; y: 0; width: win.cardW; height: Math.min(parent.height, win.contentH) }
     Repainter { id: repaint }
     Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
 
     Column {
         id: content
-        x: 18; y: 18
-        width: parent.width - 36
+        x: win.cardX + 18; y: 18
+        width: win.cardW - 36
         spacing: 0
 
         // Search field
@@ -138,38 +247,82 @@ Window {
                     Rectangle { x: 1; y: 14; width: 11; height: 11; radius: 5.5; color: "transparent"; border.width: 2; border.color: win.t.fieldText }
                     Rectangle { x: 10.5; y: 23; width: 6; height: 2; radius: 1; rotation: 45; color: win.t.fieldText }
                 }
+                // Filters picked or typed, as chips before the words
+                Repeater {
+                    model: win.pickedChips
+                    delegate: Rectangle {
+                        required property var modelData
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: chipText.implicitWidth + 30; height: 26
+                        radius: win.t.popRadius > 0 ? 13 : 0
+                        color: win.t.style === "mono" ? "#FFFFFF" : Qt.alpha(win.t.accent, 0.13)
+                        border.width: 1; border.color: win.t.style === "mono" ? "#000000" : Qt.alpha(win.t.accent, 0.5)
+                        Text { id: chipText; x: 10; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: win.t.style === "mono" ? "#000000" : win.t.accent; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                        Text { x: parent.width - 15; anchors.verticalCenter: parent.verticalCenter; text: "×"; color: win.t.muted; font.pixelSize: Theme.fs(13) }
+                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { win.removeChip(modelData); search.forceActiveFocus() } }
+                    }
+                }
                 TextInput {
                     id: search
-                    width: parent.width - 28; height: parent.height
+                    width: parent.width - 28 - chipsWidth - (onlyHere.visible ? onlyHere.width + 10 : 0); height: parent.height
+                    readonly property real chipsWidth: { let w = 0; for (const c of win.pickedChips) w += c.label.length * 7 + 40; return w }
                     verticalAlignment: TextInput.AlignVCenter
                     color: win.t.fieldText
                     font.family: win.t.font; font.pixelSize: Theme.fs(16)
                     clip: true
                     onTextChanged: win.query = text
-                    Keys.onEscapePressed: Shell.closePanels()
-                    // Enter opens the top app; with no app found, a question goes to Ask Ferrix
-                    Keys.onReturnPressed: win.results.length === 0 && win.askShown ? win.askFerrix() : win.start(win.selected)
-                    Keys.onEnterPressed: win.results.length === 0 && win.askShown ? win.askFerrix() : win.start(win.selected)
-                    Keys.onTabPressed: (ev) => { if (win.askShown) { win.askFerrix(); ev.accepted = true } }
-                    Keys.onRightPressed: win.selected = Math.min(win.results.length - 1, win.selected + 1)
-                    Keys.onLeftPressed: win.selected = Math.max(0, win.selected - 1)
-                    Keys.onDownPressed: win.selected = Math.min(win.results.length - 1, win.selected + 6)
-                    Keys.onUpPressed: win.selected = Math.max(0, win.selected - 6)
+                    Keys.onEscapePressed: { if (searchView.filtersOpen) searchView.filtersOpen = false; else Shell.closePanels() }
+                    // Enter opens the top app (in search: the picked row); with nothing found, a question goes to Ask Ferrix
+                    Keys.onReturnPressed: (ev) => win.enter((ev.modifiers & Qt.ControlModifier) !== 0)
+                    Keys.onEnterPressed: (ev) => win.enter((ev.modifiers & Qt.ControlModifier) !== 0)
+                    Keys.onTabPressed: (ev) => { if (win.askShown) win.askFerrix(); else if (win.searching) searchView.filtersOpen = !searchView.filtersOpen; ev.accepted = true }
+                    Keys.onRightPressed: (ev) => { if (win.searching) ev.accepted = false; else win.selected = Math.min(win.results.length - 1, win.selected + 1) }
+                    Keys.onLeftPressed: (ev) => { if (win.searching) ev.accepted = false; else win.selected = Math.max(0, win.selected - 1) }
+                    Keys.onDownPressed: { if (win.searching) searchView.move(1); else win.selected = Math.min(win.results.length - 1, win.selected + 6) }
+                    Keys.onUpPressed: { if (win.searching) searchView.move(-1); else win.selected = Math.max(0, win.selected - 6) }
+                    Keys.onPressed: (ev) => { if (ev.key === Qt.Key_Backspace && search.text === "" && win.pickedChips.length) { win.removeLastChip(); ev.accepted = true } }
                     Text {
                         visible: search.text === ""
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Search apps and settings"
+                        text: win.mode === "search" || win.searching ? qsTr("Search apps, settings, files and what’s in them") : qsTr("Search apps, settings and files")
                         color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(16)
+                    }
+                }
+                // Search never goes online; a word when something was copied
+                Rectangle {
+                    id: onlyHere
+                    visible: win.searching
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: onlyText.implicitWidth + 22; height: 22
+                    radius: win.t.popRadius > 0 ? 11 : 0
+                    color: win.t.style === "mono" ? "#FFFFFF" : (win.flashText ? Qt.alpha(win.t.accent, 0.14) : Qt.alpha("#16A34A", 0.12))
+                    border.width: win.t.style === "mono" ? 1 : 0; border.color: "#000000"
+                    Text {
+                        id: onlyText
+                        anchors.centerIn: parent
+                        text: win.flashText || qsTr("On this computer only")
+                        color: win.t.style === "mono" ? "#000000" : (win.flashText ? win.t.accent : (win.t.dark ? "#4ADE80" : "#15803D"))
+                        font.family: win.t.font; font.pixelSize: Theme.fs(10.5); font.weight: Font.DemiBold
                     }
                 }
             }
         }
 
+        // Search: the list and the preview (SearchView.qml)
+        Item { visible: win.searching; width: 1; height: 12 }
+        SearchView {
+            id: searchView
+            visible: win.searching
+            width: parent.width
+            height: win.searchH - 36 - 46 - 12
+            launcher: win
+        }
+
         // Ask Ferrix, first when the words read like a question
-        Item { visible: win.askShown; width: 1; height: 10 }
+        Item { visible: win.askShown && !win.searching; width: 1; height: 10 }
         Rectangle {
             id: askRow
-            visible: win.askShown
+            visible: win.askShown && !win.searching
             width: parent.width
             height: 54
             radius: win.t.popRadius > 0 ? 8 : 0
@@ -221,17 +374,18 @@ Window {
 
         // (nothing between Ask Ferrix and its hints when no app matches)
         readonly property bool askOnly: win.askShown && win.results.length === 0
-        Item { visible: !content.askOnly; width: 1; height: 16 }
+        Item { visible: !content.askOnly && !win.searching; width: 1; height: 16 }
         Text {
-            visible: !content.askOnly
+            visible: !content.askOnly && !win.searching
             x: 4
             text: win.query.trim() === "" ? "All apps" : (win.results.length === 0 ? "" : "Results")
             color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium
         }
-        Item { visible: !content.askOnly; width: 1; height: 6 }
+        Item { visible: !content.askOnly && !win.searching; width: 1; height: 6 }
 
         Flickable {
             id: flick
+            visible: !win.searching
             width: parent.width
             // (a row less when Ask Ferrix comes first, so the card doesn't outgrow its surface)
             height: Math.min(win.rows, win.maxRows - (win.askShown ? 1 : 0)) * win.rowH - (win.rows > 0 ? 4 : 0)
@@ -309,17 +463,17 @@ Window {
         }
         }
         Text {
-            visible: win.results.length === 0 && !win.askShown
+            visible: win.results.length === 0 && !win.askShown && !win.searching
             width: parent.width; height: 70
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
             text: "No apps match “" + win.query + "”"
             color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(13)
         }
         // What Enter and Tab do, while Ask Ferrix shows
-        Item { visible: win.askShown; width: 1; height: 8 }
-        Rectangle { visible: win.askShown; width: parent.width; height: 1; color: AiLook.divider }
+        Item { visible: win.askShown && !win.searching; width: 1; height: 8 }
+        Rectangle { visible: win.askShown && !win.searching; width: parent.width; height: 1; color: AiLook.divider }
         Item {
-            visible: win.askShown
+            visible: win.askShown && !win.searching
             width: parent.width; height: 26
             Row {
                 x: 4; anchors.verticalCenter: parent.verticalCenter

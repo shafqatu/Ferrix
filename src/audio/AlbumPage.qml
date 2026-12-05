@@ -49,6 +49,9 @@ Item {
                     text: page.info.artist || ""
                     color: Tokens.link
                     font.family: Theme.t.font; font.pixelSize: Theme.fs(14.5); font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Link
+                    Accessible.name: qsTr("Artist %1").arg(page.info.artist || "")
+                    Accessible.onPressAction: page.artistClicked(page.info.artistId, page.info.artist)
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.artistClicked(page.info.artistId, page.info.artist) }
                 }
                 Text {
@@ -132,6 +135,9 @@ Item {
                             color: row.current ? Tokens.rowOnInk : Tokens.ink
                             font.family: Theme.t.font; font.pixelSize: Theme.fs(13); font.weight: row.current ? Font.DemiBold : Font.Normal; font.features: { "tnum": 1 }
                         }
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: qsTr("%1, %2").arg(row.title).arg(row.lengthText)
+                        Accessible.onPressAction: AudioApp.playAlbum(page.albumId, row.index, false)
                         MouseArea {
                             id: mouse
                             anchors.fill: parent

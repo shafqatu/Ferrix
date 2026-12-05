@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Ferrix Contacts">
+    <defs>
+      <linearGradient id="ti-Glass-contacts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#bf6d2e"/>
+        <stop offset="1" stop-color="#753606"/>
+      </linearGradient>
+      <linearGradient id="bl-Glass-contacts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ce8f5f"/>
+        <stop offset="1" stop-color="#B45309"/>
+      </linearGradient>
+      <radialGradient id="br-Glass-contacts-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#ce8f5f"/>
+        <stop offset="0.55" stop-color="#B45309"/>
+        <stop offset="1" stop-color="#7e3a06"/>
+      </radialGradient>
+      <radialGradient id="ar-Glass-contacts-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#87a9f4"/>
+        <stop offset="1" stop-color="#2159d4"/>
+      </radialGradient>
+      <linearGradient id="pa-Glass-contacts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Glass-contacts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Glass-contacts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Glass-contacts-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#632e05"/>
+        <rect x="1" y="1" width="1" height="1" fill="#632e05"/>
+      </pattern>
+      <pattern id="dg-Glass-contacts-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Glass-contacts-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#000000" flood-opacity="0.35"/>
+      </filter>
+    </defs>
+
+    <g filter="url(#sh-Glass-contacts-128)">
+      <path d="M4 18a14 14 0 0 1 14-14h28a14 14 0 0 1 14 14v28a14 14 0 0 1-14 14H18a14 14 0 0 1-14-14z" fill="url(#ti-Glass-contacts-128)" stroke="rgba(255,255,255,0.45)" stroke-width="1.2"/>
+    </g>
+    <path d="M6 18a12 12 0 0 1 12-12h28a12 12 0 0 1 12 12v8H6z" fill="url(#gl-Glass-contacts-128)"/>
+
+    <g transform="translate(8.96 8.96) scale(0.72)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M50 12h6a2 2 0 0 1 2 2v8h-8z M50 28h6a2 2 0 0 1 2 2v8h-8z" fill="#5c8af0" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M50 44h6a2 2 0 0 1 2 2v8h-8z" fill="rgba(2,6,23,0.55)" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M8 9a5 5 0 0 1 5-5h33a5 5 0 0 1 5 5v46a5 5 0 0 1-5 5H13a5 5 0 0 1-5-5z" fill="#FFFFFF" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M8 9a5 5 0 0 1 5-5h3v56h-3a5 5 0 0 1-5-5z" fill="rgba(255,255,255,0.6)" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M22 15h24v35H22z" fill="#FFFFFF" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M26 44.5c.8-4.6 4-7 8-7s7.2 2.4 8 7" fill="none" stroke="#7e3a06" stroke-width="2.6" opacity="1"/>
+      <path d="M34 21.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z" fill="none" stroke="#7e3a06" stroke-width="2.6" opacity="1"/>
+      </g>
+  </svg>

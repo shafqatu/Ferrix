@@ -1,0 +1,110 @@
+#!/bin/sh
+# sudo on Ferrix is run0 (systemd's): there is no set-uid sudo program. run0
+# asks polkit, so the question shows on the shell's administrator card (the
+# password, or a finger at Standard), and the command runs as a fresh service
+# of the system manager, not as a child of this terminal.
+#
+# The common sudo options are passed on as run0's; the others say so plainly
+# instead of doing something different. Nothing is remembered between
+# commands, so -k and -K have nothing to forget.
+set -eu
+
+me=sudo
+note() { printf '%s\n' "$*" >&2; }
+usage() {
+    cat >&2 <<'EOF'
+usage: sudo [-u user] [-g group] [-i | -s] [-D dir] [-E | --preserve-env=VAR,…] [-n] [--] [command [arg …]]
+       sudo -v | -k | -K | -l | -h | -V
+On Ferrix, sudo is run0: the shell's card asks for the password (or a finger).
+EOF
+}
+
+user="" group="" login=no shell=no chdir="" nonint=no keep=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --) shift; break ;;
+        -u|--user) [ $# -ge 2 ] || { usage; exit 1; }; user=$2; shift 2 ;;
+        -u?*) user=${1#-u}; shift ;;
+        --user=*) user=${1#--user=}; shift ;;
+        -g|--group) [ $# -ge 2 ] || { usage; exit 1; }; group=$2; shift 2 ;;
+        -g?*) group=${1#-g}; shift ;;
+        --group=*) group=${1#--group=}; shift ;;
+        -i|--login) login=yes; shift ;;
+        -s|--shell) shell=yes; shift ;;
+        -D|--chdir) [ $# -ge 2 ] || { usage; exit 1; }; chdir=$2; shift 2 ;;
+        --chdir=*) chdir=${1#--chdir=}; shift ;;
+        -n|--non-interactive) nonint=yes; shift ;;
+        # Keep the proxy, language and editor settings (all of the
+        # environment would let a command pick up anything)
+        -E|--preserve-env) keep="$keep http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY LANG LANGUAGE LC_ALL EDITOR VISUAL TERM"; shift ;;
+        --preserve-env=*) keep="$keep $(printf '%s' "${1#--preserve-env=}" | tr ',' ' ')"; shift ;;
+        -k|--reset-timestamp|-K|--remove-timestamp) shift; [ $# -eq 0 ] && exit 0 ;;
+        -v|--validate) exec run0 true ;;
+        -l|--list) note "On Ferrix, sudo is run0: administrators (the sudo group) may run any command after the password or a finger."; exit 0 ;;
+        -h|--help) usage; exit 0 ;;
+        -V|--version) note "Ferrix's sudo: run0 from systemd $(run0 --version 2>/dev/null | head -n1 | awk '{print $2}')"; exit 0 ;;
+        -b|--background) note "$me: -b isn't available on Ferrix (sudo is run0); run the command with & instead."; exit 1 ;;
+        -e|--edit) note "$me: sudoedit isn't available on Ferrix; open the file with: sudo \${EDITOR:-nano} FILE"; exit 1 ;;
+        -A|--askpass|-S|--stdin) note "$me: $1 isn't available on Ferrix: run0 asks on the shell's card."; exit 1 ;;
+        -H|--set-home|-P|--preserve-groups) shift ;;   # run0 always sets HOME for the target and its own groups
+        -*) note "$me: $1 isn't available on Ferrix (sudo is run0 here). See: sudo -h"; exit 1 ;;
+        *) break ;;
+    esac
+done
+
+set -- "$@"
+args=""
+[ -n "$user" ] && args="$args --user=$user"
+[ -n "$group" ] && args="$args --group=$group"
+[ -n "$chdir" ] && args="$args --chdir=$chdir"
+[ "$nonint" = yes ] && args="$args --no-ask-password"
+for v in $keep; do
+    case "$v" in *[!A-Za-z0-9_]*|LD_*|"") continue ;; esac
+    eval "isset=\${$v+x}"
+    [ -n "$isset" ] && args="$args --setenv=$v"
+done
+
+# The card may wait for the person longer than systemd's 25-second default
+# for a call to the system manager
+export SYSTEMD_BUS_TIMEOUT="${SYSTEMD_BUS_TIMEOUT:-5min}"
+
+# Once per login, so nobody wonders where the password went
+if [ -t 2 ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ ! -e "$XDG_RUNTIME_DIR/ferrix-sudo-told" ]; then
+    note "sudo on Ferrix is run0: it asks on the shell's card."
+    : > "$XDG_RUNTIME_DIR/ferrix-sudo-told" 2>/dev/null || true
+fi
+
+# As sudo's secure_path: a bare program name is looked up only in the system's
+# folders, never in the person's own PATH (run0 would use theirs), so a program
+# dropped into ~/.local/bin can't stand in for a system one. The full path goes
+# to run0, and the shell's card shows the file that will run.
+if [ $# -gt 0 ] && [ "$login" = no ] && [ "$shell" = no ]; then
+    case "$1" in
+        */*) ;;
+        *)
+            found=""
+            for d in /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
+                if [ -f "$d/$1" ] && [ -x "$d/$1" ]; then found="$d/$1"; break; fi
+            done
+            if [ -z "$found" ]; then
+                note "$me: $1: command not found (sudo looks only in the system's folders; give the full path for others)"
+                exit 1
+            fi
+            shift
+            set -- "$found" "$@"
+            ;;
+    esac
+fi
+
+# -i and -s with no command: the target's shell (run0 starts a login shell
+# in the target's home when switching user)
+if [ $# -eq 0 ]; then
+    # shellcheck disable=SC2086
+    exec run0 $args
+fi
+if [ "$login" = yes ] || [ "$shell" = yes ]; then
+    # shellcheck disable=SC2086
+    exec run0 $args /bin/sh -c "$*"
+fi
+# shellcheck disable=SC2086
+exec run0 $args -- "$@"

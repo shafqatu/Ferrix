@@ -29,10 +29,29 @@ Item {
     // Now playing: the card under the top bar's capsule (NowPlayingPanel.qml)
     Popup { id: p12; name: "media";   edge: "right"; margin: 240; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p12); NowPlayingPanel {} }
     // The built-in assistant: its light's panel (AiPanel.qml)
+    // Ferrix Phone: the panel under the top bar's phone (PhonePanel.qml), and the
+    // reply box for its cards, which takes the keyboard only once Reply is clicked
+    Popup { id: p30; name: "phone";   edge: "right"; margin: 160; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p30); PhonePanel {} }
+    PhoneReply { id: phoneReply; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(phoneReply) }
+    // Cloud drives: the panel under the top bar's cloud capsule (CloudsPanel.qml)
+    Popup { id: p31; name: "clouds";  edge: "right"; margin: 200; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p31); CloudsPanel {} }
     Popup { id: p13; name: "ai";      edge: "right"; margin: 6;   screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p13); AiPanel {} }
     Popup { id: p9; name: "appmenu";  edge: "left";  margin: 72;  screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p9); AppMenu {} }
     // Security questions (apps going online, USB devices), top right; they never take the keyboard
     SecurityPrompts { id: prompts; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(prompts) }
+    // Live captions' bar, while they are on (CaptionsBar.qml, captions.h); it never takes the keyboard
+    CaptionsBar { id: captionsBar; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(captionsBar) }
+    // The screen reader's speech panel, bottom centre (ReaderPanel.qml, reader.h); it never takes the keyboard
+    ReaderPanel { id: readerPanel; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(readerPanel) }
+    // Typing (typing.h): the typing menu under the top bar's "EN", the Ctrl+Space
+    // strip, the on-screen keyboard (none take the keyboard), Fcitx's look
+    Popup { id: p20; name: "typing";  edge: "right"; margin: 280; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p20); TypingMenu {} }
+    TypingSwitch { id: typingSwitch; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(typingSwitch) }
+    OnScreenKeyboard { id: osk; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(osk) }
+    TypingLook {}
+    // Clipboard history (Super+V) and the emoji picker (Super+.): they take the keyboard while open
+    ClipboardPanel { id: clipPanel; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(clipPanel) }
+    EmojiPicker { id: emojiPicker; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(emojiPicker) }
     // Dialogs (uninstall, administrator's password) and the app menus, above everything
     Overlay { id: overlay; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(overlay) }
 }

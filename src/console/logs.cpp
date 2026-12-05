@@ -80,7 +80,11 @@ QStringList JournalView::filterArgs() const
         return out;
     };
     if (m_topic == "security")
-        a << ids({"sudo", "su", "polkitd", "usbguard-daemon", "opensnitchd", "sshd", "login", "greetd", "audit"}) << "+" << "_TRANSPORT=audit";
+        // (sudo is run0 on Ferrix: polkitd says who was allowed and the command,
+        // [run0 -- …]; a wrong password comes from polkit's helper and unix_chkpwd;
+        // run0 itself says when a request wasn't allowed)
+        a << ids({"sudo", "run0", "su", "polkitd", "polkit-agent-helper-1", "unix_chkpwd", "usbguard-daemon", "opensnitchd", "sshd",
+                  "login", "greetd", "audit"}) << "+" << "_TRANSPORT=audit";
     else if (m_topic == "login")
         a << ids({"systemd-logind", "systemd-sleep", "greetd", "login", "systemd-shutdown", "swayidle"});
     else if (m_topic == "hardware")

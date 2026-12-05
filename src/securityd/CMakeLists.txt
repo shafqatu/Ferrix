@@ -25,8 +25,14 @@ target_link_libraries(ferrix-opensnitch-proto PUBLIC protobuf::libprotobuf PkgCo
 
 add_executable(ferrix-securityd main.cpp service.cpp service.h remote.cpp remote.h snitch.cpp snitch.h identity.cpp identity.h
                traffic.cpp traffic.h netfilter.cpp netfilter.h tools.h vpn.cpp vpn.h hotspot.cpp hotspot.h netuse.cpp netuse.h
-               downloadwatch.cpp downloadwatch.h rosenpass.cpp rosenpass.h tailscale.cpp tailscale.h)
-target_link_libraries(ferrix-securityd PRIVATE Qt6::Core Qt6::DBus Qt6::Network ferrix-opensnitch-proto)
+               downloadwatch.cpp downloadwatch.h rosenpass.cpp rosenpass.h tailscale.cpp tailscale.h
+               # Fingerprint login: the finger broker and fprintd (fingerbroker.h)
+               fingerbroker.cpp fingerbroker.h fingers.cpp fingers.h quickmethod.h)
+find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+find_path(FINGER_PAM_INCLUDE_DIR security/pam_modules.h REQUIRED)
+find_library(FINGER_PAM_LIBRARY pam REQUIRED)
+target_include_directories(ferrix-securityd PRIVATE ${FINGER_PAM_INCLUDE_DIR})
+target_link_libraries(ferrix-securityd PRIVATE Qt6::Core Qt6::DBus Qt6::Network ferrix-opensnitch-proto OpenSSL::Crypto ${FINGER_PAM_LIBRARY})
 install(TARGETS ferrix-securityd RUNTIME DESTINATION libexec/ferrix)
 install(FILES ferrix-securityd.service DESTINATION lib/systemd/system)
 # VPNs: one OpenVPN unit per VPN (started by the service), and its names script
@@ -37,3 +43,16 @@ install(FILES ferrix-rosenpass@.service DESTINATION lib/systemd/system)
 install(FILES ferrix-rosenpass.sysusers DESTINATION lib/sysusers.d RENAME ferrix-rosenpass.conf)
 install(FILES org.ferrix.Security.conf DESTINATION share/dbus-1/system.d)
 install(FILES org.ferrix.security.policy DESTINATION share/polkit-1/actions)
+
+# "Password or finger": the one PAM step greetd, polkit and the lock screen
+# share (pam/pam_ferrix_finger.c). It hands the keyring's keys over the way
+# the keyring's own module hands the password (src/keyring/pam/handoff.c).
+enable_language(C)
+include(GNUInstallDirs)
+add_library(pam_ferrix_finger MODULE pam/pam_ferrix_finger.c ${CMAKE_SOURCE_DIR}/keyring/pam/handoff.c)
+set_target_properties(pam_ferrix_finger PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden AUTOMOC OFF)
+target_include_directories(pam_ferrix_finger PRIVATE ${FINGER_PAM_INCLUDE_DIR})
+target_compile_definitions(pam_ferrix_finger PRIVATE FERRIX_KEYRING_HELPER="/usr/libexec/ferrix/ferrix-keyring")
+target_compile_options(pam_ferrix_finger PRIVATE -Wall -Wextra)
+target_link_libraries(pam_ferrix_finger PRIVATE ${FINGER_PAM_LIBRARY})
+install(TARGETS pam_ferrix_finger LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/security)

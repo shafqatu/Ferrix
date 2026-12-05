@@ -33,6 +33,16 @@ qt_add_qml_module(ferrix-files
         SidePane.qml
         NetworkView.qml
         ConnectDialog.qml
+        # Cloud drives (src/clouds)
+        CloudBadge.qml
+        CloudSection.qml
+        CloudBanner.qml
+        CloudCard.qml
+        CloudUploads.qml
+        CloudDrives.qml
+        CloudBin.qml
+        ShareSheet.qml
+        CloudParts.js
     SOURCES
         folder.cpp folder.h
         fileops.cpp fileops.h fileops-drives.cpp
@@ -48,18 +58,27 @@ qt_add_qml_module(ferrix-files
         pdfpreview.cpp pdfpreview.h
         fileworkflows.cpp fileworkflows.h
 )
-target_include_directories(ferrix-files PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
+# (healthwords.h: each drive's health, from Ferrix's disk watcher)
+target_include_directories(ferrix-files PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/diskhealth ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ferrix-files PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::Concurrent Qt6::DBus
     ferrixuiplugin
 )
+# Cloud drives: the service (ferrix-clouds) and its client, the Clouds
+# singleton Files' sidebar, folders and details pane ask (src/clouds)
+if(NOT TARGET ferrix-clouds-client)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/clouds ${CMAKE_BINARY_DIR}/clouds)
+endif()
+target_link_libraries(ferrix-files PRIVATE ferrix-clouds-client)
+# (folder.cpp is built by the file picker portal and Pictures too, without them)
+target_compile_definitions(ferrix-files PRIVATE FERRIX_FILES_CLOUDS=1)
 # PDF previews (a PDF's first page, Quick Look's pages, page counts) come
-# from Ferrix's safe reader, ferrix-pdf-render, which Ferrix PDF brings anyway
-# (src/pdf/render): Files parses no PDF itself and links no Poppler. Files
-# comes before Ferrix PDF, so the reader is brought in from here (into the
-# same build folder Ferrix PDF would use).
+# from Ferrix's safe reader, ferrix-pdf-render, which Ferrix Reader brings anyway
+# (src/reader/render): Files parses no PDF itself and links no Poppler. Files
+# comes before Ferrix Reader, so the reader is brought in from here (into the
+# same build folder Ferrix Reader would use).
 if(NOT TARGET ferrix-pdf-render)
-    add_subdirectory(${CMAKE_SOURCE_DIR}/pdf/render ${CMAKE_BINARY_DIR}/pdf/render)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/reader/render ${CMAKE_BINARY_DIR}/reader/render)
 endif()
 target_link_libraries(ferrix-files PRIVATE ferrixpdfrender)
 find_package(PkgConfig QUIET)

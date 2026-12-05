@@ -9,7 +9,10 @@
 #include <QJsonDocument>
 #include <QLockFile>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QStorageInfo>
+#include <QFileInfo>
+#include <QJsonArray>
 
 #include <algorithm>
 #include <csignal>
@@ -117,6 +120,10 @@ int Runner::exec()
     save(true);
 
     makeRoom(false);
+    if (m_first && !backUpFirst() && g_stop) {
+        finish();
+        return 130;
+    }
     bool ok = backUp();
     if (!ok && !g_stop && m_problem.kind == QLatin1String("full") && !m_mount.isEmpty()) {
         makeRoom(true);
@@ -129,8 +136,20 @@ int Runner::exec()
         ok = backUp();
     }
     if (ok && !g_stop) {
+        // The partial backups made first aren't needed once the whole one is there
+        if (m_first) restic(QStringList{QStringLiteral("forget"), QStringLiteral("--tag"), QStringLiteral("ferrix,first")} + extraOptions(m_config));
         thinOut();
         measure();
+    }
+    if (m_first) {
+        QJsonArray order = m_status.value(QLatin1String("first")).toArray();
+        if (!order.isEmpty()) {
+            QJsonObject last = order.last().toObject();
+            last.insert(QStringLiteral("state"), ok ? QStringLiteral("done") : QStringLiteral("failed"));
+            order.replace(order.size() - 1, last);
+            m_status.insert(QStringLiteral("first"), order);
+            m_status.insert(QStringLiteral("firstDone"), isoTime(QDateTime::currentDateTimeUtc()));
+        }
     }
     finish();
     if (ok) return Ok;
@@ -211,7 +230,64 @@ void Runner::onLine(const QJsonObject &o)
     }
 }
 
-bool Runner::backUp()
+// The order after a disk warning: what can't be made again first. Each
+// folder that's there becomes a backup of its own (tagged "first"), so the
+// start of the copy is the part that matters; then everything, as usual.
+bool Runner::backUpFirst()
+{
+    const QString home = QDir::homePath();
+    auto here = [&home](const QStringList &rel) {
+        QStringList out;
+        for (const QString &r : rel)
+            if (QFileInfo::exists(home + QLatin1Char('/') + r)) out << home + QLatin1Char('/') + r;
+        return out;
+    };
+    auto xdg = [](QStandardPaths::StandardLocation l) {
+        const QString p = QStandardPaths::writableLocation(l);
+        return p != QDir::homePath() && QFileInfo::exists(p) ? QStringList{p} : QStringList{};
+    };
+    const QList<QPair<QString, QStringList>> groups{
+        {QStringLiteral("keys"), here({QStringLiteral(".ssh"), QStringLiteral(".gnupg"), QStringLiteral(".local/share/keyrings"),
+                                       QStringLiteral(".local/share/ferrix/passwords"), QStringLiteral(".local/share/ferrix/certificates"),
+                                       QStringLiteral(".local/share/ferrix/keyring")})},
+        {QStringLiteral("documents"), xdg(QStandardPaths::DocumentsLocation)},
+        {QStringLiteral("desktop"), xdg(QStandardPaths::DesktopLocation)},
+        {QStringLiteral("pictures"), xdg(QStandardPaths::PicturesLocation)},
+        {QStringLiteral("mail"), here({QStringLiteral(".local/share/ferrix/mail")})},
+    };
+    QJsonArray order;
+    for (const auto &g : groups)
+        order.append(QJsonObject{{QStringLiteral("id"), g.first}, {QStringLiteral("state"), g.second.isEmpty() ? QStringLiteral("none") : QStringLiteral("wait")}});
+    order.append(QJsonObject{{QStringLiteral("id"), QStringLiteral("rest")}, {QStringLiteral("state"), QStringLiteral("wait")}});
+    m_status.insert(QStringLiteral("first"), order);
+    m_status.remove(QStringLiteral("firstDone"));
+    save(true);
+    bool all = true;
+    for (int i = 0; i < groups.size(); ++i) {
+        if (g_stop) return false;
+        if (groups[i].second.isEmpty()) continue;
+        QJsonObject o = order.at(i).toObject();
+        o.insert(QStringLiteral("state"), QStringLiteral("run"));
+        order.replace(i, o);
+        m_status.insert(QStringLiteral("first"), order);
+        save(true);
+        const bool ok = backUp(groups[i].second, QStringLiteral("first"));
+        o.insert(QStringLiteral("state"), ok ? QStringLiteral("done") : QStringLiteral("failed"));
+        o.insert(QStringLiteral("bytes"), m_summary.value(QLatin1String("total_bytes_processed")).toInteger());
+        order.replace(i, o);
+        m_status.insert(QStringLiteral("first"), order);
+        save(true);
+        all = all && ok;
+    }
+    QJsonObject rest = order.last().toObject();
+    rest.insert(QStringLiteral("state"), QStringLiteral("run"));
+    order.replace(order.size() - 1, rest);
+    m_status.insert(QStringLiteral("first"), order);
+    save(true);
+    return all;
+}
+
+bool Runner::backUp(const QStringList &paths, const QString &tag)
 {
     m_summary = {};
     m_unreadable = 0;
@@ -222,10 +298,15 @@ bool Runner::backUp()
 
     const QDateTime started = QDateTime::currentDateTimeUtc();
     QStringList args{QStringLiteral("backup"), QStringLiteral("--json"), QStringLiteral("--tag"), QStringLiteral("ferrix")};
+    if (!tag.isEmpty()) args << QStringLiteral("--tag") << tag;
     args += extraOptions(m_config);
     args += leaveOutArgs(m_config);
-    args << QStringLiteral("--") << QDir::homePath();
+    args << QStringLiteral("--");
+    if (paths.isEmpty()) args << QDir::homePath();
+    else args << paths;
     const Result r = restic(args, [this](const QJsonObject &o) { onLine(o); });
+    // A folder backed up first is no backup of everything: what's said about the last one waits for that
+    if (!tag.isEmpty()) return r.code == 0 || r.code == 3;
 
     // 3: the backup was made, but some files couldn't be read
     if (r.code == 0 || r.code == 3) {

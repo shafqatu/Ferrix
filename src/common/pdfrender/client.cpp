@@ -112,6 +112,12 @@ void Client::setTestOps(bool on)
     m_testOps = on;
 }
 
+void Client::setProgram(const QString &path)
+{
+    QMutexLocker l(&m_mutex);
+    m_program = path;
+}
+
 // The reader never speaks unasked: anything to read between requests means it
 // has gone (crashed, killed by someone, out of memory)
 bool Client::goneLocked()
@@ -153,7 +159,7 @@ bool Client::startLocked(qint64 limitMB)
         ::close(sv[0]);
         return false;
     }
-    const QByteArray prog = QFile::encodeName(program());
+    const QByteArray prog = QFile::encodeName(m_program.isEmpty() ? program() : m_program);
     QList<QByteArray> args{prog, "--serve", "--data-mb", QByteArray::number(limitMB)};
     if (m_testOps) args << "--test-ops";
     std::vector<char *> argv;

@@ -278,7 +278,9 @@ Plymouth.SetMessageFunction(message_callback);
 #   ferrix-try:<version>:<try>:<of>:<previous>   a new version on trial
 #   ferrix-back:<version that failed>:<version starting now>
 #   ferrix-switch:<version>                       restarting into an update
-#   ferrix-disk:chip|no-chip                      the first start on an installed disk: "Getting
+#   ferrix-firmware                               restarting for a firmware update
+#                                                 (/usr/lib/ferrix/ferrix-firmware-message)
+#   ferrix-disk:chip|no-chip                     the first start on an installed disk: "Getting
 #                                                 the disk ready" (made, and locked to the chip)
 #   ferrix-disk-done                              made
 #   ferrix-lockout                                the security chip refuses PINs for now (too many
@@ -416,6 +418,18 @@ fun show_switch (v) {
   line_place(msg_y + 40);
 }
 
+# Restarting for a firmware update (ferrix-firmware-message): the firmware's
+# own screen comes next, and the computer may restart a few times
+fun show_firmware () {
+  msg_clear();
+  line_start();
+  line_text("big-firmware", 0);
+  line_place(msg_y);
+  line_start();
+  line_text("small-dontoff", 0);
+  line_place(msg_y + 40);
+}
+
 # The first start's picture (disk-ready*.png: the disk, its encrypted part,
 # the security chip, and what's happening), under the spinner
 fun show_disk (chip) {
@@ -431,6 +445,7 @@ fun status_callback (status) {
   if (kind == "ferrix-try") show_try(field(status, 1), field(status, 2), field(status, 3), field(status, 4));
   else if (kind == "ferrix-back") show_back(field(status, 1), field(status, 2));
   else if (kind == "ferrix-switch") show_switch(field(status, 1));
+  else if (kind == "ferrix-firmware") show_firmware();
   else if (kind == "ferrix-disk") show_disk(field(status, 1));
   else if (kind == "ferrix-disk-done") msg_clear();
   else if (kind == "ferrix-unlock-chip") {

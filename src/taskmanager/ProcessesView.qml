@@ -27,7 +27,7 @@ Item {
     // Ferrix's own apps wear their drawings
     readonly property var drawn: ["org.ferrix.Files", "org.ferrix.Notes", "org.ferrix.Terminal", "org.ferrix.ControlPanel",
                                   "org.ferrix.TaskManager", "org.ferrix.Console", "org.ferrix.DiskUsage", "org.ferrix.Calculator",
-                                  "org.ferrix.Mail", "org.ferrix.Passwords", "org.ferrix.PDF", "org.ferrix.Installer",
+                                  "org.ferrix.Mail", "org.ferrix.Passwords", "org.ferrix.Reader", "org.ferrix.Installer",
                                   "org.ferrix.NetworkMonitor", "org.ferrix.Downloads", "org.ferrix.Screenshot", "org.ferrix.Whiteboard"]
 
     // Header: names and totals, click to sort (on the panel, no fill of its own)

@@ -10,7 +10,9 @@ Type=dbus
 BusName=org.ferrix.Security
 ExecStart=/usr/libexec/ferrix/ferrix-securityd
 Restart=on-failure
-RuntimeDirectory=ferrix-security
+# ferrix-finger: the finger broker's socket for the PAM step and the keyring
+# (the service makes that folder readable to all; fingerbroker.h)
+RuntimeDirectory=ferrix-security ferrix-finger
 RuntimeDirectoryMode=0700
 StateDirectory=ferrix-security
 StateDirectoryMode=0700
@@ -28,6 +30,9 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 RestrictAddressFamilies=AF_UNIX AF_NETLINK
+# The finger broker keeps the keyring's sealed copy in locked memory: never
+# in a core dump
+LimitCORE=0
 
 [Install]
 WantedBy=multi-user.target

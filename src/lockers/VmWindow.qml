@@ -251,6 +251,8 @@ Window {
                 text: win.message
                 color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13)
             }
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: win.message
             MouseArea { anchors.fill: parent; onClicked: win.message = "" }
         }
         Rectangle {

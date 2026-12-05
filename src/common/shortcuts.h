@@ -27,6 +27,12 @@ inline const QList<Entry> &all()
 {
     static const QList<Entry> list{
         {"launcher", "apps", "Open Apps", "", "<super>", "ferrix-shell --toggle-launcher", true},
+        // Search everything: the launcher straight into search (Super+S as on
+        // Windows). "All windows side by side" moved to Super+W for it.
+        {"search", "apps", "Search", "", "<super> KEY_SPACE | <super> KEY_S", "ferrix-shell --search", true},
+        // Clipboard history and the emoji picker (src/shell/clipboard.h, emoji.h)
+        {"clipboard", "apps", "Clipboard history", "", "<super> KEY_V", "ferrix-shell --clipboard", true},
+        {"emoji", "apps", "Emoji and symbols", "", "<super> KEY_DOT", "ferrix-shell --emoji", true},
         {"terminal", "apps", "Terminal", "", "<super> KEY_T", "ferrix-terminal", true},
         {"files", "apps", "Files", "", "<super> KEY_F", "ferrix-files", true},
         {"lock", "apps", "Lock the screen", "", "<super> KEY_L", "loginctl lock-session", true},
@@ -49,6 +55,8 @@ inline const QList<Entry> &all()
         {"ask", "apps", "Ask Ferrix about the selected text", "", "<super> <shift> KEY_SPACE", "ferrix-ask --selection", true},
         // Accessibility › Invert colours, at any time
         {"invert", "apps", "Invert colours", "", "<super> <ctrl> KEY_I", "ferrix-shell --invert", true},
+        // Accessibility › Screen reader, at any time (the shell's reader, reader.cpp)
+        {"reader", "apps", "Screen reader on or off", "", "<super> <alt> KEY_S", "busctl --user call org.ferrix.Shell /org/ferrix/Shell/Reader org.ferrix.Shell.Reader Toggle", true},
         // The keyboard's media keys, to the player in use over MPRIS (Ferrix Video,
         // Firefox …): mkosi.extra/usr/bin/ferrix-media
         {"media-play", "apps", "Play or pause", "", "KEY_PLAYPAUSE", "ferrix-media play-pause", true},

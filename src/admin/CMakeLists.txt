@@ -51,6 +51,17 @@ install(FILES 50-ferrix-install-stick.rules DESTINATION share/polkit-1/rules.d)
 add_executable(ferrix-welcome-helper welcome-helper.cpp helperutil.h)
 add_executable(ferrix-disk-helper disk-helper.cpp helperutil.h)
 target_link_libraries(ferrix-disk-helper PRIVATE ${CMAKE_DL_LIBS})
+# The disk's firmware pass (ferrix-disk-helper firmware-pass, before a firmware
+# update's restart): the chip's side, in plain C because the initrd runs it too
+# (mkosi.images/initrd/mkosi.profiles/sealed/mkosi.build.chroot compiles its own
+# copy). libtss2 and libcryptsetup are loaded with dlopen, so no -dev packages.
+# Tests on a software TPM: tests/firmware-pass-test.sh.
+enable_language(C)
+add_executable(ferrix-pass-tpm ferrix-pass-tpm.c firmware-pass-tpm.c firmware-pass-tpm.h)
+set_target_properties(ferrix-pass-tpm PROPERTIES C_STANDARD 11 C_EXTENSIONS ON AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+target_compile_options(ferrix-pass-tpm PRIVATE -Wall -Wextra)
+target_link_libraries(ferrix-pass-tpm PRIVATE ${CMAKE_DL_LIBS})
+install(TARGETS ferrix-pass-tpm RUNTIME DESTINATION libexec/ferrix)
 install(TARGETS ferrix-welcome-helper ferrix-disk-helper RUNTIME DESTINATION libexec/ferrix)
 install(FILES org.ferrix.welcome.policy org.ferrix.disk.policy DESTINATION share/polkit-1/actions)
 install(FILES 50-ferrix-welcome.rules DESTINATION share/polkit-1/rules.d)

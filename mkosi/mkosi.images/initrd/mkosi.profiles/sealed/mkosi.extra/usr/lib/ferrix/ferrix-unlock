@@ -49,6 +49,41 @@ if dd if=/dev/gpt-auto-root-luks bs=4096 skip=1 count=8 2>/dev/null | grep -a -q
     tell ferrix-unlock-chip
 fi
 
+# A firmware pass first (made before a firmware update's restart, which
+# changes PCR 7 and so locks the main chip slot out once; see ferrix-pass-end):
+# ferrix-pass-tpm asks the chip for the pass's key (with the PIN at Strict,
+# asked like systemd-cryptsetup's), which the chip gives only on a signed
+# Ferrix start (PCR 11), with nothing added (PCR 12) and while Ferrix's chip
+# counter still has the pass's value. The key goes to a file in this initrd's
+# /run (memory), systemd-cryptsetup opens the pass's key slot with it, and it
+# is overwritten and removed right after, whatever happened. Anything else
+# (no pass, the pass ended, not this start, wrong PINs) leaves no file, and
+# the start goes on as below: the main slot, then the recovery key.
+PASS_TOOL=/usr/lib/ferrix/ferrix-pass-tpm
+PASS_KEY=/run/ferrix-pass/key
+wipe_pass_key() {
+    [ -f "$PASS_KEY" ] || return 0
+    size=$(wc -c < "$PASS_KEY" 2>/dev/null) || size=64
+    dd if=/dev/zero of="$PASS_KEY" bs=1 count="${size:-64}" conv=notrunc,fsync 2>/dev/null
+    rm -f "$PASS_KEY"
+}
+if [ -x "$PASS_TOOL" ]; then
+    wipe_pass_key
+    if slot=$("$PASS_TOOL" unlock /dev/gpt-auto-root-luks "$PASS_KEY") && [ -n "$slot" ]; then
+        /usr/bin/systemd-cryptsetup attach root /dev/gpt-auto-root-luks "$PASS_KEY" \
+            "tpm2-measure-pcr=yes,key-slot=$slot,keyfile-erase=yes,tries=1"
+        rc=$?
+        wipe_pass_key
+        if [ "$rc" = 0 ]; then
+            ( umask 077; mkdir -p /run/ferrix-pass; printf 'used=yes\n' > /run/ferrix-pass/used )
+            echo "ferrix-unlock: the disk was opened through the firmware pass"
+            exit 0
+        fi
+        echo "ferrix-unlock: the firmware pass's key didn't open the disk; going on without it" >&2
+    fi
+    wipe_pass_key
+fi
+
 if locked_out; then
     echo "ferrix-unlock: the security chip is locked out after too many wrong PINs; asking for the recovery key"
     tell ferrix-lockout

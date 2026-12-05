@@ -88,6 +88,9 @@ Item {
                     font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
                 }
             }
+            Accessible.role: Accessible.ListItem
+            Accessible.name: row.current ? qsTr("Playing: %1").arg(row.title) : row.title
+            Accessible.onPressAction: panel.queue.playIndex(row.index)
             MouseArea {
                 id: mouse
                 anchors.fill: parent
@@ -102,6 +105,8 @@ Item {
                 anchors.right: parent.right; anchors.rightMargin: 4
                 width: 28; height: parent.height
                 PathIcon { anchors.centerIn: parent; size: 14; lineWidth: 2.6; path: Icons.handle; color: Tokens.sideMuted }
+                Accessible.role: Accessible.Grip
+                Accessible.name: qsTr("Drag to move %1").arg(row.title)
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor

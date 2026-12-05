@@ -140,7 +140,7 @@ QString kindOutDepth(const Flow &flow, const QString &nodeId, int depth)
 
 const QList<Group> &groups()
 {
-    static const QList<Group> g{{"files", "Files", "files"}, {"pictures", "Ferrix Pictures", "imageviewer"}, {"pdf", "Ferrix PDF", "pdf"},
+    static const QList<Group> g{{"files", "Files", "files"}, {"pictures", "Ferrix Pictures", "imageviewer"}, {"pdf", "Ferrix Reader", "reader"},
                                 {"decide", "Decide", ""}, {"tell", "Tell me", "notifications"}, {"advanced", "Advanced", "terminal"}};
     return g;
 }

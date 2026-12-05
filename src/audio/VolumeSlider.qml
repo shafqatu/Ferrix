@@ -27,6 +27,9 @@ Row {
             color: Tokens.track
             Rectangle { width: parent.width * (v.player.muted ? 0 : v.player.volume / 100); height: parent.height; radius: parent.radius; color: Tokens.mono ? "#000000" : v.ink }
         }
+        Accessible.role: Accessible.Slider
+        Accessible.name: qsTr("Volume")
+        Accessible.description: v.player.muted ? qsTr("Muted") : qsTr("%1 percent").arg(Math.round(v.player.volume))
         MouseArea {
             anchors.fill: parent
             anchors.topMargin: -6; anchors.bottomMargin: -6

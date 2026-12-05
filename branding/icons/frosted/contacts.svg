@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Ferrix Contacts">
+    <defs>
+      <linearGradient id="ti-Frosted-contacts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#f2e0d3"/>
+        <stop offset="1" stop-color="#e1ba9d"/>
+      </linearGradient>
+      <linearGradient id="bl-Frosted-contacts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#ce8f5f"/>
+        <stop offset="1" stop-color="#B45309"/>
+      </linearGradient>
+      <radialGradient id="br-Frosted-contacts-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#ce8f5f"/>
+        <stop offset="0.55" stop-color="#B45309"/>
+        <stop offset="1" stop-color="#7e3a06"/>
+      </radialGradient>
+      <radialGradient id="ar-Frosted-contacts-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#87a9f4"/>
+        <stop offset="1" stop-color="#2159d4"/>
+      </radialGradient>
+      <linearGradient id="pa-Frosted-contacts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Frosted-contacts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Frosted-contacts-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Frosted-contacts-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#632e05"/>
+        <rect x="1" y="1" width="1" height="1" fill="#632e05"/>
+      </pattern>
+      <pattern id="dg-Frosted-contacts-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Frosted-contacts-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>
+
+    <g filter="url(#sh-Frosted-contacts-128)">
+      <path d="M4 18a14 14 0 0 1 14-14h28a14 14 0 0 1 14 14v28a14 14 0 0 1-14 14H18a14 14 0 0 1-14-14z" fill="url(#ti-Frosted-contacts-128)" stroke="rgba(15,23,42,0.08)" stroke-width="1"/>
+    </g>
+    <g transform="translate(8.96 8.96) scale(0.72)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M50 12h6a2 2 0 0 1 2 2v8h-8z M50 28h6a2 2 0 0 1 2 2v8h-8z" fill="#2563EB" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M50 44h6a2 2 0 0 1 2 2v8h-8z" fill="#1E293B" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M8 9a5 5 0 0 1 5-5h33a5 5 0 0 1 5 5v46a5 5 0 0 1-5 5H13a5 5 0 0 1-5-5z" fill="url(#bl-Frosted-contacts-128)" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M8 9a5 5 0 0 1 5-5h3v56h-3a5 5 0 0 1-5-5z" fill="#ddb290" stroke="none" stroke-width="0" opacity="1"/>
+      <path d="M22 15h24v35H22z" fill="#FFFFFF" stroke="#ddb290" stroke-width="1.2" opacity="1"/>
+      <path d="M26 44.5c.8-4.6 4-7 8-7s7.2 2.4 8 7" fill="none" stroke="#632e05" stroke-width="2.6" opacity="1"/>
+      <path d="M34 21.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11z" fill="none" stroke="#632e05" stroke-width="2.6" opacity="1"/>
+      </g>
+  </svg>

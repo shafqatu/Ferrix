@@ -89,7 +89,7 @@ profile ferrix-recorder /usr/bin/ferrix-recorder {
   deny @{HOME}/.config/pulse/{,**} wl,
 
   # ---- Never what runs later, or another app's data -----------------------
-  # (As Ferrix PDF's: a deny wins over every allow above.)
+  # (As Ferrix Reader's: a deny wins over every allow above.)
 
   # Hidden files and folders inside the visible ones: .git, .envrc, editors'
   # and build tools' settings; on drives, the ones that run or configure

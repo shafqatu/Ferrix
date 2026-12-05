@@ -85,6 +85,10 @@ Window {
     Repainter { id: repaint }
     Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
 
+    // Visual alerts: a flash of the window that rang, or of the screen, above
+    // everything else here and taking no input (AlertFlash.qml, a11ykeys.h)
+    AlertFlash { anchors.fill: parent; z: 1000 }
+
     // ---- the app menu (dock, launcher) ------------------------------------------------
     property string menuApp: ""
     property string menuFrom: ""
@@ -615,15 +619,31 @@ Window {
             }
         }
 
-        // Any other program asking for an administrator
+        // Any other program asking for an administrator. sudo (run0) says what
+        // is being approved: the app it was started from and the command, read
+        // by the agent from the process polkit names (polkitagent.cpp)
         Glass {
+            id: adminCard
             kind: "menu"
             visible: win.adminOpen
             anchors.centerIn: parent
             width: 420
             height: aCol.implicitHeight + 44
+            readonly property bool sudo: Admin.request.command !== undefined
+            readonly property string asker: Admin.request.app || qsTr("A program")
+            readonly property string asWhom: Admin.request.asUser || ""
+            readonly property string title: !sudo ? qsTr("An administrator’s password is needed")
+                : Admin.request.doubt ? (asWhom ? qsTr("%1 wants to run something as %2").arg(asker).arg(asWhom)
+                                                : qsTr("%1 wants to run something as administrator").arg(asker))
+                : Admin.request.shell ? (asWhom ? qsTr("%1 wants a shell as %2").arg(asker).arg(asWhom)
+                                                : qsTr("%1 wants a shell as administrator").arg(asker))
+                : (asWhom ? qsTr("%1 wants to run as %2:").arg(asker).arg(asWhom)
+                          : qsTr("%1 wants to run as administrator:").arg(asker))
+            property bool showAll: false
+            onVisibleChanged: showAll = false
             Accessible.role: Accessible.Dialog
-            Accessible.name: qsTr("An administrator’s password is needed")
+            Accessible.name: title
+            Accessible.description: sudo && !Admin.request.shell ? Admin.request.command : (Admin.request.message || "")
             Column {
                 id: aCol
                 x: 22; y: 22
@@ -642,8 +662,100 @@ Window {
                         width: parent.width - 58
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 3
-                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("An administrator’s password is needed"); color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold }
-                        Text { width: parent.width; wrapMode: Text.Wrap; text: Admin.request.message || ""; color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12) }
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: adminCard.title; color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold }
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: !adminCard.sudo ? (Admin.request.message || "")
+                                  : adminCard.asWhom ? qsTr("With %1’s files and rights. Allow it only if you started it.").arg(adminCard.asWhom)
+                                  : qsTr("With full control of this computer. Allow it only if you started it.")
+                            color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                        }
+                    }
+                }
+                // Something reached into run0 (traced, its own libraries): the command can't be vouched for
+                Text {
+                    visible: adminCard.sudo && Admin.request.doubt === true
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: qsTr("Another program is reaching into this request, so Ferrix can’t say what it will really run. Cancel unless you’re sure.")
+                    color: win.t.danger; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold
+                }
+                // The command, as run0 sent it: two lines, then "Show all"
+                Rectangle {
+                    visible: adminCard.sudo && Admin.request.shell !== true
+                    z: cmdHover.containsMouse ? 5 : 0   // its tip over the fields below
+                    width: parent.width
+                    height: cmdText.height + 16 + (cmdMore.visible ? cmdMore.height + 4 : 0)
+                    radius: win.t.style === "mono" || win.t.style === "unix" || win.t.style === "gray" ? 0 : Math.min(8, win.t.tileRadius)
+                    color: win.t.style === "mono" ? "#FFFFFF" : (win.t.dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.05))
+                    border.width: 1
+                    border.color: win.t.style === "mono" ? "#000000" : Qt.alpha(win.t.text, 0.14)
+                    Text {
+                        id: cmdText
+                        x: 10; y: 8
+                        width: parent.width - 20
+                        text: Admin.request.command || ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WrapAnywhere
+                        maximumLineCount: adminCard.showAll ? 400 : 2
+                        elide: Text.ElideRight
+                        opacity: Admin.request.doubt === true ? 0.6 : 1
+                        color: win.t.text
+                        font.family: win.t.monoFont || "DejaVu Sans Mono"
+                        font.pixelSize: Theme.fs(13)
+                        // The whole command on hover, when it doesn't fit
+                        MouseArea { id: cmdHover; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
+                    }
+                    Text {
+                        id: cmdMore
+                        visible: cmdText.truncated || adminCard.showAll
+                        x: 10; anchors.top: cmdText.bottom; anchors.topMargin: 4
+                        text: adminCard.showAll ? qsTr("Show less") : qsTr("Show all")
+                        color: win.t.accent; font.family: win.t.font; font.pixelSize: Theme.fs(11); font.underline: moreMouse.containsMouse
+                        Accessible.role: Accessible.Button
+                        Accessible.name: text
+                        MouseArea { id: moreMouse; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: adminCard.showAll = !adminCard.showAll }
+                    }
+                    Rectangle {
+                        visible: cmdHover.containsMouse && cmdText.truncated
+                        z: 10
+                        x: 0; y: parent.height + 4
+                        width: parent.width
+                        height: cmdTip.implicitHeight + 16
+                        radius: parent.radius
+                        color: win.t.style === "mono" ? "#FFFFFF" : (win.t.dark ? "#2A2C31" : "#FBFBFC")
+                        border.width: 1
+                        border.color: win.t.style === "mono" ? "#000000" : Qt.alpha(win.t.text, 0.2)
+                        Text {
+                            id: cmdTip
+                            x: 10; y: 8
+                            width: parent.width - 20
+                            text: Admin.request.command || ""
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WrapAnywhere
+                            color: win.t.text
+                            font.family: win.t.monoFont || "DejaVu Sans Mono"
+                            font.pixelSize: Theme.fs(13)
+                        }
+                    }
+                }
+                // Fingerprint login: a finger answers this card too (at Standard;
+                // never for changing fingers or passwords: the broker decides)
+                Rectangle {
+                    visible: Admin.finger !== ""
+                    width: parent.width
+                    height: adminFinger.implicitHeight + 20
+                    radius: win.t.tileRadius
+                    color: win.t.style === "mono" ? "#FFFFFF" : Qt.alpha(adminFinger.ink, win.t.dark ? 0.10 : 0.06)
+                    border.width: 1
+                    border.color: win.t.style === "mono" ? "#000000" : Qt.alpha(adminFinger.ink, 0.35)
+                    FingerZone {
+                        id: adminFinger
+                        x: 10; y: 10
+                        width: parent.width - 20
+                        compact: true
+                        state: Admin.finger
+                        tries: Admin.fingerTries
+                        text: qsTr("%1 (administrator) · or type the password below, whichever comes first").arg(Admin.request.user || "")
                     }
                 }
                 Text {
@@ -671,7 +783,8 @@ Window {
                     width: parent.width; wrapMode: Text.Wrap
                     text: Admin.request.action === "org.ferrix.software.box"
                           ? qsTr("Asked by the Installer · puts an app Ferrix can’t check into your apps box")
-                          : (Admin.request.program ? qsTr("Asked by %1").arg(Admin.request.program) + " · " : "") + (Admin.request.action || "")
+                          : adminCard.sudo ? qsTr("sudo (run0) · runs as its own system service · %1").arg(Admin.request.action || "")
+                          : (Admin.request.app || Admin.request.program ? qsTr("Asked by %1").arg(Admin.request.app ? Admin.request.app + (Admin.request.program ? " (" + Admin.request.program + ")" : "") : Admin.request.program) + " · " : "") + (Admin.request.action || "")
                     color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11)
                 }
                 Item {

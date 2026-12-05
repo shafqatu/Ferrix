@@ -407,6 +407,11 @@ uint NotificationServer::notify(const QString &appName, uint replacesId, const Q
     // A banner, unless Do Not Disturb holds it back (urgent ones always show)
     // or the app goes in the list only
     n.banner = mode == QLatin1String("banners") && (!quiet() || n.urgency == 2);
+    // An app asking for a sound: Ferrix plays none, but a visual alert stands
+    // in for it (a11ykeys.cpp, Accessibility › Hearing), unless it's quiet now
+    if (n.banner && !hints.value(QStringLiteral("suppress-sound")).toBool()
+        && (hints.contains(QStringLiteral("sound-file")) || hints.contains(QStringLiteral("sound-name"))))
+        emit rang(n.appId.isEmpty() ? n.app : n.appId);
     // Urgent banners stay; others go after a few seconds (or the app's own time)
     if (n.banner && n.urgency < 2 && expireTimeout != 0) {
         n.timer = new QTimer(this);

@@ -109,7 +109,8 @@ set(PORTAL_APPS_EXE "${CMAKE_INSTALL_FULL_LIBEXECDIR}/xdg-desktop-portal-ferrix-
 # list, icons and buttons (QML), used as they are. The QML is copied here at
 # configure time with its module import pointed at this one (cmake runs again
 # when Files' copy changes).
-set(picker_from_files Toolbar.qml FileList.qml FileGrid.qml ItemIcon.qml ToolButton.qml EmptyState.qml)
+# (CloudBadge.qml: ItemIcon's badge for files in cloud drives, src/clouds)
+set(picker_from_files Toolbar.qml FileList.qml FileGrid.qml ItemIcon.qml ToolButton.qml EmptyState.qml CloudBadge.qml)
 set(picker_files_qml "")
 set(AT "@")
 foreach(qml IN LISTS picker_from_files)
@@ -197,7 +198,7 @@ target_include_directories(xdg-desktop-portal-ferrix-apps PRIVATE
 target_compile_definitions(xdg-desktop-portal-ferrix-apps PRIVATE PORTAL_FRONTEND="${PORTAL_FRONTEND}")
 # PDF previews in the picker come from Ferrix's safe reader, as in Files
 if(NOT TARGET ferrixpdfrender)
-    add_subdirectory(${CMAKE_SOURCE_DIR}/pdf/render ${CMAKE_BINARY_DIR}/pdf/render)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/reader/render ${CMAKE_BINARY_DIR}/reader/render)
 endif()
 # Print: Ferrix's one print sheet (src/common/print), as Ferrix's own apps show it
 if(NOT TARGET ferrixprint)

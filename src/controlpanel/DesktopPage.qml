@@ -2,6 +2,7 @@ import QtQuick
 import Ferrix.Ui
 import Ferrix.App
 import Ferrix.ControlPanel
+import Ferrix.Pim
 import "Paint.js" as Paint
 
 // Control Panel › Desktop & Dock (the canvas board "Control Panel: Everyday"):
@@ -372,6 +373,30 @@ Column {
                 }
             }
             Small { width: parent.width; text: qsTr("Drives show up once they’re plugged in and let in (Security Center › USB).") }
+        }
+    }
+
+    // ---- The top bar: the next event (Calendar; the design's board "Top bar") ----
+    Card {
+        id: nextCard
+        width: parent.width
+        padding: 14
+        spacing: 6
+        property int minutes: 15
+        function load() { Pim.ask("settings", {}, (r) => { if (r && r.pill !== undefined) nextCard.minutes = r.pill }) }
+        Component.onCompleted: load()
+        Connections { target: Pim; function onChanged(what) { if (what === "connected" || what === "today") nextCard.load() } }
+        Label { text: qsTr("Top bar"); font.weight: Font.DemiBold }
+        SettingRow {
+            title: qsTr("Next event")
+            subtitle: qsTr("A small pill with your next event from Calendar, before it starts and while it lasts, then gone. It never shows titles while the screen is shared.")
+            divider: false
+            Segmented {
+                itemHeight: 26
+                options: [{ value: 0, label: qsTr("Off") }, { value: 15, label: qsTr("15 minutes before") }, { value: 60, label: qsTr("1 hour before") }]
+                current: nextCard.minutes
+                onPicked: (v) => { nextCard.minutes = v; Pim.ask("setSetting", { key: "pill.minutes", value: String(v) }) }
+            }
         }
     }
 }

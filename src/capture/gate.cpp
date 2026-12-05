@@ -49,6 +49,22 @@ struct program_t
 // of its own, without a password, and watch the screen and type through it.
 const program_t wayvnc{"/usr/bin/wayvnc", "/usr/bin/ferrix-shell"};
 
+// The shell itself: clipboard history (it reads what's copied without having
+// the focus), and pasting a copy or a picked emoji and the on-screen
+// keyboard's keys where no text box has the focus (it types through a
+// virtual keyboard). Recognised like everything here: the same file as
+// /usr/bin/ferrix-shell, with nothing loaded into it (distrust()).
+const program_t shell{"/usr/bin/ferrix-shell"};
+
+// Fcitx 5, the typing service, only as the shell started it (src/shell/
+// typing.cpp: the shell's own environment, its private link on a file
+// descriptor, its fixed list of add-ons). An Fcitx any app started could
+// come with that app's environment and add-ons. Wayfire's input-method-v1
+// plugin hands the input method to whichever program binds it first, so
+// these globals must never be offered to anyone else, from the session's
+// first moment.
+const program_t fcitx{"/usr/bin/fcitx5", "/usr/bin/ferrix-shell"};
+
 // Every sensitive global and the programs that may see it (see gate.hpp). An
 // empty list hides the global from everyone.
 struct sensitive_t
@@ -65,20 +81,29 @@ const std::vector<sensitive_t>& sensitive_globals()
         {"zwlr_screencopy_manager_v1", {wayvnc}},
         {"zwlr_export_dmabuf_manager_v1", {wayvnc}},
         // Typing and moving the pointer as if the person did: remote desktop,
-        // and Fcitx 5 if an input method is ever installed (it types through
-        // the virtual keyboard)
-        {"zwp_virtual_keyboard_manager_v1", {wayvnc, {"/usr/bin/fcitx5"}}},
+        // the shell (pasting, the on-screen keyboard outside text boxes) and
+        // Fcitx 5 (input-method-v2 types through it)
+        {"zwp_virtual_keyboard_manager_v1", {wayvnc, shell, fcitx}},
         {"zwlr_virtual_pointer_manager_v1", {wayvnc}},
         // Reading and setting the clipboard without being the focused app:
-        // remote desktop keeps the two computers' clipboards in step
-        {"zwlr_data_control_manager_v1", {wayvnc}},
-        {"ext_data_control_manager_v1", {wayvnc}},
-        // Seeing what's typed into other apps: an input method. None is
-        // installed yet; Fcitx 5 is the one Ferrix would ship.
-        {"zwp_input_method_manager_v2", {{"/usr/bin/fcitx5"}}},
+        // remote desktop keeps the two computers' clipboards in step; the
+        // shell keeps clipboard history (Super+V) and puts a copy back.
+        // Fcitx's own clipboard add-on is never started, so not Fcitx.
+        {"zwlr_data_control_manager_v1", {wayvnc, shell}},
+        {"ext_data_control_manager_v1", {wayvnc, shell}},
+        // Seeing what's typed into other apps and typing into them: being the
+        // input method. Fcitx 5 only, as the shell started it: input-method-v1
+        // (Wayfire's plugin "input-method-v1": the method and its panel, the
+        // candidate list's surface) and input-method-v2 (off in Wayfire,
+        // workarounds/enable_input_method_v2, but kept closed too). Apps keep
+        // text-input-v1/v3, which only ever see their own text box.
+        {"zwp_input_method_v1", {fcitx}},
+        {"zwp_input_panel_v1", {fcitx}},
+        {"zwp_input_method_manager_v2", {fcitx}},
         // Locking the screen: a program that could would draw its own lock
-        // screen and ask for the password
-        {"ext_session_lock_manager_v1", {{"/usr/bin/swaylock"}}},
+        // screen and ask for the password. Ferrix's lock screen alone
+        // (src/lock; started by swayidle, so no parent is required)
+        {"ext_session_lock_manager_v1", {{"/usr/bin/ferrix-lock"}}},
         // The screen's colours (night light), turning screens off when idle,
         // and their resolution and layout (Control Panel › Displays)
         {"zwlr_gamma_control_manager_v1", {{"/usr/bin/wlsunset"}}},

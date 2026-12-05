@@ -6,6 +6,8 @@
 #include "cpapp.h"
 #include "ferrixapp.h"
 #include "fullframes.h"
+#include "pimclient.h"
+#include "cloudsclient.h"
 #include "themeicon.h"
 
 #include <QCommandLineParser>
@@ -71,6 +73,9 @@ int main(int argc, char *argv[])
     // Apps' own icons (Security Center's list of apps)
     engine.addImageProvider("themeicon", new ferrix::ThemeIconProvider);
     ferrix::registerAppTypes(engine);
+    // Accounts: Ferrix's calendars and contacts service (ferrix-pim), over its socket
+    registerPim(engine, true);
+    registerClouds(engine);   // Accounts' Files part: cloud drives (src/clouds)
     engine.loadFromModule("Ferrix.ControlPanel", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     ferrix::paintWholeFramesForAllWindows();

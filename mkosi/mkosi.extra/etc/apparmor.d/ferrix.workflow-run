@@ -1,7 +1,7 @@
 # Ferrix: ferrix-workflow-run runs one workflow's boxes on files (Ferrix
 # Workflows, src/workflows). It decodes pictures from anywhere with Ferrix
 # Pictures' engine, so a doctored picture must not reach the rest of your
-# account; PDFs it never opens itself (Ferrix PDF's safe reader does, in its
+# account; PDFs it never opens itself (Ferrix Reader's safe reader does, in its
 # own profile).
 #
 # It may read your files and drives, write into your visible folders and
@@ -24,7 +24,7 @@ profile ferrix-workflow-run /usr/libexec/ferrix-workflow-run {
   include <abstractions/user-tmp>
   include <abstractions/private-files-strict>
 
-  # No network: only Unix sockets (the session bus, Ferrix PDF's reader)
+  # No network: only Unix sockets (the session bus, Ferrix Reader's reader)
   deny network inet,
   deny network inet6,
   network unix,
@@ -42,7 +42,7 @@ profile ferrix-workflow-run /usr/libexec/ferrix-workflow-run {
   @{PROC}/@{pid}/** r,
   owner @{PROC}/@{pid}/task/@{tid}/comm w,
   @{PROC}/sys/kernel/** r,
-  # Ferrix PDF's safe reader, in its own walls
+  # Ferrix Reader's safe reader, in its own walls
   /usr/libexec/ferrix-pdf-render Px,
   # Run a command
   /{usr/,}bin/{sh,dash} Cx -> command,

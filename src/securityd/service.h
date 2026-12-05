@@ -50,6 +50,9 @@ public:
     ~Service() override;
     bool start();
     void stop();
+    // The finger broker (fingerbroker.h) reads the level and hears when it changes
+    QString level() const { return m_level; }
+    std::function<void()> onLevelChanged;
 
     // snitch::Handler, called on gRPC's threads
     std::future<snitch::Verdict> ask(const snitch::Connection &c) override;
@@ -94,6 +97,19 @@ public slots:
     // unsteered, and only for a port it listens on itself. No password: the
     // person chose the TV in Cast's panel or a TV button.
     void CastDoor(uint port, const QString &peer, bool open);
+    // Ferrix Phone (src/phone): its engine's door (KDE Connect, TCP 1716–1764
+    // and UDP 1716) opens on networks the person trusts, on a linked phone's own
+    // hotspot they said yes to (PhoneHotspot, the network it is on now, kept),
+    // and on another network for a while (PhoneHere). Only Ferrix Phone's
+    // bridge (/usr/libexec/ferrix-phone-bridge, unsteered) may ask.
+    void PhoneHotspot(const QString &network, bool on);
+    void PhoneHere(int seconds);
+    // Cloud drives (src/clouds): the hosts the cloud engine (ferrix-clouds and
+    // its rclone) may reach for the caller, {kinds: [google|microsoft|dropbox|
+    // icloud], hosts: [the WebDAV and Nextcloud servers' names or addresses]};
+    // everything else is refused for them. Only ferrix-clouds, unsteered, asks.
+    // The services' own hosts are /usr/share/ferrix/cloud-hosts.json.
+    void CloudHosts(const QString &json);
     // VPN, hotspot, metered networks (Control Panel › Network, Quick settings,
     // the top bar): everything in one JSON object {vpn, hotspot, network}
     QString Net();
@@ -182,7 +198,7 @@ private:
         uint pid = 0;
         Identity who;
     };
-    // Phone scanning in Ferrix PDF: its helper's door, open while its code shows
+    // Phone scanning in Ferrix Reader: its helper's door, open while its code shows
     struct PhoneDoor {
         quint16 port = 0;
         uint uid = 0, pid = 0;
@@ -196,7 +212,8 @@ private:
     void finish(const QString &id, const QString &action);
     // Rules (rule files the engine reads)
     QJsonArray matcher(const Identity &who) const;
-    void writeRule(const QString &name, const QString &action, bool enabled, const QJsonArray &ops, const QJsonObject &meta);
+    void writeRule(const QString &name, const QString &action, bool enabled, const QJsonArray &ops, const QJsonObject &meta,
+                   bool precedence = false);
     QList<QJsonObject> ferrixRules() const;
     void decide(const Identity &who, const snitch::Connection &c, const QString &verdict, const QString &scope, const QString &duration);
     void checkChangedApps();
@@ -209,6 +226,12 @@ private:
     bool isNearbyDoor(const Listener &l) const;
     bool isCastDoor(const Listener &l) const;
     bool isCastProgram(uint pid) const;
+    bool isPhoneLinkDoor(const Listener &l) const;
+    bool fromPhoneBridge();
+    bool fromCloudService();
+    // Why the phone link's door is open for this person on this network: trusted | hotspot | here | ""
+    QString phoneLinkWhy(uint uid, const QString &network) const;
+    QJsonObject phoneHotspots() const;
     struct CastDoorEntry {
         QString peer;
         quint16 port = 0;
@@ -242,7 +265,7 @@ private:
     QList<LaterItem> m_later;
     QJsonArray m_activity;
     QJsonArray m_incoming;                  // allowed or refused listeners: {key, uid, proto, port, verdict, networks}
-    QHash<QString, Listener> m_listeners;   // proto|port → the app listening
+    QHash<QString, Listener> m_listeners;   // proto|port|socket inode → the app listening
     QSet<QString> m_askedListeners;
     QList<quint16> m_openTcp, m_openUdp;
     QHash<quint16, PhoneDoor> m_phoneDoors;  // port → phone scanning's door, open now
@@ -251,12 +274,17 @@ private:
     QSet<uint> m_phoneShut;                  // helpers whose door was closed in Security Center (pid)
     QHash<QString, bool> m_nearbyOpen;       // Nearby Share's door open now: "uid|proto" → only for a while
     QHash<uint, QPair<QString, qint64>> m_nearbyHere;   // uid → the network opened for a while, until
+    QHash<QString, QString> m_phoneLinkOpen;              // Ferrix Phone's door open now: "uid|proto" → why
+    QHash<uint, QPair<QString, qint64>> m_phoneHere;      // uid → the network opened for a while, until
     QString m_level = QStringLiteral("standard");
     bool m_offline = false;
     qint64 m_quietUntil = 0;                // 0 off; -1 until turned off
     QJsonObject m_blocklists;               // id → on
     QString m_engineVersion;
     qint64 m_engineSeen = 0;
+    qint64 m_startedAt = 0;      // when start() ran (the engine gets a moment to dial)
+    qint64 m_nudgedAt = 0;       // nudgeEngine(): at most every 20 s
+    void nudgeEngine();
     qint64 m_blockedIn = -1;
     bool m_firewallOn = false;
     QTimer m_tick;

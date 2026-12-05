@@ -80,6 +80,8 @@ Window {
     // Privacy
     property bool camera: true   // off: no app can use it (Control Panel › Privacy's switch)
     property bool mic: true      // off: apps hear silence
+    // Firmware updates: whether Ferrix looks at the LVFS's list (daily, manual or never; "Once a day" picked)
+    property string firmware: "daily"
     // The AI assistant: off unless turned on; the model Ferrix picked for this
     // computer (the AI service's), or the one chosen instead. Step 8 fills
     // them in from Ai (read there, not here: in this window's own bindings the
@@ -131,7 +133,7 @@ Window {
                  pictureColor: pictureColors[pictureColor], pictureIndex: pictureColor, pictureInk: "#FFFFFF",
                  language: language, formats: formats, formatsFollow: formatsFollow, keyboard: keyboard, variant: variant,
                  timeZone: zone && zone.zone ? zone.zone : "", zoneMap: zone,
-                 level: level, theme: theme, dark: dark, accent: accent, camera: camera, mic: mic,
+                 level: level, theme: theme, dark: dark, accent: accent, camera: camera, mic: mic, firmware: firmware,
                  ai: aiOn && aiModel !== "", aiModel: aiModel, aiModelName: aiModelName, reached: reached }
     }
     function restore(c) {
@@ -145,6 +147,7 @@ Window {
         pictureColor = c.pictureIndex || 0
         level = c.level || level; theme = c.theme || theme; dark = c.dark === true; accent = c.accent || ""
         camera = c.camera !== false; mic = c.mic !== false
+        firmware = ["daily", "manual", "never"].indexOf(c.firmware) >= 0 ? c.firmware : "daily"
         aiOn = c.ai === true; aiModel = c.aiModel || ""; aiModelName = c.aiModelName || ""
         reached = Math.max(reached, c.reached || 1)
     }

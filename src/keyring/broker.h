@@ -20,6 +20,7 @@
 //     secure memory; when something needs the keyring, the person types the
 //     old password once and the keys are wrapped with the new one.
 #include "callers.h"
+#include "fingerlink.h"
 #include "keyring.h"
 #include "prompter.h"
 #include "secure.h"
@@ -74,6 +75,8 @@ class Broker : public QObject
     // ---- from PAM (control socket)
     enum HandoffResult { Opened = 0, Created = 1, Mismatch = 2, Failed = 3 };
     HandoffResult handoffUnlock(SecureBytes password);
+    /** After a finger login: the login key and the passwords key, from the finger broker's sealed copy. */
+    HandoffResult handoffKeys(SecureBytes keys);
     HandoffResult handoffChange(SecureBytes oldPassword, SecureBytes newPassword);
     bool needsOldPassword() const { return !m_pendingLogin.isEmpty(); }
     /** A desktop is there to show prompts on. */
@@ -116,6 +119,10 @@ class Broker : public QObject
     void checkGrace();
     QString reaskTitle(const Caller &caller, const QString &purpose, const QString &what) const;
     QJsonObject passwordCheckResult(Keyring::Result r) const;
+    // Fingerprint login (fingerlink.h): after the password, derive the keys
+    // the finger broker wants; a finger at Passwords' question
+    void afterPassword(SecureBytes password, bool login);
+    void offerFinger(int promptId, const Caller &caller);
 
     Keyring &m_keyring;
     Prompter &m_prompter;
@@ -130,5 +137,7 @@ class Broker : public QObject
     QElapsedTimer m_uptime;
     bool m_handoffSeen = false;
     QTimer m_handoffWait;
+    SecureBytes m_passwordsKey;            // for a finger at Passwords' question (locked memory)
+    FingerLink *m_finger = nullptr;        // the finger broker, while Passwords' question shows
 };
 }

@@ -229,6 +229,8 @@ Item {
                                 id: doneText
                                 text: pl.modelData.finished ? qsTr("Close") : pl.modelData.text
                                 color: pl.modelData.finished ? Look.accent : Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
+                                Accessible.role: pl.modelData.finished ? Accessible.Button : Accessible.StaticText
+                                Accessible.name: text
                                 MouseArea { anchors.fill: parent; enabled: pl.modelData.finished; cursorShape: Qt.PointingHandCursor; onClicked: Lockers.dismissPull(pl.modelData.ref) }
                             }
                         }

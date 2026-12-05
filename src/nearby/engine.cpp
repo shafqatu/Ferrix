@@ -858,7 +858,7 @@ QJsonArray Engine::incoming() const
 
 QString Engine::shareLink(const QStringList &paths)
 {
-    // Like phone scanning in Ferrix PDF: only on a network you trust, where the
+    // Like phone scanning in Ferrix Reader: only on a network you trust, where the
     // security service opens the port
     if (m_netId.isEmpty()) return QStringLiteral("This computer isn’t on a network.");
     if (!m_trusted) return QStringLiteral("Sharing by link works only on a network you trust (Control Panel › Network).");
