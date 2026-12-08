@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QQmlEngine>
+#include <QTimer>
 #include <QVariantList>
 
 class InputSettings : public QObject
@@ -25,7 +26,22 @@ class InputSettings : public QObject
     Q_PROPERTY(bool mouseNatural READ mouseNatural NOTIFY changed)
     Q_PROPERTY(bool leftHanded READ leftHanded NOTIFY changed)
     Q_PROPERTY(int cursorSize READ cursorSize NOTIFY changed)          // 24, 32, 48
-    Q_PROPERTY(bool touchpad READ touchpad CONSTANT)                   // one is there
+    // Devices plugged in or paired now (rescanned as they come and go)
+    Q_PROPERTY(bool touchpad READ touchpad NOTIFY changed)             // one is there
+    Q_PROPERTY(bool magicTrackpad READ magicTrackpad NOTIFY changed)   // an Apple one is there
+    // Mac keyboards: Apple's (found by their ids) and any named in
+    // ferrix-input/mac_keyboards: [{name, model, apple, hasFnKey}]
+    Q_PROPERTY(QVariantList macKeyboards READ macKeyboards NOTIFY changed)
+    // Other keyboards plugged in (USB or Bluetooth) that could be marked as Mac keyboards: [{name, mac}]
+    Q_PROPERTY(QVariantList otherKeyboards READ otherKeyboards NOTIFY changed)
+    // Wayfire's ferrix-input section: ⌘ works as on a Mac; the top row gives
+    // F1–F12 first; trackpad gestures; dragging with three fingers (the
+    // swipes then take four). What each gesture does is a shell pref
+    // (gesture.up/down/pinch/spread), set from the page like the hot corners.
+    Q_PROPERTY(bool macKeys READ macKeys NOTIFY changed)
+    Q_PROPERTY(bool fnKeysFirst READ fnKeysFirst NOTIFY changed)
+    Q_PROPERTY(bool gestures READ gestures NOTIFY changed)
+    Q_PROPERTY(bool threeFingerDrag READ threeFingerDrag NOTIFY changed)
     Q_PROPERTY(bool tapToClick READ tapToClick NOTIFY changed)
     Q_PROPERTY(bool touchNatural READ touchNatural NOTIFY changed)
     Q_PROPERTY(bool typingOff READ typingOff NOTIFY changed)
@@ -53,7 +69,14 @@ public:
     bool mouseNatural() const { return flag("input/mouse_natural_scroll"); }
     bool leftHanded() const { return flag("input/left_handed_mode"); }
     int cursorSize() const { return value("input/cursor_size").toInt(); }
-    bool touchpad() const { return m_touchpad; }
+    bool touchpad() const;
+    bool magicTrackpad() const;
+    QVariantList macKeyboards() const;
+    QVariantList otherKeyboards() const;
+    bool macKeys() const { return flag("ferrix-input/mac_keys"); }
+    bool fnKeysFirst() const { return flag("ferrix-input/fkeys_first"); }
+    bool gestures() const { return flag("ferrix-input/gestures"); }
+    bool threeFingerDrag() const { return flag("ferrix-input/three_finger_drag"); }
     bool tapToClick() const { return flag("input/tap_to_click"); }
     bool touchNatural() const { return flag("input/natural_scroll"); }
     bool typingOff() const { return flag("input/disable_touchpad_while_typing"); }
@@ -68,8 +91,11 @@ public:
 
     // Simple settings by name: repeatDelay, repeatRate, numLock, mouseSpeed,
     // mouseNatural, leftHanded, cursorSize, tapToClick, touchNatural,
-    // typingOff, touchSpeed, twoFingerRightClick
+    // typingOff, touchSpeed, twoFingerRightClick, macKeys, fnKeysFirst,
+    // gestures, threeFingerDrag (which also moves the desktop swipe, vswipe, to four fingers)
     Q_INVOKABLE void set(const QString &name, const QVariant &value);
+    /** Treat a keyboard (by its device name) as a Mac keyboard, or not (ferrix-input/mac_keyboards) */
+    Q_INVOKABLE void setMacKeyboard(const QString &name, bool on);
     Q_INVOKABLE void addLayout(const QString &code);
     Q_INVOKABLE void removeLayout(const QString &code);
     /** This layout at start-up and on the login screen too (ferrix-settings-helper keyboard) */
@@ -99,7 +125,19 @@ private:
 
     void readStartupLayout();
     QJsonObject m_options, m_shortcuts;
-    bool m_touchpad = false;
+
+    // An input device, as /sys/class/input and udev describe it
+    struct Device {
+        QString name, vendor, product, bus;     // ids as sysfs writes them ("05ac", "0003")
+        bool keyboard = false, touchpad = false, mouse = false;
+        bool operator==(const Device &) const = default;
+    };
+    static QList<Device> scanDevices();
+    void rescanDevices();
+    bool isMacKeyboard(const Device &d) const;
+    QList<Device> m_devices;
+    QFileSystemWatcher m_devWatch;          // /dev/input: devices coming and going
+    QTimer m_rescan;
     QString m_startupLayout, m_startupVariant, m_startupError;
     bool m_startupBusy = false;
     QFileSystemWatcher m_watch;

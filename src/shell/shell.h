@@ -167,6 +167,8 @@ public:
     // A hot corner was reached (tl, bl, br): do what it was set to
     Q_INVOKABLE void corner(const QString &which);
     Q_INVOKABLE void toggleInvert();
+    // A Mac keyboard's key or a touchpad gesture (src/input-plugin), or a sound/brightness key
+    Q_INVOKABLE void inputAction(const QString &what);
     // Super+V and Super+.: clipboard history and the emoji picker (ClipboardPanel.qml, EmojiPicker.qml)
     Q_INVOKABLE void openClipboard() { closePanels(); emit clipboardRequested(); }
     Q_INVOKABLE void openEmoji() { closePanels(); emit emojiRequested(); }
@@ -327,7 +329,7 @@ private:
     QVariantList m_windows; QVariantMap m_focused; bool m_dockCovered = false;
     QSet<int> m_onTop;                     // windows pinned on top: Wayfire's window list doesn't say
     QRect m_dockRect; QMap<QString, qint64> m_launching;
-    int m_workspace = 0, m_workspaceCount = 1;
+    int m_workspace = 0, m_workspaceCount = 1, m_outputId = -1;
     QString m_openPanel;
 
     QString m_timeText, m_dateText, m_longDateText, m_weekText, m_longWeekText;

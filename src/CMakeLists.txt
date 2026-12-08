@@ -20,7 +20,7 @@ set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml")
 # (for working on some apps while others are half-written); empty builds them
 # all. A folder not on the list yet (still being written) builds only this way.
 set(FERRIX_ONLY "" CACHE STRING "Build only these program folders (and src/ui)")
-set(FERRIX_PROGRAMS shell greeter lock decoration desktop-plugin a11y-plugin files notes terminal controlpanel taskmanager console diskusage
+set(FERRIX_PROGRAMS shell greeter lock decoration desktop-plugin a11y-plugin input-plugin files notes terminal controlpanel taskmanager console diskusage
                     calculator reader mail open admin keyring passwords passwords-firefox installer securityd netmonitor
                     # ferrix-seal: the walls Ferrix Reader, Mail and Pictures start behind (src/common/seal.h)
                     seal

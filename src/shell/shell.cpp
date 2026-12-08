@@ -77,6 +77,13 @@ const QList<PrefSpec> &prefSpecs()
         {"corner.tl", QStringLiteral("windows"), corners},
         {"corner.bl", QStringLiteral("none"), corners},
         {"corner.br", QStringLiteral("desktop"), corners},
+        // Touchpad gestures (src/input-plugin): three fingers (four with
+        // three-finger drag) up and down, thumb and three fingers pinched and
+        // spread; left and right always switch desktops (Wayfire's vswipe)
+        {"gesture.up", QStringLiteral("desktops"), corners},
+        {"gesture.down", QStringLiteral("windows"), corners},
+        {"gesture.pinch", QStringLiteral("apps"), corners},
+        {"gesture.spread", QStringLiteral("desktop"), corners},
         {"a11y.zoom", true, {}},
         {"a11y.contrast", false, {}},                            // the Mono look; a11y.contrastFrom remembers the one before
         {"a11y.invert", false, {}},
@@ -221,6 +228,11 @@ ShellController::ShellController(QObject *parent)
             refreshWorkspace();
             applyThemeToCompositor();
             m_session->applyAll();
+            // Mac keyboards' keys and touchpad gestures (src/input-plugin)
+            m_ipc->call("ferrix-input/watch", {}, [](const QJsonObject &r) {
+                if (r.contains(QLatin1String("error")))
+                    qWarning("ferrix-shell: the input plugin isn't loaded (%s)", qPrintable(r.value(QLatin1String("error")).toString()));
+            });
             applyPrefsToCompositor();
             applyNightLight();
             applyDisplays();
@@ -230,6 +242,7 @@ ShellController::ShellController(QObject *parent)
         }
     });
     connect(m_ipc, &WayfireIpc::event, this, &ShellController::onEvent);
+    connect(m_session, &SessionSettings::inputAction, this, &ShellController::inputAction);
 
     m_viewRefresh.setSingleShot(true);
     m_viewRefresh.setInterval(40);
@@ -746,7 +759,9 @@ void ShellController::toggleWindowsOverview() { closePanels(); m_ipc->call("scal
 void ShellController::showDesktop() { m_ipc->call("wm-actions/toggle_showdesktop"); }
 void ShellController::setWorkspace(int index)
 {
-    m_ipc->call("vswitch/set-workspace", {{"x", index}, {"y", 0}});
+    // vswitch wants the output too (the one in front, from refreshWorkspace)
+    if (m_outputId < 0) { refreshWorkspace(); return; }
+    m_ipc->call("vswitch/set-workspace", {{"x", index}, {"y", 0}, {"output-id", m_outputId}});
 }
 
 void ShellController::setDockRect(int x, int y, int w, int h)
@@ -801,16 +816,27 @@ void ShellController::refreshViews()
 void ShellController::refreshWorkspace()
 {
     m_ipc->call("window-rules/get-focused-output", {}, [this](const QJsonObject &r) {
-        const QJsonObject o = r.value("result").toObject();
+        // Wayfire 0.9 answers {"result": "ok", "info": {the output}}
+        const QJsonObject res = r.value("result").toObject();
+        const QJsonObject o = res.contains("info") ? res.value("info").toObject() : res;
         const QJsonObject ws = o.value("workspace").toObject();
+        if (o.contains("id")) m_outputId = o.value("id").toInt();
         m_workspace = ws.value("x").toInt();
         m_workspaceCount = qMax(1, ws.value("grid_width").toInt(1));
         emit workspaceChanged();
     });
 }
 
-void ShellController::onEvent(const QString &name, const QJsonObject &)
+void ShellController::onEvent(const QString &name, const QJsonObject &data)
 {
+    if (name == QLatin1String("ferrix-input")) {
+        const QString kind = data.value("kind").toString(), what = data.value("what").toString();
+        // Up or down while an overview is open closes it, whatever was set
+        const QString open = data.value("open").toString();
+        if (kind == QLatin1String("gesture")) inputAction("gesture-" + what + (open.isEmpty() ? QString() : "-" + open));
+        else if (kind == QLatin1String("action")) inputAction(what);
+        return;
+    }
     if (name.startsWith("view-") || name == "output-gain-focus") m_viewRefresh.start();
     if (name == "wset-workspace-changed" || name == "output-wset-changed") refreshWorkspace();
 }
@@ -1720,6 +1746,54 @@ void ShellController::corner(const QString &which)
 }
 
 void ShellController::toggleInvert() { setPref("a11y.invert", !m_prefs.value("a11y.invert").toBool()); }
+
+// What a Mac keyboard's key, a touchpad gesture (src/input-plugin) or a
+// keyboard's sound and brightness keys (shortcuts.h) asked for
+void ShellController::inputAction(const QString &what)
+{
+    QString act = what;
+    if (what.startsWith("gesture-")) {
+        // "gesture-up-expo": up with the overview of all desktops open
+        const QString gesture = what.mid(8).section('-', 0, 0), open = what.mid(8).section('-', 1);
+        if (!open.isEmpty() && (gesture == "up" || gesture == "down")) {
+            if (open == "expo") toggleOverview();
+            else if (open == "scale") toggleWindowsOverview();
+            return;
+        }
+        // What Control Panel › Keyboard & Mouse set for that gesture
+        act = m_prefs.value("gesture." + gesture).toString();
+        if (act.isEmpty() || act == "none") return;
+    }
+    auto step = [](const QVariantMap &m, int by) { return qBound(0, m.value("percent").toInt() + by, 100); };
+    auto shot = [this](const char *how, bool copy) {
+        QStringList argv{"systemd-cat", "-t", "ferrix-screenshot", "ferrix-screenshot", QString::fromLatin1(how)};
+        if (copy) argv << "--copy";
+        closePanels();
+        runDetached(argv);
+    };
+    if (act == "windows") toggleWindowsOverview();
+    else if (act == "desktops") toggleOverview();
+    else if (act == "desktop") showDesktop();
+    else if (act == "apps") toggleLauncher();
+    else if (act == "lock") lock();
+    else if (act == "search") openSearch();
+    else if (act == "emoji") openEmoji();
+    else if (act == "taskmanager") openTaskManager();
+    else if (act == "dnd") { if (NotificationServer *n = NotificationServer::instance()) n->setDoNotDisturb(!n->doNotDisturb()); }
+    else if (act == "desktop-left") { if (m_workspace > 0) setWorkspace(m_workspace - 1); }
+    else if (act == "desktop-right") { if (m_workspace + 1 < m_workspaceCount) setWorkspace(m_workspace + 1); }
+    else if (act == "screenshot-screen") shot("--screen", false);
+    else if (act == "screenshot-area") shot("--area", false);
+    else if (act == "screenshot-bar") shot("--bar", false);
+    else if (act == "screenshot-screen-copy") shot("--screen", true);
+    else if (act == "screenshot-area-copy") shot("--area", true);
+    else if (act == "volume-up") setVolume(step(m_sound, 5));
+    else if (act == "volume-down") setVolume(step(m_sound, -5));
+    else if (act == "mute") toggleMute();
+    else if (act == "mic-mute") runDetached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"});
+    else if (act == "brightness-up") setBrightness(qMax(1, step(m_brightness, 5)));
+    else if (act == "brightness-down") setBrightness(qMax(1, step(m_brightness, -5)));
+}
 
 // Apps started from here on: the chosen languages, formats and pointer size
 void ShellController::applyRegion()

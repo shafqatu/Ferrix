@@ -63,6 +63,18 @@ inline const QList<Entry> &all()
         {"media-next", "apps", "Next track or video", "", "KEY_NEXTSONG", "ferrix-media next", true},
         {"media-previous", "apps", "Previous track or video", "", "KEY_PREVIOUSSONG", "ferrix-media previous", true},
         {"media-stop", "apps", "Stop playing", "", "KEY_STOPCD", "ferrix-media stop", true},
+        // The keyboard's sound and brightness keys, and the keys printed with
+        // an overview, apps or search (Mac keyboards' top row: src/input-plugin),
+        // done by the shell itself (ShellController::inputAction)
+        {"volume-up", "apps", "Volume up", "", "KEY_VOLUMEUP", "ferrix-shell --input-action volume-up", true},
+        {"volume-down", "apps", "Volume down", "", "KEY_VOLUMEDOWN", "ferrix-shell --input-action volume-down", true},
+        {"mute", "apps", "Sound off or on", "", "KEY_MUTE", "ferrix-shell --input-action mute", true},
+        {"mic-mute", "apps", "Microphone off or on", "", "KEY_MICMUTE", "ferrix-shell --input-action mic-mute", true},
+        {"brightness-up", "apps", "Brighter screen", "", "KEY_BRIGHTNESSUP", "ferrix-shell --input-action brightness-up", true},
+        {"brightness-down", "apps", "Dimmer screen", "", "KEY_BRIGHTNESSDOWN", "ferrix-shell --input-action brightness-down", true},
+        {"overview-key", "apps", "All desktops (the overview key)", "", "KEY_SCALE", "ferrix-shell --input-action desktops", true},
+        {"apps-key", "apps", "Apps (the apps key)", "", "KEY_DASHBOARD", "ferrix-shell --input-action apps", true},
+        {"search-key", "apps", "Search (the search key)", "", "KEY_SEARCH", "ferrix-shell --input-action search", true},
         {"close", "apps", "Close the window", "core/close_top_view", "", "", true},
         {"switcher", "switching", "Next window", "switcher/next_view", "", "", true},
         {"scale", "switching", "All windows side by side", "scale/toggle", "", "", true},

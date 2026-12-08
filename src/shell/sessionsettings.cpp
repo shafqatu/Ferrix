@@ -31,6 +31,13 @@ struct ScreenshotCall {
     bool valid() const { return !method.isEmpty(); }
 };
 
+// "ferrix-shell --input-action NAME": NAME, else ""
+QString shellAction(const QString &command)
+{
+    static const QString prefix = QStringLiteral("ferrix-shell --input-action ");
+    return command.startsWith(prefix) ? command.mid(prefix.size()).trimmed() : QString();
+}
+
 ScreenshotCall screenshotCall(const QString &command)
 {
     const QStringList words = QProcess::splitCommand(command);
@@ -94,6 +101,8 @@ SessionSettings::SessionSettings(WayfireIpc *ipc, QObject *parent) : QObject(par
             const Shortcuts::Entry *e = Shortcuts::byId(it.key());
             const ScreenshotCall call = e ? screenshotCall(QString::fromLatin1(e->command)) : ScreenshotCall{};
             if (call.valid() && !m_suspended) callScreenshot(call);
+            const QString action = e ? shellAction(QString::fromLatin1(e->command)) : QString();
+            if (!action.isEmpty() && !m_suspended) emit inputAction(action);
             return;
         }
     });
@@ -214,9 +223,10 @@ void SessionSettings::registerApps()
 
 void SessionSettings::registerOne(const QString &id, const QString &keys, const QString &command, quint64 round)
 {
-    // Screenshot's keys come back to us as "command-binding" events (see the constructor)
+    // Screenshot's keys and the shell's own (volume, brightness …) come back
+    // to us as "command-binding" events (see the constructor)
     QJsonObject binding{{"binding", keys}, {"exec-always", false}};
-    if (!screenshotCall(command).valid()) binding.insert(QStringLiteral("command"), command);
+    if (!screenshotCall(command).valid() && shellAction(command).isEmpty()) binding.insert(QStringLiteral("command"), command);
     m_ipc->call(QStringLiteral("command/register-binding"), binding,
                 [this, id, round](const QJsonObject &r) {
                     // The IPC client hands replies over as {"result": {...}}

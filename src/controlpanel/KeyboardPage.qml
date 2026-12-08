@@ -8,8 +8,11 @@ import "Paint.js" as Paint
 // Keyboard & Mouse"): your keyboard drawn with the layout's own letters, the
 // keys that switch layouts lit and the Num Lock light; key repeat drawn as
 // what a held key types; the mouse and the touchpad, each drawn with what
-// its settings do; and the desktop's shortcuts. Each person's own; the shell
-// applies them to Wayfire the moment they change.
+// its settings do; a Mac keyboard's keys and top row (MacKeyboardCard) and
+// trackpad gestures (GesturesCard) while one is there; and the desktop's
+// shortcuts. Each person's own; the shell applies them to Wayfire the moment
+// they change. --page input/mac, input/gestures and input/shortcuts open at
+// that part; "input/@600" opens scrolled down that far (pictures).
 Column {
     id: page
     property var host
@@ -54,6 +57,34 @@ Column {
         waiting = ""
     }
     Component.onDestruction: if (waiting !== "") Input.waitForKeys(false)
+
+    // A part of the page to show first (Control Panel's --page input/mac…)
+    function showPart(part) {
+        if (part === "shortcuts") { showShortcuts = true; return }
+        showShortcuts = false
+        partTimer.part = part
+        partTimer.restart()          // once the cards have their places
+    }
+    onHostChanged: if (host && host.subPage) showPart(host.subPage)
+    Connections {
+        target: ControlPanel
+        function onPageRequested(p) { if (p.startsWith("input/") && p !== "input/typing") page.showPart(p.slice(6)) }
+    }
+    Timer {
+        id: partTimer
+        property string part: ""
+        interval: 250
+        onTriggered: {
+            if (!page.host) return
+            const down = part.match(/^@(\d+)$/)
+            if (down) {
+                let p = page.parent
+                while (p && p.contentY === undefined) p = p.parent
+                if (p) p.contentY = Math.max(0, Math.min(p.contentHeight - p.height, parseInt(down[1])))
+            } else if (part === "mac" && macCard.visible) page.host.scrollToItem(macCard)
+            else if (part === "gestures" && gesturesCard.visible) page.host.scrollToItem(gesturesCard)
+        }
+    }
 
     component Line: Rectangle { width: parent ? parent.width : 0; height: 1; color: page.c.divider }
     component Small: Text { color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5); wrapMode: Text.Wrap }
@@ -356,9 +387,25 @@ Column {
                             Text { anchors.verticalCenter: parent.verticalCenter; text: Input.numLock ? qsTr("Num Lock on when it starts") : qsTr("Num Lock off when it starts")
                                    color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
                         }
+                        // A keyboard with ⌘ keys that isn't Apple's (a Keychron in Mac mode): mark it
+                        LinkText {
+                            visible: Input.otherKeyboards.length > 0
+                            text: qsTr("A keyboard with ⌘ keys…")
+                            onClicked: page.host.picker.open(qsTr("Which keyboard has ⌘ Command keys?"),
+                                Input.otherKeyboards.map((k) => ({ value: k.name, label: k.name, sub: k.mac ? qsTr("Treated as a Mac keyboard: pick it again to stop") : "" })),
+                                "", (v) => Input.setMacKeyboard(v, !Input.otherKeyboards.find((k) => k.name === v).mac))
+                        }
                     }
                 }
             }
+        }
+
+        // ---- A Mac keyboard, while one is plugged in or paired ----
+        MacKeyboardCard {
+            id: macCard
+            visible: Input.macKeyboards.length > 0
+            width: parent.width
+            host: page.host
         }
 
         // ---- Typing ----
@@ -522,7 +569,7 @@ Column {
                 padding: 16
                 Item {
                     width: parent.width; height: 74
-                    CardTitle { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Touchpad") }
+                    CardTitle { anchors.verticalCenter: parent.verticalCenter; text: Input.magicTrackpad ? qsTr("Magic Trackpad") : qsTr("Touchpad") }
                     // The pad, with what a tap or a right-click is
                     Rectangle {
                         id: pad
@@ -568,6 +615,14 @@ Column {
                                 current: Input.twoFingerRightClick; onPicked: (v) => Input.set("twoFingerRightClick", v) }
                 }
             }
+        }
+
+        // ---- Trackpad gestures, on any touchpad ----
+        GesturesCard {
+            id: gesturesCard
+            visible: Input.touchpad
+            width: parent.width
+            host: page.host
         }
     }
 

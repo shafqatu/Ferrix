@@ -78,6 +78,13 @@ int main(int argc, char *argv[])
     registerClouds(engine);   // Accounts' Files part: cloud drives (src/clouds)
     engine.loadFromModule("Ferrix.ControlPanel", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
+    // Pictures of a whole page (with FERRIX_SNAPSHOT, offscreen): a taller
+    // window than fits on a screen, FERRIX_CP_SIZE=1100x2000
+    if (const QString size = qEnvironmentVariable("FERRIX_CP_SIZE"); !size.isEmpty() && !qEnvironmentVariableIsEmpty("FERRIX_SNAPSHOT")) {
+        auto *w = qobject_cast<QWindow *>(engine.rootObjects().first());
+        const int wide = size.section(u'x', 0, 0).toInt(), tall = size.section(u'x', 1, 1).toInt();
+        if (w && wide >= 760 && tall >= 480) w->resize(wide, tall);
+    }
     ferrix::paintWholeFramesForAllWindows();
     ferrix::snapshotIfAsked();
 

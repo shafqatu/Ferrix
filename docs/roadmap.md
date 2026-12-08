@@ -18,6 +18,7 @@ Status: **designing** = on the canvas now · **to design** = not started · **la
 | Chinese, Japanese, Korean typing | Fcitx5 input methods with a Ferrix-drawn candidate window; set up in Language & Region | built 4 Dec (Pinyin, Hangul in the image; Mozc and CJK fonts as add-ons) |
 | Accessibility gaps | A screen reader (the Orca/GTK trade-off to decide), an on-screen keyboard, sticky and slow keys, captions and visual alerts | built 4 Dec (Orca drawn by Ferrix as an add-on, live captions on whisper.cpp; QEMU-tested) |
 | Search everything | One box for files (by name and content), apps, settings and calculations; a local index that never leaves the computer | built (4 Dec; QEMU-tested arm64) |
+| Mac keyboards and Magic Trackpad | Apple's Magic Keyboard and Magic Trackpad on PCs: ⌘ works as on a Mac (⌘C copies, ⌘Space search, ⌘Tab, ⌃⌘ + key for Super shortcuts), the top row's keys (F1–F12 first optional), the moon key as Do Not Disturb, three/four-finger gestures and three-finger drag on any touchpad | built 8 Dec (QEMU-tested with pretend Apple devices; no real hardware yet) |
 
 ## 2. Strongly expected (to design next)
 

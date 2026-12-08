@@ -46,6 +46,12 @@ inline QString builtinDefault(const QString &key)
         {QStringLiteral("input/kb_repeat_delay"), QStringLiteral("400")},
         {QStringLiteral("input/kb_repeat_rate"), QStringLiteral("40")},
         {QStringLiteral("idle/dpms_timeout"), QStringLiteral("-1")},
+        // Ferrix's input plugin (Mac keyboards, trackpad gestures), until wayfire.ini ships them
+        {QStringLiteral("ferrix-input/mac_keys"), QStringLiteral("true")},
+        {QStringLiteral("ferrix-input/fkeys_first"), QStringLiteral("false")},
+        {QStringLiteral("ferrix-input/mac_keyboards"), QString()},
+        {QStringLiteral("ferrix-input/gestures"), QStringLiteral("true")},
+        {QStringLiteral("ferrix-input/three_finger_drag"), QStringLiteral("false")},
     };
     return d.value(key);
 }

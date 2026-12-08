@@ -98,6 +98,8 @@ public slots:
     // A hot corner (Wayfire runs "ferrix-shell --corner tl"), the invert key
     void Corner(const QString &which) { m_c->corner(which); }
     void ToggleInvert() { m_c->toggleInvert(); }
+    // The input plugin's keys and gestures when the shell wasn't watching yet
+    void InputAction(const QString &what) { m_c->inputAction(what); }
     // Visual alerts: an app rang (Terminal's bell); the shell flashes its
     // window or the screen if the person asked for that (a11ykeys.h)
     void Alert(const QString &appId) { if (A11yKeys *a = A11yKeys::instance()) a->alert(appId); }
@@ -297,7 +299,8 @@ int main(int argc, char *argv[])
     QCommandLineOption cornerOpt("corner", "A hot corner was reached (tl, bl, br)", "corner");
     QCommandLineOption invertOpt("invert", "Invert the screen's colours, or put them back");
     QCommandLineOption pinOpt("pin-on-top", "Pin the window in front on top of the others, or unpin it");
-    parser.addOptions({clipboardOpt, emojiOpt});
+    QCommandLineOption inputOpt("input-action", "What a Mac keyboard's key or a touchpad gesture asked for (src/input-plugin)", "name");
+    parser.addOptions({clipboardOpt, emojiOpt, inputOpt});
     parser.addOptions({pinOpt, launcherOpt, searchOpt, overviewOpt, windowsOpt, lockOpt, dumpOpt, repaintOpt, themeOpt, dockOpt, powerOpt, cornerOpt, invertOpt});
     parser.process(app);
     if (parser.isSet(launcherOpt)) return sendAction("ToggleLauncher");
@@ -315,6 +318,7 @@ int main(int argc, char *argv[])
     if (parser.isSet(cornerOpt)) return sendAction("Corner", {parser.value(cornerOpt)});
     if (parser.isSet(invertOpt)) return sendAction("ToggleInvert");
     if (parser.isSet(pinOpt)) return sendAction("PinOnTop");
+    if (parser.isSet(inputOpt)) return sendAction("InputAction", {parser.value(inputOpt)});
 
     QIcon::setFallbackThemeName("Adwaita");
     QIcon::setThemeName("Papirus");

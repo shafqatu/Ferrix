@@ -44,6 +44,11 @@ public:
     // An option as it is now: this person's own, or Ferrix's (wayfire.ini)
     QString option(const QString &key) const { return effective(key); }
 
+signals:
+    // A key registered as "ferrix-shell --input-action NAME" was pressed: the
+    // shell does it itself (ShellController::inputAction), no program started
+    void inputAction(const QString &name);
+
 private:
     void load();
     void save();

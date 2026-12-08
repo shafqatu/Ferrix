@@ -14,6 +14,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QtAlgorithms>
 
 #include <linux/input-event-codes.h>
 
@@ -36,6 +37,9 @@ const QHash<int, QString> &keyNames()
         K(SPACE) K(TAB) K(ENTER) K(BACKSPACE) K(MINUS) K(EQUAL) K(LEFTBRACE) K(RIGHTBRACE) K(SEMICOLON)
         K(APOSTROPHE) K(GRAVE) K(BACKSLASH) K(COMMA) K(DOT) K(SLASH) K(SYSRQ) K(PAUSE)
         K(KP0) K(KP1) K(KP2) K(KP3) K(KP4) K(KP5) K(KP6) K(KP7) K(KP8) K(KP9) K(KPPLUS) K(KPMINUS) K(KPENTER)
+        // The media and special keys (a Mac keyboard's top row, a laptop's fn keys)
+        K(VOLUMEUP) K(VOLUMEDOWN) K(MUTE) K(MICMUTE) K(BRIGHTNESSUP) K(BRIGHTNESSDOWN) K(SCALE) K(DASHBOARD) K(SEARCH)
+        K(PLAYPAUSE) K(NEXTSONG) K(PREVIOUSSONG) K(STOPCD)
 #undef K
         return n;
     }();
@@ -52,7 +56,11 @@ QString capFor(const QString &token)
         {"KEY_PAGEUP", "Page Up"}, {"KEY_PAGEDOWN", "Page Down"}, {"KEY_GRAVE", "`"}, {"KEY_MINUS", "-"}, {"KEY_EQUAL", "="},
         {"KEY_LEFTBRACE", "["}, {"KEY_RIGHTBRACE", "]"}, {"KEY_SEMICOLON", ";"}, {"KEY_APOSTROPHE", "'"}, {"KEY_BACKSLASH", "\\"},
         {"KEY_COMMA", ","}, {"KEY_DOT", "."}, {"KEY_SLASH", "/"}, {"KEY_SYSRQ", "Print"}, {"BTN_LEFT", "drag"}, {"BTN_RIGHT", "right-drag"},
-        {"KEY_POWER", "Power"}};
+        {"KEY_POWER", "Power"},
+        {"KEY_VOLUMEUP", "Volume +"}, {"KEY_VOLUMEDOWN", "Volume −"}, {"KEY_MUTE", "Mute"}, {"KEY_MICMUTE", "Mic off"},
+        {"KEY_BRIGHTNESSUP", "Brighter"}, {"KEY_BRIGHTNESSDOWN", "Dimmer"}, {"KEY_SCALE", "Overview key"}, {"KEY_DASHBOARD", "Apps key"},
+        {"KEY_SEARCH", "Search key"}, {"KEY_PLAYPAUSE", "Play/Pause"}, {"KEY_NEXTSONG", "Next track"}, {"KEY_PREVIOUSSONG", "Previous track"},
+        {"KEY_STOPCD", "Stop"}};
     if (special.contains(token)) return special.value(token);
     if (token.startsWith(QLatin1String("KEY_KP"))) return QStringLiteral("Num ") + token.mid(6);
     if (token.startsWith(QLatin1String("KEY_"))) return token.mid(4);
@@ -61,6 +69,14 @@ QString capFor(const QString &token)
 
 // Wayfire options that hold key bindings but aren't in the table, by section
 // (so new keys that would clash with them are refused too)
+// Keys that type nothing, so they can be a shortcut on their own
+bool isMediaKey(const QString &binding)
+{
+    static const QStringList media{"KEY_VOLUMEUP", "KEY_VOLUMEDOWN", "KEY_MUTE", "KEY_MICMUTE", "KEY_BRIGHTNESSUP", "KEY_BRIGHTNESSDOWN",
+                                   "KEY_SCALE", "KEY_DASHBOARD", "KEY_SEARCH", "KEY_PLAYPAUSE", "KEY_NEXTSONG", "KEY_PREVIOUSSONG", "KEY_STOPCD"};
+    return media.contains(binding.trimmed());
+}
+
 bool isBindingOption(const QString &key, const QString &value)
 {
     return value.contains(QLatin1String("KEY_")) || value.contains(QLatin1String("BTN_")) || value.startsWith(u'<');
@@ -75,12 +91,157 @@ InputSettings::InputSettings(QObject *parent) : QObject(parent)
     QDir().mkpath(QFileInfo(sessionPath()).path());
     m_watch.addPath(QFileInfo(sessionPath()).path());
     connect(&m_watch, &QFileSystemWatcher::directoryChanged, this, [this] { load(); emit changed(); });
-    // A touchpad: udev marks it (/run/udev/data/c13:*)
-    const QDir udev(QStringLiteral("/run/udev/data"));
-    for (const QString &name : udev.entryList({QStringLiteral("c13:*")}, QDir::Files)) {
-        QFile f(udev.filePath(name));
-        if (f.open(QIODevice::ReadOnly) && f.readAll().contains("E:ID_INPUT_TOUCHPAD=1")) { m_touchpad = true; break; }
+    // The keyboards and touchpads there now, and again as they come and go (a
+    // Bluetooth Magic Trackpad pairs after the page opened): /dev/input changes
+    // at once, udev's notes on the device a moment later, so look twice
+    m_devices = scanDevices();
+    m_rescan.setSingleShot(true);
+    m_rescan.setInterval(700);
+    connect(&m_rescan, &QTimer::timeout, this, [this] {
+        rescanDevices();
+        QTimer::singleShot(2500, this, &InputSettings::rescanDevices);
+    });
+    if (qEnvironmentVariableIsEmpty("FERRIX_INPUT_SAMPLE")) {
+        m_devWatch.addPath(QStringLiteral("/dev/input"));
+        connect(&m_devWatch, &QFileSystemWatcher::directoryChanged, &m_rescan, qOverload<>(&QTimer::start));
     }
+}
+
+// ---- devices: touchpads and Mac keyboards ----
+
+QList<InputSettings::Device> InputSettings::scanDevices()
+{
+    QList<Device> out;
+    // Pictures of the page (FERRIX_INPUT_SAMPLE): made-up devices, a comma-separated
+    // list of Apple keyboards by product id ("029a", "0321"), "trackpad" (a Magic
+    // Trackpad), "touchpad" (a laptop's) and "keychron" (a keyboard of another make)
+    if (const QString sample = qEnvironmentVariable("FERRIX_INPUT_SAMPLE"); !sample.isEmpty()) {
+        for (const QString &raw : sample.split(u',', Qt::SkipEmptyParts)) {
+            const QString s = raw.trimmed().toLower();
+            Device d;
+            if (s == QLatin1String("trackpad")) { d.name = QStringLiteral("Apple Inc. Magic Trackpad"); d.vendor = QStringLiteral("004c"); d.product = QStringLiteral("0265"); d.bus = QStringLiteral("0005"); d.touchpad = d.mouse = true; }
+            else if (s == QLatin1String("touchpad")) { d.name = QStringLiteral("SYNA2B46:00 06CB:CDEB Touchpad"); d.vendor = QStringLiteral("06cb"); d.product = QStringLiteral("cdeb"); d.bus = QStringLiteral("0018"); d.touchpad = d.mouse = true; }
+            else if (s == QLatin1String("keychron")) { d.name = QStringLiteral("Keychron K2"); d.vendor = QStringLiteral("3434"); d.product = QStringLiteral("0220"); d.bus = QStringLiteral("0003"); d.keyboard = true; }
+            else if (s.size() == 4 && s.toUInt(nullptr, 16) > 0) { d.name = QStringLiteral("Apple Inc. Magic Keyboard"); d.vendor = QStringLiteral("05ac"); d.product = s; d.bus = QStringLiteral("0003"); d.keyboard = true; }
+            else continue;              // "none": no keyboards or touchpads at all
+            out << d;
+        }
+        return out;
+    }
+    auto readFile = [](const QString &path) {
+        QFile f(path);
+        // (sysfs files say they're empty: read them whole, never line by line)
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).trimmed() : QString();
+    };
+    const QDir sys(QStringLiteral("/sys/class/input"));
+    for (const QString &input : sys.entryList({QStringLiteral("input*")}, QDir::Dirs | QDir::NoDotAndDotDot | QDir::System)) {
+        const QString dir = sys.filePath(input);
+        const QStringList events = QDir(dir).entryList({QStringLiteral("event*")}, QDir::Dirs | QDir::NoDotAndDotDot | QDir::System);
+        if (events.isEmpty()) continue;
+        Device d;
+        d.name = readFile(dir + QStringLiteral("/name"));
+        d.vendor = readFile(dir + QStringLiteral("/id/vendor")).toLower();
+        d.product = readFile(dir + QStringLiteral("/id/product")).toLower();
+        d.bus = readFile(dir + QStringLiteral("/id/bustype")).toLower();
+        // What it is, as udev noted it on its event node (/run/udev/data/c13:<minor>)
+        const QString dev = readFile(dir + u'/' + events.first() + QStringLiteral("/dev"));   // "13:67"
+        QFile udev(QStringLiteral("/run/udev/data/c%1").arg(dev));
+        const QByteArray props = !dev.isEmpty() && udev.open(QIODevice::ReadOnly) ? udev.readAll() : QByteArray();
+        d.touchpad = props.contains("E:ID_INPUT_TOUCHPAD=1");
+        d.mouse = props.contains("E:ID_INPUT_MOUSE=1");
+        // A keyboard with real keys (not a power button or a remote's few)
+        int keys = 0;
+        for (const QString &word : readFile(dir + QStringLiteral("/capabilities/key")).split(u' ', Qt::SkipEmptyParts))
+            keys += qPopulationCount(word.toULongLong(nullptr, 16));
+        d.keyboard = props.contains("E:ID_INPUT_KEYBOARD=1") && keys >= 40;
+        if (d.keyboard || d.touchpad) out << d;
+    }
+    return out;
+}
+
+void InputSettings::rescanDevices()
+{
+    const QList<Device> now = scanDevices();
+    if (now == m_devices) return;
+    m_devices = now;
+    emit changed();
+}
+
+namespace {
+bool appleVendor(const QString &vendor) { return vendor == QLatin1String("05ac") || vendor == QLatin1String("004c"); }
+QStringList extraMacKeyboards(const QString &option)
+{
+    QStringList out;
+    for (const QString &n : option.split(u',', Qt::SkipEmptyParts)) if (!n.trimmed().isEmpty()) out << n.trimmed();
+    return out;
+}
+}
+
+bool InputSettings::isMacKeyboard(const Device &d) const
+{
+    if (!d.keyboard || d.touchpad || d.mouse) return false;
+    return appleVendor(d.vendor) || extraMacKeyboards(value(QStringLiteral("ferrix-input/mac_keyboards"))).contains(d.name);
+}
+
+bool InputSettings::touchpad() const
+{
+    for (const Device &d : m_devices) if (d.touchpad) return true;
+    return false;
+}
+
+bool InputSettings::magicTrackpad() const
+{
+    for (const Device &d : m_devices) if (d.touchpad && appleVendor(d.vendor)) return true;
+    return false;
+}
+
+QVariantList InputSettings::macKeyboards() const
+{
+    // Apple's keyboards by product id; Linux 6.12's driver doesn't know the
+    // USB-C ones with Touch ID yet, so their fn key never reaches Ferrix
+    static const QHash<QString, const char *> models{
+        {"0267", QT_TR_NOOP("Magic Keyboard (2015)")}, {"026c", QT_TR_NOOP("Magic Keyboard (2015)")},
+        {"029c", QT_TR_NOOP("Magic Keyboard")}, {"029a", QT_TR_NOOP("Magic Keyboard with Touch ID")},
+        {"029f", QT_TR_NOOP("Magic Keyboard with Touch ID and Numeric Keypad")},
+        {"0320", QT_TR_NOOP("Magic Keyboard (USB‑C)")}, {"0321", QT_TR_NOOP("Magic Keyboard with Touch ID (USB‑C)")},
+        {"0322", QT_TR_NOOP("Magic Keyboard with Touch ID and Numeric Keypad (USB‑C)")}};
+    QVariantList out;
+    QStringList seen;
+    for (const Device &d : m_devices) {
+        if (!isMacKeyboard(d)) continue;
+        const bool apple = appleVendor(d.vendor);
+        // One keyboard can be several devices (its keys, its media keys): once by name
+        const QString model = apple && models.contains(d.product) ? tr(models.value(d.product)) : d.name;
+        if (seen.contains(d.name + u'\n' + model)) continue;
+        seen << d.name + u'\n' + model;
+        const bool noFn = apple && (d.product == QLatin1String("0321") || d.product == QLatin1String("0322"));
+        out << QVariantMap{{"name", d.name}, {"model", model}, {"apple", apple}, {"hasFnKey", !noFn}};
+    }
+    return out;
+}
+
+QVariantList InputSettings::otherKeyboards() const
+{
+    const QStringList extra = extraMacKeyboards(value(QStringLiteral("ferrix-input/mac_keyboards")));
+    QVariantList out;
+    QStringList seen;
+    for (const Device &d : m_devices) {
+        if (!d.keyboard || d.touchpad || d.mouse || appleVendor(d.vendor) || seen.contains(d.name) || d.name.contains(u',')) continue;
+        // Plugged in or paired (USB, Bluetooth): a laptop's own keyboard is what it is
+        if (d.bus != QLatin1String("0003") && d.bus != QLatin1String("0005")) continue;
+        seen << d.name;
+        out << QVariantMap{{"name", d.name}, {"mac", extra.contains(d.name)}};
+    }
+    return out;
+}
+
+void InputSettings::setMacKeyboard(const QString &name, bool on)
+{
+    if (name.isEmpty() || name.contains(u',')) return;
+    QStringList extra = extraMacKeyboards(value(QStringLiteral("ferrix-input/mac_keyboards")));
+    if (on == extra.contains(name)) return;
+    if (on) extra << name; else extra.removeAll(name);
+    setOption(QStringLiteral("ferrix-input/mac_keyboards"), extra.join(u','));
 }
 
 void InputSettings::load()
@@ -135,7 +296,13 @@ void InputSettings::set(const QString &name, const QVariant &v)
         {"repeatDelay", "input/kb_repeat_delay"}, {"repeatRate", "input/kb_repeat_rate"}, {"numLock", "input/kb_numlock_default_state"},
         {"mouseSpeed", "input/mouse_cursor_speed"}, {"mouseNatural", "input/mouse_natural_scroll"}, {"leftHanded", "input/left_handed_mode"},
         {"cursorSize", "input/cursor_size"}, {"tapToClick", "input/tap_to_click"}, {"touchNatural", "input/natural_scroll"},
-        {"typingOff", "input/disable_touchpad_while_typing"}, {"touchSpeed", "input/touchpad_cursor_speed"}};
+        {"typingOff", "input/disable_touchpad_while_typing"}, {"touchSpeed", "input/touchpad_cursor_speed"},
+        {"macKeys", "ferrix-input/mac_keys"}, {"fnKeysFirst", "ferrix-input/fkeys_first"}, {"gestures", "ferrix-input/gestures"},
+        {"threeFingerDrag", "ferrix-input/three_finger_drag"}};
+    // Three fingers drag: the swipes take four, Wayfire's desktop swipe (vswipe) too
+    if (name == QLatin1String("threeFingerDrag")) setOption(QStringLiteral("vswipe/fingers"), v.toBool() ? QStringLiteral("4") : QStringLiteral("3"));
+    // Gestures off: the left/right desktop swipe (Wayfire's vswipe) stops too
+    if (name == QLatin1String("gestures")) setOption(QStringLiteral("vswipe/enable_horizontal"), v.toBool() ? QStringLiteral("true") : QStringLiteral("false"));
     if (name == QLatin1String("twoFingerRightClick")) { setOption(QStringLiteral("input/click_method"), v.toBool() ? QStringLiteral("clickfinger") : QStringLiteral("button-areas")); return; }
     const QString key = keys.value(name);
     if (key.isEmpty()) return;
@@ -296,7 +463,8 @@ QString InputSettings::setShortcut(const QString &id, const QString &binding)
     const Shortcuts::Entry *e = Shortcuts::byId(id);
     if (!e || !e->editable) return tr("This one can’t be changed.");
     // A letter on its own would stop that letter from typing
-    if (!binding.contains(u'<') && !binding.startsWith(QLatin1String("KEY_F")))
+    static const QRegularExpression fkey(QStringLiteral("^KEY_F\\d+$"));     // F1–F24, not the letter F
+    if (!binding.contains(u'<') && !fkey.match(binding.trimmed()).hasMatch() && !isMediaKey(binding))
         return tr("Use Super, Ctrl or Alt with it, or a function key: on its own it would stop typing.");
     const QString want = normalized(binding);
     // Already used by another of the desktop's shortcuts?

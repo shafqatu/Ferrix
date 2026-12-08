@@ -76,6 +76,11 @@ qt_add_qml_module(ferrix-control-panel
         # Keyboard & Mouse › Typing: clipboard history and the emoji picker
         KeyTabs.qml
         KeyTypingPage.qml
+        # Keyboard & Mouse › a Mac keyboard's keys and top row, and trackpad gestures
+        MacKeyboardCard.qml
+        KeyGlyph.qml
+        GesturesCard.qml
+        GestureArt.qml
         UpdatesPage.qml
         # Firmware updates: Updates & Recovery's card, the restart sheet and the drawing; Hardware's
         # firmware (fwupd's security ladder, every part's firmware); disk health in Hardware › Storage
