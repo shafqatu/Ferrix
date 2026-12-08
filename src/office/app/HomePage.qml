@@ -124,6 +124,45 @@ Item {
                 }
             }
 
+            // ---- Ferrix AI, inside the editor (while the assistant is on, until used, hidden or turned off) ----
+            Rectangle {
+                id: aiCard
+                readonly property bool mono: Look.mono
+                readonly property bool dark: Look.dark
+                visible: (Office.ai || {}).show === true
+                width: parent.width; height: visible ? aiWords.implicitHeight + 28 : 0
+                radius: Look.boxR
+                color: mono ? Look.cardSolid : dark ? Qt.rgba(192 / 255, 132 / 255, 252 / 255, 0.14) : Qt.rgba(147 / 255, 51 / 255, 234 / 255, 0.07)
+                border.width: 1
+                border.color: mono ? home.t.text : dark ? Qt.rgba(192 / 255, 132 / 255, 252 / 255, 0.45) : Qt.rgba(147 / 255, 51 / 255, 234 / 255, 0.30)
+                Accessible.role: Accessible.Grouping
+                Accessible.name: qsTr("Ferrix AI can write with you")
+                PathIcon {
+                    id: aiSpark
+                    x: 16; y: 16; size: 20; lineWidth: 1.9
+                    path: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"
+                    color: aiCard.mono ? home.t.text : aiCard.dark ? "#D8B4FE" : "#7E22CE"
+                }
+                Column {
+                    id: aiWords
+                    x: 48; y: 14
+                    width: parent.width - 64
+                    spacing: 6
+                    Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Ferrix AI can write with you"); color: home.t.text; font.family: home.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                    Text {
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: qsTr("In any document, pick the sparkle in LibreOffice’s sidebar: write at the cursor, rewrite a selection, a formula in Calc, slides in Impress. It sees only what you hand it, and nothing leaves this computer.")
+                        color: home.t.muted; font.family: home.t.font; font.pixelSize: Theme.fs(11.5)
+                    }
+                    Row {
+                        spacing: 8
+                        FButton { text: qsTr("Turn off for Ferrix Office"); onClicked: Office.aiCard("off") }
+                        FButton { text: qsTr("How it works"); onClicked: Office.aiCard("how") }
+                        FButton { text: qsTr("Hide"); onClicked: Office.aiCard("hide") }
+                    }
+                }
+            }
+
             // ---- the files ----
             Item {
                 width: parent.width; height: 34

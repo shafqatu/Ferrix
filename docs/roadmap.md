@@ -34,7 +34,9 @@ Status: **designing** = on the canvas now · **to design** = not started · **la
 | Guest session | A visitor uses the computer without seeing anyone's files; wiped at log-out | to design |
 | Family controls | Screen time, app and website limits for a child's account, run by the administrator | to design |
 | Documents | Office files (Word, Excel, PowerPoint, OpenDocument): which suite (LibreOffice, ONLYOFFICE, …), how it looks next to Ferrix's own apps, previews and search (user asked 6 Dec: "like office") | built (Ferrix Office: LibreOffice 26.8 as a signed add-on, sealed; designed 6 Dec, built 6–8 Dec) |
+| Ferrix AI in Ferrix Office | A "Ferrix AI" panel inside LibreOffice that writes into the document (Writer drafts and rewrites, "Ask about this document", Calc formulas from words, Impress outlines to slides), through a C++ extension in the signed office add-on and one socket to a small helper outside LibreOffice's walls (user asked 8 Dec: "so it can write directly for me"; canvas v182; all eight recommendations taken 8 Dec) | built (8 Dec by bd-oai: extension in the office add-on, ferrix-office-ai, aid's office switch; QEMU-tested on sealed arm64 0.22.5 with Granite 350M) |
 | Ferrix Reader | Ferrix PDF renamed: one app for PDF, Markdown and EPUB (user asked 4 Dec): the rename with ferrix-migrate, books in the sealed MuPDF reader (ferrix-reader-book), the library, the reading view with highlights and notes, PDF night colours | built (4 Dec) |
+| Hardware in boxes (USB, JTAG, serial) | Debug probes, JTAG cables, programmers, logic analysers and USB serial ports work in Lockers boxes, also plugged in later; one switch per box and a computer-wide gate; the Electronics starter box (FPGA, MCU and circuit tools); licences tied to this computer (user asked 8 Dec) | built 8 Dec, QEMU-tested (arm64) |
 
 ## 3. Nice to have (later)
 

@@ -14,4 +14,25 @@
       <allow_active>yes</allow_active>
     </defaults>
   </action>
+  <!-- Hardware access for Linux boxes on this computer (/etc/ferrix/devboards):
+       ferrix-vm-usb asks for the first at the Standard level and for turning
+       it off, the second to turn it on at Strict. -->
+  <action id="org.ferrix.lockers.devboards">
+    <description>Let Linux boxes use debug probes, JTAG cables and serial ports</description>
+    <message>Only the person at this computer can change hardware access for Linux boxes.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="org.ferrix.lockers.devboards-admin">
+    <description>Let Linux boxes use debug probes, JTAG cables and serial ports (Strict)</description>
+    <message>At the Strict level, an administrator turns on hardware access for Linux boxes.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
 </policyconfig>

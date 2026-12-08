@@ -1,0 +1,95 @@
+#!/bin/bash
+# Builds xwayland-satellite (its source at $SRCDIR/xws, unpacked and checked
+# by scripts/build-xwayland-satellite.sh) and makes a Debian package of it:
+# ferrix-xwayland-satellite_<version>-0ferrix1_<arch>.deb with
+# /usr/libexec/ferrix/xwayland-satellite and its licences in
+# /usr/share/licenses/ferrix-xwayland-satellite (its own MPL-2.0, every
+# crate's, the embedded Open Sans font's OFL-1.1), in $BUILDDIR/deb/.
+set -euo pipefail
+SRC="$SRCDIR/xws"
+ARCH=$(dpkg --print-architecture)
+export CARGO_HOME="$BUILDDIR/cargo-home"
+# Two jobs: the build VM shares its memory with other work
+export CARGO_BUILD_JOBS=2
+# Debian's hardening where Rust doesn't already do it (PIE and full RELRO
+# are rustc's defaults on Linux): bind now, no executable stack
+export RUSTFLAGS="-C link-arg=-Wl,-z,now -C link-arg=-Wl,-z,noexecstack -C link-arg=-Wl,-z,relro"
+cd "$SRC"
+rustc --version
+cargo --version
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+[ -n "$VERSION" ] || { echo "No version in Cargo.toml" >&2; exit 1; }
+
+# The crates, fetched once and checked against Cargo.lock's checksums
+rm -rf vendor .cargo
+mkdir -p .cargo
+cargo vendor --locked --versioned-dirs vendor > .cargo/config.toml
+# What each crate is licensed under (for the notices and for checking)
+cargo metadata --format-version 1 --locked --offline > "$BUILDDIR/metadata.json"
+python3 - "$BUILDDIR/metadata.json" > "$BUILDDIR/crates.txt" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1]))
+for p in sorted(m["packages"], key=lambda p: (p["name"], p["version"])):
+    print(f'{p["name"]} {p["version"]}\t{p.get("license") or "(see its files)"}\t{p.get("source") or "this source"}')
+PY
+cat "$BUILDDIR/crates.txt"
+
+# The build: offline, from the vendored crates, exactly the lock file's versions
+cargo build --release --locked --offline
+BIN=target/release/xwayland-satellite
+strip --strip-unneeded "$BIN"
+# The newest glibc symbol it needs (boxes with older Linuxes need at least that)
+objdump -T "$BIN" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1 > "$BUILDDIR/glibc.txt"
+echo "Needs $(cat "$BUILDDIR/glibc.txt")"
+
+PKG="$BUILDDIR/pkg-$ARCH"
+rm -rf "$PKG"
+# Ferrix's images leave /usr/share/doc out: licences go in /usr/share/licenses
+L="$PKG/usr/share/licenses/ferrix-xwayland-satellite"
+mkdir -p "$PKG/DEBIAN" "$PKG/usr/libexec/ferrix" "$L/crates"
+install -m 0755 "$BIN" "$PKG/usr/libexec/ferrix/xwayland-satellite"
+install -m 0644 LICENSE "$L/LICENSE"
+# The Open Sans font it embeds (title bars it draws itself when a desktop
+# doesn't draw frames) is under the SIL Open Font License 1.1 (full text)
+install -m 0644 "$SRCDIR/ferrix/OpenSans-OFL.txt" "$L/LICENSE-OpenSans"
+install -m 0644 Cargo.lock "$L/Cargo.lock"
+install -m 0644 "$BUILDDIR/crates.txt" "$L/crates.txt"
+# Every vendored crate's licence and notice files
+for d in vendor/*/; do
+    n=$(basename "$d")
+    files=$(find "$d" -maxdepth 1 -type f \( -iname 'LICEN[CS]E*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -iname 'COPYRIGHT*' -o -iname 'UNLICENSE*' \))
+    [ -n "$files" ] || continue
+    mkdir -p "$L/crates/$n"
+    for f in $files; do install -m 0644 "$f" "$L/crates/$n/"; done
+done
+cat > "$L/README.Ferrix" <<TXT
+xwayland-satellite $VERSION, built by Ferrix from
+https://github.com/Supreeeme/xwayland-satellite (tag v$VERSION, signed by its
+author and verified by GitHub) with Debian 13's rustc and the crates its
+Cargo.lock names (crates.txt; their licences in crates/). MPL-2.0 (LICENSE):
+its source is at that address. It embeds the Open Sans font (Apache-2.0,
+LICENSE-OpenSans) for title bars it draws itself when a desktop doesn't;
+Ferrix draws the frames.
+Lockers bind-mounts it read-only into the Linux boxes that have "Apps that
+need X11" on (ferrix-box-x11), where it runs the box's own Xwayland.
+TXT
+SIZE=$(du -k -s "$PKG/usr" | cut -f1)
+cat > "$PKG/DEBIAN/control" <<CTL
+Package: ferrix-xwayland-satellite
+Version: $VERSION-0ferrix1
+Architecture: $ARCH
+Maintainer: Ferrix developers <dev@ferrix.invalid>
+Section: x11
+Priority: optional
+Installed-Size: $SIZE
+Homepage: https://github.com/Supreeeme/xwayland-satellite
+Description: rootless X server for apps in Ferrix's Linux boxes
+ xwayland-satellite runs Xwayland rootless for a Wayland compositor that
+ has no X support of its own: each X window becomes an ordinary window.
+ Ferrix runs it only inside Linux boxes that ask for it (Lockers), never on
+ its own desktop. Built by Ferrix from its own source (MPL-2.0).
+CTL
+mkdir -p "$BUILDDIR/deb"
+rm -f "$BUILDDIR/deb/"ferrix-xwayland-satellite_*_"$ARCH".deb
+dpkg-deb --root-owner-group --build "$PKG" "$BUILDDIR/deb/ferrix-xwayland-satellite_${VERSION}-0ferrix1_${ARCH}.deb"
+ls -l "$BUILDDIR/deb" "$PKG/usr/libexec/ferrix/xwayland-satellite"

@@ -123,10 +123,18 @@ systemctl --global enable ferrix-apps-box-update.timer
 # Downloads lists other apps' big downloads (apps in Linux boxes, store apps):
 # the security service leaves a note, and this starts Downloads to check it
 systemctl --global enable ferrix-downloads-others.path
+# Lockers: USB and serial devices go into the Linux boxes whose switch is on
+# (the agent runs only while a box has it on); the computer-wide flag
+# /etc/ferrix/devboards is applied to devices plugged in when it changes
+systemctl --global enable ferrix-box-devices.path
+systemctl enable ferrix-devboards.path
 # The sealed apps (src/seal) reach ferrix-open and Ferrix Reader's scan helper
 # through these sockets (the only ones of the session their walls show): one
 # ferrix-open, or one scan helper, per connection
 systemctl --global enable ferrix-open.socket ferrix-reader-scan.socket
+# Ferrix AI inside Ferrix Office: LibreOffice's one door to the AI service
+# (src/office/ai/helper), shown inside its walls; one helper per connection
+systemctl --global enable ferrix-office-ai.socket
 # Calendar and Contacts' service (src/pim): one per person, with the session,
 # so reminders come while Calendar is closed. It can't be socket-started:
 # ferrix-seal's walls let no inherited sockets in, so it makes its own

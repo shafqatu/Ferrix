@@ -5,8 +5,10 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
 #include <QDir>
 #include <QFile>
+#include <QDateTime>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -16,7 +18,11 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
+#include <QSysInfo>
+#include <QTimer>
 
+#include <algorithm>
+#include <memory>
 #include <unistd.h>
 
 namespace lockers
@@ -26,6 +32,37 @@ static const QStringList appRoles{"key", "name", "comment", "icon", "iconPath", 
                                   "terminal", "categories", "letter", "hue"};
 
 struct System { QString key, name, version, image, note, pm; };
+
+// The Electronics box: Debian 13 with the tools for FPGA, microcontroller and
+// circuit work, downloaded inside the box when it's made (never into Ferrix).
+// Sizes: Debian 13's arm64 packages above a toolbox image, measured 8 Dec 2026
+// (x86-64's are about the same).
+static const QString kElectronicsImage = QStringLiteral("quay.io/toolbx-images/debian-toolbox:13");
+static const QStringList kElectronicsTools{
+    // circuits and boards; FPGA flow (Lattice iCE40/ECP5, Gowin) and simulation
+    "kicad", "kicad-symbols", "kicad-footprints", "kicad-templates", "ngspice", "klayout",
+    "yosys", "nextpnr-ice40", "nextpnr-ecp5", "nextpnr-gowin", "python3-apycula", "fpga-icestorm", "fpga-trellis", "openfpgaloader",
+    "verilator", "iverilog", "ghdl", "gtkwave",
+    // probes, programmers, logic analysers, serial ports, debugging
+    "openocd", "python3-pyocd", "sigrok-cli", "pulseview", "sigrok-firmware-fx2lafw", "picocom", "minicom", "python3-serial",
+    "avrdude", "dfu-util", "esptool", "stlink-tools", "flashrom", "usbutils", "gdb-multiarch",
+    // Verilator's --build and most projects' Makefiles
+    "make",
+    // the box's own X server, for apps that only draw with X11 (KiCad; see "Apps that need X11"),
+    // and the X libraries Ferrix's xwayland-satellite uses there
+    "xwayland", "libxcb1", "libxcb-cursor0", "libegl1", "libgl1-mesa-dri"};
+struct Extra { const char *key, *name, *size; QStringList packages; };
+static const QList<Extra> &electronicsExtras()
+{
+    static const QList<Extra> list{
+        {"mcu", QT_TRANSLATE_NOOP("Boxes", "Compilers for ARM and AVR chips"), "157 MB",
+         {"gcc-arm-none-eabi", "libnewlib-arm-none-eabi", "gcc-avr", "avr-libc"}},
+        {"kicad3d", QT_TRANSLATE_NOOP("Boxes", "KiCad’s 3D models"), "348 MB", {"kicad-packages3d"}}};
+    return list;
+}
+// The apps of the Electronics box put in search when it's ready (KLayout's
+// entry is called "Klayout, viewer and editor of mask layouts")
+static const QStringList kElectronicsSearch{"KiCad", "PulseView", "GTKWave", "KLayout"};
 static const QList<System> &catalog()
 {
     // Toolbox images: made for running as a person's own account, with sudo
@@ -37,6 +74,7 @@ static const QList<System> &catalog()
         {"opensuse", "openSUSE", "Tumbleweed", "registry.opensuse.org/opensuse/toolbox:latest", QT_TRANSLATE_NOOP("Boxes", "Rolling, tested in batches"), "zypper"},
         {"rocky", "Rocky Linux", "9", "quay.io/toolbx-images/rockylinux-toolbox:9", QT_TRANSLATE_NOOP("Boxes", "Tools made for Red Hat"), "dnf"},
         {"alpine", "Alpine", "", "quay.io/toolbx-images/alpine-toolbox:edge", QT_TRANSLATE_NOOP("Boxes", "Small, for command-line tools"), "apk"},
+        {"electronics", QT_TRANSLATE_NOOP("Boxes", "Electronics"), "", kElectronicsImage, QT_TRANSLATE_NOOP("Boxes", "FPGA, boards, circuits"), "apt"},
         {"other", QT_TRANSLATE_NOOP("Boxes", "Other image…"), "", "", QT_TRANSLATE_NOOP("Boxes", "Any toolbox image"), ""}};
     return list;
 }
@@ -47,12 +85,270 @@ Boxes *Boxes::instance()
     return b;
 }
 
+static QString runtimePath()
+{
+    QString r = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    return r.isEmpty() ? "/run/user/" + QString::number(getuid()) : r;
+}
+static QString switchesFile() { return QDir::homePath() + "/.config/ferrix/lockers/box-devices.json"; }
+static QString x11File() { return QDir::homePath() + "/.config/ferrix/lockers/x11-boxes"; }
+static QString seenFile() { return QDir::homePath() + "/.config/ferrix/lockers/box-devices-seen.json"; }
+static QString hardwareStateFile() { return runtimePath() + "/ferrix-lockers/box-devices.json"; }
+static const QString kHardwareFlag = QStringLiteral("/etc/ferrix/devboards");
+
 Boxes::Boxes(QObject *parent) : QObject(parent), m_apps(new ferrix::RowsModel(appRoles, this))
 {
     connect(Engine::instance(), &Engine::itemsUpdated, this, [this] {
         // A box that went away
         if (!m_current.isEmpty() && Engine::instance()->item(m_current).isEmpty()) { m_current.clear(); emit currentChanged(); }
+        // Boxes made with USB devices before the switch could change after
+        // making: their switch is on, once (the person may turn it off)
+        QFile sf(seenFile());
+        QStringList on = switches(), seen = sf.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(sf.read(65536)).toVariant().toStringList() : QStringList();
+        sf.close();
+        bool changed = false;
+        const ferrix::RowsModel *items = Engine::instance()->items();
+        for (int i = 0; i < items->count(); ++i) {
+            const QVariantMap it = items->get(i);
+            const QString name = it.value("name").toString();
+            if (it.value("kind").toString() != "box" || !it.value("uses").toStringList().contains("usb") || seen.contains(name)) continue;
+            seen << name;
+            if (!on.contains(name)) on << name;
+            changed = true;
+        }
+        if (changed) {
+            QSaveFile f(seenFile());
+            if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument::fromVariant(seen).toJson(QJsonDocument::Compact)); f.commit(); }
+            writeSwitches(on);
+        }
     });
+    // USB and serial devices: the agent's report, the switches and the computer's flag
+    for (const QString &dir : {QFileInfo(hardwareStateFile()).path(), QFileInfo(switchesFile()).path(), QStringLiteral("/etc/ferrix")}) {
+        QDir().mkpath(dir);
+        m_hwWatch.addPath(dir);
+    }
+    connect(&m_hwWatch, &QFileSystemWatcher::directoryChanged, this, [this] { readHardware(); emit x11Changed(); });
+    connect(&m_hwWatch, &QFileSystemWatcher::fileChanged, this, [this] { readHardware(); });
+    readHardware();
+    readLevel();
+    QDBusConnection::systemBus().connect("org.ferrix.Security", "/org/ferrix/Security", "org.ferrix.Security1", "Changed", this, SLOT(securityChanged()));
+}
+
+// Standard or Strict, from the security service (its own file is root's)
+void Boxes::readLevel()
+{
+    QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.Security", "/org/ferrix/Security", "org.ferrix.Security1", "Status");
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w](QDBusPendingCallWatcher *) {
+        w->deleteLater();
+        const QDBusMessage r = w->reply();
+        if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) return;
+        const bool strict = QJsonDocument::fromJson(r.arguments().first().toString().toUtf8()).object().value("level").toString() == "strict";
+        if (strict == m_strict) return;
+        m_strict = strict;
+        readHardware();
+    });
+}
+
+// ---------------------------------------------------------------- USB and serial devices
+
+QStringList Boxes::switches() const
+{
+    QFile f(switchesFile());
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(f.read(65536)).object().value("boxes").toVariant().toStringList();
+}
+
+void Boxes::writeSwitches(const QStringList &boxes)
+{
+    // No box with the switch: no file (the agent takes the devices out of the
+    // boxes and stops; its path unit starts it again when there is one)
+    if (boxes.isEmpty()) {
+        QFile::remove(switchesFile());
+    } else {
+        QDir().mkpath(QFileInfo(switchesFile()).path());
+        QSaveFile f(switchesFile());
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write(QJsonDocument(QJsonObject{{"boxes", QJsonArray::fromStringList(boxes)}}).toJson());
+            f.commit();
+        }
+    }
+    readHardware();
+}
+
+void Boxes::readHardware()
+{
+    QVariantMap hw;
+    if (const QString sample = qEnvironmentVariable("FERRIX_LOCKERS_SAMPLE"); !sample.isEmpty()) {
+        QFile f(sample);
+        if (f.open(QIODevice::ReadOnly)) hw = QJsonDocument::fromJson(f.readAll()).object().value("hardware").toObject().toVariantMap();
+    } else {
+        QFile st(hardwareStateFile());
+        QJsonObject state;
+        if (st.open(QIODevice::ReadOnly)) state = QJsonDocument::fromJson(st.read(1 << 20)).object();
+        if (QFile::exists(hardwareStateFile()) && !m_hwWatch.files().contains(hardwareStateFile())) m_hwWatch.addPath(hardwareStateFile());
+        hw.insert("devices", state.value("devices").toVariant());
+        hw.insert("boxes", state.value("boxes").toVariant());
+        hw.insert("running", !state.isEmpty() && QDateTime::currentMSecsSinceEpoch() - qint64(state.value("updated").toDouble()) < 90000);
+        hw.insert("computer", QFile::exists(kHardwareFlag));
+        hw.insert("switches", switches());
+        hw.insert("strict", m_strict);
+    }
+    hw.insert("asking", m_hardware.value("asking", false));
+    if (hw != m_hardware) {
+        m_hardware = hw;
+        emit hardwareChanged();
+    }
+}
+
+void Boxes::askComputer(bool on, std::function<void(bool)> done)
+{
+    m_hardware.insert("asking", true);
+    emit hardwareChanged();
+    QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.VmUsb", "/org/ferrix/VmUsb", "org.ferrix.VmUsb1", "SetBoxDevices");
+    m << on;
+    // The password card may be up for a while
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 3 * 60 * 1000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, on, done](QDBusPendingCallWatcher *) {
+        w->deleteLater();
+        const QDBusMessage r = w->reply();
+        m_hardware.insert("asking", false);
+        const bool ok = r.type() == QDBusMessage::ReplyMessage;
+        if (!ok) emit message(r.errorMessage().isEmpty() ? tr("Hardware access wasn’t changed.") : r.errorMessage());
+        else emit message(on ? tr("Debug probes, JTAG cables and serial ports work in Linux boxes now, on this computer.")
+                             : tr("Linux boxes on this computer can’t use debug probes, JTAG cables or serial ports now."));
+        readHardware();
+        emit hardwareChanged();
+        if (done) done(ok);
+    });
+}
+
+void Boxes::setDevices(const QString &name, bool on)
+{
+    readLevel();
+    if (!on) {
+        QStringList boxes = switches();
+        boxes.removeAll(name);
+        writeSwitches(boxes);
+        return;
+    }
+    auto add = [this, name] {
+        QStringList b = switches();
+        if (!b.contains(name)) b << name;
+        writeSwitches(b);
+    };
+    if (QFile::exists(kHardwareFlag)) add();
+    else askComputer(true, [add](bool ok) { if (ok) add(); });
+}
+
+bool Boxes::x11Available() const
+{
+    return !qEnvironmentVariable("FERRIX_LOCKERS_SAMPLE").isEmpty() || QFileInfo(QStringLiteral("/usr/libexec/ferrix/xwayland-satellite")).isExecutable();
+}
+
+QStringList Boxes::x11Boxes() const
+{
+    if (const QString sample = qEnvironmentVariable("FERRIX_LOCKERS_SAMPLE"); !sample.isEmpty()) {
+        QFile f(sample);
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object().value("x11Boxes").toVariant().toStringList() : QStringList();
+    }
+    QFile f(x11File());
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    QStringList out;
+    for (const QByteArray &l : f.read(65536).split('\n'))
+        if (!l.trimmed().isEmpty()) out << QString::fromUtf8(l.trimmed());
+    return out;
+}
+
+void Boxes::setX11(const QString &name, bool on)
+{
+    auto write = [this, name](bool add) {
+        QStringList boxes = x11Boxes();
+        boxes.removeAll(name);
+        if (add) boxes << name;
+        QDir().mkpath(QFileInfo(x11File()).path());
+        if (boxes.isEmpty()) QFile::remove(x11File());
+        else {
+            QSaveFile f(x11File());
+            if (f.open(QIODevice::WriteOnly)) { f.write((boxes.join('\n') + '\n').toUtf8()); f.commit(); }
+        }
+        emit x11Changed();
+    };
+    if (!on) {
+        write(false);
+        // Its X server stops (X apps in it close with it)
+        Engine::instance()->run("podman", {"exec", name, "sh", "-c", "pkill -x xwayland-satell; pkill -x Xwayland; true"}, {});
+        return;
+    }
+    if (!x11Available()) {
+        emit message(tr("This copy of Ferrix has no X server for Linux boxes."));
+        emit x11Changed();
+        return;
+    }
+    if (m_addingX11.value("running").toBool()) return;
+    m_addingX11 = {{"box", name}, {"running", true}};
+    emit x11Changed();
+    // Xwayland (with Mesa's EGL and drivers: without them its drawing code
+    // aborts at start) and the two X libraries xwayland-satellite uses, from the box's
+    // own Linux. Ferrix's xwayland-satellite is built on Debian 13 and needs
+    // glibc 2.39 or newer: Debian 13, Ubuntu 24.04 and later, Fedora, Arch,
+    // openSUSE Tumbleweed, Rocky 10; not Rocky 9 or Alpine (musl)
+    const QString script = QStringLiteral(
+        "v=$(getconf GNU_LIBC_VERSION 2>/dev/null | cut -d' ' -f2)\n"
+        "case \"$v\" in 2.39|2.[4-9]?|2.[4-9]?.*|2.39.*|[3-9].*) ;; *) echo \"Its Linux is too old for Ferrix's X server (glibc ${v:-none}; 2.39 or newer is needed).\" >&2; exit 4 ;; esac\n"
+        "if command -v apt-get >/dev/null; then apt-get update -q >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends xwayland libxcb1 libxcb-cursor0 libegl1 libegl-mesa0 libgl1-mesa-dri\n"
+        "elif command -v dnf >/dev/null; then dnf install -y -q xorg-x11-server-Xwayland libxcb xcb-util-cursor mesa-libEGL mesa-dri-drivers\n"
+        "elif command -v pacman >/dev/null; then pacman -Sy --noconfirm --needed xorg-xwayland libxcb xcb-util-cursor mesa\n"
+        "elif command -v zypper >/dev/null; then zypper -n -q install xwayland libxcb1 libxcb-cursor0 Mesa-libEGL1 Mesa-dri\n"
+        "else echo 'No package manager for Xwayland' >&2; exit 1; fi\n");
+    Engine::instance()->run("podman", {"exec", "--user", "root", name, "sh", "-c", script}, [this, name, write](int code, QByteArray, QByteArray err) {
+        m_addingX11 = {};
+        if (code != 0) {
+            emit x11Changed();
+            emit message(tr("Xwayland couldn’t be added to %1.").arg(name) + ' ' + QString::fromUtf8(err).trimmed().section('\n', -1));
+            return;
+        }
+        write(true);
+        // Its X server now, if the box runs (else the next app from it starts it)
+        if (Engine::instance()->item(name).value("running").toBool())
+            Engine::instance()->run("/usr/libexec/ferrix/ferrix-box-x11", {name}, {});
+        emit message(tr("Apps in %1 that need X11 work now. Their X server runs inside this box only.").arg(name));
+    });
+}
+
+void Boxes::turnOffHardware()
+{
+    askComputer(false, {});
+}
+
+QVariantMap Boxes::licenceId() const
+{
+    // The computer's own network card: a wired one first, else Wi-Fi (never
+    // virtual ones: they have no device behind them)
+    QString iface, mac;
+    int best = -1;
+    for (const QFileInfo &fi : QDir("/sys/class/net").entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::System, QDir::Name)) {
+        if (!QFileInfo::exists(fi.filePath() + "/device")) continue;
+        const int rank = QFileInfo::exists(fi.filePath() + "/wireless") || QFileInfo::exists(fi.filePath() + "/phy80211") ? 1 : 2;
+        QFile a(fi.filePath() + "/address");
+        if (rank <= best || !a.open(QIODevice::ReadOnly)) continue;
+        const QString addr = QString::fromLatin1(a.read(64)).trimmed();
+        if (addr.isEmpty() || addr == "00:00:00:00:00:00") continue;
+        best = rank;
+        iface = fi.fileName();
+        mac = addr;
+    }
+    return {{"iface", iface}, {"mac", mac}, {"hostname", QSysInfo::machineHostName()}};
+}
+
+QVariantMap Boxes::electronics() const
+{
+    QVariantList extras;
+    for (const Extra &e : electronicsExtras()) extras << QVariantMap{{"key", e.key}, {"name", tr(e.name)}, {"size", e.size}};
+    return {{"size", QStringLiteral("413 MB")}, {"installed", QStringLiteral("2.4 GB")}, {"extras", extras},
+            {"tools", QStringList{"KiCad", "Yosys", "nextpnr", "IceStorm", "Trellis", "openFPGALoader", "Verilator", "Icarus Verilog", "GHDL",
+                                  "GTKWave", "ngspice", "KLayout", "OpenOCD", "pyOCD", "PulseView", "sigrok", "picocom", "minicom",
+                                  "avrdude", "dfu-util", "esptool", "stlink", "flashrom", "gdb-multiarch"}}};
 }
 
 QVariantList Boxes::systems() const
@@ -60,10 +356,11 @@ QVariantList Boxes::systems() const
     QVariantList out;
     for (const System &s : catalog()) {
         const QVariantMap tile = Engine::instance()->tileFor(s.key);
+        const bool starter = s.key == "electronics";
         out << QVariantMap{{"key", s.key}, {"name", tr(s.name.toUtf8().constData())}, {"version", s.version}, {"image", s.image},
-                           {"note", tr(s.note.toUtf8().constData())}, {"pm", s.pm},
+                           {"note", tr(s.note.toUtf8().constData())}, {"pm", s.pm}, {"starter", starter},
                            {"letter", s.key == "other" ? QStringLiteral("+") : tile.value("letter").toString()},
-                           {"hue", s.key == "other" ? QStringLiteral("#64748B") : tile.value("hue").toString()}};
+                           {"hue", s.key == "other" ? QStringLiteral("#64748B") : starter ? QStringLiteral("#0E7490") : tile.value("hue").toString()}};
     }
     return out;
 }
@@ -74,6 +371,7 @@ QString Boxes::defaultName(const QString &key) const
     for (const System &s : catalog())
         if (s.key == key && !s.version.isEmpty()) base = key + '-' + s.version.section('.', 0, 0).section(' ', 0, 0).toLower();
     if (key == "other") base = "box";
+    if (key == "electronics") base = "electronics";
     QString name = base;
     for (int n = 2; !Engine::instance()->item(name).isEmpty(); ++n) name = base + '-' + QString::number(n);
     return name;
@@ -94,7 +392,7 @@ void Boxes::setMaking(int step, const QString &text, const QString &error)
     m_making.insert("step", step);
     m_making.insert("text", text);
     m_making.insert("error", error);
-    m_making.insert("active", error.isEmpty() && step < 4);
+    m_making.insert("active", error.isEmpty() && step <= m_making.value("labels").toStringList().size());
     emit makingChanged();
 }
 
@@ -122,12 +420,17 @@ void Boxes::make(const QVariantMap &specIn)
     for (const System &s : catalog())
         if (s.key == spec.value("system").toString() && s.key != "other") {
             image = s.image;
-            systemName = s.name + (s.version.isEmpty() ? QString() : ' ' + s.version);
+            // The Electronics box is a Debian 13 box (that's what the firewall and lists call it)
+            systemName = s.key == "electronics" ? QStringLiteral("Debian 13") : s.name + (s.version.isEmpty() ? QString() : ' ' + s.version);
         }
     if (systemName.isEmpty()) systemName = ImageRef::parse(image).repo.section('/', -1);
     spec.insert("systemName", systemName);
     const QString ref = ImageRef::parse(image).full();
     m_making = {{"name", spec.value("name")}, {"system", systemName}};
+    QStringList labels{tr("Getting the image"), tr("Adding your account")};
+    if (spec.value("system").toString() == "electronics") labels << tr("Installing the tools");
+    labels << tr("Finding its apps");
+    m_making.insert("labels", labels);
     setMaking(1, tr("Getting %1…").arg(systemName));
     Engine *e = Engine::instance();
     e->run("podman", {"image", "exists", ref}, [this, e, spec, ref](int code, QByteArray, QByteArray) {
@@ -200,7 +503,26 @@ void Boxes::createContainer(const QVariantMap &spec, const QString &image)
     }
     if (spec.value("gpu", true).toBool() && QFileInfo::exists("/dev/dri")) { args << "--device" << "/dev/dri"; uses << "gpu"; }
     if (!spec.value("network", true).toBool()) args << "--network" << "none"; else uses << "network";
-    if (spec.value("usb", false).toBool() && QFileInfo::exists("/dev/bus/usb")) { args << "--device" << "/dev/bus/usb"; uses << "usb"; }
+    // USB and serial devices aren't given here (a device given at making stays
+    // the one plugged in then): ferrix-box-devices puts them in while the box
+    // runs and its switch is on (set once it's made)
+    if (spec.value("usb", false).toBool()) uses << "usb";
+    // Licences tied to this computer (FlexNet and the like read the network
+    // card's address and the computer's name): the box's own network card is
+    // called eth0 and carries this computer's address, and the box carries
+    // its name. pasta translates at the connection level, so the address
+    // never shows on the network twice.
+    if (spec.value("licence", false).toBool() && spec.value("network", true).toBool()) {
+        const QVariantMap id = licenceId();
+        if (!id.value("mac").toString().isEmpty()) {
+            args << "--network" << "pasta:--ns-ifname,eth0,--ns-mac-addr," + id.value("mac").toString();
+            args << "--label" << "org.ferrix.box.licence=" + id.value("mac").toString();
+            const int at = args.indexOf("--hostname");
+            if (at >= 0 && !id.value("hostname").toString().isEmpty()) args[at + 1] = id.value("hostname").toString();
+            uses << "licence";
+        }
+    }
+    if (spec.value("system").toString() == "electronics") args << "--label" << "org.ferrix.box.starter=electronics";
     if (spec.value("admin", true).toBool()) uses << "admin";
     args << "--label" << "org.ferrix.box.uses=" + uses.join(',');
     args << image << "sleep" << "infinity";
@@ -235,16 +557,73 @@ void Boxes::setUp(const QVariantMap &spec)
             "  chmod 0440 /etc/sudoers.d/ferrix-box\n"
             "fi\n")
             .arg(getuid()).arg(name).arg(spec.value("admin", true).toBool() ? 1 : 0);
-        e->run("podman", {"exec", "--user", "root", name, "sh", "-c", script}, [this, name](int code2, QByteArray, QByteArray err2) {
+        e->run("podman", {"exec", "--user", "root", name, "sh", "-c", script}, [this, name, spec](int code2, QByteArray, QByteArray err2) {
             if (code2 != 0) { setMaking(2, tr("Couldn't set up your account in the box."), QString::fromUtf8(err2).trimmed().section('\n', -1)); return; }
-            setMaking(3, tr("Finding its apps…"));
-            setCurrent(name);
-            scan();
-            setMaking(4, tr("%1 is ready.").arg(name));
-            Engine::instance()->refresh();
-            emit made(name);
+            if (spec.value("usb", false).toBool()) setDevices(name, true);
+            // Apps that need X11: the Electronics box has Xwayland among its tools
+            if (spec.value("x11", false).toBool() && spec.value("system").toString() != "electronics") setX11(name, true);
+            if (spec.value("system").toString() == "electronics") installTools(spec);
+            else finishMaking(name);
         });
     });
+}
+
+void Boxes::finishMaking(const QString &name)
+{
+    const int total = m_making.value("labels").toStringList().size();
+    setMaking(total, tr("Finding its apps…"));
+    setCurrent(name);
+    scan();
+    setMaking(total + 1, tr("%1 is ready.").arg(name));
+    Engine::instance()->refresh();
+    emit made(name);
+}
+
+// The Electronics box's tools, from Debian inside the box (apt's own
+// progress), then its main apps put in search
+void Boxes::installTools(const QVariantMap &spec)
+{
+    const QString name = spec.value("name").toString();
+    QStringList packages = kElectronicsTools;
+    const QStringList extras = spec.value("extras").toStringList();
+    for (const Extra &e : electronicsExtras())
+        if (extras.contains(e.key)) packages << e.packages;
+    setMaking(3, tr("Installing the tools…"));
+    m_making.insert("progress", 0.0);
+    auto *p = new QProcess(this);
+    p->setProcessChannelMode(QProcess::SeparateChannels);
+    auto buf = std::make_shared<QByteArray>();
+    connect(p, &QProcess::readyReadStandardOutput, this, [this, p, buf] {
+        buf->append(p->readAllStandardOutput());
+        int nl;
+        while ((nl = buf->indexOf('\n')) >= 0) {
+            const QByteArray line = buf->left(nl);
+            buf->remove(0, nl + 1);
+            const QList<QByteArray> f = line.split(':');
+            if (f.size() < 4 || (f.at(0) != "dlstatus" && f.at(0) != "pmstatus")) continue;
+            const double pct = f.at(2).toDouble() / 100.0;
+            // downloading is the first half, unpacking and setting up the second
+            m_making.insert("progress", f.at(0) == "dlstatus" ? 0.5 * pct : 0.5 + 0.5 * pct);
+            m_making.insert("detail", QString::fromUtf8(line).section(':', 3));
+            emit makingChanged();
+        }
+    });
+    connect(p, &QProcess::finished, this, [this, p, name, spec](int code, QProcess::ExitStatus) {
+        const QString err = QString::fromUtf8(p->readAllStandardError()).trimmed();
+        p->deleteLater();
+        if (code != 0) {
+            setMaking(3, tr("The tools weren’t installed. The box is there: add them from its page, or remove it."), err.section('\n', -1));
+            return;
+        }
+        m_making.remove("detail");
+        m_autoSearch.insert(name, kElectronicsSearch);
+        if (spec.value("x11", true).toBool() && x11Available()) setX11(name, true);   // Xwayland is installed already: quick
+        finishMaking(name);
+    });
+    p->start("podman", {"exec", "--user", "root", name, "sh", "-c",
+                        "export DEBIAN_FRONTEND=noninteractive; apt-get update -q >/dev/null && "
+                        "apt-get install -y -q --no-install-recommends -o APT::Status-Fd=3 " + packages.join(' ') +
+                        " 3>&1 >/var/tmp/ferrix-tools.log 2>&1 || { r=$?; tail -n 4 /var/tmp/ferrix-tools.log >&2; exit $r; }; apt-get clean"});
 }
 
 // ---------------------------------------------------------------- apps
@@ -392,6 +771,15 @@ void Boxes::scan()
                 setPinned(it.value().value("@id"), false);
             }
         m_apps->setRows(rows);
+        // A box just made with apps to put in search (the Electronics box)
+        if (const QStringList want = m_autoSearch.take(box); !want.isEmpty())
+            for (const QVariant &r : std::as_const(rows))
+                if (std::any_of(want.begin(), want.end(), [&r](const QString &w) {
+                        const QString n = r.toMap().value("name").toString();
+                        return n.compare(w, Qt::CaseInsensitive) == 0 || n.startsWith(w + ',', Qt::CaseInsensitive);
+                    })
+                    && !r.toMap().value("exported").toBool())
+                    QTimer::singleShot(0, this, [this, r, box] { if (m_current == box) exportApp(r.toMap(), false, true); });
         const int pmAt = QString::fromUtf8(out).indexOf("@@PM ");
         m_pm = pmAt >= 0 ? QString::fromUtf8(out).mid(pmAt + 5).section('\n', 0, 0).trimmed() : QString();
         // Commands: the scripts in ~/.local/bin that start a program in this box
@@ -668,6 +1056,15 @@ void Boxes::removeBox(const QString &name, bool withHome)
             }
         }
         if (withHome) QDir(homeOf(name)).removeRecursively();
+        if (switches().contains(name)) setDevices(name, false);
+        if (x11Boxes().contains(name)) {
+            QStringList x = x11Boxes();
+            x.removeAll(name);
+            QSaveFile f(x11File());
+            if (x.isEmpty()) QFile::remove(x11File());
+            else if (f.open(QIODevice::WriteOnly)) { f.write((x.join('\n') + '\n').toUtf8()); f.commit(); }
+            emit x11Changed();
+        }
         emit message(withHome ? tr("%1 and its home folder are gone.").arg(name) : tr("%1 is gone. Its home folder stays in Linux files.").arg(name));
         if (m_current == name) setCurrent({});
         Engine::instance()->refresh();

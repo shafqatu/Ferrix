@@ -8,7 +8,7 @@ var AI = "#9333EA"
 var DEEP = "#6D28D9"
 // The models' sizes, and the kinds of things handed to it (the AI log)
 var tierHue = { Tiny: "#0891B2", Small: "#16A34A", Medium: AI, Large: "#EA580C" }
-var kindHue = { typed: "#2563EB", text: "#0891B2", file: "#EA580C", security: "#16A34A", change: "#64748B" }
+var kindHue = { typed: "#2563EB", text: "#0891B2", file: "#EA580C", security: "#16A34A", office: "#9333EA", change: "#64748B" }
 // People's circles, by their place among the accounts (Alex blue, Sam pink…)
 var people = ["#2563EB", "#DB2777", "#7C3AED", "#EA580C", "#16A34A", "#0D9488"]
 
@@ -107,6 +107,7 @@ var icons = {
     lock: "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3",
     shield: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z",
     text: "M5 6h14 M5 10h14 M5 14h10 M5 18h7",
+    doc: "M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6",
     file: "M7 3h7l5 5v13H7z M14 3v5h5",
     globe: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M3 12h18 M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9 M12 3c-2.5 2.5-3.5 5.5-3.5 9s1 6.5 3.5 9",
     down: "M12 4v12 M7 11l5 5 5-5 M5 20h14",

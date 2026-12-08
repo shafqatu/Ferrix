@@ -12,9 +12,20 @@
 // .desktop files (~/.local/share/applications/ferrix-box-BOX-APP.desktop,
 // X-Ferrix-Box=BOX) that start them through ferrix-box; its commands as small
 // scripts in ~/.local/bin.
+//
+// USB and serial devices (debug probes, JTAG cables, programmers, logic
+// analysers, USB serial ports) go into the boxes whose switch is on, while
+// they're plugged in: the switch is a list in
+// ~/.config/ferrix/lockers/box-devices.json that the agent ferrix-box-devices
+// follows (boxdevices.cpp), and the computer-wide hardware access is
+// /etc/ferrix/devboards (ferrix-vm-usb's SetBoxDevices). The Electronics
+// box is a Debian 13 box with the tools for FPGA, microcontroller and circuit
+// work installed inside when it's made, and its switch on.
 #include "rowsmodel.h"
 
+#include <QFileSystemWatcher>
 #include <QObject>
+#include <functional>
 #include <QQmlEngine>
 #include <QVariantMap>
 
@@ -42,6 +53,19 @@ class Boxes : public QObject
     // Packages found by findPackages: [{ name, summary }]
     Q_PROPERTY(QVariantList found READ found NOTIFY foundChanged)
     Q_PROPERTY(bool finding READ finding NOTIFY foundChanged)
+    // USB and serial devices: { computer (hardware access on for this
+    // computer), strict, switches: [box names with the switch on], running
+    // (the agent is answering), devices: [{ id, name, maker, kind, usbId,
+    // allowed, nodes, boxes, note }], asking (waiting for polkit) }
+    Q_PROPERTY(QVariantMap hardware READ hardware NOTIFY hardwareChanged)
+    // The boxes with "Apps that need X11" on (their own X server, ferrix-box-x11)
+    Q_PROPERTY(QStringList x11Boxes READ x11Boxes NOTIFY x11Changed)
+    // This copy of Ferrix has the X server for boxes (xwayland-satellite)
+    Q_PROPERTY(bool x11Available READ x11Available CONSTANT)
+    // A box's X11 being set up: { box, running }
+    Q_PROPERTY(QVariantMap addingX11 READ addingX11 NOTIFY x11Changed)
+    // The Electronics box's tools: { size, installed, extras: [{ key, name, size }] }
+    Q_PROPERTY(QVariantMap electronics READ electronics CONSTANT)
 
   public:
     // Not default-constructible on purpose: QML would otherwise make a second
@@ -62,9 +86,16 @@ class Boxes : public QObject
     QVariantMap changingWalls() const { return m_changingWalls; }
     QVariantList found() const { return m_found; }
     bool finding() const { return m_finding; }
+    QVariantMap hardware() const { return m_hardware; }
+    QStringList x11Boxes() const;
+    bool x11Available() const;
+    QVariantMap addingX11() const { return m_addingX11; }
+    QVariantMap electronics() const;
 
     // spec = { system (key), image (for "other"), name, shares: [{ path, write }],
-    //          windows, sound, gpu, network, usb, admin }
+    //          windows, sound, gpu, network, usb, admin, licence (this computer's
+    //          network ID and name inside: eth0 with its MAC, for FlexNet-style
+    //          licences), extras (the Electronics box's optional tools) }
     Q_INVOKABLE QString problemWith(const QVariantMap &spec) const;
     Q_INVOKABLE void make(const QVariantMap &spec);
     Q_INVOKABLE QString homeOf(const QString &name) const;
@@ -80,6 +111,16 @@ class Boxes : public QObject
     Q_INVOKABLE void setMicAndCamera(const QString &name, bool on);
     Q_INVOKABLE QStringList terminalCommand(const QString &name) const;
     Q_INVOKABLE QString defaultName(const QString &systemKey) const;
+    // A box's "USB and serial devices" switch; the first one on also turns on
+    // hardware access for this computer (polkit; an administrator at Strict)
+    Q_INVOKABLE void setDevices(const QString &name, bool on);
+    // Hardware access for this computer off (every box's devices go too)
+    Q_INVOKABLE void turnOffHardware();
+    // A box's "Apps that need X11": on adds Xwayland inside it (its own
+    // Linux's package) and starts its X server; off stops it
+    Q_INVOKABLE void setX11(const QString &name, bool on);
+    // This computer's network ID for licences: { iface, mac, hostname }
+    Q_INVOKABLE QVariantMap licenceId() const;
 
   signals:
     void makingChanged();
@@ -88,13 +129,26 @@ class Boxes : public QObject
     void installingChanged();
     void changingWallsChanged();
     void foundChanged();
+    void hardwareChanged();
+    void x11Changed();
     void made(const QString &name);
     void message(const QString &text);
+
+  private slots:
+    // The security service's news (Standard or Strict may have changed)
+    void securityChanged() { readLevel(); }
 
   private:
     void setMaking(int step, const QString &text, const QString &error = {});
     void createContainer(const QVariantMap &spec, const QString &image);
     void setUp(const QVariantMap &spec);
+    void installTools(const QVariantMap &spec);
+    void finishMaking(const QString &name);
+    void readHardware();
+    void readLevel();
+    QStringList switches() const;
+    void writeSwitches(const QStringList &boxes);
+    void askComputer(bool on, std::function<void(bool)> done);
     void readExported();
     void exportApp(const QVariantMap &app, bool dock, bool search);
     void setPinned(const QString &desktopId, bool on);
@@ -110,5 +164,10 @@ class Boxes : public QObject
     QVariantList m_found;
     bool m_finding = false;
     int m_scanSerial = 0;
+    QVariantMap m_hardware;
+    QVariantMap m_addingX11;
+    bool m_strict = false;
+    QFileSystemWatcher m_hwWatch;
+    QHash<QString, QStringList> m_autoSearch;   // box → app names to put in search once it's scanned
 };
 }

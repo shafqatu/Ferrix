@@ -1,6 +1,8 @@
 # Lockers' USB helper: opens a USB device for a virtual machine after the
-# person at the computer pressed Give (see src/lockers/vmusb.cpp). Started
-# by D-Bus when asked; it quits after a minute idle.
+# person at the computer pressed Give, and turns hardware access for Linux
+# boxes on or off for the computer (/etc/ferrix/devboards; see
+# src/lockers/vmusb.cpp). Started by D-Bus when asked; it quits after a
+# minute idle.
 [Unit]
 Description=Ferrix: USB devices for virtual machines
 Documentation=file:///usr/share/doc/ferrix/design.md
@@ -14,6 +16,8 @@ PrivateTmp=yes
 PrivateNetwork=yes
 ProtectHome=yes
 ProtectSystem=strict
+# The hardware-access flag (and nothing else of the system)
+ReadWritePaths=-/etc/ferrix
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes

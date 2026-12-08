@@ -48,5 +48,6 @@ private:
     qint64 m_chunkLeft = -1;
     QJsonObject m_last;
     bool m_finished = false;
+    bool m_sawEnd = false;  // streamed: "[DONE]" came (a stream cut short is a failure)
     std::function<void(bool)> m_healthThen;
 };

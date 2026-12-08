@@ -9,15 +9,19 @@
 // purpose, handed[{kind, label, size}], chars, model, ms, suggestions,
 // stopped, ref}, failures {…, failed, ref}, the computer's events {event:
 // on|off|use|remove|download|installed|mismatch, model}, and suggestions used
-// {used, ref}.
+// {used, ref}. Ferrix AI in Ferrix Office logs kind "office" with its task
+// (write, rewrite:shorten, document, formula, explain, slides), retry 1 for a
+// second try after Ferrix's own check, and what became of it as "used" (kept,
+// undone, copied, inserted, not written, made, commented, tried again).
 
-var kinds = ["typed", "text", "file", "security"]
+var kinds = ["typed", "text", "file", "security", "office"]
 
 function kindLabel(k) {
-    return ({ typed: qsTr("Typed"), text: qsTr("Selected text"), file: qsTr("A file"), security: qsTr("Security question"), change: qsTr("A change") })[k] || k
+    return ({ typed: qsTr("Typed"), text: qsTr("Selected text"), file: qsTr("A file"), security: qsTr("Security question"), change: qsTr("A change"),
+              office: qsTr("In a document") })[k] || k
 }
 function kindPlural(k) {
-    return ({ typed: qsTr("Typed"), text: qsTr("Selected text"), file: qsTr("Files"), security: qsTr("Security questions") })[k] || k
+    return ({ typed: qsTr("Typed"), text: qsTr("Selected text"), file: qsTr("Files"), security: qsTr("Security questions"), office: qsTr("Ferrix Office") })[k] || k
 }
 
 // Where it came from, as an FxIcon
@@ -25,7 +29,8 @@ function iconFor(source) {
     const s = (source || "").toLowerCase()
     const known = { "ask ferrix": "ai", "ai assistant": "ai", "notes": "notes", "mail": "mail", "security": "security", "files": "files",
                     "terminal": "terminal", "control panel": "controlpanel", "ferrix pdf": "reader", "ferrix reader": "reader", "pdf": "reader", "pictures": "pictures",
-                    "ferrix pictures": "pictures", "calculator": "calculator", "passwords": "passwords", "network monitor": "netmonitor" }
+                    "ferrix pictures": "pictures", "calculator": "calculator", "passwords": "passwords", "network monitor": "netmonitor",
+                    "ferrix office": "office" }
     return known[s] || ""
 }
 
@@ -41,8 +46,30 @@ function modelName(models, id) {
 }
 
 // What was handed, and how big: "214 characters", "packing-list.txt · 3 KB · read once"
+// Ferrix Office's tasks in words
+function officeTask(t) {
+    const s = t || ""
+    if (s.indexOf("rewrite:translate") === 0) return qsTr("Translate")
+    if (s.indexOf("rewrite-box:") === 0) return qsTr("Rewrite a slide's box")
+    if (s.indexOf("rewrite:") === 0) return qsTr("Rewrite · %1").arg(({ shorten: qsTr("shorten"), plainer: qsTr("plainer"), friendlier: qsTr("friendlier"),
+                                                                          formal: qsTr("more formal"), spelling: qsTr("spelling"), custom: qsTr("as asked") })[s.slice(8)] || s.slice(8))
+    return ({ write: qsTr("Write at the cursor"), document: qsTr("Whole document"), "document-part": qsTr("Whole document, a part"),
+              "document-followup": qsTr("Follow-up question"), formula: qsTr("Formula"), explain: qsTr("Explain a formula"),
+              slides: qsTr("Slides from an outline"), sheet: qsTr("Ask about a sheet"), presentation: qsTr("Whole presentation") })[s] || qsTr("In a document")
+}
+
 function whatOf(e, bytes) {
     const h = e.handed || []
+    if (e.kind === "office") {
+        // The task, then each thing handed with its size (characters, cells, bytes): never the words
+        const parts = h.map((x) => x.kind === "document" ? bytes(x.size || 0)
+                                 : x.kind === "cells" ? (x.size === 1 ? qsTr("1 cell") : qsTr("%1 cells").arg(x.size || 0))
+                                 : x.kind === "text" ? (x.size === 1 ? qsTr("1 word") : qsTr("%1 words").arg(x.size || 0))
+                                 : x.kind === "choice" ? ""
+                                 : qsTr("%1 characters").arg(Number(x.size || 0).toLocaleString(Qt.locale(), "f", 0))).filter((x) => x)
+        // (a second try after Ferrix's own check found the first answer wrong)
+        return [officeTask(e.task)].concat(e.retry ? [qsTr("second try")] : []).concat(parts).join(" · ")
+    }
     const first = h[0] || {}
     let what = ""
     if (e.kind === "security") what = first.label || qsTr("A question about a request")
@@ -115,6 +142,7 @@ function rows(entries, models, bytes) {
         if (!used.length && (e.suggestions || 0) > 0 && loose[e.uid] && loose[e.uid].length) used = [loose[e.uid].shift()]
         const n = e.suggestions || 0
         const sugg = e.failed ? ""
+                   : e.kind === "office" ? (used.length ? qsTr("Then: %1").arg(used.join(", ")) : qsTr("Then: nothing yet"))
                    : e.purpose === "explain" ? qsTr("Explanations have none")
                    : n === 0 ? qsTr("None offered")
                    : (n === 1 ? qsTr("1 offered") : qsTr("%1 offered").arg(n)) + " · " + (used.length ? qsTr("used %1").arg(used.join(", ")) : qsTr("none used"))
@@ -152,12 +180,12 @@ function week(list) {
     for (let i = 6; i >= 0; --i) {
         const d = new Date(today.getTime() - i * 86400000)
         out.push({ day: i === 0 ? qsTr("Today") : d.toLocaleDateString(Qt.locale(), "ddd"), today: i === 0, start: d.getTime() / 1000,
-                   counts: { typed: 0, text: 0, file: 0, security: 0 } })
+                   counts: { typed: 0, text: 0, file: 0, security: 0, office: 0 } })
     }
     for (const r of list) {
         if (r.kind === "change") continue
         for (let i = out.length - 1; i >= 0; --i)
-            if (r.t >= out[i].start) { if (r.t < out[i].start + 86400) out[i].counts[r.kind] += 1; break }
+            if (r.t >= out[i].start) { if (r.t < out[i].start + 86400 && out[i].counts[r.kind] !== undefined) out[i].counts[r.kind] += 1; break }
     }
     return out
 }

@@ -117,6 +117,25 @@
           "protocol": "tcp"
         }
       ]
+    },
+    {
+      "Id": "e1ec7a0b1c5d",
+      "Names": [
+        "electronics"
+      ],
+      "Image": "quay.io/toolbx-images/debian-toolbox:13",
+      "ImageID": "i4ub",
+      "State": "running",
+      "StartedAt": 1796268000,
+      "ExitCode": 0,
+      "Labels": {
+        "org.ferrix.box": "1",
+        "org.ferrix.box.system": "Debian 13",
+        "org.ferrix.box.home": "/home/dev/Linux files/electronics",
+        "org.ferrix.box.uses": "windows,sound,gpu,network,usb,licence,admin",
+        "org.ferrix.box.starter": "electronics"
+      },
+      "Ports": []
     }
   ],
   "stats": {
@@ -690,5 +709,62 @@
       "fits": false,
       "usedBy": []
     }
+  ],
+  "hardware": {
+    "computer": true,
+    "strict": false,
+    "running": true,
+    "switches": [
+      "electronics"
+    ],
+    "devices": [
+      {
+        "id": "1-2",
+        "name": "Digilent USB Device",
+        "maker": "Digilent",
+        "kind": "cable",
+        "usbId": "0403:6010",
+        "allowed": true,
+        "nodes": [
+          "/dev/bus/usb/001/004",
+          "/dev/ttyUSB0",
+          "/dev/ttyUSB1"
+        ],
+        "boxes": [
+          "electronics"
+        ],
+        "note": ""
+      },
+      {
+        "id": "1-3",
+        "name": "STLINK-V3",
+        "maker": "STMicroelectronics",
+        "kind": "probe",
+        "usbId": "0483:374e",
+        "allowed": true,
+        "nodes": [
+          "/dev/bus/usb/001/005",
+          "/dev/ttyACM0"
+        ],
+        "boxes": [
+          "electronics"
+        ],
+        "note": ""
+      },
+      {
+        "id": "1-4",
+        "name": "CP2102N USB to UART Bridge Controller",
+        "maker": "Silicon Labs",
+        "kind": "serial",
+        "usbId": "10c4:ea60",
+        "allowed": false,
+        "nodes": [],
+        "boxes": [],
+        "note": ""
+      }
+    ]
+  },
+  "x11Boxes": [
+    "electronics"
   ]
 }

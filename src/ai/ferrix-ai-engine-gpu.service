@@ -18,7 +18,7 @@ EnvironmentFile=/run/ferrix-ai/engine.env
 ExecStartPre=/usr/libexec/ferrix/ferrix-ai-wallcheck
 ExecStart=/usr/libexec/ferrix/llama-server --model ${FERRIX_AI_MODEL} --host /run/ferrix-ai-engine/engine.sock \
     --offline --no-ui --no-ui-mcp-proxy --n-gpu-layers 999 \
-    --threads ${FERRIX_AI_THREADS} --ctx-size ${FERRIX_AI_CTX} --parallel 1 --jinja
+    --threads ${FERRIX_AI_THREADS} --ctx-size ${FERRIX_AI_CTX} --parallel 1 --jinja --cache-ram 0
 TimeoutStartSec=30
 TimeoutStopSec=10
 Nice=5

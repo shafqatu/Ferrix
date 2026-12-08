@@ -67,7 +67,7 @@ int main(int argc, char *argv[])
     parser.setApplicationDescription("Containers and Linux boxes");
     parser.addHelpOption();
     const QCommandLineOption pageOption("page", "Open this page", "page");
-    const QCommandLineOption tabOption("tab", "A container's tab: overview, logs or walls", "tab");
+    const QCommandLineOption tabOption("tab", "A container's tab: overview, logs or walls (with --page newBox: electronics)", "tab");
     const QCommandLineOption vmOption("vm", "A virtual machine's own window", "name");
     parser.addOptions({pageOption, tabOption, vmOption});
     parser.addPositionalArgument("name", "A container or box to show");
@@ -138,6 +138,9 @@ int main(int argc, char *argv[])
         if (lockers::Engine::instance()->items()->count() > 0 || win->property("page").toString() == "project"
             || !lockers::Machines::instance()->machine(name).isEmpty()) show();   // the sample, or a VM: here already
         else QObject::connect(lockers::Engine::instance(), &lockers::Engine::itemsUpdated, win, show);
+    } else if (!tab.isEmpty()) {
+        // A page's own choice: --page newBox --tab electronics picks the Electronics box
+        win->setProperty("tab", tab);
     }
     ferrix::paintWholeFramesForAllWindows();
     ferrix::snapshotIfAsked();

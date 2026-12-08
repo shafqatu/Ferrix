@@ -90,9 +90,17 @@ Window {
                 id: launcherButton
                 tip: "Launcher (Super)"
                 active: Shell.openPanel === "launcher" || drop.containsDrag
+                quiet: true
                 width: 34
                 onClicked: Shell.toggleLauncher()
-                Mark { size: 19; ink: win.t.barText; accent: win.t.accent }
+                // The door tile (LauncherMark.qml): 18 px, 22 on the Large bar
+                LauncherMark {
+                    size: win.barH >= 40 ? 22 : 18
+                    hovered: launcherButton.hovered
+                    held: launcherButton.active
+                    open: Shell.openPanel === "launcher"
+                    dropping: drop.containsDrag
+                }
             }
             BarButton {
                 tip: "Overview (Super+Tab)"

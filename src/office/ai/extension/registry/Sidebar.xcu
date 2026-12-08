@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Ferrix AI's deck in LibreOffice's sidebar (the sparkle tab) and its panels,
+     made by org.ferrix.ai.PanelFactory (Factories.xcu): Write, Rewrite the
+     selection and Ask about this document in Writer; Formula from words and
+     Explain this formula and Ask about this sheet in Calc; Slides from an outline,
+     Rewrite the selected box and Ask about this presentation in Impress -->
+<oor:component-data xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                    oor:name="Sidebar" oor:package="org.openoffice.Office.UI">
+  <node oor:name="Content">
+    <node oor:name="DeckList">
+      <node oor:name="FerrixAIDeck" oor:op="replace">
+        <prop oor:name="Title"><value xml:lang="en-US">Ferrix AI</value></prop>
+        <prop oor:name="Id"><value>FerrixAIDeck</value></prop>
+        <prop oor:name="IconURL"><value>vnd.sun.star.extension://org.ferrix.ai/icons/sparkle.png</value></prop>
+        <prop oor:name="HighContrastIconURL"><value>vnd.sun.star.extension://org.ferrix.ai/icons/sparkle-dark.png</value></prop>
+        <prop oor:name="OrderIndex"><value>1000</value></prop>
+        <prop oor:name="ContextList">
+          <value oor:separator=";">
+            WriterVariants, any, visible ;
+            Calc, any, visible ;
+            Impress, any, visible ;
+          </value>
+        </prop>
+      </node>
+    </node>
+    <node oor:name="PanelList">
+      <node oor:name="FerrixAIWritePanel" oor:op="replace">
+        <prop oor:name="Title"><value xml:lang="en-US">Write</value></prop>
+        <prop oor:name="Id"><value>FerrixAIWritePanel</value></prop>
+        <prop oor:name="DeckId"><value>FerrixAIDeck</value></prop>
+        <prop oor:name="ImplementationURL"><value>private:resource/toolpanel/FerrixAIPanelFactory/Write</value></prop>
+        <prop oor:name="OrderIndex"><value>100</value></prop>
+        <prop oor:name="ContextList">
+          <value oor:separator=";">
+            WriterVariants, any, visible ;
+          </value>
+        </prop>
+      </node>
+      <node oor:name="FerrixAIRewritePanel" oor:op="replace">
+        <prop oor:name="Title"><value xml:lang="en-US">Rewrite the selection</value></prop>
+        <prop oor:name="Id"><value>FerrixAIRewritePanel</value></prop>
+        <prop oor:name="DeckId"><value>FerrixAIDeck</value></prop>
+        <prop oor:name="ImplementationURL"><value>private:resource/toolpanel/FerrixAIPanelFactory/Rewrite</value></prop>
+        <prop oor:name="OrderIndex"><value>200</value></prop>
+        <prop oor:name="ContextList">
+          <value oor:separator=";">
+            WriterVariants, any, visible ;
+          </value>
+        </prop>
+      </node>
+      <node oor:name="FerrixAIDocumentPanel" oor:op="replace">
+        <prop oor:name="Title"><value xml:lang="en-US">Ask about this document</value></prop>
+        <prop oor:name="Id"><value>FerrixAIDocumentPanel</value></prop>
+        <prop oor:name="DeckId"><value>FerrixAIDeck</value></prop>
+        <prop oor:name="ImplementationURL"><value>private:resource/toolpanel/FerrixAIPanelFactory/Document</value></prop>
+        <prop oor:name="OrderIndex"><value>300</value></prop>
+        <prop oor:name="ContextList">
+          <value oor:separator=";">
+            WriterVariants, any, visible ;
+          </value>
+        </prop>
+      </node>
+      <node oor:name="FerrixAIFormulaPanel" oor:op="replace">
+        <prop oor:name="Title"><value xml:lang="en-US">Formula from words</value></prop>
+        <prop oor:name="Id"><value>FerrixAIFormulaPanel</value></prop>
+        <prop oor:name="DeckId"><value>FerrixAIDeck</value></prop>
+        <prop oor:name="ImplementationURL"><value>private:resource/toolpanel/FerrixAIPanelFactory/Formula</value></prop>
+        <prop oor:name="OrderIndex"><value>100</value></prop>
+        <prop oor:name="ContextList">
+          <value oor:separator=";">
+            Calc, any, visible ;
+          </value>
+        </prop>
+      </node>
+      <node oor:name="FerrixAIExplainPanel" oor:op="replace">
+        <prop oor:name="Title"><value xml:lang="en-US">Explain this formula</value></prop>
+        <prop oor:name="Id"><value>FerrixAIExplainPanel</value></prop>
+        <prop oor:name="DeckId"><value>FerrixAIDeck</value></prop>
+        <prop oor:name="ImplementationURL"><value>private:resource/toolpanel/FerrixAIPanelFactory/Explain</value></prop>
+        <prop oor:name="OrderIndex"><value>200</value></prop>
+        <prop oor:name="ContextList">
+          <value oor:separator=";">
+            Calc, any, visible ;
+          </value>
+        </prop>
+      </node>
+      <node oor:name="FerrixAISlidesPanel" oor:op="replace">
+        <prop oor:name="Title"><value xml:lang="en-US">Slides from an outline</value></prop>
+        <prop oor:name="Id"><value>FerrixAISlidesPanel</value></prop>
+        <prop oor:name="DeckId"><value>FerrixAIDeck</value></prop>
+        <prop oor:name="ImplementationURL"><value>private:resource/toolpanel/FerrixAIPanelFactory/Slides</value></prop>
+        <prop oor:name="OrderIndex"><value>100</value></prop>
+        <prop oor:name="ContextList">
+          <value oor:separator=";">
+            Impress, any, visible ;
+          </value>
+        </prop>
+      </node>
+      <node oor:name="FerrixAISheetPanel" oor:op="replace">
+        <prop oor:name="Title"><value xml:lang="en-US">Ask about this sheet</value></prop>
+        <prop oor:name="Id"><value>FerrixAISheetPanel</value></prop>
+        <prop oor:name="DeckId"><value>FerrixAIDeck</value></prop>
+        <prop oor:name="ImplementationURL"><value>private:resource/toolpanel/FerrixAIPanelFactory/Sheet</value></prop>
+        <prop oor:name="OrderIndex"><value>300</value></prop>
+        <prop oor:name="ContextList">
+          <value oor:separator=";">
+            Calc, any, visible ;
+          </value>
+        </prop>
+      </node>
+      <node oor:name="FerrixAIBoxPanel" oor:op="replace">
+        <prop oor:name="Title"><value xml:lang="en-US">Rewrite the selected box</value></prop>
+        <prop oor:name="Id"><value>FerrixAIBoxPanel</value></prop>
+        <prop oor:name="DeckId"><value>FerrixAIDeck</value></prop>
+        <prop oor:name="ImplementationURL"><value>private:resource/toolpanel/FerrixAIPanelFactory/Box</value></prop>
+        <prop oor:name="OrderIndex"><value>200</value></prop>
+        <prop oor:name="ContextList">
+          <value oor:separator=";">
+            Impress, any, visible ;
+          </value>
+        </prop>
+      </node>
+      <node oor:name="FerrixAIPresentationPanel" oor:op="replace">
+        <prop oor:name="Title"><value xml:lang="en-US">Ask about this presentation</value></prop>
+        <prop oor:name="Id"><value>FerrixAIPresentationPanel</value></prop>
+        <prop oor:name="DeckId"><value>FerrixAIDeck</value></prop>
+        <prop oor:name="ImplementationURL"><value>private:resource/toolpanel/FerrixAIPanelFactory/Presentation</value></prop>
+        <prop oor:name="OrderIndex"><value>300</value></prop>
+        <prop oor:name="ContextList">
+          <value oor:separator=";">
+            Impress, any, visible ;
+          </value>
+        </prop>
+      </node>
+    </node>
+  </node>
+</oor:component-data>

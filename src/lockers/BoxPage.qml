@@ -4,7 +4,8 @@ import Ferrix.Lockers
 
 // One Linux box: its apps (each on the dock and in search, or not, with a
 // badge naming the box), its commands for Ferrix Terminal, adding software
-// from its own Linux, where its files are, and a terminal inside it.
+// from its own Linux, where its files are, its USB and serial devices (the
+// switch, and what is plugged in and passed), and a terminal inside it.
 Item {
     id: page
     property string name: ""
@@ -12,6 +13,8 @@ Item {
     property bool terminal: false
     readonly property var hero: Look.heroOf(row.hue || "#E95420")
     readonly property var uses: []
+    readonly property var hw: Boxes.hardware
+    readonly property bool devicesOn: (hw.switches || []).indexOf(name) >= 0
 
     PageHeader {
         id: head
@@ -239,6 +242,167 @@ Item {
                         }
                     }
                     WallsMini { width: parent.width; name: page.name }
+                    // USB and serial devices: the switch, and what is plugged in now
+                    Text { text: qsTr("USB AND SERIAL DEVICES"); color: page.hero.ink; font.family: Theme.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Bold; font.letterSpacing: 0.8; topPadding: 4 }
+                    Rectangle {
+                        width: parent.width; height: devCol.implicitHeight + 18
+                        radius: Look.ir
+                        color: Look.cardSolid
+                        border.width: 1; border.color: Look.cardBorder
+                        Column {
+                            id: devCol
+                            x: 11; y: 9; width: parent.width - 22
+                            spacing: 6
+                            Item {
+                                width: parent.width; height: Math.max(devHead.implicitHeight, devToggle.height)
+                                Column {
+                                    id: devHead
+                                    width: parent.width - devToggle.width - 10
+                                    spacing: 3
+                                    Row {
+                                        spacing: 7
+                                        PathIcon { path: Look.icons.usb; size: 15; lineWidth: 2.2; color: Theme.c.text; anchors.verticalCenter: parent.verticalCenter }
+                                        Text { text: qsTr("Probes, cables and serial ports"); color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                                    }
+                                    Text {
+                                        width: parent.width; wrapMode: Text.Wrap
+                                        text: page.hw.asking ? qsTr("Waiting for your answer…")
+                                            : !page.devicesOn ? qsTr("Off: nothing you plug in reaches this box.")
+                                            : !page.hw.computer ? (page.hw.strict ? qsTr("Hardware access is off for this computer. At Strict, an administrator turns it on.")
+                                                                                  : qsTr("Hardware access is off for this computer."))
+                                            : qsTr("Probes, JTAG cables, programmers, analysers and USB serial ports go in while plugged in, also later. Never keyboards, mice, security keys, cameras or drives.")
+                                        color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
+                                    }
+                                    Text {
+                                        visible: page.devicesOn && !page.hw.computer && !page.hw.asking
+                                        text: qsTr("Turn it on")
+                                        color: Look.accent; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
+                                        Accessible.role: Accessible.Button; Accessible.name: text
+                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Boxes.setDevices(page.name, true) }
+                                    }
+                                }
+                                Toggle {
+                                    id: devToggle
+                                    anchors.right: parent.right; anchors.top: parent.top
+                                    enabled: !page.hw.asking
+                                    checked: page.devicesOn
+                                    onToggled: (on) => Boxes.setDevices(page.name, on)
+                                }
+                            }
+                            Repeater {
+                                model: page.devicesOn && page.hw.computer ? (page.hw.devices || []) : []
+                                delegate: Rectangle {
+                                    id: dev
+                                    required property var modelData
+                                    readonly property bool inBox: (modelData.boxes || []).indexOf(page.name) >= 0
+                                    readonly property string kindIcon: ({ serial: "term", cable: "plug", analyser: "sliders", instrument: "sliders" })[modelData.kind] || "chip"
+                                    width: devCol.width; height: Math.max(44, devText.implicitHeight + 14)
+                                    radius: Look.rowR
+                                    color: Look.mono ? Look.paper : (Look.dark ? Qt.rgba(1, 1, 1, 0.05) : (Look.unix ? "#D3D6DE" : Qt.rgba(1, 1, 1, 0.75)))
+                                    border.width: 1; border.color: Look.cardBorder
+                                    Rectangle {
+                                        x: 8; anchors.verticalCenter: parent.verticalCenter
+                                        width: 26; height: 26; radius: Look.square ? 0 : 6
+                                        color: Look.iconBg; border.width: Look.mono ? 1 : 0; border.color: Look.ink
+                                        PathIcon { anchors.centerIn: parent; path: Look.icons[dev.kindIcon]; size: 15; lineWidth: 2.2; color: Theme.c.text }
+                                    }
+                                    Column {
+                                        id: devText
+                                        x: 42; anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width - 42 - devPill.width - 16
+                                        Text { width: parent.width; elide: Text.ElideRight; text: dev.modelData.name || dev.modelData.usbId; color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                                        Text {
+                                            width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                                            text: (dev.modelData.note || "") !== "" ? dev.modelData.note
+                                                : dev.inBox ? (dev.modelData.nodes || []).map(n => n.replace(/^\/dev\//, "")).join(" · ")
+                                                : [dev.modelData.maker, dev.modelData.usbId].filter(x => !!x).join(" · ")
+                                            color: Theme.c.muted; font.family: dev.inBox && (dev.modelData.note || "") === "" ? Theme.t.monoFont : Theme.t.font; font.pixelSize: Theme.fs(10.5)
+                                        }
+                                    }
+                                    Pill {
+                                        id: devPill
+                                        anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                                        tone: dev.inBox ? "ok" : (!dev.modelData.allowed ? "warn" : "none")
+                                        text: dev.inBox ? qsTr("In the box") : (!dev.modelData.allowed ? qsTr("Waiting for USB control") : (page.row.running ? qsTr("Not in it") : qsTr("When it starts")))
+                                    }
+                                }
+                            }
+                            Text {
+                                visible: page.devicesOn && page.hw.computer && (page.hw.devices || []).length === 0
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: page.hw.running === false ? qsTr("Looking for devices…") : qsTr("Nothing of that kind is plugged in. Plug in a probe, a JTAG cable or a USB serial adapter.")
+                                color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
+                            }
+                            Text {
+                                visible: page.hw.computer === true && !page.hw.asking
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: (page.hw.strict ? qsTr("On for this computer. At Strict, USB control asks about each device.")
+                                                      : qsTr("On for this computer: at Standard, known probes and boards are let in without USB control’s question; anything else still asks."))
+                                      + " " + qsTr("<a href=\"off\">Turn off for every box</a>")
+                                textFormat: Text.StyledText; linkColor: Look.accent
+                                color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11)
+                                onLinkActivated: Boxes.turnOffHardware()
+                                MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                            }
+                        }
+                    }
+                    // Apps that need X11: the box's own X server (ferrix-box-x11)
+                    Rectangle {
+                        readonly property bool on: (Boxes.x11Boxes || []).indexOf(page.name) >= 0
+                        readonly property bool adding: Boxes.addingX11.running === true && Boxes.addingX11.box === page.name
+                        width: parent.width; height: x11Col.implicitHeight + 18
+                        radius: Look.ir
+                        color: Look.cardSolid
+                        border.width: 1; border.color: Look.cardBorder
+                        Column {
+                            id: x11Col
+                            x: 11; y: 9; width: parent.width - 22 - x11Toggle.width - 10
+                            spacing: 3
+                            Row {
+                                spacing: 7
+                                PathIcon { path: Look.icons.layers; size: 15; lineWidth: 2.2; color: Theme.c.text; anchors.verticalCenter: parent.verticalCenter }
+                                Text { text: qsTr("Apps that need X11"); color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                            }
+                            Text {
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: !Boxes.x11Available ? qsTr("Not in this copy of Ferrix: it has no X server for Linux boxes.")
+                                    : parent.parent.adding ? qsTr("Adding Xwayland to the box…")
+                                    : parent.parent.on ? qsTr("KiCad, Vivado’s Java GUI, older Quartus and other X11-only apps open here, each in its own window. Their X server runs inside this box: other boxes and Ferrix’s own apps can’t reach it.")
+                                    : qsTr("Off: apps that only draw with X11 (KiCad, Vivado’s Java GUI, older Quartus) don’t open. Ferrix itself has no X11.")
+                                color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
+                            }
+                        }
+                        Toggle {
+                            id: x11Toggle
+                            anchors.right: parent.right; anchors.rightMargin: 11; anchors.top: parent.top; anchors.topMargin: 10
+                            enabled: !parent.adding && Boxes.x11Available
+                            checked: parent.on
+                            onToggled: (on) => Boxes.setX11(page.name, on)
+                        }
+                    }
+                    // Licences tied to this computer: what the box shows as its network ID
+                    Rectangle {
+                        visible: (page.row.uses || []).indexOf("licence") >= 0
+                        width: parent.width; height: licCol.implicitHeight + 18
+                        radius: Look.ir
+                        color: Look.cardSolid
+                        border.width: 1; border.color: Look.cardBorder
+                        Column {
+                            id: licCol
+                            x: 11; y: 9; width: parent.width - 22
+                            spacing: 3
+                            Row {
+                                spacing: 7
+                                PathIcon { path: Look.icons.key; size: 15; lineWidth: 2.2; color: Theme.c.text; anchors.verticalCenter: parent.verticalCenter }
+                                Text { text: qsTr("This computer’s network ID"); color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                            }
+                            Text {
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: qsTr("Inside it, eth0 has %1 and the box is called %2, as licences tied to this computer expect. Only this box shows them.").arg(Boxes.licenceId().mac).arg(Boxes.licenceId().hostname)
+                                color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
+                            }
+                        }
+                    }
                     // The Debian apps box and the Fedora box: their apps use the
                     // microphone and cameras without asking (the top bar's light
                     // shows it); this turns that off for the whole box

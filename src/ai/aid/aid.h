@@ -62,8 +62,12 @@ public slots:
     void Remove(const QString &id);
     // Minutes without questions before the engine gives its memory back (0: never)
     void SetIdle(int minutes);
-    // What people may hand it: selection, files, explain
+    // What people may hand it: selection, files, explain, office (Ferrix AI in
+    // Ferrix Office; at Strict turning it on asks an administrator)
     void SetSee(const QString &key, bool on);
+    // Ferrix AI in Ferrix Office: draftFirst (a draft in the panel before
+    // anything goes into the document), calc (formulas), impress (slides)
+    void SetOffice(const QString &key, bool on);
     // Use the graphics chip when there is a real one: auto | off
     void SetGpu(const QString &mode);
     // Pause for some minutes (0: until resumed); Resume; Sleep frees the memory now
@@ -123,8 +127,11 @@ private:
     void runNext();
     void sendSuggestions(Request &r);
     QJsonArray buildMessages(const QJsonObject &req, const QString &purpose) const;
+    static QString officePrompt(const QString &purpose);
+    QJsonObject officeStatus() const;
     void finish(const QString &id, const QJsonObject &result);
     void fail(const QString &id, const QString &why);
+    void engineFailed(const QString &id, const QString &why);
     void signalTo(const QString &caller, const QString &name, const QVariantList &args);
 
     // ---- the log
@@ -142,6 +149,7 @@ private:
     QString m_brokenWhy;
     qint64 m_wallsChecked = 0;     // when the engine last started (its wall check passed)
     QString m_engineUnit;
+    bool m_checking = false;       // an answer failed: looking whether the engine is gone
     Engine *m_engine = nullptr;
     QTimer m_idle;
     QTimer m_meteredTimer;

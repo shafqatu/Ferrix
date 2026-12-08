@@ -193,6 +193,15 @@ if ls "$ROOT/out/prebuilt/"bluez-obexd_*ferrix*_"$PREARCH".deb > /dev/null 2>&1;
 else
   echo "Note: no Ferrix obexd for $ARCH in out/prebuilt/: this image's Ferrix Phone gets no iPhone texts (make it with scripts/build-obexd.sh $ARCH)" >&2
 fi
+# The X server for Linux boxes' apps that need X11 (xwayland-satellite,
+# about 3 MB, scripts/build-xwayland-satellite.sh ARCH, run by hand: a Rust
+# build). Without it the image is built anyway: Lockers' "Apps that need X11"
+# then says this copy of Ferrix has none; never fails.
+if ls "$ROOT/out/prebuilt/"ferrix-xwayland-satellite_*_"$PREARCH".deb > /dev/null 2>&1; then
+  PREBUILT_ARGS="$PREBUILT_ARGS --package=ferrix-xwayland-satellite"
+else
+  echo "Note: no X server for Linux boxes for $ARCH in out/prebuilt/: this image's boxes get no X11 apps (make it with scripts/build-xwayland-satellite.sh $ARCH)" >&2
+fi
 # Ferrix Reader's MuPDF (books, in the sealed ferrix-reader-book), rebuilt from
 # Debian's mupdf source without the fonts MuPDF carries for other scripts
 # (scripts/build-mupdf.sh ARCH, run by hand). Its libmupdf25.1 and

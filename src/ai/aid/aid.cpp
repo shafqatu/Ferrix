@@ -9,6 +9,7 @@
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
+#include <QDBusMetaType>
 #include <QDBusPendingCallWatcher>
 #include <QDBusReply>
 #include <QDBusVariant>
@@ -27,6 +28,28 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+// One of a unit's properties for systemd's SetUnitProperties, a(sv)
+struct UnitProperty
+{
+    QString name;
+    QDBusVariant value;
+};
+Q_DECLARE_METATYPE(UnitProperty)
+QDBusArgument &operator<<(QDBusArgument &a, const UnitProperty &p)
+{
+    a.beginStructure();
+    a << p.name << p.value;
+    a.endStructure();
+    return a;
+}
+const QDBusArgument &operator>>(const QDBusArgument &a, UnitProperty &p)
+{
+    a.beginStructure();
+    a >> p.name >> p.value;
+    a.endStructure();
+    return a;
+}
+
 namespace {
 const QString kList = QStringLiteral("/usr/share/ferrix/ai/models.json");
 const QString kState = QStringLiteral("/var/lib/ferrix-ai");
@@ -37,6 +60,7 @@ const QString kSock = QStringLiteral("/run/ferrix-ai-engine/engine.sock");
 const QString kUnitCpu = QStringLiteral("ferrix-ai-engine.service");
 const QString kUnitGpu = QStringLiteral("ferrix-ai-engine-gpu.service");
 constexpr qint64 kMaxRequest = 160 * 1024;     // characters in one question, all messages together
+const QString kOutOfMemory = QStringLiteral("The AI ran out of memory on this computer and was stopped; try a smaller model or a shorter piece.");
 constexpr int kLogDays = 30;
 
 qint64 now() { return QDateTime::currentSecsSinceEpoch(); }
@@ -98,6 +122,8 @@ QString chars(qint64 n) { return n == 1 ? QStringLiteral("1 character") : QStrin
 AiService::AiService(QObject *parent)
     : QObject(parent)
 {
+    qDBusRegisterMetaType<UnitProperty>();
+    qDBusRegisterMetaType<QList<UnitProperty>>();
     m_engine = new Engine(kSock, this);
     m_idle.setSingleShot(true);
     // Idle long enough: give the memory back
@@ -286,6 +312,18 @@ void AiService::load()
     if (!m_state.contains(QLatin1String("idleMinutes"))) m_state.insert(QStringLiteral("idleMinutes"), 5);
     if (!m_state.contains(QLatin1String("sees")))
         m_state.insert(QStringLiteral("sees"), QJsonObject{{"selection", true}, {"files", true}, {"explain", true}});
+    // Ferrix AI inside Ferrix Office (src/office/ai): on whenever the
+    // assistant is on, with its own switch; at Strict off until an
+    // administrator turns it on there (strictOn)
+    QJsonObject sees = m_state.value(QLatin1String("sees")).toObject();
+    if (!sees.contains(QLatin1String("office"))) sees.insert(QStringLiteral("office"), true);
+    m_state.insert(QStringLiteral("sees"), sees);
+    QJsonObject office = m_state.value(QLatin1String("office")).toObject();
+    for (const char *k : {"calc", "impress"})
+        if (!office.contains(QLatin1String(k))) office.insert(QLatin1String(k), true);
+    for (const char *k : {"draftFirst", "strictOn"})
+        if (!office.contains(QLatin1String(k))) office.insert(QLatin1String(k), false);
+    m_state.insert(QStringLiteral("office"), office);
     if (!m_state.contains(QLatin1String("gpu"))) m_state.insert(QStringLiteral("gpu"), QStringLiteral("auto"));
     m_today = m_state.value(QLatin1String("today")).toObject();
 }
@@ -328,7 +366,7 @@ QString AiService::Status()
         const Request &r = m_queue.first();
         working = {{"source", r.req.value(QLatin1String("source")).toString()}, {"kind", r.req.value(QLatin1String("kind")).toString()},
                    {"purpose", r.req.value(QLatin1String("purpose")).toString()}, {"ms", r.clock.elapsed()},
-                   {"handed", r.req.value(QLatin1String("handed")).toArray()}};
+                   {"handed", r.req.value(QLatin1String("handed")).toArray()}, {"task", r.req.value(QLatin1String("task")).toString().left(40)}};
         // Only the asker sees what was handed (Status is for anyone)
         if (calledFromDBus() && callerUid() != r.uid) working.remove(QStringLiteral("handed"));
     }
@@ -348,10 +386,36 @@ QString AiService::Status()
         {"brokenWhy", m_brokenWhy}, {"pausedUntil", paused}, {"working", working}, {"wallsChecked", m_wallsChecked},
         {"idleMinutes", m_state.value(QLatin1String("idleMinutes")).toInt()}, {"sees", m_state.value(QLatin1String("sees")).toObject()},
         {"gpu", m_state.value(QLatin1String("gpu")).toString()}, {"engine", engine}, {"hardware", hw}, {"models", models},
-        {"download", dl}, {"metered", metered()},
+        {"download", dl}, {"metered", metered()}, {"office", officeStatus()},
         {"disk", QJsonObject{{"modelsBytes", modelBytes}, {"freeBytes", disk.bytesAvailable()}, {"totalBytes", disk.bytesTotal()}}},
         {"today", today}, {"queue", m_queue.size()}};
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+// Ferrix AI in Ferrix Office: its switch and choices, and whether it may
+// work now (on, and at Strict only after an administrator turned it on there)
+QJsonObject AiService::officeStatus() const
+{
+    const QJsonObject o = m_state.value(QLatin1String("office")).toObject();
+    const bool sw = m_state.value(QLatin1String("sees")).toObject().value(QLatin1String("office")).toBool(true);
+    const bool strict = level() == QLatin1String("strict");
+    const bool strictOn = o.value(QLatin1String("strictOn")).toBool();
+    return {{"switch", sw}, {"on", sw && (!strict || strictOn)}, {"needsAdmin", sw && strict && !strictOn},
+            {"draftFirst", strict || o.value(QLatin1String("draftFirst")).toBool()}, {"calc", o.value(QLatin1String("calc")).toBool(true)},
+            {"impress", o.value(QLatin1String("impress")).toBool(true)}, {"strictOn", strictOn}};
+}
+
+void AiService::SetOffice(const QString &key, bool on)
+{
+    authorize(QStringLiteral("org.ferrix.ai.use"), [this, key, on] {
+        if (key != QLatin1String("draftFirst") && key != QLatin1String("calc") && key != QLatin1String("impress")) return QStringLiteral("Unknown switch.");
+        QJsonObject o = m_state.value(QLatin1String("office")).toObject();
+        o.insert(key, on);
+        m_state.insert(QStringLiteral("office"), o);
+        save();
+        emit Changed();
+        return QString();
+    });
 }
 
 void AiService::SetOn(bool on)
@@ -421,11 +485,21 @@ void AiService::SetIdle(int minutes)
 
 void AiService::SetSee(const QString &key, bool on)
 {
-    authorize(QStringLiteral("org.ferrix.ai.use"), [this, key, on] {
-        if (key != QLatin1String("selection") && key != QLatin1String("files") && key != QLatin1String("explain")) return QStringLiteral("Unknown switch.");
+    // Ferrix Office at Strict: turning it on there asks an administrator
+    const bool officeAtStrict = key == QLatin1String("office") && on && level() == QLatin1String("strict");
+    authorize(officeAtStrict ? QStringLiteral("org.ferrix.ai.admin") : QStringLiteral("org.ferrix.ai.use"), [this, key, on, officeAtStrict] {
+        if (key != QLatin1String("selection") && key != QLatin1String("files") && key != QLatin1String("explain") && key != QLatin1String("office"))
+            return QStringLiteral("Unknown switch.");
         QJsonObject s = m_state.value(QLatin1String("sees")).toObject();
         s.insert(key, on);
         m_state.insert(QStringLiteral("sees"), s);
+        if (key == QLatin1String("office")) {
+            QJsonObject o = m_state.value(QLatin1String("office")).toObject();
+            // On at Strict holds while it stays on; turned off, Strict asks again
+            o.insert(QStringLiteral("strictOn"), on && (officeAtStrict || o.value(QLatin1String("strictOn")).toBool()));
+            m_state.insert(QStringLiteral("office"), o);
+            logEntry({{"event", on ? QStringLiteral("office-on") : QStringLiteral("office-off")}});
+        }
         save();
         emit Changed();
         return QString();
@@ -701,6 +775,12 @@ void AiService::checkMetered()
 
 void AiService::ensureEngine(const std::function<void(bool, QString)> &then)
 {
+    // A "ready" engine that went away since (stopped for memory, say) starts again
+    if (m_phase == QLatin1String("ready") && !m_engineUnit.isEmpty()
+        && unitProperty(m_engineUnit, QStringLiteral("org.freedesktop.systemd1.Unit"), QStringLiteral("ActiveState")).toString() != QLatin1String("active")) {
+        m_engineUnit.clear();
+        m_phase = QStringLiteral("asleep");
+    }
     if (m_phase == QLatin1String("ready") || m_phase == QLatin1String("working")) { then(true, {}); return; }
     m_waiting.append(then);
     if (m_phase == QLatin1String("starting")) return;
@@ -733,6 +813,19 @@ void AiService::ensureEngine(const std::function<void(bool, QString)> &then)
     emit Changed();
     QDBusInterface mgr = systemd();
     mgr.call(QStringLiteral("ResetFailedUnit"), m_engineUnit);
+    // A ceiling on its memory: the model's need and room for its context (1.5 GB
+    // for 8,192 pieces), never more than the computer has less 1 GB. Past it the
+    // kernel stops the engine and the person is told, instead of the whole
+    // computer slowing to a halt; no swapping either. (No MemoryHigh: without
+    // swap, throttling there would only make the engine crawl.)
+    const qint64 gib = qint64(1) << 30;
+    qint64 ceiling = qint64((m.value(QLatin1String("needGB")).toDouble(4) + 1.5 * m.value(QLatin1String("ctx")).toInt(8192) / 8192.0) * double(gib));
+    const qint64 total = qint64(hw.value(QLatin1String("memGB")).toDouble() * double(gib));
+    if (total > 2 * gib) ceiling = qMin(ceiling, total - gib);
+    const QList<UnitProperty> limits{{QStringLiteral("MemoryMax"), QDBusVariant(QVariant::fromValue(qulonglong(ceiling)))},
+                                     {QStringLiteral("MemorySwapMax"), QDBusVariant(QVariant::fromValue(qulonglong(0)))}};
+    const QDBusMessage limited = mgr.call(QStringLiteral("SetUnitProperties"), m_engineUnit, true, QVariant::fromValue(limits));
+    if (limited.type() == QDBusMessage::ErrorMessage) qWarning("ferrix-aid: no memory ceiling for the engine: %s", qPrintable(limited.errorMessage()));
     const QDBusMessage reply = mgr.call(QStringLiteral("StartUnit"), m_engineUnit, QStringLiteral("replace"));
     if (reply.type() == QDBusMessage::ErrorMessage) {
         m_phase = QStringLiteral("broken");
@@ -848,6 +941,31 @@ QString AiService::Ask(const QString &request)
             reply(QStringLiteral("Handing it that is switched off in Control Panel › AI Assistant."), {});
             return;
         }
+        // Ferrix Office (src/office/ai): its own switch and choices, and its own purposes only
+        const QString purpose = req.value(QLatin1String("purpose")).toString(QStringLiteral("chat"));
+        if (kind == QLatin1String("office") || purpose.startsWith(QLatin1String("office-"))) {
+            const QJsonObject o = officeStatus();
+            if (kind != QLatin1String("office") || !purpose.startsWith(QLatin1String("office-"))
+                || req.value(QLatin1String("source")).toString() != QLatin1String("Ferrix Office")) {
+                reply(QStringLiteral("That isn't a question Ferrix Office asks."), {});
+                return;
+            }
+            if (!o.value(QLatin1String("on")).toBool()) {
+                reply(o.value(QLatin1String("needsAdmin")).toBool()
+                          ? QStringLiteral("At the Strict level, Ferrix AI in Ferrix Office waits until an administrator turns it on in Control Panel › AI Assistant.")
+                          : QStringLiteral("Ferrix AI is switched off for Ferrix Office in Control Panel › AI Assistant."), {});
+                return;
+            }
+            if ((purpose.startsWith(QLatin1String("office-formula")) || purpose == QLatin1String("office-explain") || purpose == QLatin1String("office-sheet"))
+                && !o.value(QLatin1String("calc")).toBool()) {
+                reply(QStringLiteral("Formulas in Calc are switched off in Control Panel › AI Assistant."), {});
+                return;
+            }
+            if (purpose == QLatin1String("office-slides") && !o.value(QLatin1String("impress")).toBool()) {
+                reply(QStringLiteral("Slides in Impress are switched off in Control Panel › AI Assistant."), {});
+                return;
+            }
+        }
         qint64 size = 0;
         for (const QJsonValue &v : req.value(QLatin1String("messages")).toArray()) size += v.toObject().value(QLatin1String("content")).toString().size();
         if (size == 0) { reply(QStringLiteral("Nothing to ask."), {}); return; }
@@ -866,6 +984,104 @@ QString AiService::Ask(const QString &request)
     return id;
 }
 
+// Ferrix Office's tasks (src/office/ai): what the model is told for each.
+// The callers can't send system prompts of their own.
+QString AiService::officePrompt(const QString &purpose)
+{
+    // Ferrix Office's requests: the person's words come between markers like
+    // <text> … </text>, instructions outside them; each kind has one short
+    // worked example (made-up text). Short enough for an 8,192-piece context.
+    static const QString facts = QStringLiteral(
+        " Never invent facts you weren't given (names, numbers, dates, places, prices): where one is needed, write it in "
+        "[square brackets] for the person to fill in. You run only on this computer, with no internet.");
+    if (purpose == QLatin1String("office-write"))
+        return QStringLiteral(
+                   "You write text for the person's document in Ferrix Office (LibreOffice). Their request comes between <request> "
+                   "and </request>. Reply with only the text to put in the document: no greeting to me, no explanation, no title "
+                   "unless asked, no quotes around it, no markers, no Markdown (no #, no asterisks). Use the language of the "
+                   "request, and the length and tone asked. Plain paragraphs, separated by one empty line.") + facts +
+               QStringLiteral(
+                   "\n\nExample\nRequest:\nWrite this for my document, as the request between the markers asks.\n<request>\nThank the "
+                   "volunteers for the weekend.\n</request>\nLength: one sentence.\nTone: warm.\nReply:\nThank you all for giving up "
+                   "your weekend to help: the festival couldn't have happened without you.");
+    if (purpose == QLatin1String("office-rewrite"))
+        return QStringLiteral(
+                   "You rewrite the text between <text> and </text> exactly as the instruction says. Reply with only the new text: "
+                   "no markers, no explanation, no quotes, no Markdown. Keep every name, number and date exactly as written, "
+                   "including numbers written as words (\"three days\" stays three days), unless the instruction says to change "
+                   "them. When a number of words is asked for, keep close to it. Keep the paragraph breaks. When asked to "
+                   "translate, write all of it in that language and keep names as they are.") + facts +
+               QStringLiteral(
+                   "\n\nExample\nRequest:\nRewrite the text between the markers in fewer words: about 15 words (it has 23). Keep every "
+                   "fact, name, number and date exactly as written; change only the wording.\n<text>\nOn Monday the 4th, Sam and Alex "
+                   "will check all 12 stalls together, starting at nine in the morning and finishing by lunch.\n</text>\nReply:\nSam "
+                   "and Alex check all 12 stalls on Monday the 4th, from nine until lunch.");
+    if (purpose == QLatin1String("office-document"))
+        return QStringLiteral(
+            "You read a document the person handed you, between <document> and </document> (or the notes from its parts, "
+            "between <notes> and </notes>). Its paragraphs are marked with their page, like [p. 3], or their slide, like "
+            "[slide 3]; tables come as rows with cells separated by |. Do what the person asks after it (a summary, an answer) "
+            "from the document only, briefly, in plain words, as short points each on its own line starting with \"- \". End "
+            "each point with where it came from, like (p. 3) or (slide 3): the page or slide that point is really on. If the "
+            "document doesn't say, say so. No Markdown headings or asterisks.\n\nExample\nRequest:\nThe document \u201cFair "
+            "plan\u201d, its paragraphs marked with their pages:\n<document>\n[p. 1] The fair opens at 10 on Saturday.\n[p. 2] "
+            "Item | Cost\nTent | 300\n</document>\n\nWhen does it open, and what does the tent cost?\nReply:\n- It opens at 10 on "
+            "Saturday (p. 1).\n- The tent costs 300 (p. 2).");
+    if (purpose == QLatin1String("office-parts"))
+        return QStringLiteral(
+            "You read one part of a longer document, between <part> and </part>; its paragraphs are marked with their page, "
+            "like [p. 3]. Note what in this part matters for the person's request, as short points each on its own line "
+            "starting with \"- \", each ending with the page it is on, like (p. 3). Only what this part says; keep names, "
+            "numbers and dates exactly.\n\nExample\nReply:\n- 917 visitors came on Saturday by noon (p. 1).\n- The second stage "
+            "was moved because of the wind (p. 2).");
+    if (purpose == QLatin1String("office-sheet"))
+        return QStringLiteral(
+            "You answer a question about one spreadsheet. You get the cells near the person's cell between <cells> and "
+            "</cells>, one row a line (text in quotes), and their question between <question> and </question>. Answer from "
+            "those cells only, briefly, in plain words, as short points each on its own line starting with \"- \", naming the "
+            "cell each number is in, like (F8). A row labelled Total already adds up the rows above it: don't add it to them. "
+            "If the cells don't say, say so.\n\nExample\nRequest:\nThe sheet \u201cBudget\u201d, the person is on C6. Its cells, "
+            "row by row (text in quotes):\n<cells>\nRow 1: A1 = \"Item\", B1 = \"Cost\"\nRow 2: A2 = \"Tent\", B2 = 300\nRow 3: A3 = "
+            "\"Chairs\", B3 = 120\nRow 4: A4 = \"Total\", B4 = 420\n</cells>\nThe question:\n<question>\nWhat do the chairs cost, and "
+            "what is the total?\n</question>\nReply:\n- The chairs cost 120 (B3).\n- The total is 420 (B4).");
+    if (purpose == QLatin1String("office-formula"))
+        return QStringLiteral(
+            "You write one formula for a LibreOffice Calc cell. You get the cell it goes into, the person's words between "
+            "<request> and </request>, and the cells around it between <cells> and </cells>, one row a line (text in quotes). "
+            "Use English function names, A1 references to the cells handed, and commas between arguments. Never use the cell "
+            "the formula goes into. A row labelled Total already adds up the rows above it: use it, or add up the rows above "
+            "it, never both. Costs and income are different parts of a sheet: don't add them together unless asked. Reply in "
+            "exactly this form: the first line is the formula alone, starting with =; then two to four short lines, each "
+            "starting with \"- \", saying in plain words how it works. Nothing else. If no formula can do it from those cells, "
+            "reply with one line starting \"I can't:\" and say why.\n\nExample\nRequest:\nThe cell for the formula: B6 (empty; the "
+            "formula can't use it).\nWhat it should work out, in the person's words:\n<request>\nthe total of the costs\n"
+            "</request>\nThe cells around it, row by row (text in quotes):\n<cells>\nRow 1: A1 = \"Item\", B1 = \"Cost\"\nRow 2: A2 = "
+            "\"Tent\", B2 = 300\nRow 3: A3 = \"Chairs\", B3 = 120\nRow 4: A4 = \"Total\", B4 = 420\n</cells>\nReply:\n=B4\n- B4 is the "
+            "Total row: it already adds up the costs in B2 and B3.");
+    if (purpose == QLatin1String("office-explain"))
+        return QStringLiteral(
+            "You explain a LibreOffice Calc formula, between <formula> and </formula>, with the cells it uses between <cells> "
+            "and </cells>. In two to four short lines, each starting with \"- \", say step by step what it does, in plain words, "
+            "naming the cells by their labels where they're handed. Nothing else.\n\nExample\nRequest:\nThe formula in B4 (it "
+            "shows 420):\n<formula>\n=SUM(B2:B3)\n</formula>\nThe cells it uses:\n<cells>\nB2: 300 (row: Tent)\nB3: 120 (row: "
+            "Chairs)\n</cells>\nReply:\n- It adds up B2 and B3, the costs of the tent and the chairs.\n- 300 + 120 = 420.");
+    if (purpose == QLatin1String("office-slides"))
+        return QStringLiteral(
+                   "You plan presentation slides from the person's lines, between <lines> and </lines>. When asked for one slide "
+                   "for each line, make exactly that many, in order, each titled from its line. Reply in exactly this form and "
+                   "nothing else, for each slide:\n# the slide's title\n- a point\n- a point\nNotes: what the speaker could say "
+                   "(one or two sentences)\nthen an empty line before the next slide. Short points, at most the number asked. No "
+                   "Markdown besides that.") + facts +
+               QStringLiteral(
+                   "\n\nExample\nRequest:\nPlan slides from the lines between the markers.\n<lines>\nWhy we need volunteers\nHow to "
+                   "sign up\n</lines>\n\nMake exactly 2 slides, one for each line, in order, each with a title and at most 2 points. "
+                   "Write speaker notes for each.\nReply:\n# Why we need volunteers\n- The festival runs on [number] volunteers\n- "
+                   "Every shift helps the stalls open on time\nNotes: Thank the people who helped before, then say why more are "
+                   "needed.\n\n# How to sign up\n- Sign up at [website]\n- Pick a shift that suits you\nNotes: Show where to sign up "
+                   "and when it closes.");
+    return {};
+}
+
 QJsonArray AiService::buildMessages(const QJsonObject &req, const QString &purpose) const
 {
     static const QString chat = QStringLiteral(
@@ -878,7 +1094,8 @@ QJsonArray AiService::buildMessages(const QJsonObject &req, const QString &purpo
         "from, the address it wants to reach and the port. You can't look anything up. In two or three short sentences, say "
         "what the request probably is, then what happens if they allow it and what happens if they block it. Say when you "
         "are unsure. Don't tell them what to choose.");
-    QJsonArray out{QJsonObject{{"role", "system"}, {"content", purpose == QLatin1String("explain") ? explain : chat}}};
+    const QString office = officePrompt(purpose);
+    QJsonArray out{QJsonObject{{"role", "system"}, {"content", !office.isEmpty() ? office : purpose == QLatin1String("explain") ? explain : chat}}};
     for (const QJsonValue &v : req.value(QLatin1String("messages")).toArray()) {
         const QJsonObject m = v.toObject();
         const QString role = m.value(QLatin1String("role")).toString();
@@ -890,7 +1107,7 @@ QJsonArray AiService::buildMessages(const QJsonObject &req, const QString &purpo
 
 void AiService::runNext()
 {
-    if (m_queue.isEmpty() || m_engine->busy() || m_phase == QLatin1String("starting")) return;
+    if (m_queue.isEmpty() || m_engine->busy() || m_phase == QLatin1String("starting") || m_checking) return;
     m_idle.stop();
     ensureEngine([this](bool ok, const QString &why) {
         if (!ok) {
@@ -905,8 +1122,16 @@ void AiService::runNext()
         emit Changed();
         const QJsonObject m = model(m_state.value(QLatin1String("model")).toString());
         const QString purpose = r.req.value(QLatin1String("purpose")).toString(QStringLiteral("chat"));
-        QJsonObject body{{"messages", buildMessages(r.req, purpose)}, {"temperature", purpose == QLatin1String("explain") ? 0.2 : 0.6},
-                         {"max_tokens", purpose == QLatin1String("explain") ? 220 : 900}, {"cache_prompt", true}};
+        // Ferrix Office's tasks: steadier for formulas and readings, room for rewrites and slides
+        double temperature = purpose == QLatin1String("explain") ? 0.2 : 0.6;
+        int maxTokens = purpose == QLatin1String("explain") ? 220 : 900;
+        if (purpose == QLatin1String("office-write")) { temperature = 0.7; maxTokens = 1200; }
+        else if (purpose == QLatin1String("office-rewrite")) { temperature = 0.4; maxTokens = 2000; }
+        else if (purpose == QLatin1String("office-document") || purpose == QLatin1String("office-parts") || purpose == QLatin1String("office-sheet")) { temperature = 0.3; maxTokens = 700; }
+        else if (purpose == QLatin1String("office-formula") || purpose == QLatin1String("office-explain")) { temperature = 0.1; maxTokens = 400; }
+        else if (purpose == QLatin1String("office-slides")) { temperature = 0.5; maxTokens = 1500; }
+        QJsonObject body{{"messages", buildMessages(r.req, purpose)}, {"temperature", temperature},
+                         {"max_tokens", maxTokens}, {"cache_prompt", true}};
         QJsonObject kwargs;
         if (m.value(QLatin1String("noThink")).toBool()) kwargs.insert(QStringLiteral("enable_thinking"), false);
         if (m.contains(QLatin1String("reasoning"))) kwargs.insert(QStringLiteral("reasoning_effort"), m.value(QLatin1String("reasoning")).toString());
@@ -920,12 +1145,13 @@ void AiService::runNext()
         });
         connect(m_engine, &Engine::failed, this, [this, rid](const QString &why) {
             if (m_queue.isEmpty() || m_queue.first().id != rid) return;
-            fail(rid, why);
+            engineFailed(rid, why);
         });
         connect(m_engine, &Engine::done, this, [this, rid](const QJsonObject &) {
             if (m_queue.isEmpty() || m_queue.first().id != rid) return;
             Request &cur = m_queue.first();
-            if (!cur.stopped && cur.req.contains(QLatin1String("suggest")) && cur.req.value(QLatin1String("purpose")).toString() != QLatin1String("explain"))
+            if (!cur.stopped && cur.req.contains(QLatin1String("suggest")) && cur.req.value(QLatin1String("purpose")).toString() != QLatin1String("explain")
+                && !cur.req.value(QLatin1String("purpose")).toString().startsWith(QLatin1String("office-")))
                 sendSuggestions(cur);
             else
                 finish(rid, {});
@@ -1068,6 +1294,7 @@ void AiService::finish(const QString &id, const QJsonObject &extra)
         logEntry({{"uid", qint64(r.uid)}, {"source", r.req.value(QLatin1String("source")).toString().left(40)}, {"kind", r.req.value(QLatin1String("kind")).toString(QStringLiteral("typed"))},
                   {"purpose", r.req.value(QLatin1String("purpose")).toString(QStringLiteral("chat"))}, {"handed", r.req.value(QLatin1String("handed")).toArray()},
                   {"chars", size}, {"model", modelId}, {"ms", ms}, {"ref", id}, {"stopped", r.stopped},
+                  {"task", r.req.value(QLatin1String("task")).toString().left(40)}, {"retry", qBound(0, r.req.value(QLatin1String("retry")).toInt(), 2)},
                   {"suggestions", result.value(QLatin1String("suggestions")).toArray().size()}});
         save();
         break;
@@ -1078,6 +1305,30 @@ void AiService::finish(const QString &id, const QJsonObject &extra)
     else QTimer::singleShot(0, this, &AiService::runNext);
 }
 
+// The engine stopped answering: if it's gone (the kernel stops it at its memory
+// ceiling, Result "oom-kill"), say so plainly and start it afresh next time.
+// systemd hears of the end a moment after the socket closes, so look a little later.
+void AiService::engineFailed(const QString &id, const QString &why)
+{
+    m_checking = true;
+    QTimer::singleShot(1500, this, [this, id, why] {
+        m_checking = false;
+        QString said = why;
+        const QString unit = m_engineUnit;
+        if (!unit.isEmpty()) {
+            const QString st = unitProperty(unit, QStringLiteral("org.freedesktop.systemd1.Unit"), QStringLiteral("ActiveState")).toString();
+            const QString result = unitProperty(unit, QStringLiteral("org.freedesktop.systemd1.Service"), QStringLiteral("Result")).toString();
+            if (result == QLatin1String("oom-kill")) said = kOutOfMemory;
+            if (st != QLatin1String("active")) {
+                stopEngine();
+                systemd().call(QStringLiteral("ResetFailedUnit"), unit);
+                m_brokenWhy.clear();
+            }
+        }
+        fail(id, said);
+    });
+}
+
 void AiService::fail(const QString &id, const QString &why)
 {
     for (int i = 0; i < m_queue.size(); ++i) {
@@ -1085,7 +1336,7 @@ void AiService::fail(const QString &id, const QString &why)
         const Request r = m_queue.takeAt(i);
         signalTo(r.caller, QStringLiteral("Failed"), {id, why});
         logEntry({{"uid", qint64(r.uid)}, {"source", r.req.value(QLatin1String("source")).toString().left(40)}, {"kind", r.req.value(QLatin1String("kind")).toString()},
-                  {"failed", why}, {"ref", id}});
+                  {"failed", why}, {"ref", id}, {"task", r.req.value(QLatin1String("task")).toString().left(40)}});
         break;
     }
     if (m_phase == QLatin1String("working")) m_phase = m_engineUnit.isEmpty() ? QStringLiteral("asleep") : QStringLiteral("ready");

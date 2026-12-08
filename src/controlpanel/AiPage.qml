@@ -1070,11 +1070,16 @@ Column {
                         { key: "selection", d: page.ic.text, title: qsTr("Text you select"), sub: qsTr("Select text anywhere, then press Super+Shift+Space") },
                         { key: "files", d: page.ic.file, title: qsTr("Files you drop on Ask Ferrix"), sub: qsTr("Text, Markdown and code, up to 1 MB each") },
                         { key: "explain", d: page.ic.shield, title: qsTr("Explain this request"), sub: qsTr("On security questions: the app, the site and the port") },
+                        { key: "office", d: page.ic.doc, title: qsTr("In Ferrix Office"),
+                          sub: page.strict ? ((page.s.office || {}).on ? qsTr("Writes in documents; turned on at Strict by an administrator")
+                                                                        : qsTr("Writes in documents; at Strict an administrator turns it on"))
+                                           : qsTr("Writes in documents, marked as a change by “Ferrix AI” until you keep it") },
                         { key: "", d: page.ic.eye, title: qsTr("Your screen"), sub: qsTr("Not in this version") }]
                     delegate: Item {
                         id: seeRow
                         required property var modelData
-                        readonly property bool on: modelData.key !== "" && (page.s.sees || {})[modelData.key] !== false
+                        readonly property bool on: modelData.key === "office" ? (page.s.office || {}).on === true
+                                                   : modelData.key !== "" && (page.s.sees || {})[modelData.key] !== false
                         width: seesCol.width; height: Math.max(46, seeWords.implicitHeight + 14)
                         opacity: modelData.key === "" ? 0.5 : 1
                         Rectangle { width: parent.width; height: 1; color: page.c.divider }
@@ -1094,6 +1099,56 @@ Column {
                             enabled: seeRow.modelData.key !== ""
                             checked: seeRow.on
                             onToggled: (on) => Ai.setSee(seeRow.modelData.key, on)
+                        }
+                    }
+                }
+                // Ferrix AI in Ferrix Office: how it writes, and where
+                Item {
+                    id: officeRow
+                    readonly property var o: page.s.office || ({})
+                    visible: o.on === true
+                    width: parent.width; height: visible ? officeCol.implicitHeight + 20 : 0
+                    Rectangle { width: parent.width; height: 1; color: page.c.divider }
+                    Column {
+                        id: officeCol
+                        x: 14; y: 10
+                        width: parent.width - 28
+                        spacing: 8
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("In Ferrix Office: when it writes"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                        Segmented {
+                            itemHeight: 26; fontSize: 11.5
+                            enabled: !page.strict
+                            options: [{ label: qsTr("Marked in the document"), value: false }, { label: qsTr("A draft in the panel first"), value: true }]
+                            current: officeRow.o.draftFirst === true
+                            Accessible.name: qsTr("In Ferrix Office: when it writes")
+                            onPicked: (v) => Ai.setOffice("draftFirst", v)
+                        }
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: page.strict ? qsTr("At Strict, Ferrix Office always shows a draft first.")
+                                  : officeRow.o.draftFirst ? qsTr("Nothing changes in the document until you press Insert.")
+                                  : qsTr("It writes in place as a change by “Ferrix AI”; Keep or Undo.")
+                            color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11)
+                        }
+                        Repeater {
+                            model: [{ key: "calc", title: qsTr("Formulas in Calc") }, { key: "impress", title: qsTr("Slides in Impress") }]
+                            delegate: Item {
+                                id: officeOpt
+                                required property var modelData
+                                width: officeCol.width; height: 30
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: officeOpt.modelData.title; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12) }
+                                Toggle {
+                                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                    name: officeOpt.modelData.title
+                                    checked: officeRow.o[officeOpt.modelData.key] !== false
+                                    onToggled: (on) => Ai.setOffice(officeOpt.modelData.key, on)
+                                }
+                            }
+                        }
+                        Text {
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: qsTr("“Ask about this document” always shows what goes and how big, every time. It hands the selection, your request, the document only when you ask, or the cells near the one you pick.")
+                            color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11)
                         }
                     }
                 }

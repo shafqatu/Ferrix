@@ -8,6 +8,11 @@
 # throwaway user made at each start; nothing of the system to write, no home
 # folders, /var empty but for the models (read only); no rights to gain.
 # ferrix-ai-wallcheck tries every way out first and stops the start if one works.
+#
+# Memory: no copies of past questions kept in memory (--cache-ram 0; the one
+# slot still reuses the last question's start), and ferrix-aid sets a ceiling
+# (MemoryMax) from the model's need at each start: past it the kernel stops the
+# engine, ferrix-aid tells the person, and the rest of the computer goes on.
 [Unit]
 Description=Ferrix AI engine
 Documentation=file:///usr/share/doc/ferrix/design.md
@@ -18,7 +23,7 @@ EnvironmentFile=/run/ferrix-ai/engine.env
 ExecStartPre=/usr/libexec/ferrix/ferrix-ai-wallcheck
 ExecStart=/usr/libexec/ferrix/llama-server --model ${FERRIX_AI_MODEL} --host /run/ferrix-ai-engine/engine.sock \
     --offline --no-ui --no-ui-mcp-proxy --device none --n-gpu-layers 0 \
-    --threads ${FERRIX_AI_THREADS} --ctx-size ${FERRIX_AI_CTX} --parallel 1 --jinja
+    --threads ${FERRIX_AI_THREADS} --ctx-size ${FERRIX_AI_CTX} --parallel 1 --jinja --cache-ram 0
 TimeoutStartSec=30
 TimeoutStopSec=10
 Nice=5

@@ -29,6 +29,8 @@ class OfficeApp : public QObject
     Q_PROPERTY(QString pending READ pending NOTIFY editorChanged)          // what waits for the editor: "edit:PATH", "new:writer", "template:PATH"
     Q_PROPERTY(bool scanning READ scanning NOTIFY filesChanged)
     Q_PROPERTY(QString demo READ demo CONSTANT)
+    // Ferrix AI inside the editor (its card on Home): {show, on, officeOn}
+    Q_PROPERTY(QVariantMap ai READ ai NOTIFY aiChanged)
 
   public:
     static OfficeApp *instance();
@@ -70,6 +72,10 @@ class OfficeApp : public QObject
     Q_INVOKABLE QString today() const;
     /** --demo only: the editor in a state (none, asking, installing:61, on) for pictures */
     Q_INVOKABLE void demoEditor(const QString &state);
+    // The Ferrix AI card: "hide" (for good), "off" (Ferrix AI off for Ferrix
+    // Office, Control Panel's switch), "how" (Control Panel › AI Assistant)
+    Q_INVOKABLE void aiCard(const QString &what);
+    QVariantMap ai() const { return m_ai; }
 
     // For the page provider
     QImage page(int serial, int n) const;
@@ -82,11 +88,13 @@ class OfficeApp : public QObject
     void exactReady(const QString &path, const QString &pdf, const QString &error);
     void toast(const QString &text);
     void editorReady();
+    void aiChanged();
 
   private:
     explicit OfficeApp(QObject *parent = nullptr);
     void loadTemplates();
     void readAddon();
+    Q_INVOKABLE void readAi();
     bool editorHere() const;
     bool startEditor(const QStringList &args);
     void remember(const QString &path);
@@ -97,6 +105,7 @@ class OfficeApp : public QObject
     QVariantMap m_counts;
     QVariantList m_templates;
     QVariantMap m_editor;
+    QVariantMap m_ai;
     QString m_pending;
     QString m_demo;
     bool m_scanning = false;

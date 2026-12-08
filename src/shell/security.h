@@ -73,6 +73,13 @@ private:
     void addQuestion(const QVariantMap &q);
     void removeQuestion(const QString &id);
     void askUsb(const Usb &d);
+    // Standard's quiet path: harmless kinds go in, the rest ask
+    void askOrLetIn(const Usb &d);
+    // A known probe or board at Standard with hardware work on (devboard.h):
+    // waits for udev's record of it (up to 3 s), then lets it in or asks
+    void devboardOrAsk(const Usb &d, const QString &port, const QString &usbId, int attempt);
+    void allowUsb(uint id);
+    bool standard() const;
     bool locked() const;
     bool sessionActive() const;
     void restartIdle();

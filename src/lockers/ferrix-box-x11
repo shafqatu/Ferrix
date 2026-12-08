@@ -1,0 +1,40 @@
+#!/bin/sh
+# ferrix-box-x11 BOX: start the Linux box's own X server inside it, if it
+# isn't running (ferrix-box calls this for boxes with "Apps that need X11"
+# on; Lockers when the switch goes on).
+#
+# Ferrix's desktop has no X server (no Xwayland in the compositor). Apps
+# that only draw with X11 (KiCad asks GTK for X11, Vivado's Java GUI, older
+# Quartus) get one of their own, inside their box: it connects to Ferrix's
+# desktop as an ordinary Wayland client, and its sockets (/tmp/.X11-unix/X0
+# and the abstract one) are in the box's own file system and network
+# namespace, so only that box's programs reach it; other boxes and Ferrix's
+# apps can't, and it sees only its own clients' windows and input.
+#
+# The X server is xwayland-satellite (built by Ferrix from its own source,
+# /usr/libexec/ferrix/xwayland-satellite): a rootless X server whose X
+# windows become ordinary windows with Ferrix's frames, copy and paste both
+# ways. It's put into the box read only (ferrix-box-devices --x11, once per
+# start of the box) and runs there with the box's own Xwayland (Debian's
+# xwayland; Lockers adds it when the switch goes on). A copy of Ferrix
+# without it says so and does nothing.
+set -eu
+[ $# -eq 1 ] || { echo "usage: ferrix-box-x11 BOX" >&2; exit 2; }
+box=$1
+uid=$(id -u)
+
+running() { podman exec --user "$uid" "$box" sh -c 'test -S /tmp/.X11-unix/X0' 2>/dev/null; }
+running && exit 0
+podman exec --user "$uid" "$box" sh -c 'command -v Xwayland' >/dev/null 2>&1 || {
+    echo "ferrix-box-x11: $box has no Xwayland (Lockers adds it when the switch goes on)" >&2; exit 1; }
+# X's socket folder, as X expects it (the box's own /tmp)
+podman exec --user root "$box" sh -c 'mkdir -p /tmp/.X11-unix && chown root:root /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix'
+
+[ -x /usr/libexec/ferrix/xwayland-satellite ] || {
+    echo "ferrix-box-x11: this copy of Ferrix has no X server for boxes" >&2; exit 3; }
+/usr/libexec/ferrix/ferrix-box-devices --x11 "$box"
+podman exec -d --user "$uid" "$box" /usr/local/libexec/ferrix/xwayland-satellite :0 > /dev/null
+# Ready when its socket is there (up to 5 s)
+for i in 1 2 3 4 5 6 7 8 9 10; do running && exit 0; sleep 0.5; done
+echo "ferrix-box-x11: the X server in $box didn't start" >&2
+exit 1

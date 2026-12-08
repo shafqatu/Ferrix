@@ -176,7 +176,7 @@ fi
 [ "$(id -u)" = 0 ] || { echo "--in-vm runs as root" >&2; exit 1; }
 export LC_ALL=C
 ADD="$ROOT/mkosi/addons/$NAME"
-TITLE="" ARCHES="" PACKAGES="" DKMS_PACKAGES="" DRIVER_VERSION="" RELOAD_MANAGER=0 MODULE="" GPU_LIST=""
+TITLE="" ARCHES="" PACKAGES="" DKMS_PACKAGES="" DRIVER_VERSION="" RELOAD_MANAGER=0 MODULE="" GPU_LIST="" BUILD_PACKAGES=""
 # shellcheck source=/dev/null
 . "$ADD/addon.conf"
 case " $ARCHES " in *" $ARCH "*) ;; *) echo "The add-on $NAME isn't made for $ARCH (ARCHES=\"$ARCHES\")" >&2; exit 1 ;; esac
@@ -368,7 +368,7 @@ install_pkgs() {   # ROOTDIR PACKAGES...  (ALLOW_FAIL=1: go on when a package sc
 if [ "${FERRIX_ADDON_SIMULATE:-0}" = 1 ]; then
     make_root "$W/s"
     "${APT[@]}" update > "$W/log/update.log" 2>&1 || { tail -n 20 "$W/log/update.log" >&2; exit 1; }
-    for set in "$PACKAGES" "linux-headers-$KVER $DKMS_PACKAGES"; do
+    for set in "$PACKAGES" "linux-headers-$KVER $DKMS_PACKAGES" "$BUILD_PACKAGES"; do
         [ -n "${set// /}" ] || continue
         echo "== apt-get install $set"
         # shellcheck disable=SC2086
@@ -540,6 +540,30 @@ print("  NVIDIA's list: %d cards, %d with open modules" % (len(out), sum(1 for v
 PY
     mkdir -p "$W/tree/usr/share/ferrix/addons"
     cp "$GPUS" "$W/tree/usr/share/ferrix/addons/$NAME-gpus.json"
+fi
+
+# An add-on's own programs (mkosi/addons/NAME/build.sh), built in a third
+# throwaway root that also gets BUILD_PACKAGES (a compiler, an SDK): those
+# never go into the add-on, only what the script writes to /out inside that
+# root does. The repository is at /src there, read-only. The office add-on
+# builds Ferrix AI there, its C++ LibreOffice extension, against the
+# LibreOffice SDK of the same Debian release the add-on carries.
+if [ -f "$ADD/build.sh" ]; then
+    echo "Building the add-on's own programs (mkosi/addons/$NAME/build.sh; build root: $BUILD_PACKAGES)"
+    make_root "$W/b"
+    R="$W/b/root"
+    # shellcheck disable=SC2086
+    [ -z "${BUILD_PACKAGES// /}" ] || install_pkgs "$R" $BUILD_PACKAGES
+    mkdir -p "$R/src" "$R/out"
+    domount -o bind,ro "$ROOT" "$R/src"
+    if ! chroot "$R" /usr/bin/env -i PATH=/usr/bin:/usr/sbin HOME=/root LC_ALL=C.UTF-8 FERRIX_ARCH="$ARCH" \
+            bash "/src/mkosi/addons/$NAME/build.sh" > "$W/log/build.log" 2>&1; then
+        tail -n 40 "$W/log/build.log" >&2
+        echo "mkosi/addons/$NAME/build.sh failed (log: $W/log/build.log)" >&2
+        exit 1
+    fi
+    sed 's/^/  /' "$W/log/build.log" | tail -n 12
+    cp -a "$R/out/." "$W/tree/"
 fi
 
 # Ferrix's own files for the add-on

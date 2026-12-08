@@ -78,6 +78,8 @@ target_link_libraries(ferrix-lockers PRIVATE
 )
 install(TARGETS ferrix-lockers RUNTIME DESTINATION bin)
 install(PROGRAMS ferrix-box DESTINATION bin)
+# A box's own X server for apps that only draw with X11 (ferrix-box starts it)
+install(PROGRAMS ferrix-box-x11 DESTINATION libexec/ferrix)
 
 # The Debian apps box and the Fedora box, which software packages install
 # into (the Installer, Control Panel › Software, the shell's uninstall and a
@@ -100,11 +102,25 @@ install(TARGETS ferrix-vm RUNTIME DESTINATION libexec/ferrix)
 install(FILES ferrix-vm@.service DESTINATION lib/systemd/user)
 
 # Giving USB devices to a virtual machine: a small system service opens the
-# device after polkit says the person at the computer asked (vmusb.cpp)
+# device after polkit says the person at the computer asked (vmusb.cpp). It
+# also turns hardware access for Linux boxes on or off for the computer
+# (/etc/ferrix/devboards; its path unit applies it to devices plugged in now)
 add_executable(ferrix-vm-usb vmusb.cpp)
 target_link_libraries(ferrix-vm-usb PRIVATE Qt6::Core Qt6::DBus)
 install(TARGETS ferrix-vm-usb RUNTIME DESTINATION libexec/ferrix)
-install(FILES ferrix-vm-usb.service DESTINATION lib/systemd/system)
+install(FILES ferrix-vm-usb.service ferrix-devboards.path ferrix-devboards-apply.service DESTINATION lib/systemd/system)
 install(FILES org.ferrix.VmUsb.conf DESTINATION share/dbus-1/system.d)
 install(FILES org.ferrix.VmUsb.service DESTINATION share/dbus-1/system-services)
 install(FILES org.ferrix.lockers.policy DESTINATION share/polkit-1/actions)
+
+# USB, JTAG and serial devices in Linux boxes: udev marks debug probes, JTAG
+# cables, programmers, logic analysers and USB serial ports (and gives the
+# person at the computer access while /etc/ferrix/devboards exists); a user
+# agent puts them into the boxes that have the switch on, also when they are
+# plugged in later, and takes them out again (boxdevices.cpp, nsbind.cpp)
+qt_add_executable(ferrix-box-devices boxdevices.cpp nsbind.cpp nsbind.h unixhttp.cpp unixhttp.h)
+target_include_directories(ferrix-box-devices PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ferrix-box-devices PRIVATE Qt6::Core Qt6::Network)
+install(TARGETS ferrix-box-devices RUNTIME DESTINATION libexec/ferrix)
+install(FILES ferrix-box-devices.service ferrix-box-devices.path DESTINATION lib/systemd/user)
+install(FILES 70-ferrix-devboards.rules DESTINATION lib/udev/rules.d)

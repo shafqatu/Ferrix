@@ -10,6 +10,8 @@
 #                                        the words, thumbnails, copies without macros
 #   /usr/libexec/ferrix-office-edit      starts LibreOffice behind ferrix-seal's walls
 #                                        (spec "office") with Ferrix's settings
+#   /usr/libexec/ferrix-office-ai        Ferrix AI's door for the editor (one socket shown in
+#                                        its walls; asks ferrix-aid as "Ferrix Office")
 #   /usr/libexec/ferrix-office-render    LibreOffice without a window in its own walls
 #                                        (spec "office-render"): a copy in, a PDF out
 #   qt6/plugins/styles/libferrixstyle.so Ferrix's style for Qt Widgets apps (LibreOffice's
@@ -37,6 +39,19 @@ add_executable(ferrix-office-render render/main.cpp)
 target_include_directories(ferrix-office-render PRIVATE ${CMAKE_SOURCE_DIR}/common)
 target_compile_options(ferrix-office-render PRIVATE -Wall -Wextra)
 install(TARGETS ferrix-office-edit ferrix-office-render RUNTIME DESTINATION libexec)
+
+# ---- Ferrix AI inside the editor: LibreOffice's one door to the AI service ----
+# (the extension itself, src/office/ai/extension, is built into the signed office
+# add-on by scripts/build-addon.sh, never into the image)
+add_executable(ferrix-office-ai
+    ai/helper/main.cpp
+    ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h)
+set_target_properties(ferrix-office-ai PROPERTIES AUTOMOC ON)
+target_include_directories(ferrix-office-ai PRIVATE ${CMAKE_SOURCE_DIR}/common)
+target_link_libraries(ferrix-office-ai PRIVATE Qt6::Core Qt6::DBus)
+target_compile_options(ferrix-office-ai PRIVATE -Wall -Wextra)
+install(TARGETS ferrix-office-ai RUNTIME DESTINATION libexec)
+install(FILES ai/helper/ferrix-office-ai.socket ai/helper/ferrix-office-ai@.service DESTINATION lib/systemd/user)
 
 # ---- "Open this website?" for links in the editor (runs inside its walls) ----
 qt_add_executable(ferrix-office-link
@@ -67,6 +82,7 @@ qt_add_executable(ferrix-office
     app/main.cpp
     app/officeapp.cpp app/officeapp.h
     ${CMAKE_SOURCE_DIR}/common/officepeek.cpp ${CMAKE_SOURCE_DIR}/common/officepeek.h
+    ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
     ${CMAKE_SOURCE_DIR}/common/ferrixapp.cpp ${CMAKE_SOURCE_DIR}/common/ferrixapp.h
     ${CMAKE_SOURCE_DIR}/common/appactivation.cpp ${CMAKE_SOURCE_DIR}/common/appactivation.h ${CMAKE_SOURCE_DIR}/common/activation.h ${CMAKE_SOURCE_DIR}/common/launchtoken.h
 )

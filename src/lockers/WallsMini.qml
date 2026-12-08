@@ -35,6 +35,11 @@ Rectangle {
             spacing: 5
             Pill { icon: "globe"; tone: mini.walls.online ? "info" : "none"; text: mini.walls.online ? qsTr("Online, through the firewall") : qsTr("Offline") }
             Pill { icon: "chip"; tone: (mini.walls.devices || 0) > 0 ? "info" : "none"; text: (mini.walls.devices || 0) > 0 ? qsTr("Graphics and devices") : qsTr("No devices") }
+            Pill {
+                readonly property bool on: (Boxes.hardware.switches || []).indexOf(mini.name) >= 0 && Boxes.hardware.computer === true
+                icon: "usb"; tone: on ? "info" : "none"
+                text: on ? qsTr("Probes and serial ports") : qsTr("No probes or serial ports")
+            }
             Pill { icon: "lock"; tone: "ok"; text: qsTr("Not your passwords") }
             Pill { icon: "shield"; tone: "ok"; text: qsTr("No admin rights on Ferrix") }
         }

@@ -1,0 +1,10 @@
+# Each person's own services, as set when the image is made (systemctl
+# --global preset-all, after mkosi.postinst.chroot). systemd's own user
+# presets end without "disable *", so every user unit a package ships with an
+# [Install] section would start at sign-in unless it's named here.
+
+# Podman's API starts only when something connects to podman.socket (Lockers,
+# DOCKER_HOST): started at sign-in as well, next to the socket, it failed
+# ("unexpected fd received from systemd: cannot listen on it") and showed as a
+# failed service in every session
+disable podman.service

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Ferrix AI's button on the Tabbed toolbar's Extension tab: it opens the deck -->
+<oor:component-data xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                    oor:name="Addons" oor:package="org.openoffice.Office">
+  <node oor:name="AddonUI">
+    <!-- The Tabbed toolbar's Extension tab (Ferrix's layout). Not a toolbar of
+         its own (OfficeToolBar): LibreOffice would float it over the page -->
+    <node oor:name="OfficeNotebookBar">
+      <node oor:name="org.ferrix.ai.notebookbar" oor:op="replace">
+        <node oor:name="m001" oor:op="replace">
+          <prop oor:name="URL" oor:type="xs:string"><value>vnd.ferrix.ai:open</value></prop>
+          <prop oor:name="Title" oor:type="xs:string"><value xml:lang="en-US">Ferrix AI</value></prop>
+          <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
+          <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.text.TextDocument,com.sun.star.sheet.SpreadsheetDocument,com.sun.star.presentation.PresentationDocument</value></prop>
+        </node>
+      </node>
+    </node>
+    <node oor:name="Images">
+      <node oor:name="org.ferrix.ai.image" oor:op="replace">
+        <prop oor:name="URL" oor:type="xs:string"><value>vnd.ferrix.ai:open</value></prop>
+        <node oor:name="UserDefinedImages">
+          <prop oor:name="ImageSmallURL" oor:type="xs:string"><value>vnd.sun.star.extension://org.ferrix.ai/icons/sparkle.png</value></prop>
+          <prop oor:name="ImageBigURL" oor:type="xs:string"><value>vnd.sun.star.extension://org.ferrix.ai/icons/sparkle-26.png</value></prop>
+        </node>
+      </node>
+    </node>
+  </node>
+</oor:component-data>

@@ -3,6 +3,7 @@
 #include "camerastrict.h"
 #include "netfilter.h"
 #include "tools.h"
+#include "../common/devboard.h"
 #include "../common/passwordwait.h"
 
 #include <QRegularExpression>
@@ -1812,6 +1813,19 @@ void Service::usbPresence(uint, uint event, uint target, const QString &rule, co
 void Service::usbPolicy(uint, uint oldTarget, uint newTarget, const QString &rule, uint, const QMap<QString, QString> &attributes)
 {
     if (oldTarget == newTarget) return;
+    // A known probe or board let in without the question (Standard, hardware
+    // work on: the shell's security.cpp and common/devboard.h decide alike)
+    if (newTarget == 0 && m_level != QLatin1String("strict") && ferrix::devboard::hardwareOn()
+        && ferrix::devboard::quietInterfaces(ferrix::devboard::attribute(rule, attributes, QStringLiteral("with-interface")))) {
+        QString kind;
+        if (ferrix::devboard::listed(ferrix::devboard::attribute(rule, attributes, QStringLiteral("via-port")),
+                                     ferrix::devboard::attribute(rule, attributes, QStringLiteral("id")), &kind)
+            == ferrix::devboard::Listed::Yes) {
+            log(QStringLiteral("allowed"), QStringLiteral("%1 (%2): allowed without asking, hardware work is on")
+                                               .arg(deviceName(rule, attributes), ferrix::devboard::kindWords(kind)));
+            return;
+        }
+    }
     log(newTarget == 0 ? QStringLiteral("allowed") : QStringLiteral("blocked"),
         QStringLiteral("%1: %2").arg(deviceName(rule, attributes), newTarget == 0 ? QStringLiteral("allowed") : QStringLiteral("blocked")));
 }

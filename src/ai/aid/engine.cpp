@@ -41,7 +41,7 @@ void Engine::cancel()
 
 void Engine::send(const QByteArray &method, const QByteArray &path, const QByteArray &body)
 {
-    m_headersDone = m_chunked = m_finished = false;
+    m_headersDone = m_chunked = m_finished = m_sawEnd = false;
     m_status = 0;
     m_in.clear();
     m_body.clear();
@@ -128,11 +128,13 @@ void Engine::feedEvents(const QByteArray &bytes)
         m_events.remove(0, nl + 1);
         if (!line.startsWith("data:")) continue;
         const QByteArray data = line.mid(5).trimmed();
-        if (data == "[DONE]") { onClosed(); return; }
+        if (data == "[DONE]") { m_sawEnd = true; onClosed(); return; }
         const QJsonObject o = QJsonDocument::fromJson(data).object();
         if (o.isEmpty()) continue;
         m_last = o;
-        const QJsonObject delta = o.value(QLatin1String("choices")).toArray().at(0).toObject().value(QLatin1String("delta")).toObject();
+        const QJsonObject choice = o.value(QLatin1String("choices")).toArray().at(0).toObject();
+        if (!choice.value(QLatin1String("finish_reason")).toString().isEmpty()) m_sawEnd = true;
+        const QJsonObject delta = choice.value(QLatin1String("delta")).toObject();
         const QString t = delta.value(QLatin1String("content")).toString();
         if (!t.isEmpty()) emit token(t);
         if (!m_sock) return;
@@ -154,14 +156,15 @@ void Engine::onClosed()
         then(m_status == 200);
         return;
     }
-    if (m_status == 200) {
+    // Streamed answers end with "[DONE]"; without it the engine went away mid-answer
+    if (m_status == 200 && (!m_stream || m_sawEnd)) {
         if (m_stream) emit done(m_last);
         else emit done(QJsonDocument::fromJson(m_body).object());
         return;
     }
     QString why;
     const QJsonObject err = QJsonDocument::fromJson(m_body).object().value(QLatin1String("error")).toObject();
-    if (m_status == 0) why = QStringLiteral("The assistant stopped answering.");
+    if (m_status == 0 || m_status == 200) why = QStringLiteral("The assistant stopped answering.");
     else why = err.value(QLatin1String("message")).toString(QStringLiteral("The assistant couldn't answer (%1).").arg(m_status));
     emit failed(why);
 }

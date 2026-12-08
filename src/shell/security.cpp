@@ -1,4 +1,6 @@
 #include "security.h"
+#include "devboard.h"
+#include "notifications.h"
 #include "remotedesktop.h"
 #include "shell.h"
 
@@ -15,6 +17,7 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QTimer>
 
 #include <unistd.h>
 
@@ -181,15 +184,68 @@ void SecurityAgent::onUsbPresence(uint id, uint event, uint target, const QStrin
         m_unlockPoll.start();
         return;
     }
+    // Standard, with hardware work on (Lockers): known probes and boards whose
+    // interfaces are only serial ports, the maker's own or a firmware loader
+    // go in without the question, so a board that re-plugs itself in its
+    // loader mode while being flashed isn't stopped (devboard.h)
+    if (standard() && ferrix::devboard::hardwareOn()
+        && ferrix::devboard::quietInterfaces(ferrix::devboard::attribute(rule, attributes, QStringLiteral("with-interface")))) {
+        devboardOrAsk(d, ferrix::devboard::attribute(rule, attributes, QStringLiteral("via-port")),
+                      ferrix::devboard::attribute(rule, attributes, QStringLiteral("id")), 0);
+        return;
+    }
+    askOrLetIn(d);
+}
+
+bool SecurityAgent::standard() const
+{
+    return m_status.value(QStringLiteral("level")).toString() != QLatin1String("strict");
+}
+
+void SecurityAgent::allowUsb(uint id)
+{
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.usbguard1"), QStringLiteral("/org/usbguard1/Devices"),
+                                                    QStringLiteral("org.usbguard.Devices1"), QStringLiteral("applyDevicePolicy"));
+    m << id << uint(0) << false;
+    QDBusConnection::systemBus().asyncCall(m);
+}
+
+void SecurityAgent::askOrLetIn(const Usb &d)
+{
     // Standard: harmless kinds just work while you're here
-    if (m_status.value(QStringLiteral("level")).toString() != QLatin1String("strict") && d.kind == QLatin1String("other")) {
-        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.usbguard1"), QStringLiteral("/org/usbguard1/Devices"),
-                                                        QStringLiteral("org.usbguard.Devices1"), QStringLiteral("applyDevicePolicy"));
-        m << id << uint(0) << false;
-        QDBusConnection::systemBus().asyncCall(m);
+    if (standard() && d.kind == QLatin1String("other")) {
+        allowUsb(d.id);
         return;
     }
     askUsb(d);
+}
+
+void SecurityAgent::devboardOrAsk(const Usb &d, const QString &port, const QString &usbId, int attempt)
+{
+    QString kind;
+    const auto listed = ferrix::devboard::listed(port, usbId, &kind);
+    if (listed == ferrix::devboard::Listed::NotYet && attempt < 30) {
+        QTimer::singleShot(100, this, [this, d, port, usbId, attempt] { devboardOrAsk(d, port, usbId, attempt + 1); });
+        return;
+    }
+    // Still Standard and still on (either may have changed meanwhile)
+    if (listed != ferrix::devboard::Listed::Yes || !standard() || !ferrix::devboard::hardwareOn()) {
+        askOrLetIn(d);
+        return;
+    }
+    allowUsb(d.id);
+    static const QHash<QString, const char *> words{{QStringLiteral("probe"), QT_TR_NOOP("debug probe")},
+                                                     {QStringLiteral("cable"), QT_TR_NOOP("JTAG cable")},
+                                                     {QStringLiteral("programmer"), QT_TR_NOOP("programmer")},
+                                                     {QStringLiteral("analyser"), QT_TR_NOOP("logic analyser")},
+                                                     {QStringLiteral("instrument"), QT_TR_NOOP("instrument")}};
+    const QString what = tr(words.value(kind, QT_TR_NOOP("development board")));
+    if (NotificationServer *n = NotificationServer::instance())
+        n->notify(tr("USB control"), 0, QStringLiteral("org.ferrix.Lockers"), tr("Allowed the %1 %2").arg(what, d.name),
+                  tr("Hardware work is on: known probes and boards don't ask at the Standard level."), {},
+                  {{QStringLiteral("desktop-entry"), QStringLiteral("org.ferrix.Lockers")}, {QStringLiteral("transient"), true},
+                   {QStringLiteral("category"), QStringLiteral("device.added")}},
+                  6000);
 }
 
 void SecurityAgent::askUsb(const Usb &d)

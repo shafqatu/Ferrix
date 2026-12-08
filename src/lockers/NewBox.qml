@@ -5,6 +5,8 @@ import Ferrix.Lockers
 // Making a Linux box: pick a Linux, what it sees of your files (its own
 // home, and only the folders you tick), what it can use, and a name. While
 // it is made: getting the image, adding your account inside, finding its apps.
+// The Electronics box is a Debian 13 box whose tools are installed inside it
+// as it's made (with two optional extras), its USB and serial devices on.
 Item {
     id: page
     property string system: "ubuntu"
@@ -12,20 +14,27 @@ Item {
     property string name: Boxes.defaultName("ubuntu")
     property bool nameTouched: false
     property var shares: ({})               // folder name → "write" | "read"
-    property var uses: ({ windows: true, sound: true, gpu: true, network: true, usb: false, admin: true })
+    property var uses: ({ windows: true, sound: true, gpu: true, network: true, usb: false, x11: false, licence: false, admin: true })
+    property var extras: ({})               // the Electronics box's optional tools: key → true
+    readonly property bool electronics: system === "electronics"
+    readonly property var hw: Boxes.hardware
+    readonly property var licenceId: Boxes.licenceId()
     property var facts: ({})                // the chosen image, from its registry
     readonly property var chosen: Boxes.systems.find(s => s.key === system) || ({})
     readonly property string image: system === "other" ? otherImage.trim() : (chosen.image || "")
     readonly property var spec: ({
         system: system, image: image, name: name.trim(),
         shares: Object.keys(shares).map(f => ({ path: Lockers.homePath() + "/" + f, write: shares[f] === "write" })),
-        windows: uses.windows, sound: uses.sound, gpu: uses.gpu, network: uses.network, usb: uses.usb, admin: uses.admin
+        windows: uses.windows, sound: uses.sound, gpu: uses.gpu, network: uses.network, usb: uses.usb, admin: uses.admin,
+        licence: uses.licence && uses.network, x11: uses.x11 && uses.windows, extras: Object.keys(extras).filter(k => extras[k])
     })
     readonly property string problem: Boxes.problemWith(spec)
     readonly property var making: Boxes.making
     readonly property var hero: Look.heroOf("#EA580C")
 
     function pick(key) {
+        // The Electronics box comes with its devices on; the others with them off
+        if ((key === "electronics") !== (system === "electronics")) { const u = Object.assign({}, uses); u.usb = key === "electronics"; u.x11 = key === "electronics" && Boxes.x11Available; uses = u }
         system = key
         if (!nameTouched) name = Boxes.defaultName(key)
         check()
@@ -36,8 +45,11 @@ Item {
     }
     Component.onCompleted: {
         if (Lockers.homeFolders().includes("Projects")) shares = ({ Projects: "write" })
-        check()
+        if (win.tab === "electronics") pick("electronics")
+        else check()
     }
+    // `ferrix-lockers --page newBox --tab electronics` opens it with the Electronics box picked
+    Connections { target: win; function onTabChanged() { if (win.tab === "electronics" && page.system !== "electronics") page.pick("electronics") } }
     Connections { target: Lockers; function onChecked(ref, f) { if (ref === page.image) page.facts = f } }
 
     PageHeader {
@@ -55,7 +67,7 @@ Item {
         anchors.top: head.bottom; anchors.topMargin: 12
         x: 18
         width: parent.width - 36
-        columns: 4
+        columns: Math.ceil(Boxes.systems.length / 2)
         spacing: 8
         Repeater {
             model: Boxes.systems
@@ -63,7 +75,7 @@ Item {
                 id: sys
                 required property var modelData
                 readonly property bool on: page.system === modelData.key
-                width: (systems.width - 24) / 4; height: 54
+                width: (systems.width - 8 * (systems.columns - 1)) / systems.columns; height: 54
                 radius: Look.ir
                 color: on ? Look.accentSoft : (sysMouse.containsMouse ? Theme.c.hover : Look.card)
                 border.width: on ? 2 : 1
@@ -111,6 +123,58 @@ Item {
                     id: filesCol
                     width: parent.width
                     spacing: 8
+                    // The Electronics box's tools: what comes, and two extras to tick
+                    Text {
+                        visible: page.electronics
+                        text: qsTr("TOOLS INSTALLED INSIDE IT · %1 TO DOWNLOAD").arg(Boxes.electronics.size)
+                        color: page.hero.ink; font.family: Theme.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Bold; font.letterSpacing: 0.8
+                    }
+                    Flow {
+                        visible: page.electronics
+                        width: filesCol.width
+                        spacing: 5
+                        Repeater {
+                            model: page.electronics ? Boxes.electronics.tools : []
+                            delegate: Pill { required property string modelData; tone: "info"; text: modelData }
+                        }
+                    }
+                    Text {
+                        visible: page.electronics
+                        width: filesCol.width; wrapMode: Text.Wrap
+                        text: qsTr("From Debian 13, downloaded inside the box as it’s made (%1 in the box); Ferrix itself doesn’t change. KiCad, GTKWave and PulseView draw with their own toolkits.").arg(Boxes.electronics.installed)
+                        color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
+                    }
+                    Repeater {
+                        model: page.electronics ? Boxes.electronics.extras : []
+                        delegate: Rectangle {
+                            id: extra
+                            required property var modelData
+                            readonly property bool on: page.extras[modelData.key] === true
+                            width: filesCol.width; height: 32
+                            radius: Look.rowR
+                            color: Look.mono ? Look.paper : (Look.dark ? Qt.rgba(1, 1, 1, 0.05) : (Look.unix ? "#D3D6DE" : Qt.rgba(1, 1, 1, 0.75)))
+                            border.width: 1; border.color: Look.cardBorder
+                            Rectangle {
+                                x: 9; anchors.verticalCenter: parent.verticalCenter
+                                width: 16; height: 16; radius: Look.square ? 0 : 4
+                                color: extra.on ? Look.accentFill : "transparent"
+                                border.width: extra.on && !Look.mono ? 0 : 1.5; border.color: Look.mono ? Look.ink : Look.cardBorder
+                                PathIcon { anchors.centerIn: parent; visible: extra.on; path: Look.icons.ok; size: 11; lineWidth: 3.5; color: Look.mono ? Look.paper : "#FFFFFF" }
+                            }
+                            Text { x: 34; anchors.verticalCenter: parent.verticalCenter; text: extra.modelData.name; color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5) }
+                            Text {
+                                anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("+%1").arg(extra.modelData.size)
+                                color: extra.on ? Look.accent : Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
+                            }
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: { const e = Object.assign({}, page.extras); e[extra.modelData.key] = !extra.on; page.extras = e }
+                            }
+                            Accessible.role: Accessible.CheckBox; Accessible.name: extra.modelData.name; Accessible.checked: extra.on
+                        }
+                    }
+                    Item { width: 1; height: 6; visible: page.electronics }
                     Text { text: qsTr("WHAT IT SEES OF YOUR FILES"); color: page.hero.ink; font.family: Theme.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Bold; font.letterSpacing: 0.8 }
                     Row {
                         spacing: 10
@@ -179,9 +243,13 @@ Item {
                     Item { width: 1; height: 6 }
                     Text { text: qsTr("When you press Make the box"); color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold }
                     Row {
+                        id: whenRow
                         spacing: 6
+                        readonly property var stepsSaid: page.electronics
+                            ? [qsTr("Gets the image, after showing its size"), qsTr("Adds your account inside, with sudo"), qsTr("Installs the tools, then finds their apps")]
+                            : [qsTr("Gets the image, after showing its size"), qsTr("Adds your account inside, with sudo"), qsTr("Finds its apps for search and the dock")]
                         Repeater {
-                            model: [qsTr("Gets the image, after showing its size"), qsTr("Adds your account inside, with sudo"), qsTr("Finds its apps for search and the dock")]
+                            model: whenRow.stepsSaid
                             delegate: Rectangle {
                                 required property string modelData
                                 required property int index
@@ -219,12 +287,14 @@ Item {
                         ["sound", "sound", qsTr("Sound"), qsTr("The top bar shows the microphone")],
                         ["gpu", "chip", qsTr("Graphics acceleration"), qsTr("For 3D, CAD and video apps")],
                         ["network", "globe", qsTr("Going online"), qsTr("Through the app firewall")],
-                        ["usb", "usb", qsTr("USB devices"), qsTr("Off: it can’t see what you plug in")],
+                        ["usb", "usb", qsTr("USB and serial devices"), qsTr("Off: it can’t see what you plug in")],
+                        ["x11", "layers", qsTr("Apps that need X11"), qsTr("KiCad, Vivado, older Quartus")],
+                        ["licence", "key", qsTr("This computer’s network ID"), qsTr("For licences tied to this computer")],
                         ["admin", "shield", qsTr("Admin inside the box"), qsTr("sudo works inside the box only")]
                     ]
                     delegate: Item {
                         required property var modelData
-                        width: parent.width; height: 40
+                        width: parent.width; height: 34
                         Rectangle {
                             width: 26; height: 26; radius: Look.square ? 0 : 6
                             anchors.verticalCenter: parent.verticalCenter
@@ -235,10 +305,23 @@ Item {
                             x: 36; anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - 36 - 52
                             Text { width: parent.width; elide: Text.ElideRight; text: modelData[2]; color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.Medium }
-                            Text { width: parent.width; elide: Text.ElideRight; text: modelData[0] === "usb" && page.uses.usb ? qsTr("On: it sees USB devices you can use") : modelData[3]; color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11) }
+                            Text {
+                                width: parent.width; elide: Text.ElideRight
+                                text: modelData[0] === "usb" && page.uses.usb
+                                      ? (page.hw.computer ? qsTr("Probes, cables and serial ports")
+                                                          : page.hw.strict ? qsTr("Turns it on for this computer (an administrator)") : qsTr("Turns it on for this computer"))
+                                    : modelData[0] === "x11" && !Boxes.x11Available ? qsTr("Not in this copy of Ferrix")
+                                    : modelData[0] === "x11" && page.uses.x11
+                                      ? (page.uses.windows ? qsTr("Their own X server, in this box only") : qsTr("Needs Windows on your screen"))
+                                    : modelData[0] === "licence" && page.uses.licence
+                                      ? (page.uses.network ? qsTr("%1 · %2 inside it").arg(page.licenceId.mac).arg(page.licenceId.hostname) : qsTr("Needs Going online"))
+                                    : modelData[3]
+                                color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11)
+                            }
                         }
                         Toggle {
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            enabled: (modelData[0] !== "licence" || (page.licenceId.mac || "") !== "") && (modelData[0] !== "x11" || Boxes.x11Available)
                             checked: page.uses[modelData[0]]
                             onToggled: (on) => { const u = Object.assign({}, page.uses); u[modelData[0]] = on; page.uses = u }
                         }
@@ -263,13 +346,14 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 8
                     Repeater {
-                        model: [qsTr("Getting the image"), qsTr("Adding your account"), qsTr("Finding its apps")]
+                        id: stepsRepeater
+                        model: page.making.labels || [qsTr("Getting the image"), qsTr("Adding your account"), qsTr("Finding its apps")]
                         delegate: Rectangle {
                             id: stepBox
                             required property string modelData
                             required property int index
                             readonly property int step: page.making.step || 0
-                            width: 140; height: 54
+                            width: stepsRepeater.count > 3 ? 112 : 140; height: 54
                             radius: Look.ir
                             color: step > index + 1 ? Look.tone("ok").soft : (step === index + 1 ? Look.accentSoft : "transparent")
                             border.width: 1; border.color: step === index + 1 ? Look.accent : Look.cardBorder
@@ -282,20 +366,22 @@ Item {
                                     color: stepBox.step > stepBox.index + 1 ? Look.tone("ok").fill : (stepBox.step === stepBox.index + 1 ? Look.accentFill : Look.track)
                                     Text { anchors.centerIn: parent; text: stepBox.step > stepBox.index + 1 ? "✓" : String(stepBox.index + 1); color: Look.mono ? Look.paper : "#FFFFFF"; font.family: Theme.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Bold }
                                 }
-                                Text { anchors.verticalCenter: parent.verticalCenter; width: 92; wrapMode: Text.Wrap; text: modelData; color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5) }
+                                Text { anchors.verticalCenter: parent.verticalCenter; width: stepBox.width - 48; wrapMode: Text.Wrap; text: modelData; color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5) }
                             }
                         }
                     }
                 }
+                // Progress while downloading: the image, and the Electronics box's tools
+                readonly property bool downloading: ((page.making.step || 0) === 1 || ((page.making.labels || []).length > 3 && page.making.step === 3))
                 Rectangle {
-                    visible: (page.making.step || 0) === 1 && (page.making.error || "") === ""
+                    visible: parent.downloading && (page.making.error || "") === ""
                     width: parent.width; height: 8; radius: 4
                     color: Look.track
                     Rectangle { height: parent.height; radius: 4; width: parent.width * Math.max(0.03, page.making.progress || 0); color: Look.accentFill; Behavior on width { NumberAnimation { duration: Theme.dur } } }
                 }
                 Text {
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                    text: (page.making.error || "") !== "" ? page.making.text + " " + page.making.error : (page.making.detail && (page.making.step || 0) === 1 ? page.making.detail : (page.making.text || ""))
+                    text: (page.making.error || "") !== "" ? page.making.text + " " + page.making.error : (page.making.detail && parent.downloading ? page.making.detail : (page.making.text || ""))
                     color: (page.making.error || "") !== "" ? Look.tone("bad").ink : Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5)
                 }
             }
@@ -326,6 +412,7 @@ Item {
                   : page.facts.ok === undefined ? qsTr("Asking %1 about %2…").arg(page.image.split("/")[0]).arg(page.image.split("/").pop())
                   : !page.facts.ok ? qsTr("%1: %2").arg(page.image).arg(page.facts.error)
                   : !page.facts.fits ? qsTr("%1 isn’t made for this computer’s chip.").arg(page.image)
+                  : page.electronics ? qsTr("From %1 · %2, and %3 of tools, to download.").arg(page.image).arg(Lockers.hasImage(page.image) ? qsTr("here already") : Lockers.niceSize(page.facts.size)).arg(Boxes.electronics.size)
                   : qsTr("From %1 · %2 to download (once; boxes made from it later share it).").arg(page.image).arg(Lockers.niceSize(page.facts.size))
             color: page.problem !== "" && page.name.trim() !== "" || (page.facts.ok === false) || (page.facts.fits === false) ? Look.tone("warn").ink : Theme.c.muted
             font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
@@ -334,8 +421,16 @@ Item {
             id: makeButton
             text: qsTr("Make the box"); primary: true
             enabled: page.problem === "" && page.facts.ok === true && page.facts.fits !== false && page.making.active !== true
-            onClicked: Lockers.hasImage(page.image) ? Boxes.make(page.spec)
-                       : win.whenDownloading(page.image, page.facts.size ? Lockers.niceSize(page.facts.size) : "", () => Boxes.make(page.spec))
+            onClicked: {
+                const go = () => Boxes.make(page.spec)
+                if (page.electronics) {
+                    // The tools are a download too (inside the box)
+                    const extra = Boxes.electronics.extras.filter(e => page.extras[e.key]).map(e => "+" + e.size).join(" ")
+                    win.whenDownloading(Lockers.hasImage(page.image) ? qsTr("the electronics tools") : qsTr("%1 and the electronics tools").arg(page.image),
+                                        Boxes.electronics.size + (extra ? " " + extra : ""), go)
+                } else if (Lockers.hasImage(page.image)) go()
+                else win.whenDownloading(page.image, page.facts.size ? Lockers.niceSize(page.facts.size) : "", go)
+            }
         }
     }
 }

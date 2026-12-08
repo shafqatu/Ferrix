@@ -1,6 +1,7 @@
 #include "officeapp.h"
 
 #include "officepeek.h"
+#include "opener.h"
 
 #include <QCryptographicHash>
 #include <QDBusConnection>
@@ -97,6 +98,10 @@ OfficeApp::OfficeApp(QObject *parent) : QObject(parent)
     QDBusConnection::systemBus().connect(QString::fromLatin1(kUpdates), QString::fromLatin1(kUpdatesPath), QString::fromLatin1(kUpdatesIface),
                                          QStringLiteral("Changed"), this, SLOT(refreshEditor()));
     readAddon();
+    // Ferrix AI's card: the assistant's state (it tells when it changes)
+    QDBusConnection::systemBus().connect(QStringLiteral("org.ferrix.AI"), QStringLiteral("/org/ferrix/AI"), QStringLiteral("org.ferrix.AI1"),
+                                         QStringLiteral("Changed"), this, SLOT(readAi()));
+    readAi();
     rescan();
 }
 
@@ -265,6 +270,48 @@ bool OfficeApp::editorHere() const
 }
 
 void OfficeApp::refreshEditor() { readAddon(); }
+
+// Ferrix AI inside the editor: Home's card shows while the assistant and its
+// Ferrix Office switch are on, until it's turned off or hidden here, or the
+// deck has been used (ferrix-office-ai keeps its speed file then)
+void OfficeApp::readAi()
+{
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.AI"), QStringLiteral("/org/ferrix/AI"), QStringLiteral("org.ferrix.AI1"),
+                                                    QStringLiteral("Status"));
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 15000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, w] {
+        w->deleteLater();
+        QDBusPendingReply<QString> r = *w;
+        const QJsonObject s = r.isError() ? QJsonObject() : QJsonDocument::fromJson(r.value().toUtf8()).object();
+        const bool on = s.value(QLatin1String("on")).toBool();
+        const bool officeOn = s.value(QLatin1String("office")).toObject().value(QLatin1String("on")).toBool();
+        const bool hidden = QFile::exists(dataDir() + QStringLiteral("/ai-card-hidden"));
+        const bool used = QFile::exists(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/ferrix/office-ai-speed.json"));
+        const QVariantMap a{{"show", on && officeOn && !hidden && !used}, {"on", on}, {"officeOn", officeOn}};
+        if (a == m_ai) return;
+        m_ai = a;
+        emit aiChanged();
+    });
+}
+
+void OfficeApp::aiCard(const QString &what)
+{
+    if (what == QLatin1String("how")) {
+        ferrix::launchApp(QStringLiteral("org.ferrix.ControlPanel"), {QStringLiteral("--page"), QStringLiteral("ai")});
+        return;
+    }
+    if (what == QLatin1String("off")) {
+        // Control Panel's own switch (the person at the computer may change it)
+        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.AI"), QStringLiteral("/org/ferrix/AI"), QStringLiteral("org.ferrix.AI1"),
+                                                        QStringLiteral("SetSee"));
+        m.setArguments({QStringLiteral("office"), false});
+        QDBusConnection::systemBus().asyncCall(m, 120000);
+    }
+    QFile f(dataDir() + QStringLiteral("/ai-card-hidden"));
+    if (f.open(QIODevice::WriteOnly)) f.close();
+    m_ai[QStringLiteral("show")] = false;
+    emit aiChanged();
+}
 
 void OfficeApp::readAddon()
 {

@@ -88,6 +88,7 @@ qt_add_qml_module(ferrix-shell
         MainParts.qml
         TopBar.qml
         BarButton.qml
+        LauncherMark.qml
         Dock.qml
         DockItem.qml
         Launcher.qml

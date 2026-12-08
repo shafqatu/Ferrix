@@ -142,6 +142,7 @@ void AiClient::use(const QString &id) { call(QStringLiteral("Use"), {id}, tr("Sw
 void AiClient::remove(const QString &id) { call(QStringLiteral("Remove"), {id}, tr("Removing")); }
 void AiClient::setIdle(int minutes) { call(QStringLiteral("SetIdle"), {minutes}, QString()); }
 void AiClient::setSee(const QString &key, bool on) { call(QStringLiteral("SetSee"), {key, on}, QString()); }
+void AiClient::setOffice(const QString &key, bool on) { call(QStringLiteral("SetOffice"), {key, on}, QString()); }
 void AiClient::setGpu(const QString &mode) { call(QStringLiteral("SetGpu"), {mode}, QString()); }
 void AiClient::pause(int minutes) { call(QStringLiteral("Pause"), {minutes}, tr("Pausing")); }
 void AiClient::resume() { call(QStringLiteral("Resume"), {}, QString()); }

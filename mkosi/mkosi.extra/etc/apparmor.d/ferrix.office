@@ -46,6 +46,10 @@ profile ferrix-office /usr/libexec/ferrix-office-edit {
   /usr/lib/libreoffice/program/open-url ix,
   /usr/lib/libreoffice/program/** mr,
   /usr/lib/libreoffice/{,**} r,
+  # Ferrix AI, the one bundled extension (src/office/ai/extension), comes in
+  # the signed add-on; nothing in the settings folder may run (no m there),
+  # so an extension put into the profile by hand never loads its code
+  /usr/lib/libreoffice/share/extensions/ferrix-ai/libferrixai.so mr,
   # soffice and open-url are shell scripts
   /usr/bin/{sh,dash,bash} ix,
   /usr/bin/{basename,dirname,uname,sed,grep,cat,readlink,expr,id,ls,mkdir,rm} ix,
@@ -95,6 +99,9 @@ profile ferrix-office /usr/libexec/ferrix-office-edit {
   owner @{run}/user/@{uid}/ rw,
   owner @{run}/user/@{uid}/OSL_PIPE_* rwk,
   owner @{run}/user/@{uid}/wayland-shm-* rw,
+  # Ferrix AI's one door (ferrix-office-ai.socket, served outside the walls)
+  owner @{run}/user/@{uid}/ferrix-office-ai/ r,
+  owner @{run}/user/@{uid}/ferrix-office-ai/socket rw,
   # Printing straight to CUPS (LibreOffice's own print dialog), and the
   # person's own printer choices
   /run/cups/cups.sock rw,

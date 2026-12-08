@@ -5,6 +5,8 @@ import Ferrix.Ui
 Item {
     id: button
     property bool active: false
+    property bool quiet: false            // no highlight: the content draws its own hover and pressed looks
+    readonly property bool hovered: mouse.containsMouse
     property string tip: ""
     default property alias content: inner.data
     signal clicked()
@@ -15,7 +17,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: button.t.style === "unix" || button.t.style === "gray" || button.t.style === "mono" ? 0 : 6
-        color: button.active ? button.t.press : (mouse.containsMouse ? button.t.hover : "transparent")
+        color: button.quiet ? "transparent" : button.active ? button.t.press : (mouse.containsMouse ? button.t.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.durFast } }
     }
     Row {

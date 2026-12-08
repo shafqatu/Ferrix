@@ -66,6 +66,8 @@ public:
     Q_INVOKABLE void remove(const QString &id);
     Q_INVOKABLE void setIdle(int minutes);
     Q_INVOKABLE void setSee(const QString &key, bool on);
+    // Ferrix AI in Ferrix Office: draftFirst, calc, impress (its on switch is setSee("office", on))
+    Q_INVOKABLE void setOffice(const QString &key, bool on);
     Q_INVOKABLE void setGpu(const QString &mode);
     Q_INVOKABLE void pause(int minutes);
     Q_INVOKABLE void resume();

@@ -154,9 +154,12 @@ const std::vector<Spec> &specs()
         {"weather", "/usr/libexec/ferrix-weather-fetch", false, true, {}},
         // Ferrix Office's editor (LibreOffice, started by ferrix-office-edit): no
         // network; links go out through ferrix-open (asked first), Mail's opened
-        // attachments to read. Its copies find each other through its own folder
-        // here: their /tmp is shared (LibreOffice's pipe), unlike other apps'
-        {"office", "/usr/libexec/ferrix-office-edit", true, false, {{"ferrix-open", false, false}, {"ferrix-mail", false, true}}, true},
+        // attachments to read, and Ferrix AI's one door (ferrix-office-ai.socket,
+        // which asks the AI service for it). Its copies find each other through
+        // its own folder here: their /tmp is shared (LibreOffice's pipe), unlike
+        // other apps'
+        {"office", "/usr/libexec/ferrix-office-edit", true, false,
+         {{"ferrix-open", false, false}, {"ferrix-mail", false, true}, {"ferrix-office-ai", false, false}}, true},
         // Exact pages of an office file (LibreOffice without a window): no screen,
         // no network, nothing shown; a copy comes in on stdin, a PDF goes out
         {"office-render", "/usr/libexec/ferrix-office-render", false, false, {}},
