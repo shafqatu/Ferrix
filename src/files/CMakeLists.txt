@@ -56,6 +56,7 @@ qt_add_qml_module(ferrix-files
         details.cpp details.h
         thumbnails.cpp thumbnails.h
         pdfpreview.cpp pdfpreview.h
+        ${CMAKE_SOURCE_DIR}/common/officepeek.cpp ${CMAKE_SOURCE_DIR}/common/officepeek.h
         fileworkflows.cpp fileworkflows.h
 )
 # (healthwords.h: each drive's health, from Ferrix's disk watcher)

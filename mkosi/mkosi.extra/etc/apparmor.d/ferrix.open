@@ -60,8 +60,11 @@ profile ferrix-open /usr/libexec/ferrix-open {
   # ferrix-open's program, its parent's program and profile; reading another
   # process's program and profile is a ptrace read)
   owner @{run}/user/@{uid}/ferrix-open/socket rw,
+  # Contact cards and events from codes (Ferrix Camera), handed to Contacts or Calendar to check
+  owner @{run}/user/@{uid}/ferrix-open-handoff/ rw,
+  owner @{run}/user/@{uid}/ferrix-open-handoff/code-* rw,
   owner @{PROC}/@{pid}/{exe,attr/current} r,
-  ptrace (read) peer={ferrix-open,ferrix-reader,ferrix-mail,ferrix-pictures,ferrix-video},
+  ptrace (read) peer={ferrix-open,ferrix-reader,ferrix-mail,ferrix-pictures,ferrix-video,ferrix-office,ferrix-camera},
   # The sealed apps live in user namespaces of the person's own (src/seal);
   # reading their /proc entries from outside counts as CAP_SYS_PTRACE in that
   # namespace, which the kernel gives the namespace's owner. ferrix-open has

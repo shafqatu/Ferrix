@@ -266,6 +266,17 @@ Item {
                         icon: "photo"; text: qsTr("Choose a picture…")
                         onClicked: edit.fileDialog.openIn("open", Contacts.lastFolder, "", (path) => edit.choosePicture(path), ["jpg", "jpeg", "png", "webp", "gif", "bmp"])
                     }
+                    // Ferrix Camera's one-picture sheet: Contacts gets only the picture kept
+                    IconBtn {
+                        width: edit.box
+                        icon: "photo"; text: qsTr("Take one…")
+                        onClicked: Contacts.takePicture(edit.card.name || "")
+                    }
+                    Connections {
+                        target: Contacts
+                        function onPictureTaken(path) { edit.choosePicture(path); Contacts.forgetTaken(path) }
+                        function onTakeFailed(why) { toast(why) }
+                    }
                     Text {
                         visible: edit.hasPicture
                         width: edit.box

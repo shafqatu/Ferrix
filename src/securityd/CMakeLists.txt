@@ -26,6 +26,8 @@ target_link_libraries(ferrix-opensnitch-proto PUBLIC protobuf::libprotobuf PkgCo
 add_executable(ferrix-securityd main.cpp service.cpp service.h remote.cpp remote.h snitch.cpp snitch.h identity.cpp identity.h
                traffic.cpp traffic.h netfilter.cpp netfilter.h tools.h vpn.cpp vpn.h hotspot.cpp hotspot.h netuse.cpp netuse.h
                downloadwatch.cpp downloadwatch.h rosenpass.cpp rosenpass.h tailscale.cpp tailscale.h
+               # The camera at Strict: only PipeWire may open it (camerastrict.h)
+               camerastrict.cpp camerastrict.h
                # Fingerprint login: the finger broker and fprintd (fingerbroker.h)
                fingerbroker.cpp fingerbroker.h fingers.cpp fingers.h quickmethod.h)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)

@@ -76,6 +76,19 @@ bool previewable(const QString &mime, qint64 size)
     }();
     // PDFs: drawn by Ferrix's safe reader (pdfpreview.h)
     if (mime == QLatin1String("application/pdf")) return size > 0 && size <= 4 * kMaxPictureBytes;
+    // Word, Excel, PowerPoint and OpenDocument files: their first page, from
+    // Ferrix Office's sealed reader (src/common/officepeek.h)
+    static const QSet<QString> office{
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.ms-word.document.macroEnabled.12",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.template", "application/msword", "application/rtf", "text/rtf",
+        "application/vnd.oasis.opendocument.text", "application/vnd.oasis.opendocument.text-template",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel.sheet.macroEnabled.12",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.template", "application/vnd.ms-excel",
+        "application/vnd.oasis.opendocument.spreadsheet", "application/vnd.oasis.opendocument.spreadsheet-template",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+        "application/vnd.openxmlformats-officedocument.presentationml.slideshow", "application/vnd.openxmlformats-officedocument.presentationml.template",
+        "application/vnd.ms-powerpoint", "application/vnd.oasis.opendocument.presentation", "application/vnd.oasis.opendocument.presentation-template"};
+    if (office.contains(mime)) return size > 0 && size <= (qint64(300) << 20);
     // Videos: a picture from inside, by Ferrix Video's walled thumbnailer
     if (mime.startsWith(QLatin1String("video/"))) return size > 0;
     return size > 0 && size <= kMaxPictureBytes && pictures.contains(mime);

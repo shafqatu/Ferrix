@@ -1,4 +1,6 @@
 #include "contactsapp.h"
+#include <unistd.h>
+#include <QFile>
 
 #include <QBuffer>
 #include <QDir>
@@ -144,6 +146,32 @@ QString ContactsApp::styled(const QString &base64, const QString &look) const
     b.open(QIODevice::WriteOnly);
     img.save(&b, "PNG");
     return QString::fromLatin1(bytes.toBase64());
+}
+
+void ContactsApp::takePicture(const QString &forName)
+{
+    auto *p = new QProcess(this);
+    p->setStandardInputFile(QProcess::nullDevice());
+    connect(p, &QProcess::finished, this, [this, p](int code, QProcess::ExitStatus status) {
+        const QString path = QString::fromLocal8Bit(p->readAllStandardOutput()).trimmed().section(u'\n', -1);
+        p->deleteLater();
+        // Only a picture in Ferrix Camera's own runtime folder is taken
+        const QString from = QStringLiteral("/run/user/%1/").arg(::getuid());
+        if (status == QProcess::NormalExit && code == 0 && path.startsWith(from) && path.endsWith(QLatin1String(".jpg")) && !path.contains(QLatin1String("/../")))
+            emit pictureTaken(path);
+    });
+    connect(p, &QProcess::errorOccurred, this, [this, p](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        p->deleteLater();
+        emit takeFailed(tr("Ferrix Camera isn't installed."));
+    });
+    p->start(QStringLiteral("ferrix-camera"), {QStringLiteral("--take"), QStringLiteral("--for"), forName.left(80)});
+}
+
+void ContactsApp::forgetTaken(const QString &path)
+{
+    if (path.startsWith(QStringLiteral("/run/user/%1/ferrix-apps/camera/take-").arg(::getuid())) || path.contains(QLatin1String("/take-")))
+        QFile::remove(path);
 }
 
 bool ContactsApp::launch(const QString &program, const QStringList &args) const

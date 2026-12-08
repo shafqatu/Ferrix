@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrix Clocks
+GenericName=Clocks
+Comment=Alarms that wake the computer, timers, a stopwatch and world clocks
+Keywords=alarm;alarms;clock;clocks;timer;timers;stopwatch;lap;world clock;time zone;wake;
+Exec=ferrix-clocks
+Icon=org.ferrix.Clocks
+Terminal=false
+StartupNotify=true
+DBusActivatable=false
+Categories=Utility;Clock;
+Actions=new-alarm;new-timer;
+
+[Desktop Action new-alarm]
+Name=New alarm
+Exec=ferrix-clocks --page new-alarm
+
+[Desktop Action new-timer]
+Name=New timer
+Exec=ferrix-clocks --page new-timer

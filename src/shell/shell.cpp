@@ -8,6 +8,7 @@
 #include "status.h"
 #include "security.h"
 #include "notifications.h"
+#include "clocks.h"
 #include "installedpackages.h"
 #include "packagekind.h"
 #include "screens.h"
@@ -114,6 +115,7 @@ const QList<PrefSpec> &prefSpecs()
         {"emoji.tone", 0, {}},
         {"clock.24h", true, {}},
         {"clock.week", true, {}},                                // the ISO week number ("W49") beside the date
+        {"bar.weather", true, {}},                               // Ferrix Weather's picture and temperature beside the clock, once a place is picked
         {"region.languages", QString(), {}},                     // "en_GB:de_DE", in order; "" is the computer's
         {"region.formats", QString(), {}},                       // "en_GB.UTF-8"; "" is the computer's
         {"privacy.recent", true, {}},                            // remember files you open
@@ -291,8 +293,14 @@ void ShellController::watchAppDirs()
     QStringList dirs = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
     dirs << "/var/lib/flatpak/exports/share/applications"
          << QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/flatpak/exports/share/applications";
-    for (const QString &d : dirs)
+    for (QString d : dirs) {
+        // A folder that isn't there yet (Flatpak's exports before the first
+        // Flatpak app, ~/.local/share/flatpak before a per-person one): watch
+        // the nearest folder above it that is, so its making is seen; the
+        // refresh then watches the folder itself
+        while (!QFileInfo(d).isDir() && d.count(u'/') > 1) d = QFileInfo(d).path();
         if (QFileInfo(d).isDir() && !m_appDirs->directories().contains(d)) m_appDirs->addPath(d);
+    }
 }
 
 // ---- settings -------------------------------------------------------------
@@ -1429,6 +1437,15 @@ void ShellController::askPower(const QString &what)
     m_powerAsk = what;
     m_powerStage = QStringLiteral("asking");
     m_powerSeconds = 60;
+    // Shutting down with an alarm or timer due within a day: no countdown; the
+    // question says it can't ring while the computer is off and offers Sleep
+    // instead (Ferrix Clocks, clocks.h). A powerSeconds of 0 means "no countdown".
+    if (what == QLatin1String("shutdown") && ShellClocks::instance() && !ShellClocks::instance()->shutdownAlarm().isEmpty()) {
+        m_powerTimer.stop();
+        m_powerSeconds = 0;
+        emit powerChanged();
+        return;
+    }
     if (!m_powerTimer.isActive()) {
         m_powerTimer.setInterval(1000);
         disconnect(&m_powerTimer, nullptr, this, nullptr);

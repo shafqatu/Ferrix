@@ -1,0 +1,98 @@
+[
+ {
+  "id": "letter",
+  "title": "Letter",
+  "category": "letters",
+  "kind": "document",
+  "description": "Your address on the right, the date, a subject line and room for the words.",
+  "fonts": "Carlito",
+  "files": {
+   "docx": "letter.docx",
+   "odt": "letter.odt"
+  }
+ },
+ {
+  "id": "report",
+  "title": "Event report",
+  "category": "reports",
+  "kind": "document",
+  "description": "A cover band, headings, a picture beside the text and a cost table.",
+  "fonts": "Carlito, Caladea",
+  "files": {
+   "docx": "report.docx",
+   "odt": "report.odt"
+  }
+ },
+ {
+  "id": "cv",
+  "title": "CV",
+  "category": "cvs",
+  "kind": "document",
+  "description": "Profile, experience, education and skills, in a calm teal.",
+  "fonts": "Carlito",
+  "files": {
+   "docx": "cv.docx",
+   "odt": "cv.odt"
+  }
+ },
+ {
+  "id": "invoice",
+  "title": "Invoice",
+  "category": "letters",
+  "kind": "document",
+  "description": "Who it’s to, what for, the total and how to pay.",
+  "fonts": "Carlito",
+  "files": {
+   "docx": "invoice.docx",
+   "odt": "invoice.odt"
+  }
+ },
+ {
+  "id": "meeting-notes",
+  "title": "Meeting notes",
+  "category": "reports",
+  "kind": "document",
+  "description": "Who came, the agenda, decisions and who does what by when.",
+  "fonts": "Carlito",
+  "files": {
+   "docx": "meeting-notes.docx",
+   "odt": "meeting-notes.odt"
+  }
+ },
+ {
+  "id": "budget",
+  "title": "Budget",
+  "category": "budgets",
+  "kind": "sheet",
+  "description": "Spending and income by quarter, with totals that add themselves up.",
+  "fonts": "Carlito",
+  "files": {
+   "xlsx": "budget.xlsx",
+   "ods": "budget.ods"
+  }
+ },
+ {
+  "id": "weekly-planner",
+  "title": "Weekly planner",
+  "category": "budgets",
+  "kind": "sheet",
+  "description": "Monday to Friday by the hour, and a list for the week.",
+  "fonts": "Carlito",
+  "files": {
+   "xlsx": "weekly-planner.xlsx",
+   "ods": "weekly-planner.ods"
+  }
+ },
+ {
+  "id": "pitch-slides",
+  "title": "Pitch slides",
+  "category": "slides",
+  "kind": "slides",
+  "description": "A dark title slide, the problem, the plan and a thank-you.",
+  "fonts": "Carlito",
+  "files": {
+   "pptx": "pitch-slides.pptx",
+   "odp": "pitch-slides.odp"
+  }
+ }
+]

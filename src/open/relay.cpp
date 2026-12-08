@@ -36,6 +36,10 @@ const QHash<QString, QString> &sealedApps()
         {QStringLiteral("/usr/bin/ferrix-mail"), QStringLiteral("ferrix-mail")},
         {QStringLiteral("/usr/bin/ferrix-pictures"), QStringLiteral("ferrix-pictures")},
         {QStringLiteral("/usr/bin/ferrix-video"), QStringLiteral("ferrix-video")},
+        // Ferrix Office's editor: a link someone clicked in LibreOffice, after
+        // Ferrix's "Open this website?" (ferrix-office-link, in the editor's walls)
+        {QStringLiteral("/usr/libexec/ferrix-office-link"), QStringLiteral("ferrix-office")},
+        {QStringLiteral("/usr/bin/ferrix-camera"), QStringLiteral("ferrix-camera")},
     };
     return apps;
 }

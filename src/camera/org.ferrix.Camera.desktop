@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrix Camera
+GenericName=Camera
+Comment=Take photos and films, read QR codes, check how you look before a call
+Exec=ferrix-camera
+Icon=org.ferrix.Camera
+Terminal=false
+Categories=AudioVideo;Video;Recorder;Graphics;Photography;
+Keywords=webcam;photo;video;selfie;qr;scan;mirror;
+StartupWMClass=org.ferrix.Camera
+SingleMainWindow=true

@@ -190,6 +190,7 @@ qt_add_qml_module(xdg-desktop-portal-ferrix-apps
         ${CMAKE_SOURCE_DIR}/files/recent.cpp ${CMAKE_SOURCE_DIR}/files/recent.h
         ${CMAKE_SOURCE_DIR}/files/thumbnails.cpp ${CMAKE_SOURCE_DIR}/files/thumbnails.h
         ${CMAKE_SOURCE_DIR}/files/pdfpreview.cpp ${CMAKE_SOURCE_DIR}/files/pdfpreview.h
+        ${CMAKE_SOURCE_DIR}/common/officepeek.cpp ${CMAKE_SOURCE_DIR}/common/officepeek.h
         # (FileOps::peek, Quick Look's text, lives here)
         ${CMAKE_SOURCE_DIR}/files/quicklook.cpp ${CMAKE_SOURCE_DIR}/files/quicklook.h
 )

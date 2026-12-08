@@ -70,6 +70,7 @@ Window {
 
     // ---- top left: the clock ----------------------------------------------------
     Column {
+        id: clockColumn
         anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 56 }
         spacing: 4
         scale: win.textScale; transformOrigin: Item.Top
@@ -104,11 +105,52 @@ Window {
         Mark { anchors.verticalCenter: parent.verticalCenter; size: 44; finish: "steelGold" }
     }
 
+    // ---- an alarm ringing for someone who isn't logged in: the time only (Ferrix Clocks)
+    Rectangle {
+        id: alarmCard
+        readonly property var due: GreeterAlarm.due
+        visible: due.key !== undefined
+        anchors.horizontalCenter: parent.horizontalCenter
+        // Under the clock and the date; the sign-in card moves down while it rings
+        anchors.top: clockColumn.bottom; anchors.topMargin: 18
+        width: 360 * win.textScale; height: alarmCol.implicitHeight + 30
+        radius: 16
+        color: Qt.rgba(0.95, 0.96, 0.97, 0.97)
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: qsTr("Alarm %1").arg(Qt.formatTime(new Date((due.at || 0) * 1000), "HH:mm"))
+        Column {
+            id: alarmCol
+            x: 16; y: 15; width: parent.width - 32
+            spacing: 10
+            Row {
+                spacing: 10
+                Text { text: Qt.formatTime(new Date((alarmCard.due.at || 0) * 1000), "HH:mm"); color: "#111827"; font.family: win.t.font; font.pixelSize: Theme.fs(30); font.weight: Font.Bold }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: alarmCard.due.timer ? qsTr("A timer is ringing") : qsTr("An alarm is ringing"); color: "#4B5563"; font.family: win.t.font; font.pixelSize: Theme.fs(13) }
+            }
+            Row {
+                width: parent.width; spacing: 10
+                Rectangle {
+                    width: parent.width - 110 - 10; height: 38; radius: 9; color: "#2563EB"
+                    Text { anchors.centerIn: parent; text: qsTr("Snooze 9 min"); color: "#FFFFFF"; font.family: win.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                    MouseArea { anchors.fill: parent; onClicked: GreeterAlarm.snooze() }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Snooze")
+                }
+                Rectangle {
+                    width: 110; height: 38; radius: 9; color: "#FFFFFF"; border.width: 1; border.color: "#D1D5DB"
+                    Text { anchors.centerIn: parent; text: qsTr("Stop"); color: "#111827"; font.family: win.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                    MouseArea { anchors.fill: parent; onClicked: GreeterAlarm.stop() }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Stop")
+                }
+            }
+        }
+    }
+
     // ---- centre: the sign-in card --------------------------------------------------
     Rectangle {
         id: card
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: 20
+        // Below a ringing alarm's card
+        anchors.verticalCenterOffset: 20 + (alarmCard.visible ? Math.max(0, alarmCard.y + alarmCard.height + 20 - (win.height - height) / 2 - 20) : 0)
         width: 340 * win.textScale
         height: cardColumn.implicitHeight + 48
         radius: 16

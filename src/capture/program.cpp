@@ -200,6 +200,10 @@ bool isCaptureProgram(int pid, const QString &path)
 
 QString foreignCode()
 {
+    // /usr's layers as merged now, pinned: libraries this program mapped from
+    // /usr show with a path outside it once a system add-on joins and the
+    // merge is replaced, and are recognised by the pinned device (trust.hpp)
+    ferrix_trust::pin_system_layers();
     char self[4096];
     const ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);
     const std::string exe = n > 0 ? std::string(self, size_t(n)) : std::string();
@@ -212,7 +216,7 @@ QString foreignCode()
         if (perms.size() < 3 || perms[2] != 'x' || file.empty() || file[0] != '/') continue;
         // The QML engine's compiled JavaScript (see trust.cpp)
         if (file == "/memfd:JITCode:QtQml (deleted)" || file == "/memfd:JITCode:QtQml") continue;
-        if (file.rfind("/usr/", 0) != 0 && file != exe) return QString::fromStdString(file);
+        if (!ferrix_trust::system_code(file, dev, exe)) return QString::fromStdString(file);
     }
     return {};
 }

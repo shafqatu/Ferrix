@@ -35,8 +35,15 @@ class ContactsApp : public QObject
     Q_INVOKABLE QString styled(const QString &base64, const QString &look) const;
     /** Start Mail's, Calendar's or Nearby Share's window (only those). */
     Q_INVOKABLE bool launch(const QString &program, const QStringList &args) const;
+    // "Take one…": Ferrix Camera's one-picture sheet (ferrix-camera --take). Contacts never
+    // gets the camera, only the picture kept: pictureTaken(path) when there is one
+    Q_INVOKABLE void takePicture(const QString &forName);
+    // The taken picture, once read, is removed (it waits in Ferrix Camera's runtime folder)
+    Q_INVOKABLE void forgetTaken(const QString &path);
 
   signals:
+    void pictureTaken(const QString &path);
+    void takeFailed(const QString &why);
     void lastFolderChanged();
 
   private:

@@ -1,0 +1,233 @@
+import QtQuick
+import QtQuick.Window
+import Ferrix.Ui
+import Ferrix.App
+import Ferrix.Print
+import Ferrix.Office
+
+// Ferrix Office, as on the design's boards ("Next: Documents, like office"):
+// the sidebar (New, Home, Recent, Templates, places and kinds, where editing
+// happens) and the page (home, templates, getting the editor, the safe
+// viewer), floating as panels on the theme's backdrop like USB Maker.
+Window {
+    id: win
+    width: 1280; height: 820
+    minimumWidth: 1000; minimumHeight: 640
+    visible: true
+    color: "transparent"
+    flags: Qt.Window | Qt.FramelessWindowHint
+    title: page === "viewer" && viewing ? viewing.name + qsTr(" — Ferrix Office") : qsTr("Ferrix Office")
+
+    Binding { target: Theme; property: "name"; value: Appearance.theme }
+    Binding { target: Theme; property: "night"; value: Appearance.dark }
+    Binding { target: Theme; property: "level"; value: Appearance.level }
+    Binding {
+        target: Theme; property: "wallpaper"
+        value: {
+            const v = (Appearance.wallpapers || {})[Appearance.theme] ?? Theme.defaultWallpaper(Appearance.theme)
+            return v === "pattern" ? "" : v
+        }
+    }
+    Binding { target: Theme; property: "accentOverride"; value: Appearance.accent }
+    Binding { target: Theme; property: "reduceMotion"; value: Appearance.reduceMotion }
+    Binding { target: Theme; property: "uiFont"; value: Appearance.uiFont }
+    Binding { target: Theme; property: "monoFont"; value: Appearance.monoFont }
+    Binding { target: Theme; property: "textScale"; value: Theme.scaleFor(Appearance.textSize) }
+
+    readonly property var t: Theme.t
+    readonly property bool maximized: visibility === Window.Maximized || visibility === Window.FullScreen
+    readonly property real radius: maximized ? 0 : t.appRadius
+
+    // ---- where we are ----
+    property string page: "home"            // home, templates, getting, viewer
+    property string filter: ""              // "" (recent), Documents, Desktop, Downloads, Mail, document, sheet, slides
+    property var viewing: null              // the file in the viewer (Office.describe)
+    property string returnTo: "home"
+    property string message: ""
+
+    function showPage(p) {
+        if (p === "home" || p === "recent") { filter = ""; page = "home" }
+        else if (p === "templates" || p === "getting") page = p
+    }
+    function showFilter(f) { filter = f; page = "home" }
+    function openFile(path) {
+        const r = Office.open(path)
+        if (r === "viewer") viewFile(path)
+        else if (r === "getting") page = "getting"
+    }
+    function viewFile(path) {
+        if (page !== "viewer") returnTo = page
+        viewing = Office.describe(path)
+        page = "viewer"
+    }
+    function editFile(path) {
+        const r = Office.edit(path)
+        if (r === "getting") page = "getting"
+        else if (r === "edit") toast(qsTr("Opening “%1” in LibreOffice…").arg(String(path).split("/").pop()))
+    }
+    function newDocument(kind) {
+        const r = Office.newDocument(kind)
+        if (r === "getting") page = "getting"
+    }
+    function closeViewer() { viewing = null; page = returnTo === "viewer" ? "home" : returnTo }
+    function bringForward() { win.raise(); win.requestActivate() }
+    function toast(text) { message = text; toastTimer.restart() }
+    Timer { id: toastTimer; interval: 4200; onTriggered: win.message = "" }
+    function printFile(path) {
+        printOverlay.open({ title: String(path).split("/").pop(), remakes: true, appName: qsTr("Ferrix Office") })
+        printOverlay.path = path
+    }
+
+    Connections {
+        target: Office
+        function onToast(text) { win.toast(text) }
+        function onEditorReady() {
+            if (Office.pending !== "") {
+                win.toast(qsTr("The editor is here. Opening your document…"))
+                Office.runPending()
+            } else win.toast(qsTr("The editor is here. Editing works now, no restart needed."))
+        }
+    }
+
+    Shortcut { sequence: "Ctrl+N"; onActivated: win.newDocument("writer") }
+    Shortcut { sequence: "Ctrl+P"; enabled: win.page === "viewer" && !!win.viewing; onActivated: win.printFile(win.viewing.path) }
+    Shortcut { sequence: "Escape"; enabled: win.page === "viewer"; onActivated: win.closeViewer() }
+    Shortcut { sequence: "F5"; onActivated: Office.rescan() }
+
+    Item {
+        id: frame
+        anchors.fill: parent
+        focus: true
+        readonly property real gap: win.t.panelGap
+
+        WindowBackdrop { anchors.fill: parent; radius: win.radius }
+
+        TitleBar {
+            id: titleBar
+            width: parent.width
+            title: win.title
+            clear: true
+            active: win.active
+            maximized: win.maximized
+            radius: win.radius
+            onCloseClicked: win.close()
+            onMinimizeClicked: WindowControl.minimize(win)
+            onMaximizeClicked: WindowControl.toggleMaximize(win)
+            onDragStarted: WindowControl.startMove(win)
+        }
+
+        Panel {
+            id: sidePanel
+            kind: "side"
+            x: frame.gap; y: titleBar.height + (win.t.titleClear ? 0 : frame.gap)
+            width: 244
+            height: frame.height - y - frame.gap
+            Sidebar {
+                anchors.fill: parent
+                page: win.page
+                filter: win.filter
+                viewing: win.page === "viewer" ? win.viewing : null
+                facts: win.page === "viewer" && pageLoader.item && pageLoader.item.facts !== undefined ? pageLoader.item.facts : ({})
+                onPicked: (p, f) => { if (p === "home") win.showFilter(f); else win.showPage(p) }
+                onNewKind: (k) => win.newDocument(k)
+                onGetting: win.showPage("getting")
+                onBack: win.closeViewer()
+            }
+        }
+
+        Panel {
+            id: contentPanel
+            anchors.left: sidePanel.right; anchors.leftMargin: frame.gap
+            anchors.right: parent.right; anchors.rightMargin: frame.gap
+            y: sidePanel.y; height: sidePanel.height
+            Loader {
+                id: pageLoader
+                anchors.fill: parent
+                sourceComponent: win.page === "templates" ? templatesPage : win.page === "getting" ? gettingPage
+                               : win.page === "viewer" ? viewerPage : homePage
+            }
+        }
+
+        Component {
+            id: homePage
+            HomePage {
+                filter: win.filter
+                onOpenFile: (p) => win.openFile(p)
+                onViewFile: (p) => win.viewFile(p)
+                onNewKind: (k) => win.newDocument(k)
+                onUseTemplate: (tpl) => { win.showPage("templates"); Qt.callLater(() => { if (pageLoader.item && pageLoader.item.pick) pageLoader.item.pick(tpl.id) }) }
+                onShowTemplates: win.showPage("templates")
+            }
+        }
+        Component {
+            id: templatesPage
+            TemplatesPage {
+                onUsed: (path) => { if (Office.editor.state !== "on") win.showPage("getting"); else win.toast(qsTr("Made “%1” in Documents. Opening it in LibreOffice…").arg(path.split("/").pop())) }
+                onCancelled: win.showPage("home")
+            }
+        }
+        Component {
+            id: gettingPage
+            GettingPage { onDone: win.showPage("home") }
+        }
+        Component {
+            id: viewerPage
+            ViewerPage {
+                file: win.viewing
+                onEdit: (p) => { win.editFile(p); if (Office.editor.state === "on") win.closeViewer() }
+                onPrint: (p) => win.printFile(p)
+                onClosed: win.closeViewer()
+                onOpenCopy: (p) => win.viewFile(p)
+            }
+        }
+
+        // A word at the bottom: what just happened
+        Rectangle {
+            visible: win.message !== ""
+            anchors.horizontalCenter: contentPanel.horizontalCenter
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 26
+            width: Math.min(toastText.implicitWidth + 36, contentPanel.width - 60)
+            height: toastText.implicitHeight + 18
+            radius: Look.square ? 0 : 10
+            color: Look.mono ? "#000000" : (Look.dark ? "#F4F4F5" : "#1F2937")
+            z: 60
+            Text {
+                id: toastText
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, contentPanel.width - 96)
+                wrapMode: Text.Wrap
+                text: win.message
+                color: Look.mono ? "#FFFFFF" : (Look.dark ? "#18181B" : "#FFFFFF")
+                font.family: win.t.font; font.pixelSize: Theme.fs(13)
+            }
+            MouseArea { anchors.fill: parent; onClicked: win.message = "" }
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: win.message
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: win.t.appDrawsOutline && !win.maximized
+            radius: win.radius
+            color: "transparent"
+            border.width: 1
+            border.color: win.t.winOutline
+        }
+
+        PrintOverlay {
+            id: printOverlay
+            anchors.fill: parent
+            property string path: ""
+            onWantDocument: (o, forPrint) => printOverlay.deliver(Office.pdfFor(printOverlay.path), forPrint)
+        }
+    }
+
+    // ---- pictures of each state (ferrix-office --demo WHAT) ----
+    function demo(what) {
+        const [kind, a] = String(what).split("=")
+        if (kind === "home") { showFilter(a || "") }
+        else if (kind === "templates") { showPage("templates"); if (a) Qt.callLater(() => pageLoader.item.pick(a)) }
+        else if (kind === "getting") { Office.demoEditor(a || "none"); showPage("getting") }
+        else if (kind === "viewer") viewFile(a)
+    }
+}

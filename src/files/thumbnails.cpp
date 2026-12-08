@@ -1,4 +1,5 @@
 #include "thumbnails.h"
+#include "officepeek.h"
 #include "pdfpreview.h"
 
 #include <QCache>
@@ -127,6 +128,10 @@ QImage make(const QString &path, int edge, const std::atomic_bool *cancelled)
     if (mimes.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name() == QLatin1String("application/pdf"))
         return pdfpreview::page(path, 0, edge, false, cancelled);
     if (mimes.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name().startsWith(QLatin1String("video/"))) return videoFrame(path, edge);
+    // Word, Excel, PowerPoint and OpenDocument files: their first page, from
+    // Ferrix Office's sealed reader (the picture the file carries, or a page
+    // drawn from its words); Files parses none of them itself
+    if (!officepeek::kindOf(path).isEmpty()) return officepeek::thumbnail(path, edge, cancelled);
     return readPicture(path, edge);
 }
 

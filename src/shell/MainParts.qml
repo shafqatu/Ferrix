@@ -34,7 +34,14 @@ Item {
     Popup { id: p30; name: "phone";   edge: "right"; margin: 160; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p30); PhonePanel {} }
     PhoneReply { id: phoneReply; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(phoneReply) }
     // Cloud drives: the panel under the top bar's cloud capsule (CloudsPanel.qml)
+    // The camera and microphone capsule's panel: who uses them now, Stop, today (PrivacyPanel.qml)
+    Popup { id: p40; name: "privacy"; edge: "right"; margin: 160; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p40); PrivacyPanel {} }
     Popup { id: p31; name: "clouds";  edge: "right"; margin: 200; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p31); CloudsPanel {} }
+    // Ferrix Clocks: the timers' panel under the bar's pill (TimersPanel.qml), a timer
+    // that's done (TimerBanner.qml), and an alarm ringing, over everything (AlarmCard.qml)
+    Popup { id: p32; name: "timers";  edge: "right"; margin: 220; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p32); TimersPanel {} }
+    TimerBanner { id: timerBanner; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(timerBanner) }
+    AlarmCard { id: alarmCard; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(alarmCard) }
     Popup { id: p13; name: "ai";      edge: "right"; margin: 6;   screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p13); AiPanel {} }
     Popup { id: p9; name: "appmenu";  edge: "left";  margin: 72;  screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p9); AppMenu {} }
     // Security questions (apps going online, USB devices), top right; they never take the keyboard

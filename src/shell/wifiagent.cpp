@@ -1,5 +1,7 @@
 #include "wifiagent.h"
 
+#include <QDateTime>
+
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
@@ -51,6 +53,17 @@ void WifiAgent::ask(const QDBusObjectPath &network, const QString &kind, const Q
     QDBusInterface net(kIwd, network.path(), QStringLiteral("net.connman.iwd.Network"), QDBusConnection::systemBus());
     const QString name = net.property("Name").toString();
     const QString type = net.property("Type").toString();
+    // A code's password, chosen a moment ago: answered at once, never shown
+    if (kind == QLatin1String("passphrase") && !m_presetName.isEmpty() && name == m_presetName
+        && QDateTime::currentMSecsSinceEpoch() < m_presetUntil) {
+        QDBusMessage reply = message().createReply();
+        reply << m_presetPass;
+        m_presetName.clear();
+        m_presetPass.clear();
+        setDelayedReply(true);
+        QDBusConnection::systemBus().send(reply);
+        return;
+    }
     setDelayedReply(true);
     m_pending = message();
     m_waiting = true;
@@ -62,6 +75,13 @@ QString WifiAgent::RequestPassphrase(const QDBusObjectPath &network) { ask(netwo
 QString WifiAgent::RequestPrivateKeyPassphrase(const QDBusObjectPath &network) { ask(network, QStringLiteral("keypass")); return {}; }
 QString WifiAgent::RequestUserNameAndPassword(const QDBusObjectPath &network) { ask(network, QStringLiteral("userpass")); return {}; }
 QString WifiAgent::RequestUserPassword(const QDBusObjectPath &network, const QString &user) { ask(network, QStringLiteral("password"), user); return {}; }
+
+void WifiAgent::presetPassphrase(const QString &name, const QString &passphrase)
+{
+    m_presetName = name;
+    m_presetPass = passphrase;
+    m_presetUntil = QDateTime::currentMSecsSinceEpoch() + 60000;
+}
 
 void WifiAgent::finishWith(const QDBusMessage &reply)
 {

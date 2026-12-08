@@ -65,6 +65,10 @@ public slots:
     void SetOffline(bool on);
     void SetQuiet(uint minutes);
     void Answer(const QString &id, const QString &json);
+    // The camera's card at Strict (camerastrict.h): the shell's answer for a camera stream
+    // (WirePlumber's question ask.<node>), written into the caller's PipeWire as root,
+    // since at Strict no program of theirs may write it (so none can answer itself)
+    void AnswerCamera(const QString &node, bool allow);
     // Explain this request: the person reads an explanation, so the question's
     // 24 seconds stop; it still ends 40 seconds after it was asked (the engine
     // waits 45 for an answer). Only the person it's for; outgoing questions only.

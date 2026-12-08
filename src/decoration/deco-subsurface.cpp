@@ -377,6 +377,7 @@ wf::simple_decorator_t::simple_decorator_t(wayfire_toplevel_view view)
     view->connect(&on_view_activated);
     view->connect(&on_view_geometry_changed);
     view->connect(&on_view_fullscreen);
+    view->connect(&on_view_mapped);
 
     on_view_activated = [this] (auto)
     {
@@ -390,6 +391,20 @@ wf::simple_decorator_t::simple_decorator_t(wayfire_toplevel_view view)
     };
 
     on_view_fullscreen = [this] (auto)
+    {
+        deco->update_decoration_size();
+        if (!this->view->toplevel()->current().fullscreen)
+        {
+            deco->resize(wf::dimensions(this->view->get_geometry()));
+        }
+    };
+
+    // The frame is made while the mapping transaction is still pending, so it reads the
+    // unmapped window's margins (none). A window that arrives already at its final size
+    // (LibreOffice asks to be maximized before it appears) gets no geometry change after
+    // mapping to correct that: its title bar sat under the window, a see-through strip
+    // until the window was resized. Lay the frame out again once the margins apply.
+    on_view_mapped = [this] (auto)
     {
         deco->update_decoration_size();
         if (!this->view->toplevel()->current().fullscreen)

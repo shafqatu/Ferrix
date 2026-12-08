@@ -38,6 +38,30 @@ application/pdf=org.ferrix.Reader.desktop
 text/markdown=org.ferrix.Reader.desktop
 text/x-markdown=org.ferrix.Reader.desktop
 application/epub+zip=org.ferrix.Reader.desktop
+# Word, Excel, PowerPoint and OpenDocument files open in Ferrix Office: your own
+# straight in the editor (LibreOffice, walled), files from Mail, the web and
+# drives read-only first. "Ferrix Office, read-only" is offered in Open With.
+application/vnd.openxmlformats-officedocument.wordprocessingml.document=org.ferrix.Office.desktop
+application/vnd.ms-word.document.macroEnabled.12=org.ferrix.Office.desktop
+application/vnd.openxmlformats-officedocument.wordprocessingml.template=org.ferrix.Office.desktop
+application/msword=org.ferrix.Office.desktop
+application/rtf=org.ferrix.Office.desktop
+text/rtf=org.ferrix.Office.desktop
+application/vnd.oasis.opendocument.text=org.ferrix.Office.desktop
+application/vnd.oasis.opendocument.text-template=org.ferrix.Office.desktop
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=org.ferrix.Office.desktop
+application/vnd.ms-excel.sheet.macroEnabled.12=org.ferrix.Office.desktop
+application/vnd.openxmlformats-officedocument.spreadsheetml.template=org.ferrix.Office.desktop
+application/vnd.ms-excel=org.ferrix.Office.desktop
+application/vnd.oasis.opendocument.spreadsheet=org.ferrix.Office.desktop
+application/vnd.oasis.opendocument.spreadsheet-template=org.ferrix.Office.desktop
+application/vnd.openxmlformats-officedocument.presentationml.presentation=org.ferrix.Office.desktop
+application/vnd.ms-powerpoint.presentation.macroEnabled.12=org.ferrix.Office.desktop
+application/vnd.openxmlformats-officedocument.presentationml.slideshow=org.ferrix.Office.desktop
+application/vnd.openxmlformats-officedocument.presentationml.template=org.ferrix.Office.desktop
+application/vnd.ms-powerpoint=org.ferrix.Office.desktop
+application/vnd.oasis.opendocument.presentation=org.ferrix.Office.desktop
+application/vnd.oasis.opendocument.presentation-template=org.ferrix.Office.desktop
 # Exported passwords (.ferrixpasswords) open in Passwords' Import sheet.
 application/x-ferrix-passwords=org.ferrix.Passwords.desktop
 # Email links open in Ferrix Mail.

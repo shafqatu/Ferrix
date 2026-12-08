@@ -1,6 +1,8 @@
 #include "typing.h"
 
 #include "a11ykeys.h"
+#include "cjkfonts.h"
+#include "passwordboxes.h"
 #include "shell.h"
 #include "virtualkeyboard.h"
 
@@ -22,6 +24,7 @@
 #include <QSaveFile>
 #include <QSocketNotifier>
 #include <QStandardPaths>
+#include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
 #include <linux/close_range.h>
@@ -147,6 +150,17 @@ Typing::Typing(QObject *parent) : QObject(parent)
             });
         }
         m_vk = new VirtualKeyboard(this);
+        // The shell's own password boxes (the administrator card, Wi-Fi, VPN)
+        // reach Fcitx as password boxes every time (passwordboxes.h)
+        ferrix::keepPasswordBoxesPrivate();
+        m_cjkSeen = ferrix::cjk::present();
+        // An add-on that joins while this session runs (Live=yes): ferrix-updated
+        // says Changed; the fonts or Fcitx's input methods may be new
+        m_systemTimer.setSingleShot(true);
+        m_systemTimer.setInterval(1500);
+        connect(&m_systemTimer, &QTimer::timeout, this, &Typing::checkSystem);
+        QDBusConnection::systemBus().connect(QStringLiteral("org.ferrix.Updates"), QStringLiteral("/org/ferrix/Updates"),
+                                             QStringLiteral("org.ferrix.Updates1"), QStringLiteral("Changed"), &m_systemTimer, SLOT(start()));
         start();
     });
 }
@@ -257,6 +271,7 @@ void Typing::start()
         return;
     }
     writeConfig();
+    m_imFiles = inputMethodFiles();
 
     int sv[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv) != 0) {
@@ -316,11 +331,16 @@ void Typing::start()
 
 void Typing::stopFcitx()
 {
+    if (m_fcitx) m_fcitx->disconnect(this);
+    // The link closing is Fcitx's sign to save its settings and the way to
+    // type's history and quit (ferrixtyping.cpp); a SIGTERM in the middle of
+    // that left the Pinyin history unreadable (sealed test 8 Dec)
     linkGone();
     if (m_fcitx) {
-        m_fcitx->disconnect(this);
-        m_fcitx->terminate();
-        if (!m_fcitx->waitForFinished(1500)) m_fcitx->kill();
+        if (!m_fcitx->waitForFinished(2000)) {
+            m_fcitx->terminate();
+            if (!m_fcitx->waitForFinished(1500)) m_fcitx->kill();
+        }
         delete m_fcitx;
         m_fcitx = nullptr;
     }
@@ -350,7 +370,67 @@ void Typing::linkGone()
 
 void Typing::refresh()
 {
+    // Control Panel asks after an add-on came (the fonts, Mozc): see what's new first
+    checkSystem();
     send({QStringLiteral("list")});
+}
+
+// Fcitx's input methods and add-ons on this computer, by their files
+QStringList Typing::inputMethodFiles()
+{
+    QStringList out;
+    for (const char *dir : {"/usr/share/fcitx5/inputmethod", "/usr/share/fcitx5/addon"})
+        out << QDir(QString::fromLatin1(dir)).entryList({QStringLiteral("*.conf")}, QDir::Files, QDir::Name);
+    return out;
+}
+
+// What joined the running system since: the CJK fonts (their folder), or an
+// input method (Mozc). Fcitx reads both only when it starts, so it starts
+// again; the way to type in use stays, and the text box in front meets the new
+// Fcitx (the refocus at its hello). No logging out.
+void Typing::checkSystem()
+{
+    if (m_quitting) return;
+    if (!m_cjkSeen && ferrix::cjk::present()) {
+        m_cjkSeen = true;
+        fontsArrived();   // starts Fcitx again once fontconfig's cache is made; new input methods come with it
+        return;
+    }
+    if (m_fcitx && inputMethodFiles() != m_imFiles) {
+        qInfo("ferrix-shell: typing: new input methods on this computer; starting Fcitx again");
+        restartFcitx();
+    }
+}
+
+void Typing::fontsArrived()
+{
+    // The shell's own text (the on-screen keyboard's strip, the top bar's 拼): Qt takes the files now
+    ferrix::cjk::registerInProcess();
+    // Fontconfig's cache for the new folder (the person's own, in ~/.cache/fontconfig),
+    // so programs started from now on don't each read 55 MB of fonts first. Then
+    // Fcitx again: its candidate window (Pango) reads the system's fonts at start.
+    qInfo("ferrix-shell: typing: the CJK fonts came; caching them, then starting Fcitx again");
+    auto *p = new QProcess(this);
+    p->setProcessChannelMode(QProcess::ForwardedChannels);
+    connect(p, &QProcess::finished, this, [this, p] {
+        p->deleteLater();
+        restartFcitx();
+    });
+    connect(p, &QProcess::errorOccurred, this, [this, p](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        p->deleteLater();
+        restartFcitx();
+    });
+    QTimer::singleShot(30000, p, [p] { if (p->state() != QProcess::NotRunning) p->kill(); });
+    p->start(QStringLiteral("fc-cache"), {ferrix::cjk::fontDir()});
+}
+
+void Typing::restartFcitx()
+{
+    if (m_quitting) return;
+    m_restore = m_current;
+    stopFcitx();
+    start();
 }
 
 // ---- The link ------------------------------------------------------------------
@@ -384,7 +464,7 @@ void Typing::readLink()
 // "ZH", "JA", "KO" instead of signs that would show as boxes
 static bool cjkFonts()
 {
-    return QFile::exists(QStringLiteral("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"));
+    return ferrix::cjk::present();
 }
 
 static QVariantMap methodFrom(const QString &entry)
@@ -440,6 +520,14 @@ void Typing::heard(const QStringList &f)
         m_methods = list;
         emit methodsChanged();
         setCurrent(f.value(1), false);
+        // Fcitx started again (restartFcitx): back to the way to type in use before
+        if (!m_restore.isEmpty()) {
+            const QString want = m_restore;
+            m_restore.clear();
+            const bool listed = std::any_of(m_methods.cbegin(), m_methods.cend(), [&](const QVariant &m) {
+                return m.toMap().value(QStringLiteral("id")).toString() == want; });
+            if (want != m_current && listed) switchTo(want);
+        }
     } else if (what == QLatin1String("available")) {
         QVariantList list;
         for (int i = 1; i < f.size(); ++i) list.append(methodFrom(f.at(i)));

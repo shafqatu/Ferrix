@@ -87,6 +87,7 @@ qt_add_qml_module(ferrix-control-panel
         HealthChart.qml
         HealthTones.qml
         PrivacyPage.qml
+        CameraPrivacy.qml
         PrintersPage.qml
         ScanDialog.qml
         BackupPage.qml
@@ -198,13 +199,14 @@ qt_add_qml_module(ferrix-control-panel
         diskkey.cpp diskkey.h
         qrreader.cpp qrreader.h
         privacycenter.cpp privacycenter.h
+        cameraaccess.cpp cameraaccess.h
         searchcenter.cpp searchcenter.h
         # Phones (Ferrix Phone's service, org.ferrix.Phone)
         phonesettings.cpp phonesettings.h ${CMAKE_SOURCE_DIR}/phone/client/phonebus.h
         # Accessibility › Hearing: live captions' speech models and settings
         captionsmodels.cpp captionsmodels.h
         # Language & Region › Typing (the shell's org.ferrix.Shell.Typing, Mozc and CJK font add-ons)
-        typingsettings.cpp typingsettings.h
+        typingsettings.cpp typingsettings.h ${CMAKE_SOURCE_DIR}/common/cjkfonts.cpp ${CMAKE_SOURCE_DIR}/common/cjkfonts.h
         clipsettings.cpp clipsettings.h
         printing.cpp printing.h
         scanning.cpp scanning.h

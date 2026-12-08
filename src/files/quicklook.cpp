@@ -3,13 +3,17 @@
 #include "pdfpreview.h"
 #include "folder.h"
 #include "archives.h"
+#include "officepeek.h"
 
 #include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QImage>
 #include <QImageReader>
+#include <QCache>
+#include <QDateTime>
 #include <QLocale>
+#include <QMutex>
 #include <QMimeDatabase>
 #include <QStringDecoder>
 #include <QUrl>
@@ -20,9 +24,29 @@ namespace
 {
 constexpr qint64 kTextLimit = 192 * 1024;   // the start of a long text file
 
+// An office file's pages, drawn from its words by Ferrix Office's sealed
+// reader (officepeek.h), kept for the last few files looked at
+QImage officePage(const QString &path, int number, int width)
+{
+    static QMutex lock;
+    static QCache<QString, QList<QImage>> kept(4);
+    const QFileInfo fi(path);
+    const QString key = path + u'|' + QString::number(fi.lastModified().toMSecsSinceEpoch());
+    {
+        QMutexLocker l(&lock);
+        if (QList<QImage> *pages = kept.object(key)) return pages->value(number);
+    }
+    const officepeek::Result r = officepeek::run(QStringLiteral("pages"), path,
+                                                 {QStringLiteral("--width"), QString::number(std::clamp(width, 600, 1600)), QStringLiteral("--pages"), QStringLiteral("40")}, 30000);
+    QMutexLocker l(&lock);
+    kept.insert(key, new QList<QImage>(r.pages));
+    return r.pages.value(number);
+}
+
 // A PDF's page, from Ferrix's safe reader (Files parses no PDF itself)
 QImage renderPage(const QString &path, int number, int width)
 {
+    if (!officepeek::kindOf(path).isEmpty()) return officePage(path, number, width);
     return pdfpreview::page(path, number, width, true);
 }
 
@@ -95,6 +119,18 @@ QVariantMap FileOps::peek(const QString &path) const
     out.insert("modified", QLocale().toString(info.lastModified(), QLocale::ShortFormat));
     out.insert("sizeText", info.isDir() ? QString() : FolderModel::sizeText(info.size()));
 
+    // Word, Excel, PowerPoint and OpenDocument files (zip files inside, but not
+    // archives to unpack): what Ferrix Office's sealed reader finds, and its pages
+    if (kind == "other" && !info.isDir() && !officepeek::kindOf(path).isEmpty()) {
+        const officepeek::Result r = officepeek::run(QStringLiteral("facts"), path, {}, 10000);
+        if (r.ok && r.facts.value(QLatin1String("ok")).toBool()) {
+            kind = "office";
+            out.insert("office", r.facts.toVariantMap());
+            out.insert("officeKind", officepeek::kindOf(path));
+            out.insert("pages", r.facts.value(QLatin1String("pages")).toInt());
+            out.insert("editor", QFileInfo::exists(QStringLiteral("/usr/lib/libreoffice/program/soffice")));
+        }
+    }
     if (kind == "other" && archives::isArchive(path)) {
         kind = "archive";
         out.insert("archive", archives::list(path, 400));

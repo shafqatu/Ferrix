@@ -75,6 +75,7 @@ Window {
 
     // ---- top: "Locked", the clock and the date ------------------------------------------
     Column {
+        id: topInfo
         anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 44 }
         spacing: 6
         scale: win.textScale; transformOrigin: Item.Top
@@ -131,12 +132,98 @@ Window {
         Text { text: Lock.keyboardLayout; color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
     }
 
+    // ---- an alarm or timer ringing (Ferrix Clocks): Snooze and Stop, no password ----------
+    Rectangle {
+        id: alarmCard
+        readonly property var r: LockAlarm.ring
+        visible: win.primary && r.key !== undefined
+        anchors.horizontalCenter: parent.horizontalCenter
+        // Under the clock and the date; the person's card moves down while it rings
+        anchors.top: topInfo.bottom; anchors.topMargin: 18
+        width: 400 * win.textScale; height: alarmCol.implicitHeight + 32
+        radius: 16
+        color: Qt.rgba(0.95, 0.96, 0.97, 0.97)
+        border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.6)
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: (r.name || qsTr("Alarm")) + " " + Qt.formatTime(new Date(r.at || 0), "HH:mm")
+        Column {
+            id: alarmCol
+            x: 16; y: 16; width: parent.width - 32
+            spacing: 12
+            Row {
+                width: parent.width; spacing: 10
+                FxIcon { iconId: "clocks"; size: 30; anchors.verticalCenter: parent.verticalCenter }
+                Column {
+                    width: parent.width - 40 - waveRow.width - 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    Text {
+                        width: parent.width; elide: Text.ElideRight
+                        text: alarmCard.r.kind === "timer" ? qsTr("%1: time’s up").arg(alarmCard.r.name || qsTr("Timer"))
+                                                           : (alarmCard.r.name ? alarmCard.r.name + " · " : "") + Qt.formatTime(new Date(alarmCard.r.at || 0), "HH:mm")
+                        color: "#111827"; font.family: win.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.Bold
+                    }
+                    Text {
+                        text: (alarmCard.r.kind === "timer" ? qsTr("Timer, ringing") : qsTr("Alarm, ringing")) + (alarmCard.r.soundName ? " · " + alarmCard.r.soundName : "")
+                        color: "#4B5563"; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                }
+                Row {
+                    id: waveRow
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+                    property int beat: 0
+                    Timer { interval: 130; repeat: true; running: alarmCard.visible; onTriggered: waveRow.beat++ }
+                    Repeater {
+                        model: 9
+                        delegate: Rectangle {
+                            required property int index
+                            width: 3; radius: 1.5
+                            height: 5 + 15 * Math.abs(Math.sin((index + waveRow.beat) * 0.8))
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: "#2563EB"
+                        }
+                    }
+                }
+            }
+            Row {
+                width: parent.width; spacing: 10
+                Rectangle {
+                    width: parent.width - 120 - 10; height: 40; radius: 9
+                    color: snoozeArea.containsMouse ? Qt.darker("#2563EB", 1.1) : "#2563EB"
+                    Text {
+                        anchors.centerIn: parent
+                        text: alarmCard.r.kind === "timer" ? qsTr("+1 min") : qsTr("Snooze %1 min").arg(alarmCard.r.snoozeMin || 9)
+                        color: "#FFFFFF"; font.family: win.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold
+                    }
+                    MouseArea { id: snoozeArea; anchors.fill: parent; hoverEnabled: true; onClicked: LockAlarm.snooze(alarmCard.r.key) }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Snooze")
+                }
+                Rectangle {
+                    width: 120; height: 40; radius: 9
+                    color: stopArea.containsMouse ? "#E5E7EB" : "#FFFFFF"
+                    border.width: 1; border.color: "#D1D5DB"
+                    Text { anchors.centerIn: parent; text: qsTr("Stop"); color: "#111827"; font.family: win.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                    MouseArea { id: stopArea; anchors.fill: parent; hoverEnabled: true; onClicked: LockAlarm.stop(alarmCard.r.key) }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Stop")
+                }
+            }
+            Text {
+                width: parent.width; wrapMode: Text.Wrap
+                text: qsTr("No password needed to snooze or stop an alarm. Nothing else opens.")
+                color: "#6B7280"; font.family: win.t.font; font.pixelSize: Theme.fs(11)
+            }
+        }
+    }
+
     // ---- the card --------------------------------------------------------------------
     Rectangle {
         id: card
         visible: win.primary
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: 40
+        // Below a ringing alarm's card, however tall the counts above it are
+        anchors.verticalCenterOffset: 40 + (alarmCard.visible ? Math.max(0, alarmCard.y + alarmCard.height + 20 - (win.height - height) / 2 - 40) : 0)
         width: 340 * win.textScale
         height: cardColumn.implicitHeight + 48
         radius: 16

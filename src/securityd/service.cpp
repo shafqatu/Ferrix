@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "service.h"
+#include "camerastrict.h"
 #include "netfilter.h"
 #include "tools.h"
 #include "../common/passwordwait.h"
@@ -715,6 +716,8 @@ void Service::dropEndedRules()
 void Service::applyLevel()
 {
     const bool strict = m_level == QLatin1String("strict");
+    // The camera: at Strict only PipeWire may open it, so every use is asked about (camerastrict.h)
+    if (!camerastrict::apply(strict)) qWarning("ferrix-securityd: the group ferrix-camera is missing, so cameras stay open at Strict");
     // Strict: Ferrix's own apps ask too, so their standing permissions go
     if (strict) {
         for (const QJsonObject &r : ferrixRules())
@@ -1505,6 +1508,17 @@ void Service::SetLevel(const QString &level)
         log(QStringLiteral("level"), level == QLatin1String("strict") ? QStringLiteral("Security level set to Strict") : QStringLiteral("Security level set to Standard"));
         emit Changed();
     }, true);
+}
+
+void Service::AnswerCamera(const QString &node, bool allow)
+{
+    const uint caller = callerUid();
+    bool numeric = false;
+    node.toUInt(&numeric);
+    if (!numeric || caller == 0) return;
+    authorize(QStringLiteral("org.ferrix.security.answer"), [caller, node, allow] {
+        camerastrict::answer(caller, node, allow);
+    }, false);
 }
 
 void Service::SetOffline(bool on)

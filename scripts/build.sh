@@ -205,6 +205,19 @@ if ! ls "$ROOT/out/prebuilt/"libmupdf25.1_*ferrix*_"$PREARCH".deb > /dev/null 2>
     || ! ls "$ROOT/out/prebuilt/"libmupdf-dev_*ferrix*_"$PREARCH".deb > /dev/null 2>&1; then
   echo "Note: no lean MuPDF for $ARCH in out/prebuilt/: this image gets Debian's libmupdf25.1, about 72 MB (make it with scripts/build-mupdf.sh $ARCH)" >&2
 fi
+# Ferrix's offline places list (Weather's "Add a place", Clocks' world clocks):
+# GeoNames cities5000 compacted into the ferrix-places package (arch all,
+# scripts/build-places.sh, about 2.3 MB in the image), made here the first
+# time. Without it Weather and Clocks take typed coordinates only; this never
+# fails the build.
+if ! ls "$ROOT/out/prebuilt/"ferrix-places_*_all.deb > /dev/null 2>&1; then
+  echo "No places list in out/prebuilt/ yet: making it (scripts/build-places.sh)" >&2
+  "$ROOT/scripts/build-places.sh" >&2 \
+    || echo "WARNING: the places list didn't build: Weather and Clocks take typed coordinates only (try scripts/build-places.sh)" >&2
+fi
+if ls "$ROOT/out/prebuilt/"ferrix-places_*_all.deb > /dev/null 2>&1; then
+  PREBUILT_ARGS="$PREBUILT_ARGS --package=ferrix-places"
+fi
 # --- end prebuilt ---
 
 # Nothing changed since out/<target> was built (often because another session

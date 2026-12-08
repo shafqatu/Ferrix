@@ -16,7 +16,11 @@ qt_add_executable(ferrix-lock
     main.cpp
     lockscreen.cpp lockscreen.h
     sessionlock.cpp sessionlock.h
+    # An alarm or timer ringing while locked: Snooze and Stop (Ferrix Clocks, src/clocks)
+    lockalarm.cpp lockalarm.h
+    ${CMAKE_SOURCE_DIR}/clocks/client/clocksclient.cpp ${CMAKE_SOURCE_DIR}/clocks/client/clocksclient.h ${CMAKE_SOURCE_DIR}/clocks/common/clockswire.h
 )
+target_include_directories(ferrix-lock PRIVATE ${CMAKE_SOURCE_DIR}/clocks/client ${CMAKE_SOURCE_DIR}/clocks/common)
 qt6_generate_wayland_protocol_client_sources(ferrix-lock
     FILES ${LOCK_PROTOCOLS}/staging/ext-session-lock/ext-session-lock-v1.xml)
 qt_add_qml_module(ferrix-lock
@@ -43,7 +47,7 @@ target_include_directories(ferrix-lock PRIVATE
     ${_lock_qt_include}/QtWaylandGlobal/${Qt6_VERSION}
     ${_lock_qt_include}/QtWaylandGlobal/${Qt6_VERSION}/QtWaylandGlobal)
 target_link_libraries(ferrix-lock PRIVATE
-    Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::DBus Qt6::WaylandClient
+    Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::DBus Qt6::WaylandClient Qt6::Network
     PkgConfig::LOCK_WAYLAND
     ferrixuiplugin
 )

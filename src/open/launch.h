@@ -20,4 +20,6 @@ QString startApp(const QStringList &argv, const QString &appId, const QString &a
  *  session bus, for a picture already checked. Returns "" or why not, in plain
  *  words (the shell's own reason when it refuses). */
 QString setWallpaper(const QString &path);
+// Ferrix Camera's Wi-Fi code, to the shell's card (org.ferrix.Shell JoinWifiCode); "" or why not
+QString joinWifiCode(const QString &code);
 }

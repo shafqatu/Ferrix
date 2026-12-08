@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Ferrix Office">
+    <defs>
+      <linearGradient id="ti-Gray-Classic-office-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#d6dff8"/>
+        <stop offset="1" stop-color="#a5b8ef"/>
+      </linearGradient>
+      <linearGradient id="bl-Gray-Classic-office-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#6c8ce6"/>
+        <stop offset="1" stop-color="#1D4ED8"/>
+      </linearGradient>
+      <radialGradient id="br-Gray-Classic-office-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#6c8ce6"/>
+        <stop offset="0.55" stop-color="#1D4ED8"/>
+        <stop offset="1" stop-color="#143797"/>
+      </radialGradient>
+      <radialGradient id="ar-Gray-Classic-office-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#faca79"/>
+        <stop offset="1" stop-color="#dd8e0a"/>
+      </radialGradient>
+      <linearGradient id="pa-Gray-Classic-office-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Gray-Classic-office-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Gray-Classic-office-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.8"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Gray-Classic-office-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#99afed"/>
+        <rect width="1" height="1" fill="#173ead"/>
+        <rect x="1" y="1" width="1" height="1" fill="#173ead"/>
+      </pattern>
+      <pattern id="dg-Gray-Classic-office-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Gray-Classic-office-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000000" flood-opacity="0.18"/>
+      </filter>
+    </defs>
+
+    <g filter="none">
+      </g>
+    <g transform="translate(2 2) scale(0.94)" filter="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M27 3.5l26.5 3.8a2 2 0 0 1 1.7 2.3l-5.6 41.2a2 2 0 0 1-2.3 1.7L21.8 48.7z" fill="url(#ch-Gray-Classic-office-128)" stroke="#000000" stroke-width="2" opacity="1"/>
+      <path d="M9 13h27l10 10v35a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V15a2 2 0 0 1 2-2z" fill="#FFFFFF" stroke="#000000" stroke-width="2" opacity="1"/>
+      <path d="M7 15a2 2 0 0 1 2-2h27l5 5v5H7z" fill="#6183e4" stroke="#000000" stroke-width="2" opacity="1"/>
+      <path d="M12 30h28 M12 36h28 M12 42h14" fill="none" stroke="#000000" stroke-width="2.4" opacity="1"/>
+      <path d="M30 55v-8h4.5v8z M37 55v-13h4.5v13z" fill="#f7b13c" stroke="#000000" stroke-width="2" opacity="1"/>
+      <path d="M28.5 55.5h15" fill="none" stroke="#000000" stroke-width="1.6" opacity="1"/>
+      </g>
+  </svg>

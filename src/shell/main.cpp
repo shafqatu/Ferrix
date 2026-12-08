@@ -19,6 +19,7 @@
 #include "netnotes.h"
 #include "remotedesktop.h"
 #include "wifiagent.h"
+#include "cameraguard.h"
 #include "btagent.h"
 #include "uninstall.h"
 #include <LayerShellQt/Shell>
@@ -155,6 +156,8 @@ public slots:
     void SetWallpaper(const QString &theme, const QString &value) { m_c->setWallpaper(theme, value); }
     // From Files and the desktop: copy the picture into your wallpapers and show it
     QString SetWallpaperFromFile(const QString &path) { return m_c->setWallpaperFromFile(path); }
+    // From ferrix-open (Ferrix Camera read a Wi-Fi code): the card asks whether to join; "" or why not
+    QString JoinWifiCode(const QString &code) { return CameraGuard::instance() ? CameraGuard::instance()->askWifi(code) : QStringLiteral("The desktop isn't ready."); }
     void SetSlideshow(const QString &interval, const QString &source) { m_c->setSlideshow(interval, source); }
     // Top bar: style, activity, size, meter.NAME (on/off), item.NAME (symbol/reading/hidden)
     void SetTopBar(const QString &key, const QString &value) { m_c->setTopBar(key, value); }
@@ -348,6 +351,8 @@ int main(int argc, char *argv[])
     RemoteDesktop::create(nullptr, nullptr);
     // The Wi-Fi password and Bluetooth pairing questions, for every app
     WifiAgent::create(nullptr, nullptr);
+    // The camera's questions (WirePlumber's Ferrix hook) and Wi-Fi codes (Ferrix Camera)
+    CameraGuard::create(nullptr, nullptr);
     BtAgent::create(nullptr, nullptr);
     // The desktop's notification server (org.freedesktop.Notifications)
     if (!NotificationServer::create(nullptr, nullptr)->registerOnBus())

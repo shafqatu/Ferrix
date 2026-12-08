@@ -8,3 +8,8 @@ foot
 org.codeberg.dnkl.foot
 org.codeberg.dnkl.foot-server
 org.codeberg.dnkl.footclient
+# Fcitx (typing in other scripts) runs by itself; its own windows are set up
+# in Control Panel › Typing, so its launcher entries stay out
+org.fcitx.Fcitx5
+fcitx5-configtool
+fcitx5-wayland-launcher

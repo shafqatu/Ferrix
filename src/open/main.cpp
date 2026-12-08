@@ -15,6 +15,11 @@
 //                                   a book needs them); fixed, nothing of the caller's is passed on
 //   ferrix-open wallpaper PATH      a picture, as the desktop's wallpaper (Ferrix Pictures' "Set as
 //                                   wallpaper"), handed to the shell
+//   ferrix-open wifi CODE           a Wi-Fi code (WIFI:S:…;;) Ferrix Camera read, handed to the shell,
+//                                   whose card asks whether to join (the password is never shown)
+//   ferrix-open contact VCARD       a contact card from a code: Contacts opens with it to check
+//   ferrix-open event ICS           an event from a code: Ferrix Calendar opens with it to check
+//   ferrix-open privacy             Control Panel › Privacy › Camera (Ferrix Camera's "Open Privacy…")
 //   ferrix-open --dry-run …         check, and print the app and its command instead of starting it
 //   ferrix-open --serve             (systemd --user, ferrix-open@.service) one request from a sealed app
 //
@@ -48,6 +53,9 @@
 #include "opener.h"
 
 #include <QCoreApplication>
+#include <QFile>
+#include <QDir>
+#include <QDateTime>
 #include <QFileInfo>
 #include <QMimeDatabase>
 #include <QStandardPaths>
@@ -106,13 +114,31 @@ void cleanEnvironment()
 
 Outcome usage()
 {
-    return say(WrongUse, QStringLiteral("usage: ferrix-open [--dry-run] url URL | file PATH | folder PATH [ITEM] | edit PATH | share PATH | with APP PATH | printers | language | wallpaper PATH"));
+    return say(WrongUse, QStringLiteral("usage: ferrix-open [--dry-run] url URL | file PATH | folder PATH [ITEM] | edit PATH | share PATH | with APP PATH | printers | language | wallpaper PATH | wifi CODE | contact VCARD | event ICS | privacy"));
 }
 
 QString programPath(const QString &program)
 {
     if (program.startsWith(u'/')) return QFileInfo(program).isExecutable() ? program : QString();
     return QStandardPaths::findExecutable(program);
+}
+
+// A card or event from a code (text from anyone), written for the app that
+// shows it to check: a fresh file in the runtime folder, only the person's,
+// removed after an hour
+QString handoffFile(const QString &text, const QString &suffix)
+{
+    const QString dir = QStringLiteral("/run/user/%1/ferrix-open-handoff").arg(::getuid());
+    QDir().mkpath(dir);
+    QFile::setPermissions(dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    for (const QFileInfo &old : QDir(dir).entryInfoList(QDir::Files))
+        if (old.lastModified().secsTo(QDateTime::currentDateTime()) > 3600) QFile::remove(old.filePath());
+    const QString path = dir + QStringLiteral("/code-%1%2").arg(QDateTime::currentMSecsSinceEpoch()).arg(suffix);
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly)) return {};
+    f.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+    f.write(text.toUtf8());
+    return path;
 }
 
 // One request: check it, and start the app (or say why not)
@@ -201,6 +227,29 @@ Outcome handle(QStringList args, const QString &activationToken)
         if (dryRun) return {Started, {}, QStringLiteral("wallpaper: %1\n").arg(v.target)};
         if (const QString why = ferrixopen::setWallpaper(v.target); !why.isEmpty()) return say(NotStarted, why);
         return {};
+    } else if (what == QLatin1String("wifi") && args.size() == 2) {
+        // Ferrix Camera's Wi-Fi code: the shell asks whether to join; nothing joins here
+        const QString code = args.at(1);
+        if (!code.startsWith(QLatin1String("WIFI:"), Qt::CaseInsensitive) || code.size() > 1024) return say(Refused, tr("That isn't a Wi-Fi code."));
+        if (dryRun) return {Started, {}, QStringLiteral("wifi: shell\n")};
+        if (const QString why = ferrixopen::joinWifiCode(code); !why.isEmpty()) return say(NotStarted, why);
+        return {};
+    } else if ((what == QLatin1String("contact") || what == QLatin1String("event")) && args.size() == 2) {
+        // A card or an event from a code: the app opens with it to check; nothing is saved until the person says so there
+        const bool contact = what == QLatin1String("contact");
+        const QString text = args.at(1);
+        if (text.size() > 8192 || !text.trimmed().startsWith(contact ? QLatin1String("BEGIN:VCARD") : QLatin1String("BEGIN:VCALENDAR"), Qt::CaseInsensitive))
+            return say(Refused, contact ? tr("That isn't a contact card.") : tr("That isn't a calendar event."));
+        appId = contact ? QStringLiteral("org.ferrix.Contacts") : QStringLiteral("org.ferrix.Calendar");
+        if (dryRun) {
+            target = QStringLiteral("/run/user/%1/ferrix-open-handoff/code%2").arg(::getuid()).arg(contact ? ".vcf" : ".ics");
+        } else {
+            target = handoffFile(text, contact ? QStringLiteral(".vcf") : QStringLiteral(".ics"));
+            if (target.isEmpty()) return say(NotStarted, tr("The card couldn't be handed over."));
+        }
+    } else if (what == QLatin1String("privacy") && args.size() == 1) {
+        // Ferrix Camera's "Open Privacy…": one fixed page of Control Panel
+        appId = QStringLiteral("org.ferrix.ControlPanel");
     } else {
         return usage();
     }
@@ -208,6 +257,7 @@ Outcome handle(QStringList args, const QString &activationToken)
     QStringList command = ferrix::appCommand(appId, target);
     if (what == QLatin1String("printers") && !command.isEmpty()) command << QStringLiteral("--page") << QStringLiteral("printers");
     if (what == QLatin1String("language") && !command.isEmpty()) command << QStringLiteral("--page") << QStringLiteral("language/fonts");
+    if (what == QLatin1String("privacy") && !command.isEmpty()) command << QStringLiteral("--page") << QStringLiteral("privacy/camera");
     const QString name = ferrix::appName(appId);
     if (command.isEmpty()) return say(NotStarted, tr("%1 isn't installed, or can't start.").arg(name));
     // The program by its full path (systemd wants one), found in the system's own folders

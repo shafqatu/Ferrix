@@ -170,6 +170,11 @@ function build(d) {
         if (charging && !d.bat.full) out.push(lit("M11.6 8.3l-2.6 4h3.4l-1.8 3.5", d.white, { w: 1.6 }));
         return out;
     }
+    // An alarm set within the next 24 hours (Ferrix Clocks): a small alarm clock;
+    // in the "reading" style its time too. A click opens the clock panel.
+    var ALARM = "M12 5.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15z M12 9.5v3.5l2.5 1.5 M4.5 4.5L2.5 6.5 M19.5 4.5l2 2";
+    var al = d.alarm || {};
+    function alarmSign() { return [lit(ALARM, ink)]; }
     var BELL = "M6 16.4V11a6 6 0 0 1 12 0v5.4l1.8 1.8H4.2z";
     var notes = d.notes || 0;
     function bell() { return notes === 0 ? [faint(BELL), faint("M10 20.4a2 2 0 0 0 4 0")] : [tinted(BELL, P.bell), lit("M10 20.4a2 2 0 0 0 4 0", P.bell)]; }
@@ -333,6 +338,37 @@ function build(d) {
     function badge(n, color) { return n > 0 ? { badge: n > 99 ? "99+" : String(n), badgeColor: color, pad: 7 } : {}; }
     function merge(a, b) { var o = {}; for (var k in a) o[k] = a[k]; for (var j in b) o[j] = b[j]; return o; }
     function cal() { return cell({ cal: level < 3, day: String(d.day), text: clock, pad: 5, action: "clock", tip: d.longDate + (d.longWeek ? " · " + d.longWeek : "") }); }
+    // Ferrix Weather (d.weather: { on, show, kind, temp, warn, tip, dark }): its picture and the
+    // temperature just before the clock, a dot for a warning; gone on the narrowest bar
+    var wx = d.weather || {};
+    function wxParts(kind) {
+        var dk = !!wx.dark || !!d.night, ts = d.themeStyle;
+        var c = mono ? (dk ? { sun: "#000000", sl: "#FFFFFF", cl: "#000000", cs: "#FFFFFF", rain: "#FFFFFF", moon: "#000000" }
+                           : { sun: "#FFFFFF", sl: "#000000", cl: "#FFFFFF", cs: "#000000", rain: "#000000", moon: "#FFFFFF" })
+              : ts === "unix" ? { sun: "#D9A441", sl: "#2A2D38", cl: "#E6E8EE", cs: "#2A2D38", rain: "#3E5C8A", moon: "#E9D9A6" }
+              : ts === "gray" ? { sun: "#FFCC00", sl: "#000000", cl: "#FFFFFF", cs: "#000000", rain: "#0000CC", moon: "#FFFF99" }
+              : dk ? { sun: "#FBBF24", sl: "transparent", cl: "#F1F5F9", cs: "transparent", rain: "#7DD3FC", moon: "#FDE68A" }
+              : { sun: "#F59E0B", sl: "transparent", cl: "#FFFFFF", cs: "#94A3B8", rain: "#3B82F6", moon: "#FBBF24" };
+        var w = mono || ts === "unix" || ts === "gray" ? 1.4 : 1.2;
+        var cloud = function (dd) { return part(dd, c.cs, { f: c.cl, w: w }); };
+        var HIGH = "M7 15.5h10.5a4 4 0 0 0 .6-7.95a5.5 5.5 0 0 0-10.6-1.2A4.6 4.6 0 0 0 7 15.5z";
+        var LOW = "M9 21h9.5a3.5 3.5 0 0 0 .5-6.96a4.8 4.8 0 0 0-9.2-1A4 4 0 0 0 9 21z";
+        if (kind === "sun") return [part("M12 1.8v2.4 M12 19.8v2.4 M1.8 12h2.4 M19.8 12h2.4 M4.8 4.8l1.7 1.7 M17.5 17.5l1.7 1.7 M4.8 19.2l1.7-1.7 M17.5 6.5l1.7-1.7", mono ? c.sl : c.sun, { w: 2 }), part("M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10z", c.sl, { f: c.sun, w: w })];
+        if (kind === "partly") return [part("M9 3.5a4 4 0 1 0 0 8a4 4 0 1 0 0-8z", c.sl, { f: c.sun, w: w }), cloud(LOW)];
+        if (kind === "night") return [part("M18.5 14.5A7 7 0 1 1 9.5 5.5a5.5 5.5 0 0 0 9 9z", c.sl, { f: c.moon, w: w })];
+        if (kind === "nightCloud") return [part("M13 9.5A4.5 4.5 0 1 1 7.5 3.5a3.5 3.5 0 0 0 5.5 6z", c.sl, { f: c.moon, w: w }), cloud(LOW)];
+        if (kind === "rain" || kind === "thunder") return [cloud(HIGH), part(kind === "thunder" ? "M13 15.5l-3 4.5h3l-2 3.5" : "M8.5 18.5l-1.2 2.8 M12.5 18.5l-1.2 2.8 M16.5 18.5l-1.2 2.8", kind === "thunder" ? (mono ? c.rain : c.sun) : c.rain, { w: 2 })];
+        if (kind === "snow" || kind === "sleet") return [cloud(HIGH), part("M8 19.2h.01 M12 20.6h.01 M16 19.2h.01 M10 22.4h.01 M14 22.4h.01", c.rain, { w: 2.6 })];
+        if (kind === "fog") return [cloud("M7 15h10.5a4 4 0 0 0 .6-7.95a5.5 5.5 0 0 0-10.6-1.2A4.6 4.6 0 0 0 7 15z"), part("M4 19h16 M6 22h12", mono ? c.rain : "#94A3B8", { w: 2 })];
+        return [cloud("M7 19h10.5a4 4 0 0 0 .6-7.95a5.5 5.5 0 0 0-10.6-1.2A4.6 4.6 0 0 0 7 19z")];
+    }
+    function wxCells() {
+        if (!wx.on || !wx.show || level >= 3) return [];
+        var warnC = { yellow: mono ? ink : "#EAB308", orange: mono ? ink : "#F97316", red: mono ? ink : "#DC2626" }[wx.warn] || "";
+        var o = { parts: wxParts(wx.kind), size: z.icon + 2, text: wx.temp || "", action: "clock", pad: 4, tip: wx.tip || "" };
+        if (warnC) { o.badgeDot = true; o.badgeColor = warnC; }
+        return [cell(o)];
+    }
 
     // ---- activity meters ----
     var a = d.act || {};
@@ -389,10 +425,12 @@ function build(d) {
                    var words = charging ? (d.bat.full ? "Full" : "Charging") : (level < 1 && d.bat.left ? pct + "% · " + d.bat.left : pct + "%");
                    return capsule(batC, [cell({ parts: battery(), size: z.big, text: words, action: "quick", tip: tips.bat })]);
                } },
+        alarm: { sym: function () { return cell({ parts: alarmSign(), action: "clock", tip: al.tip || "" }); },
+                 read: function () { return plain([cell({ parts: alarmSign(), text: level < 2 ? (al.time || "") : "", action: "clock", tip: al.tip || "" })]); } },
         bell: { sym: function () { return cell(merge({ parts: bell(), action: "clock", tip: tips.bell }, badge(notes, P.bell))); },
                 read: function () { return capsule(P.bell, [cell(merge({ parts: bell(), text: notes > 0 && level < 2 ? String(notes) : "", action: "clock", tip: tips.bell }, level >= 2 ? badge(notes, P.bell) : {}))]); } }
     };
-    var available = { sec: true, upd: upd > 0, net: true, sound: hasSound, bt: hasBt, bat: hasBattery, bell: hasBell, act: true };
+    var available = { sec: true, upd: upd > 0, net: true, sound: hasSound, bt: hasBt, bat: hasBattery, bell: hasBell, act: true, alarm: al.on === true };
     var overflowKeys = level >= 3 ? ["bt", "upd", "act"] : [];
     function shown(k) { return available[k] && overflowKeys.indexOf(k) < 0; }
     var custom = d.custom || {};
@@ -402,14 +440,14 @@ function build(d) {
     var act = actCells();
     var privCells = function (forSolid) {
         var c = [];
-        if (d.privacy.camera) c.push(cell({ parts: forSolid ? white(camera(privC), onHue(privC)) : camera(P.cam), action: "quick", tip: tips.priv }));
-        if (d.privacy.mic) c.push(cell({ parts: forSolid ? white(micro(privC), onHue(privC)) : micro(P.mic), action: "quick", tip: tips.priv }));
-        if (d.privacy.sound) c.push(cell({ parts: forSolid ? white(speakerRec(privC), onHue(privC)) : speakerRec(P.mic), action: "quick", tip: tips.priv }));
+        if (d.privacy.camera) c.push(cell({ parts: forSolid ? white(camera(privC), onHue(privC)) : camera(P.cam), action: "privacy", tip: tips.priv }));
+        if (d.privacy.mic) c.push(cell({ parts: forSolid ? white(micro(privC), onHue(privC)) : micro(P.mic), action: "privacy", tip: tips.priv }));
+        if (d.privacy.sound) c.push(cell({ parts: forSolid ? white(speakerRec(privC), onHue(privC)) : speakerRec(P.mic), action: "privacy", tip: tips.priv }));
         return c;
     };
     function privRead(words) {
         var c = privCells(true);
-        if (level < 3) c.push(cell({ text: words, fg: onHue(privC), bold: true, pad: 2, action: "quick", tip: tips.priv }));
+        if (level < 3) c.push(cell({ text: words, fg: onHue(privC), bold: true, pad: 2, action: "privacy", tip: tips.priv }));
         return solid(privC, c);
     }
     if (style === "C") {
@@ -424,16 +462,18 @@ function build(d) {
         if (shown("sound")) dev.push(item.sound.sym());
         if (shown("bt")) dev.push(item.bt.sym());
         if (shown("bat")) dev.push(item.bat.sym());
+        if (shown("alarm")) dev.push(item.alarm.sym());
         groups.push(island(dev));
         var tail = [];
         if (shown("bell")) tail.push(item.bell.sym());
+        tail = tail.concat(wxCells());
         tail.push(cal());
         groups.push(plain(tail));
     } else {
         if (priv) groups.push(how("priv") === "reading" ? privRead(privWho) : plain(privCells(false)));
         groups = groups.concat(remoteGroups());
         groups = groups.concat(aiGroups());
-        var order = [["sec", "upd"], ["act"], ["net", "sound", "bt", "bat"], ["bell"]];
+        var order = [["sec", "upd"], ["act"], ["net", "sound", "bt", "bat", "alarm"], ["bell"]];
         for (var i = 0; i < order.length; ++i) {
             var run = [];
             var flush = function () { if (run.length) { groups.push(plain(run)); run = []; } };
@@ -459,8 +499,8 @@ function build(d) {
             flush();
         }
         var last = groups.length ? groups[groups.length - 1] : null;
-        if (last && last.kind === "plain") last.cells.push(cal());
-        else groups.push(plain([cal()]));
+        if (last && last.kind === "plain") { last.cells = last.cells.concat(wxCells()); last.cells.push(cal()); }
+        else groups.push(plain(wxCells().concat([cal()])));
     }
     var overflow = [];
     if (overflowKeys.length) {

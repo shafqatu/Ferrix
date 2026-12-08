@@ -23,6 +23,8 @@ Item {
         spacing: 10
 
         Text { text: Shell.longDateText; color: panel.t.text; font.family: panel.t.font; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold }
+        // Ferrix Weather: your first place now and the next 12 hours (ClockPanelWeather.qml, weather.h)
+        ClockPanelWeather {}
 
         Row {
             width: parent.width
@@ -189,6 +191,9 @@ Item {
                 color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11)
             }
         }
+
+        // Ferrix Clocks: three world clocks and the next alarm (ClockPanelClocks.qml)
+        ClockPanelClocks { width: parent.width }
 
         Rectangle { width: parent.width; height: 1; color: panel.t.divider }
         Row {

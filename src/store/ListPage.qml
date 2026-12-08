@@ -42,11 +42,45 @@ Item {
         }
     }
 
+    // Work: Ferrix Office is already here (the board "Office apps in Ferrix
+    // Store": the store says so before listing other office apps)
+    Rectangle {
+        id: officeNote
+        visible: page.sectionKey === "work"
+        anchors.left: parent.left; anchors.leftMargin: 22
+        anchors.right: parent.right; anchors.rightMargin: 22
+        anchors.top: head.bottom; anchors.topMargin: 12
+        height: visible ? 62 : 0
+        radius: Look.square ? 0 : 10
+        readonly property var wash: Look.heroOf("#1D4ED8")
+        color: Look.mono ? "transparent" : wash.a
+        border.width: 1; border.color: Look.mono ? Look.ink : wash.border
+        FxIcon { id: officeIcon; x: 14; anchors.verticalCenter: parent.verticalCenter; size: 36; iconId: "office" }
+        Column {
+            anchors.left: officeIcon.right; anchors.leftMargin: 12
+            anchors.right: officeOpen.left; anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+            Text { text: qsTr("Ferrix Office is already here"); color: Look.mono ? Look.ink : officeNote.wash.ink; font.family: page.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold }
+            Text {
+                width: parent.width; elide: Text.ElideRight
+                text: qsTr("It edits with Ferrix’s own walled LibreOffice (no internet, no macros). You only need a store app for something it can’t do.")
+                color: Theme.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12)
+            }
+        }
+        PushButton {
+            id: officeOpen
+            anchors.right: parent.right; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter
+            text: qsTr("Open Ferrix Office")
+            onClicked: Store.startProgram("ferrix-office")
+        }
+    }
+
     GridView {
         id: grid
         anchors.left: parent.left; anchors.leftMargin: 22
         anchors.right: parent.right; anchors.rightMargin: 12
-        anchors.top: head.bottom; anchors.topMargin: 12
+        anchors.top: officeNote.visible ? officeNote.bottom : head.bottom; anchors.topMargin: 12
         anchors.bottom: parent.bottom
         clip: true
         boundsBehavior: Flickable.StopAtBounds

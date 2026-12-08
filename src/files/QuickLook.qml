@@ -99,7 +99,7 @@ Item {
                     width: parent.width
                     elide: Text.ElideRight
                     text: [look.info.mime, look.info.sizeText,
-                           look.kind === "pdf" ? (look.info.pages === 1 ? qsTr("1 page") : qsTr("%1 pages").arg(look.info.pages)) : "",
+                           look.kind === "pdf" || look.kind === "office" ? (look.info.pages === 1 ? qsTr("1 page") : qsTr("%1 pages").arg(look.info.pages)) : "",
                            look.info.modified].filter(x => !!x).join(" · ")
                     color: look.t.muted
                     font.family: look.t.font; font.pixelSize: Theme.fs(12.5)
@@ -150,8 +150,24 @@ Item {
             ListView {
                 id: pages
                 anchors.fill: parent
-                visible: look.kind === "pdf"
-                model: look.kind === "pdf" ? look.info.pages : 0
+                visible: look.kind === "pdf" || look.kind === "office"
+                model: look.kind === "pdf" || look.kind === "office" ? look.info.pages : 0
+                // Office files: the words, laid out by Ferrix (not the editor's exact pages)
+                header: Rectangle {
+                    visible: look.kind === "office"
+                    width: pages.width; height: look.kind === "office" ? officeNote.implicitHeight + 18 : 0
+                    color: "transparent"
+                    Text {
+                        id: officeNote
+                        y: 4; width: parent.width
+                        wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
+                        text: !look.info.office ? "" : ((look.info.office.macros || 0) > 0 ? qsTr("This file carries macros: Ferrix never runs them. ") : "")
+                              + ((look.info.office.outsidePictures || []).length > 0 ? qsTr("Its outside pictures aren’t fetched. ") : "")
+                              + qsTr("Drawn by Ferrix’s sealed reader from the file’s words; the editor shows the exact pages.")
+                        color: look.t.muted
+                        font.family: look.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                }
                 spacing: 16
                 clip: true
                 cacheBuffer: Math.max(0, height)
@@ -178,7 +194,7 @@ Item {
                 }
                 Text {
                     anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8
-                    visible: look.kind === "pdf" && look.info.pages > 1
+                    visible: (look.kind === "pdf" || look.kind === "office") && look.info.pages > 1
                     text: qsTr("Page %1 of %2").arg(Math.min(look.info.pages, pages.indexAt(10, pages.contentY + pages.height / 2) + 1 || 1)).arg(look.info.pages)
                     color: look.t.muted
                     font.family: look.t.font; font.pixelSize: Theme.fs(12)

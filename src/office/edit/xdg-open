@@ -1,0 +1,5 @@
+#!/bin/sh
+# Ferrix: "xdg-open" inside Ferrix Office's editor (first on LibreOffice's PATH,
+# set by ferrix-office-edit). A link someone clicked goes to Ferrix's question,
+# "Open this website?" (ferrix-office-link), and only on a yes to ferrix-open.
+exec /usr/libexec/ferrix-office-link "$1"

@@ -374,6 +374,9 @@ Window {
             Accessible.role: Accessible.AlertMessage
             Accessible.name: pTitle.text
             readonly property string what: Shell.powerAsk
+            // Shutting down with an alarm or timer due within a day (Ferrix Clocks): no countdown, Sleep instead
+            readonly property var alarm: what === "shutdown" ? Clocks.shutdownAlarm : ({})
+            readonly property bool alarmDue: !!alarm.at && Shell.powerSeconds === 0
             readonly property var openApps: {
                 const names = []
                 for (const w of Shell.windows) if (w.name && names.indexOf(w.name) < 0) names.push(w.name)
@@ -407,13 +410,18 @@ Window {
                         spacing: 3
                         Text {
                             id: pTitle
-                            text: pCard.what === "logout" ? qsTr("Log out now?") : pCard.what === "restart" ? qsTr("Restart now?") : qsTr("Shut down now?")
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: pCard.alarmDue ? (pCard.alarm.timer ? qsTr("Your timer can’t ring while the computer is off") : qsTr("Your alarm at %1 can’t ring while the computer is off").arg(Qt.formatTime(new Date(pCard.alarm.at), "HH:mm")))
+                                : pCard.what === "logout" ? qsTr("Log out now?") : pCard.what === "restart" ? qsTr("Restart now?") : qsTr("Shut down now?")
                             color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(17); font.weight: Font.DemiBold
                         }
                         Text {
                             width: parent.width; wrapMode: Text.Wrap
                             readonly property string secs: Shell.powerSeconds === 1 ? qsTr("1 second") : qsTr("%1 seconds").arg(Shell.powerSeconds)
-                            text: pCard.what === "logout" ? qsTr("Ferrix logs you out by itself in %1.").arg(secs)
+                            text: pCard.alarmDue ? (pCard.alarm.name ? "“" + pCard.alarm.name + "”, " : "") + (new Date(pCard.alarm.at).toDateString() === new Date().toDateString() ? qsTr("today") : qsTr("tomorrow"))
+                                                   + ". " + qsTr("Asleep, the computer wakes for it.")
+                                                   + (Shell.battery.present ? " " + qsTr("Sleep uses about 1% of the battery an hour here; you have %1%.").arg(Shell.battery.percent) : "")
+                                : pCard.what === "logout" ? qsTr("Ferrix logs you out by itself in %1.").arg(secs)
                                 : pCard.what === "restart" ? qsTr("The computer restarts by itself in %1.").arg(secs)
                                 : qsTr("The computer shuts down by itself in %1.").arg(secs)
                             color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12.5)
@@ -426,7 +434,21 @@ Window {
                           + (pCard.openApps.length ? " " + qsTr("Open now: %1.").arg(pCard.openApps.join(", ")) : "")
                     color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13)
                 }
+                // Why not start the computer for the alarm? (Ferrix Clocks)
                 Rectangle {
+                    visible: pCard.alarmDue
+                    width: parent.width; height: whyText.implicitHeight + 20
+                    radius: win.t.popRadius > 0 ? 8 : 0
+                    color: "transparent"; border.width: 1; border.color: win.t.divider
+                    Text {
+                        id: whyText
+                        x: 10; y: 10; width: parent.width - 20; wrapMode: Text.Wrap
+                        text: qsTr("Why not start the computer for the alarm? Some computers can switch themselves on at a set time, many laptops can’t, and the disk unlock and login would come first. Ferrix doesn’t promise what the hardware decides.")
+                        color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                }
+                Rectangle {
+                    visible: !pCard.alarmDue
                     width: parent.width; height: 4; radius: win.t.popRadius > 0 ? 2 : 0
                     color: Qt.alpha(win.t.text, 0.12)
                     Rectangle { height: 4; radius: parent.radius; color: win.t.danger; width: parent.width * Shell.powerSeconds / 60 }
@@ -436,9 +458,15 @@ Window {
                     spacing: 8
                     PushButton { text: qsTr("Cancel"); onClicked: Shell.cancelPower() }
                     PushButton {
-                        danger: true
-                        text: pCard.what === "logout" ? qsTr("Log out now") : pCard.what === "restart" ? qsTr("Restart now") : qsTr("Shut down now")
+                        danger: !pCard.alarmDue
+                        text: pCard.alarmDue ? qsTr("Shut down anyway") : pCard.what === "logout" ? qsTr("Log out now") : pCard.what === "restart" ? qsTr("Restart now") : qsTr("Shut down now")
                         onClicked: Shell.confirmPower()
+                    }
+                    PushButton {
+                        visible: pCard.alarmDue
+                        primary: true
+                        text: qsTr("Sleep instead")
+                        onClicked: { Shell.cancelPower(); Shell.suspend() }
                     }
                 }
             }

@@ -506,6 +506,14 @@ Identity Identities::identify(uint pid, uint uid, const QString &exePath, const 
         id.icon = QStringLiteral("org.ferrix.Files");
         id.origin = QStringLiteral("Came with Ferrix: Files’ cloud drives, to the services you signed in to");
     }
+    // Ferrix Weather (src/weather): its fetcher, the only part of Weather that goes
+    // online (to MET Norway, MeteoAlarm and the US National Weather Service only:
+    // the rules 040/060-ferrix-weather-*.json)
+    if (real == QLatin1String("/usr/libexec/ferrix-weather-fetch")) {
+        id.key = QStringLiteral("ferrix:weather");
+        id.name = QStringLiteral("Weather");
+        id.icon = QStringLiteral("org.ferrix.Weather");
+    }
     id.from = app.found ? app.name : QString();
     id.origin = id.builtin ? QStringLiteral("Came with Ferrix") : QString();
     id.helper = Containers::isHelper(real);

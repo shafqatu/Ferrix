@@ -135,6 +135,13 @@ systemctl --global enable ferrix-pim.service || true
 # so ~/Clouds/<drive> is there for every app, and by its socket when Files or
 # Control Panel › Accounts asks; with no drives it leaves after two minutes
 systemctl --global enable ferrix-clouds.socket ferrix-clouds.service || true
+# Ferrix Clocks (src/clocks): the alarm keeper, one per person, with the
+# session (alarms ring while Clocks is closed; it can't be socket-started:
+# ferrix-seal's walls let no inherited sockets in); the root wake helper's
+# socket, the one timer that wakes the computer for alarms ("Wake for
+# alarms" in Ferrix Jobs) and the start-up job that sets its time again
+systemctl --global enable ferrix-clocks-agent.service || true
+systemctl enable ferrix-wake.socket ferrix-wake.timer ferrix-wake-apply.service || true
 
 # Papirus, trimmed to the sizes Ferrix draws: 16 and 24 px for small symbols,
 # 48 and 64 for apps, files and places (it's all SVG, so those scale to the
@@ -184,6 +191,15 @@ if [ -e /usr/libexec/ferrix/ferrix-captions-listen ]; then
     chown root:ferrix-captions-listen /usr/libexec/ferrix/ferrix-captions-listen
     chmod 2755 /usr/libexec/ferrix/ferrix-captions-listen
 fi
+
+# Cameras at the Strict level (src/securityd/camerastrict.h): the camera devices
+# belong to ferrix-camera then, and only the system-started ferrix-pipewire@UID and
+# ferrix-wireplumber@UID services run with it (as their primary group). No setgid
+# program: nothing the person starts can get the group. Its number is fixed (959):
+# WirePlumber's camera hook recognises its own connections by it. The empty folder
+# is those services' home and config folder (nothing from the person's home is read).
+getent group ferrix-camera >/dev/null || groupadd --system --gid 959 ferrix-camera
+mkdir -p /usr/share/ferrix/pipewire-empty
 
 # File types Ferrix's apps install themselves (Passwords' .ferrixpasswords)
 update-mime-database /usr/share/mime

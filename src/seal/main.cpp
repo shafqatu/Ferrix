@@ -103,6 +103,10 @@ struct Spec
     bool screen;           // the Wayland socket ($WAYLAND_DISPLAY)
     bool network;          // false: a network namespace of its own, with nothing in it
     std::vector<Shown> shown;
+    // A /tmp shared by the app's copies (its own folder's .tmp) instead of a
+    // fresh one: LibreOffice 26.8 keeps the pipe between its copies in /tmp, so
+    // a second start must see the first's (spec "office")
+    bool sharedTmp = false;
 };
 
 // ferrix-open: the opener's socket (ferrix-open.socket), so links and Files
@@ -128,6 +132,15 @@ const std::vector<Spec> &specs()
         // Ferrix Pictures: no network
         {"pictures", "/usr/bin/ferrix-pictures", true, false,
          {{"ferrix-open", false, false}, {"ferrix-print-jobs", true, true}, {"ferrix-mail", false, true}}},
+        // Ferrix Camera: no network; PipeWire's socket (the cameras, and the
+        // microphone while filming; the top bar's light names it), and its own
+        // folder, where Contacts' "Take one…" picture waits to be picked up
+        {"camera", "/usr/bin/ferrix-camera", true, false, {{"pipewire-0", false, false}, {"ferrix-open", false, false}}},
+        // Ferrix Clocks' alarm keeper (src/clocks): no screen, no network; its
+        // socket's folder (the app, the shell and the lock screen connect) and
+        // PipeWire's sockets (it rings, and turns the speakers up for the ring)
+        {"clocks", "/usr/libexec/ferrix-clocks-agent", false, false,
+         {{"ferrix-clocks", true, true}, {"pipewire-0", false, false}, {"pipewire-0-manager", false, false}}},
         // Files' previews of rare picture kinds and of videos: no screen, no
         // network, nothing but the folder the preview is written to
         {"pictures-preview", "/usr/bin/ferrix-pictures", false, false, {{"ferrix-files-previews", true, true}}},
@@ -136,6 +149,17 @@ const std::vector<Spec> &specs()
         // the phone link's own folder (its socket to the bridge, icons, the
         // iPhone's saved messages), the keyring's socket for the message key
         {"phone", "/usr/libexec/ferrix-phone-engine", false, true, {{"ferrix-phone", true, true}, {"ferrix-keyring", false, false}}},
+        // Ferrix Weather's fetcher (src/weather): no screen; the network (the firewall
+        // lets it reach its three services only); its cache is in the home folder
+        {"weather", "/usr/libexec/ferrix-weather-fetch", false, true, {}},
+        // Ferrix Office's editor (LibreOffice, started by ferrix-office-edit): no
+        // network; links go out through ferrix-open (asked first), Mail's opened
+        // attachments to read. Its copies find each other through its own folder
+        // here: their /tmp is shared (LibreOffice's pipe), unlike other apps'
+        {"office", "/usr/libexec/ferrix-office-edit", true, false, {{"ferrix-open", false, false}, {"ferrix-mail", false, true}}, true},
+        // Exact pages of an office file (LibreOffice without a window): no screen,
+        // no network, nothing shown; a copy comes in on stdin, a PDF goes out
+        {"office-render", "/usr/libexec/ferrix-office-render", false, false, {}},
     };
     return all;
 }
@@ -381,6 +405,7 @@ int main(int argc, char *argv[])
     const std::string own = apps + '/' + spec->name;
     mkdirOwn(apps);
     mkdirOwn(own);
+    if (spec->sharedTmp) mkdirOwn(own + "/.tmp");
     struct Bind
     {
         std::string from, to;
@@ -426,7 +451,9 @@ int main(int argc, char *argv[])
     // The app's folder, with what it may see, becomes its /run/user/<uid>
     bind(own, run, MS_REC);
     // Its own /tmp (others' sockets live in the shared one: X11, tmux, ssh agents)
-    if (::mount("ferrix-seal", "/tmp", "tmpfs", MS_NOSUID | MS_NODEV, "mode=0700") != 0) fail("can't make the app's /tmp");
+    // (shared: the copies' own .tmp, now at the app's /run/user/<uid>/.tmp, on the runtime folder's tmpfs)
+    if (spec->sharedTmp) bind(run + "/.tmp", "/tmp");
+    else if (::mount("ferrix-seal", "/tmp", "tmpfs", MS_NOSUID | MS_NODEV, "mode=0700") != 0) fail("can't make the app's /tmp");
     for (const char *f : kHiddenFolders) coverFolder(f);
     for (const char *s : kHiddenSockets) coverSocket(s);
     if (!spec->network)

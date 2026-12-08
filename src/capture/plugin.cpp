@@ -201,6 +201,9 @@ class plugin_t : public wf::plugin_interface_t
         LOGW("ferrix-capture: development build, ", FERRIX_CAPTURE_DEV_CLIENT, " may capture the screen");
 #endif
         auto display = wf::get_core().display;
+        // The device /usr's files are on now, before any system add-on joins
+        // (trust.hpp: the shell, started now, is checked again after that)
+        ferrix_trust::remember_system_file("/usr/bin/ferrix-shell");
         // First, so WAYFIRE_SOCKET is set before anything is started
         server = std::make_unique<ipc_server_t>();
         gate   = std::make_unique<gate_t>(display);

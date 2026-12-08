@@ -56,6 +56,13 @@ StatusRow {
         time: Shell.timeText, date: Shell.dateText, longDate: Shell.longDateText,
         week: Shell.weekText, longWeek: Shell.longWeekText,
         day: Shell.dateText !== "" ? new Date().getDate() : 1,
-        ai: aiLight
+        ai: aiLight,
+        // An alarm within the next 24 hours (Ferrix Clocks, clocks.h): the bar's small alarm clock
+        alarm: Clocks.nextAlarm.at ? ({ on: true, time: Qt.formatTime(new Date(Clocks.nextAlarm.at), "HH:mm"),
+                                       tip: Clocks.nextAlarm.snoozed ? qsTr("Alarm snoozed until %1").arg(Qt.formatTime(new Date(Clocks.nextAlarm.at), "HH:mm"))
+                                                                   : qsTr("Alarm at %1").arg(Qt.formatDateTime(new Date(Clocks.nextAlarm.at), "ddd HH:mm"))
+                                                                     + (Clocks.nextAlarm.name ? " · " + Clocks.nextAlarm.name : "") }) : ({ on: false }),
+        // Ferrix Weather beside the clock (weather.h; Desktop & Dock › bar.weather)
+        weather: Object.assign({ on: Shell.prefs["bar.weather"] !== false, dark: Theme.t.dark === true || Theme.t.barText === "#FFFFFF" }, Weather.bar)
     })
 }

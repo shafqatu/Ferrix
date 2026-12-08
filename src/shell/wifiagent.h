@@ -31,6 +31,9 @@ public:
 
     // From the card
     Q_INVOKABLE void answer(const QString &secret, const QString &user, bool autoJoin);
+    // A Wi-Fi code the person chose to join (Ferrix Camera, cameraguard.h): the next
+    // passphrase question for that network, within a minute, is answered with it
+    void presetPassphrase(const QString &name, const QString &passphrase);
     Q_INVOKABLE void cancel();
 
 public slots:   // iwd calls these (D-Bus)
@@ -52,6 +55,8 @@ private:
     void finishWith(const QDBusMessage &reply);
 
     QVariantMap m_request;
+    QString m_presetName, m_presetPass;
+    qint64 m_presetUntil = 0;
     QDBusMessage m_pending;
     bool m_waiting = false;
 };

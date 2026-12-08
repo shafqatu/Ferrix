@@ -31,6 +31,9 @@ profile ferrix-seal /usr/libexec/ferrix-seal {
   mount fstype=tmpfs options=(ro, nosuid, nodev, noexec) ferrix-seal -> @{run}/*/,
   mount fstype=tmpfs options=(ro, nosuid, nodev, noexec) ferrix-seal -> @{run}/systemd/*/,
   mount options=(rw, bind) /dev/null -> @{run}/**,
+  # Ferrix Office's editor: its copies share one /tmp (LibreOffice's pipe), the
+  # .tmp in its own folder, shown at /tmp
+  mount options=(rw, bind) @{run}/user/@{uid}/.tmp/ -> /tmp/,
   deny pivot_root,
   deny umount,
 
@@ -40,7 +43,7 @@ profile ferrix-seal /usr/libexec/ferrix-seal {
   # (ferrix-apps/<spec>) with the places their sockets are shown at
   @{run}/user/@{uid}/ r,
   owner @{run}/user/@{uid}/ferrix-apps/{,**} rw,
-  owner @{run}/user/@{uid}/{ferrix-reader,ferrix-mail,ferrix-print-jobs,ferrix-files-previews,ferrix-pim,ferrix-pim-mail,ferrix-phone}/ w,
+  owner @{run}/user/@{uid}/{ferrix-reader,ferrix-mail,ferrix-print-jobs,ferrix-files-previews,ferrix-pim,ferrix-pim-mail,ferrix-phone,ferrix-clocks}/ w,
   owner @{run}/user/@{uid}/* r,
 
   # The apps, each under its own profile (no environment cleaning: this
@@ -49,10 +52,19 @@ profile ferrix-seal /usr/libexec/ferrix-seal {
   /usr/bin/ferrix-mail px,
   /usr/bin/ferrix-pictures px,
   /usr/bin/ferrix-video px,
+  # Ferrix Camera (src/camera), in its own profile
+  /usr/bin/ferrix-camera px,
   # Calendar and Contacts' service (src/pim), in its own profile
   /usr/libexec/ferrix-pim px,
+  /usr/libexec/ferrix-clocks-agent px,
   # Ferrix Phone's engine (src/phone), in its own profile
   /usr/libexec/ferrix-phone-engine px,
+  # Ferrix Weather's fetcher (src/weather), in its own profile
+  /usr/libexec/ferrix-weather-fetch px,
+
+  # Ferrix Office's editor (LibreOffice) and its exact pages, each in its own profile
+  /usr/libexec/ferrix-office-edit px,
+  /usr/libexec/ferrix-office-render px,
 
   include if exists <local/ferrix.seal>
 }

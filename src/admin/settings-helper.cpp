@@ -2,7 +2,7 @@
 // everyday pages change, run through pkexec (polkit decides who may):
 //
 //   ferrix-settings-helper locale NAME       make a region's or language's formats (en_GB.UTF-8)
-//   ferrix-settings-helper camera on|off     let apps use built-in and USB cameras (UVC), or not
+//   ferrix-settings-helper camera on|off     let apps use built-in and USB cameras (UVC, and laptops' Intel IPU6/IPU7), or not
 //   ferrix-settings-helper recovery          start in recovery mode at the next start, once
 //   ferrix-settings-helper keyboard LAYOUT [VARIANT]
 //                                            the keyboard at start-up (unlocking the disk) and on the
@@ -95,18 +95,28 @@ int locale(const std::string &name)
 
 int camera(bool on)
 {
+    // USB and older built-in cameras (UVC), and the cameras built into newer laptops
+    // (Intel's IPU6 and IPU7, which libcamera reads): their drivers
+    static const std::vector<std::string> drivers{"uvcvideo", "intel_ipu6_isys", "intel_ipu6", "intel_ipu7_isys", "intel_ipu7"};
     if (on) {
         if (unlink(kCameraOff) != 0 && errno != ENOENT) return refuse("The camera setting couldn’t be changed.", 4);
         run({"/usr/sbin/modprobe", "uvcvideo"});
+        run({"/usr/sbin/modprobe", "intel_ipu6_isys"});
+        run({"/usr/sbin/modprobe", "intel_ipu7_isys"});
         return 0;
     }
-    if (!writeFile(kCameraOff, "# Control Panel › Privacy: the camera is off for every app.\n"
-                               "# Built-in and USB cameras (UVC) stay unused until it's turned back on.\n"
-                               "install uvcvideo /bin/false\n"))
+    std::string conf = "# Control Panel › Privacy: the camera is off for every app.\n"
+                       "# Built-in and USB cameras stay unused until it's turned back on.\n";
+    for (const std::string &d : drivers) conf += "install " + d + " /bin/false\n";
+    if (!writeFile(kCameraOff, conf))
         return refuse("The camera setting couldn’t be changed.", 4);
     // Off now too, unless an app has the camera open right now
-    const Result r = run({"/usr/sbin/modprobe", "-r", "uvcvideo"});
-    if (r.status != 0 && r.out.find("in use") != std::string::npos)
+    bool busy = false;
+    for (const std::string &d : drivers) {
+        const Result r = run({"/usr/sbin/modprobe", "-r", d});
+        if (r.status != 0 && r.out.find("in use") != std::string::npos) busy = true;
+    }
+    if (busy)
         return refuse("An app is using the camera now. It’s off for every app from the moment that app lets go of it, or after a restart.", 0);
     return 0;
 }

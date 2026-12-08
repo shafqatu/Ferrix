@@ -79,7 +79,7 @@ body{margin:0}
   </svg>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"iconId":{"editor":"enum","options":["files","notes","terminal","controlpanel","taskmanager","console","diskusage","software","store","trash","nearby","cast","home","documents","downloads","pictures","mail","calculator","passwords","pdf","paint","installer","netmonitor","downloadmanager","screenshot","whiteboard","jobs","workflows","calendar","contacts","accounts","reader","book","phone"],"default":"files"},"theme":{"editor":"enum","options":["Frosted","Glass","Gel","Unix Classic","Gray Classic","Mono"],"default":"Frosted"},"size":{"editor":"int","min":16,"max":256,"default":128},"$preview":{"width":160,"height":160}}'>
+<script type="text/x-dc" data-dc-script data-props='{"iconId":{"editor":"enum","options":["files","notes","terminal","controlpanel","taskmanager","console","diskusage","software","store","trash","nearby","cast","home","documents","downloads","pictures","mail","calculator","passwords","pdf","paint","installer","netmonitor","downloadmanager","screenshot","whiteboard","jobs","workflows","calendar","contacts","accounts","reader","book","phone","clocks","weather","office","doctext","docsheet","docslides"],"default":"files"},"theme":{"editor":"enum","options":["Frosted","Glass","Gel","Unix Classic","Gray Classic","Mono"],"default":"Frosted"},"size":{"editor":"int","min":16,"max":256,"default":128},"$preview":{"width":160,"height":160}}'>
 class Component extends DCLogic {
   mix(hex, other, amount) {
     const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -250,6 +250,25 @@ class Component extends DCLogic {
         ['paper', 'M30 32a2 2 0 1 0 4 0a2 2 0 1 0-4 0z M53.3 8h3.4v17.6l-7.9 11.9-2.8-1.9 7.3-11z'],
         ['accent', 'M51.5 7.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0z M41.6 36.6l5.6 3.7-3.1 4.6-5.6-3.7z']] },
       // Ferrix Recorder (3 Dec): a microphone with a red recording light
+      // Ferrix Camera (6 Dec 2026): a camera body with a big lens and its green light
+      // (the top bar's camera colour: "this camera is on")
+      camera: { label: 'Ferrix Camera', hue: '#0EA5E9', accent: '#22C55E', gloss: 'M9 20h46v6H9z', layers: [
+        ['body2', 'M21 13a4 4 0 0 1 4-4h14a4 4 0 0 1 4 4v5H21z'],
+        ['body', 'M5 22a6 6 0 0 1 6-6h42a6 6 0 0 1 6 6v26a6 6 0 0 1-6 6H11a6 6 0 0 1-6-6z'],
+        ['dark', 'M16.5 35a15.5 15.5 0 1 0 31 0a15.5 15.5 0 1 0-31 0z'],
+        ['paper', 'M21.5 35a10.5 10.5 0 1 0 21 0a10.5 10.5 0 1 0-21 0z'],
+        ['dark', 'M25 35a7 7 0 1 0 14 0a7 7 0 1 0-14 0z'],
+        ['accent', 'M48 23.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0z'],
+        ['markLine', 'M28.6 31.6a5 5 0 0 1 4.2-2.5', 2.2]] },
+      // A webcam on a monitor clip (camera lists, Hardware, Privacy)
+      webcam: { label: 'Webcam', hue: '#475569', accent: '#22C55E', gloss: 'M14 15h36v5H14z', layers: [
+        ['body2', 'M25 39h14l4 13H21z M15 52h34a3 3 0 0 1 0 6H15a3 3 0 0 1 0-6z'],
+        ['body', 'M7 26a14 14 0 0 1 14-14h22a14 14 0 0 1 14 14a14 14 0 0 1-14 14H21A14 14 0 0 1 7 26z'],
+        ['dark', 'M22.5 26a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0-19 0z'],
+        ['paper', 'M26 26a6 6 0 1 0 12 0a6 6 0 1 0-12 0z'],
+        ['dark', 'M28.8 26a3.2 3.2 0 1 0 6.4 0a3.2 3.2 0 1 0-6.4 0z'],
+        ['accent', 'M46.5 21a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0-5.2 0z'],
+        ['markLine', 'M27.6 23.4a4 4 0 0 1 3-1.8', 1.8]] },
       recorder: { label: 'Ferrix Recorder', hue: '#0D9488', accent: '#EF4444', gloss: 'M24 6h16v6H24z', layers: [
         ['body', 'M24 12a8 8 0 0 1 16 0v18a8 8 0 0 1-16 0z'],
         ['dark', 'M27 15.5h10v2.4H27z M27 20.5h10v2.4H27z M27 25.5h10v2.4H27z'],
@@ -432,6 +451,46 @@ class Component extends DCLogic {
         ['line', 'M20.5 19.5h12 M20.5 25.5h8', 2.4],
         ['accent', 'M30 31a5 5 0 0 1 5-5h19a5 5 0 0 1 5 5v11a5 5 0 0 1-5 5h-9l-6.5 6v-6H35a5 5 0 0 1-5-5z'],
         ['markLine', 'M36 33h16 M36 39.5h10', 2.8]] },
+      // Ferrix Clocks (6 Dec 2026, canvas v178): a twin-bell alarm clock in indigo steel, amber bells,
+      // a white face with four ticks, the hands at ten past ten
+      clocks: { label: 'Ferrix Clocks', hue: '#4F46E5', accent: '#F59E0B', gloss: 'M18 17h28v5H18z', layers: [
+        ['accent', 'M5.5 21.5A11 11 0 0 1 20.5 6.5z M43.5 6.5A11 11 0 0 1 58.5 21.5z'],
+        ['line', 'M18 53.5l-5 6 M46 53.5l5 6 M27 8.5h10 M32 8.5v4.5', 3.2],
+        ['body', 'M10 35a22 22 0 1 0 44 0a22 22 0 1 0-44 0z'],
+        ['paper', 'M15.5 35a16.5 16.5 0 1 0 33 0a16.5 16.5 0 1 0-33 0z'],
+        ['line', 'M32 21.5v3 M32 45.5v3 M18.5 35h3 M42.5 35h3', 2.2],
+        ['line', 'M32 35l-7.5-5.5 M32 35l8.5-6', 3],
+        ['accent', 'M29.6 35a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0-4.8 0z']] },
+      // Ferrix Weather (6 Dec 2026, canvas v178): an amber sun behind a white cloud, three blue drops
+      weather: { label: 'Ferrix Weather', hue: '#0284C7', accent: '#F59E0B', gloss: '', layers: [
+        ['accentLine', 'M41 4.5v4 M54.5 9.5l-2.9 2.9 M60 23h-4 M27.5 9.5l2.9 2.9', 3],
+        ['accent', 'M30 23a11 11 0 1 0 22 0a11 11 0 1 0-22 0z'],
+        ['body', 'M19.5 50.5l-3 6.2a3.4 3.4 0 1 0 6 0z M31.5 50.5l-3 6.2a3.4 3.4 0 1 0 6 0z M43.5 50.5l-3 6.2a3.4 3.4 0 1 0 6 0z'],
+        ['paper', 'M14 47a9 9 0 0 1-1.2-17.9a13 13 0 0 1 24.6-4.6a10.5 10.5 0 0 1 9.6 22.5z']] },
+      // Ferrix Office (6 Dec 2026, canvas v176, the DocumentsIcon board): a page of writing in front of a
+      // tilted sheet, with a little bar chart, in steel blue (the vault door's colour) with amber bars
+      office: { label: 'Ferrix Office', hue: '#1D4ED8', accent: '#F59E0B', gloss: 'M9 15h28v4H9z', layers: [
+        ['body2', 'M27 3.5l26.5 3.8a2 2 0 0 1 1.7 2.3l-5.6 41.2a2 2 0 0 1-2.3 1.7L21.8 48.7z'],
+        ['paper', 'M9 13h27l10 10v35a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V15a2 2 0 0 1 2-2z'],
+        ['body', 'M7 15a2 2 0 0 1 2-2h27l5 5v5H7z'],
+        ['line', 'M12 30h28 M12 36h28 M12 42h14', 2.4],
+        ['accent', 'M30 55v-8h4.5v8z M37 55v-13h4.5v13z'],
+        ['line', 'M28.5 55.5h15', 1.6]] },
+      // Office files in Files and Ferrix Office: a text document (Word, OpenDocument text) with a blue tag,
+      doctext: { label: 'Text document', hue: '#2563EB', accent: '#2563EB', gloss: 'M17 7h20v4H17z', layers: [
+        ['paper', 'M15 4h25l12 12v42a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'], ['body2', 'M40 4v10a2 2 0 0 0 2 2h10z'],
+        ['line', 'M19 20h26 M19 26h26 M19 32h26', 2.2],
+        ['body', 'M8 40h28a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V42a2 2 0 0 1 2-2z'], ['markLine', 'M11 45.5h22 M11 50.5h15', 2.4]] },
+      // a spreadsheet (Excel, OpenDocument sheet) with a green tag,
+      docsheet: { label: 'Spreadsheet', hue: '#16A34A', accent: '#16A34A', gloss: 'M17 7h20v4H17z', layers: [
+        ['paper', 'M15 4h25l12 12v42a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'], ['body2', 'M40 4v10a2 2 0 0 0 2 2h10z'],
+        ['line', 'M19 18h26v18H19z M19 24h26 M19 30h26 M28 18v18 M37 18v18', 1.8],
+        ['body', 'M8 40h28a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V42a2 2 0 0 1 2-2z'], ['markLine', 'M11 44.5h22v9H11z M18.5 44.5v9 M26 44.5v9 M11 49h22', 1.8]] },
+      // a presentation (PowerPoint, OpenDocument slides) with an orange tag
+      docslides: { label: 'Presentation', hue: '#EA580C', accent: '#F59E0B', gloss: 'M17 7h20v4H17z', layers: [
+        ['paper', 'M15 4h25l12 12v42a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'], ['body2', 'M40 4v10a2 2 0 0 0 2 2h10z'],
+        ['line', 'M18 17h28v18H18z', 1.8], ['accent', 'M23 31v-5h4v5z M30 31v-9h4v9z M37 31v-7h4v7z'],
+        ['body', 'M8 40h28a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V42a2 2 0 0 1 2-2z'], ['markLine', 'M11 45h22v9H11z M15 51.5l4.5-3 4 2 5-4', 1.8]] },
     };
   }
 

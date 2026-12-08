@@ -1,0 +1,238 @@
+import QtQuick
+import QtQuick.Window
+import Ferrix.Ui
+import Ferrix.App
+import Ferrix.Weather
+
+// Ferrix Weather, as on the design's board "Weather": your places on the
+// left with where the forecast comes from; today, the week ahead, rain and
+// wind or a warning on the right, floating as panels on the theme's backdrop
+// like USB Maker. Adding a place and the settings are sheets over it.
+Window {
+    id: win
+    width: 1100; height: 760
+    minimumWidth: 940; minimumHeight: 640
+    visible: true
+    color: "transparent"
+    flags: Qt.Window | Qt.FramelessWindowHint
+    title: qsTr("Ferrix Weather")
+
+    Binding { target: Theme; property: "name"; value: Appearance.theme }
+    Binding { target: Theme; property: "night"; value: Appearance.dark }
+    Binding { target: Theme; property: "level"; value: Appearance.level }
+    Binding {
+        target: Theme; property: "wallpaper"
+        value: {
+            const v = (Appearance.wallpapers || {})[Appearance.theme] ?? Theme.defaultWallpaper(Appearance.theme)
+            return v === "pattern" ? "" : v
+        }
+    }
+    Binding { target: Theme; property: "accentOverride"; value: Appearance.accent }
+    Binding { target: Theme; property: "reduceMotion"; value: Appearance.reduceMotion }
+    Binding { target: Theme; property: "uiFont"; value: Appearance.uiFont }
+    Binding { target: Theme; property: "monoFont"; value: Appearance.monoFont }
+    Binding { target: Theme; property: "textScale"; value: Theme.scaleFor(Appearance.textSize) }
+
+    readonly property var t: Theme.t
+    readonly property bool maximized: visibility === Window.Maximized || visibility === Window.FullScreen
+    readonly property real radius: maximized ? 0 : t.appRadius
+
+    // today, week, rain, warning
+    property string page: "today"
+    function showPage(p) {
+        if (!p) return
+        if (p === "add") { addSheet.open(); return }
+        if (p === "settings") { settingsSheet.open(); return }
+        if (["today", "week", "rain", "warning"].includes(p)) page = p
+    }
+    function bringForward() {
+        if (!visible) visible = true
+        if (visibility === Window.Minimized) showNormal()
+        raise(); requestActivate()
+    }
+    onPageChanged: if (page === "warning" && Weather.warnings.length === 0) page = "today"
+
+    property string message: ""
+    function toast(text) { if (!text) return; message = text; toastTimer.restart() }
+    Timer { id: toastTimer; interval: 6000; onTriggered: win.message = "" }
+    Connections { target: Weather; function onMessage(text) { win.toast(text) } }
+
+    Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
+    Shortcut { sequences: ["F5", "Ctrl+R"]; onActivated: Weather.refresh() }
+    Shortcut { sequence: "Ctrl+N"; onActivated: addSheet.open() }
+    Shortcut { sequence: "Ctrl+,"; onActivated: settingsSheet.open() }
+    Shortcut { sequence: "Ctrl+1"; onActivated: win.page = "today" }
+    Shortcut { sequence: "Ctrl+2"; onActivated: win.page = "week" }
+    Shortcut { sequence: "Ctrl+3"; onActivated: win.page = "rain" }
+
+    Item {
+        id: frame
+        anchors.fill: parent
+        focus: true
+        readonly property real gap: win.t.panelGap
+
+        WindowBackdrop { anchors.fill: parent; radius: win.radius }
+
+        TitleBar {
+            id: titleBar
+            width: parent.width
+            title: win.title
+            clear: true
+            active: win.active
+            maximized: win.maximized
+            radius: win.radius
+            onCloseClicked: win.close()
+            onMinimizeClicked: WindowControl.minimize(win)
+            onMaximizeClicked: WindowControl.toggleMaximize(win)
+            onDragStarted: WindowControl.startMove(win)
+        }
+
+        Panel {
+            id: sidePanel
+            kind: "side"
+            x: frame.gap; y: titleBar.height + (win.t.titleClear ? 0 : frame.gap)
+            width: 248
+            height: frame.height - y - frame.gap
+            Sidebar {
+                anchors.fill: parent
+                onAddPlace: addSheet.open()
+                onShowWarning: win.page = "warning"
+            }
+        }
+
+        Panel {
+            id: contentPanel
+            anchors.left: sidePanel.right; anchors.leftMargin: frame.gap
+            anchors.right: parent.right; anchors.rightMargin: frame.gap
+            y: sidePanel.y; height: sidePanel.height
+
+            // The pages, and refresh and settings
+            Item {
+                id: head
+                x: 20; y: 14
+                width: parent.width - 40; height: 32
+                visible: Weather.status.hasPlaces === true
+                Segmented {
+                    anchors.verticalCenter: parent.verticalCenter
+                    options: [{ label: qsTr("Today"), value: "today" }, { label: qsTr("Week ahead"), value: "week" }, { label: qsTr("Rain and wind"), value: "rain" }]
+                        .concat(Weather.warnings.length ? [{ label: qsTr("Warning"), value: "warning" }] : [])
+                    current: win.page
+                    fontSize: 12.5
+                    onPicked: (v) => win.page = v
+                }
+                Row {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: Weather.fetching
+                        text: qsTr("Asking MET Norway…")
+                        color: Theme.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                    IconBtn { icon: "refresh"; tip: qsTr("Refresh (asks again only once the forecast has expired)"); enabled: !Weather.fetching; onClicked: Weather.refresh() }
+                    IconBtn { icon: "gear"; tip: qsTr("Weather settings"); onClicked: settingsSheet.open() }
+                }
+            }
+
+            Loader {
+                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                anchors.top: head.visible ? head.bottom : parent.top
+                anchors.topMargin: head.visible ? 6 : 0
+                sourceComponent: !Weather.status.hasPlaces ? firstPlace
+                                 : !Weather.loaded ? waiting
+                                 : ({ week: weekPage, rain: rainPage, warning: warningPage })[win.page] || todayPage
+            }
+            Component { id: todayPage; TodayPage { onShowWarning: win.page = "warning"; onShowRain: win.page = "rain" } }
+            Component { id: weekPage; WeekPage {} }
+            Component { id: rainPage; RainWindPage {} }
+            Component { id: warningPage; WarningPage {} }
+            Component {
+                id: waiting
+                Item {
+                    Column {
+                        anchors.centerIn: parent
+                        width: Math.min(420, parent.width - 40)
+                        spacing: 10
+                        WeatherGlyph { anchors.horizontalCenter: parent.horizontalCenter; kind: "partly"; size: 64 }
+                        Text {
+                            width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                            text: Weather.fetching ? qsTr("Asking MET Norway for %1’s forecast…").arg(Weather.place.name || "")
+                                                   : qsTr("No forecast for %1 yet.").arg(Weather.place.name || "")
+                            color: Theme.c.text; font.family: win.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold
+                        }
+                        Text {
+                            width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                            text: Weather.status.error ? qsTr("The last try didn’t work: %1").arg(Weather.status.error)
+                                                       : qsTr("It comes as soon as this computer is online.")
+                            color: Theme.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12.5)
+                        }
+                        IconBtn { anchors.horizontalCenter: parent.horizontalCenter; icon: "refresh"; text: qsTr("Try now"); enabled: !Weather.fetching; onClicked: Weather.refresh() }
+                    }
+                }
+            }
+            Component {
+                id: firstPlace
+                Item {
+                    Column {
+                        anchors.centerIn: parent
+                        width: Math.min(460, parent.width - 40)
+                        spacing: 12
+                        FxIcon { anchors.horizontalCenter: parent.horizontalCenter; iconId: "weather"; size: 72 }
+                        Text {
+                            width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                            text: qsTr("Which place’s weather?")
+                            color: Theme.c.text; font.family: win.t.font; font.pixelSize: Theme.fs(18); font.weight: Font.DemiBold
+                        }
+                        Text {
+                            width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                            text: qsTr("Pick a town from the list on this computer, or type coordinates. Weather never guesses where you are from your internet address.")
+                            color: Theme.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12.5)
+                        }
+                        IconBtn { anchors.horizontalCenter: parent.horizontalCenter; primary: true; icon: "plus"; text: qsTr("Add a place"); onClicked: addSheet.open() }
+                    }
+                }
+            }
+        }
+
+        Glass {
+            kind: "menu"
+            visible: win.message !== ""
+            z: 60
+            anchors.horizontalCenter: contentPanel.horizontalCenter
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 30
+            width: Math.min(messageText.implicitWidth + 32, contentPanel.width - 40)
+            height: messageText.implicitHeight + 18
+            Text {
+                id: messageText
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, contentPanel.width - 72)
+                wrapMode: Text.Wrap
+                text: win.message
+                color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13)
+            }
+            MouseArea { anchors.fill: parent; onClicked: win.message = "" }
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: win.message
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            visible: win.t.appDrawsOutline && !win.maximized
+            radius: win.radius
+            color: "transparent"
+            border.width: 1
+            border.color: win.t.winOutline
+        }
+
+        AddPlaceSheet { id: addSheet; anchors.fill: parent; z: 75; onAdded: (text) => { if (text) win.toast(text); win.page = "today" } }
+        SettingsSheet { id: settingsSheet; anchors.fill: parent; z: 76 }
+    }
+
+    // Pictures of each state (ferrix-weather --demo WHAT): today, week, rain,
+    // warning, add:TEXT, settings
+    function demo(what) {
+        const [kind, a] = String(what).split(":")
+        if (kind === "add") { addSheet.open(); addSheet.query = a || "" }
+        else showPage(kind)
+    }
+}

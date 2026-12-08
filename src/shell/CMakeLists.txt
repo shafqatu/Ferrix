@@ -14,6 +14,7 @@ qt_add_executable(ferrix-shell
     remotedesktop.cpp remotedesktop.h
     capture.cpp capture.h
     wifiagent.cpp wifiagent.h
+    cameraguard.cpp cameraguard.h
     btagent.cpp btagent.h
     appprogress.cpp appprogress.h
     sessionsettings.cpp sessionsettings.h
@@ -50,6 +51,7 @@ qt_add_executable(ferrix-shell
     typing.cpp typing.h
     # Wayland and typing switches for Chromium-based and Electron apps, at login
     ${CMAKE_SOURCE_DIR}/common/chromiumflags.cpp ${CMAKE_SOURCE_DIR}/common/chromiumflags.h
+    ${CMAKE_SOURCE_DIR}/common/cjkfonts.cpp ${CMAKE_SOURCE_DIR}/common/cjkfonts.h
     virtualkeyboard.cpp virtualkeyboard.h
     # Clipboard history (Super+V) on the shell's own data-control link, and the
     # emoji picker (Super+.); emoji/emoji.json is made by emoji/make-emoji.py
@@ -65,6 +67,14 @@ qt_add_executable(ferrix-shell
     phone.cpp phone.h ${CMAKE_SOURCE_DIR}/phone/client/phonebus.h
     # Cloud drives (src/clouds): the top bar's capsule and its panel ask ferrix-clouds
     ${CMAKE_SOURCE_DIR}/clouds/client/cloudsclient.cpp ${CMAKE_SOURCE_DIR}/clouds/client/cloudsclient.h ${CMAKE_SOURCE_DIR}/clouds/common/cloudswire.h
+    # Ferrix Weather (src/weather): the top bar's weather, the clock panel's block, warnings as notifications
+    weather.cpp weather.h
+    ${CMAKE_SOURCE_DIR}/weather/core/wxcore.cpp ${CMAKE_SOURCE_DIR}/weather/core/wxcore.h
+    ${CMAKE_SOURCE_DIR}/weather/core/wxforecast.cpp ${CMAKE_SOURCE_DIR}/weather/core/wxforecast.h
+    ${CMAKE_SOURCE_DIR}/weather/core/wxwarn.cpp ${CMAKE_SOURCE_DIR}/weather/core/wxwarn.h
+    # Ferrix Clocks (src/clocks): the alarm card, the timers' banner and pill, the clock panel's clocks
+    clocks.cpp clocks.h
+    ${CMAKE_SOURCE_DIR}/clocks/client/clocksclient.cpp ${CMAKE_SOURCE_DIR}/clocks/client/clocksclient.h ${CMAKE_SOURCE_DIR}/clocks/common/clockswire.h
 )
 set_source_files_properties(AiLook.qml SecurityExplain.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 # Search finds Control Panel's pages from Control Panel's own list (one list, two programs)
@@ -101,6 +111,8 @@ qt_add_qml_module(ferrix-shell
         CaptureLight.qml
         CapturePanel.qml
         NearbyCard.qml
+        CameraCard.qml
+        PrivacyPanel.qml
         PrintCard.qml
         CastPanel.qml
         CastLight.qml
@@ -142,11 +154,21 @@ qt_add_qml_module(ferrix-shell
         # Cloud drives (src/clouds): the capsule while files go up or something needs you, and its panel
         CloudsLight.qml
         CloudsPanel.qml
+        # Ferrix Weather: the clock panel's weather (weather.h)
+        ClockPanelWeather.qml
+        # Ferrix Clocks (src/clocks): the alarm card over everything, the timers' banner,
+        # the bar's timer pill and its panel, the clock panel's world clocks and next alarm
+        AlarmCard.qml
+        TimerBanner.qml
+        TimerLight.qml
+        TimersPanel.qml
+        ClockPanelClocks.qml
         ${CMAKE_SOURCE_DIR}/controlpanel/Items.js
 )
 target_include_directories(ferrix-shell PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/capture ${CMAKE_SOURCE_DIR}/phone/client
                            ${CMAKE_SOURCE_DIR}/pim/client ${CMAKE_SOURCE_DIR}/pim/core
-                           ${CMAKE_SOURCE_DIR}/clouds/client ${CMAKE_SOURCE_DIR}/clouds/common)
+                           ${CMAKE_SOURCE_DIR}/clouds/client ${CMAKE_SOURCE_DIR}/clouds/common ${CMAKE_SOURCE_DIR}/weather/core
+                           ${CMAKE_SOURCE_DIR}/clocks/client ${CMAKE_SOURCE_DIR}/clocks/common)
 # The session's password prompt for administrator actions (polkit agent)
 find_package(Qt6 REQUIRED COMPONENTS Network)   # remote desktop's door
 find_package(PkgConfig REQUIRED)

@@ -137,7 +137,9 @@ const QHash<QString, Own> &ownNames()
         {"logrotate", {"Tidy the old logs", "list"}},
         {"systemd-sysupdate", {"Look for Ferrix updates", "download"}},
         {"systemd-sysupdate-reboot", {"Restart into a Ferrix update", "restart"}},
-        {"ferrix-updated", {"Look for Ferrix updates", "download"}}};
+        {"ferrix-updated", {"Look for Ferrix updates", "download"}},
+        // Ferrix Clocks' one system timer (src/clocks/wake): see it and its log, not change it
+        {"ferrix-wake", {"Wake for alarms", "wake"}}};
     return h;
 }
 
@@ -289,12 +291,15 @@ QVariantMap otherMap(const QString &timer, const QString &kind, bool user, const
     m.insert("unitName", timer);
     m.insert("unit", t.activates.isEmpty() ? base + QStringLiteral(".service") : t.activates);
     m.insert("command", sp.value(QStringLiteral("ExecStart")).section(QStringLiteral("argv[]="), 1).section(QStringLiteral(" ;"), 0, 0).trimmed());
-    const QString every = everyFrom(tp.value(QStringLiteral("TimersCalendar")), tp.value(QStringLiteral("TimersMonotonic")));
+    // Wake for alarms: its time is the next alarm's, not a schedule of its own
+    const bool wake = base == QLatin1String("ferrix-wake");
+    const QString every = wake ? tr("A minute before each alarm or timer that wakes the computer (Ferrix Clocks)")
+                               : everyFrom(tp.value(QStringLiteral("TimersCalendar")), tp.value(QStringLiteral("TimersMonotonic")));
     m.insert("words", every);
     m.insert("every", every);
     m.insert("paused", tp.value(QStringLiteral("UnitFileState")) == QLatin1String("disabled") || tp.value(QStringLiteral("ActiveState")) != QLatin1String("active"));
     m.insert("editable", false);
-    m.insert("canRun", true);
+    m.insert("canRun", !wake);
     m.insert("canPause", kind == QLatin1String("hand"));
     m.insert("canDelete", false);
     m.insert("where", user ? QStringLiteral("ferrix") : QStringLiteral("system"));

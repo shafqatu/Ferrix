@@ -56,6 +56,7 @@ Window {
                                  - (typingLight.width > 0 ? typingLight.width + 6 : 0)
                                  - (nextEventLight.width > 0 ? nextEventLight.width + 6 : 0)
                                  - (cloudsLight.width > 0 ? cloudsLight.width + 6 : 0)
+                                 - (timerLight.width > 0 ? timerLight.width + 6 : 0)
     readonly property int level: m0.implicitWidth <= room ? 0 : m1.implicitWidth <= room ? 1 : m2.implicitWidth <= room ? 2 : 3
 
     Repainter { id: repaint }
@@ -228,6 +229,13 @@ Window {
         CloudsLight {
             id: cloudsLight
             anchors { right: nextEventLight.left; rightMargin: width > 0 ? 6 : 0; verticalCenter: parent.verticalCenter }
+            sz: status.sz
+            onAct: (action) => win.act(action)
+        }
+        // A timer counting down, or the stopwatch (TimerLight.qml, Ferrix Clocks)
+        TimerLight {
+            id: timerLight
+            anchors { right: cloudsLight.left; rightMargin: width > 0 ? 6 : 0; verticalCenter: parent.verticalCenter }
             sz: status.sz
             onAct: (action) => win.act(action)
         }

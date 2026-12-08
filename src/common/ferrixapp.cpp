@@ -1,4 +1,5 @@
 #include "ferrixapp.h"
+#include "passwordboxes.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -147,6 +148,8 @@ void snapshotIfAsked()
 
 void registerAppTypes(QQmlApplicationEngine &engine)
 {
+    // Password boxes reach the typing service as password boxes (passwordboxes.h)
+    keepPasswordBoxesPrivate();
     auto *appearance = new Appearance(&engine);
     auto *control = new WindowControl(&engine);
     qmlRegisterSingletonInstance("Ferrix.App", 1, 0, "Appearance", appearance);

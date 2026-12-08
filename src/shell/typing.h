@@ -160,6 +160,12 @@ private:
     void heard(const QStringList &fields);
     void setCurrent(const QString &id, bool announce);
     void flushWaiting(bool focused);
+    // An add-on joined the running system (ferrix-updated's Changed, or
+    // Control Panel's Refresh): the CJK fonts, or an input method for Fcitx
+    void checkSystem();
+    void fontsArrived();
+    void restartFcitx();
+    static QStringList inputMethodFiles();
     QString focusedAppId() const;
 
     QProcess *m_fcitx = nullptr;
@@ -169,6 +175,10 @@ private:
     VirtualKeyboard *m_vk = nullptr;
     bool m_quitting = false;
     bool m_hadFcitx = false;                   // Fcitx said hello before: the next hello is a restart
+    QStringList m_imFiles;                     // Fcitx's input methods and add-ons when it started
+    bool m_cjkSeen = false;                    // the CJK fonts were here (at start, or since they came)
+    QString m_restore;                         // the way to type in use before Fcitx started again
+    QTimer m_systemTimer;                      // ferrix-updated's Changed, a moment later
     bool m_shiftLatin = true;
 
     bool m_ready = false;

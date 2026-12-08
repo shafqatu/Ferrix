@@ -71,6 +71,9 @@ set(FERRIX_PROGRAMS shell greeter lock decoration desktop-plugin a11y-plugin fil
                     # with its sealed tag and picture reader (ferrix-audio-scan); Ferrix
                     # Recorder: recordings from microphones and the computer's sound
                     audio recorder
+                    # Ferrix Camera: photos, films, QR codes and a mirror, from the
+                    # cameras PipeWire offers (sealed: spec "camera" in src/seal)
+                    camera
                     # Web apps: Netflix, Teams, WhatsApp or any site as an app of its own
                     # (ferrix-site, the Make App add-on); reuses the Downloads bridge's framing
                     sites
@@ -94,7 +97,18 @@ set(FERRIX_PROGRAMS shell greeter lock decoration desktop-plugin a11y-plugin fil
                     pim calendar contacts
                     # Search everything: Ferrix's own index of each person's files
                     # (SQLite FTS5, ferrix-search) and its sealed reader (ferrix-search-read)
-                    search)
+                    search
+                    # Ferrix Weather: the app and its sealed fetcher (ferrix-weather-fetch, the only
+                    # part that goes online); the shell builds its core in for the top bar
+                    weather
+                    # Ferrix Clocks: alarms, timers, the stopwatch, world clocks; the alarm keeper
+                    # (ferrix-clocks-agent, sealed: spec "clocks") and the root wake helper
+                    # (ferrix-wake-helper); the shell, lock screen and greeter build its client in
+                    clocks
+                    # Ferrix Office: the window, its sealed office reader (ferrix-office-peek, also
+                    # used by Files and the file picker), the editor's door and exact pages
+                    # (LibreOffice from the office add-on, behind ferrix-seal) and the Qt Widgets style
+                    office)
 add_subdirectory(ui)
 foreach(extra IN LISTS FERRIX_ONLY)
     if(NOT extra IN_LIST FERRIX_PROGRAMS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${extra}/CMakeLists.txt")

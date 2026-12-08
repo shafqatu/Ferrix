@@ -144,4 +144,18 @@ QString setWallpaper(const QString &path)
     // The shell's own reason when it can't use the picture
     return reply.arguments().value(0).toString().simplified().left(300);
 }
+
+QString joinWifiCode(const QString &code)
+{
+    const QString address = QStringLiteral("unix:path=/run/user/%1/bus").arg(::getuid());
+    QDBusConnection bus = QDBusConnection::connectToBus(address, QStringLiteral("ferrix-open"));
+    if (!bus.isConnected()) return tr("The desktop can't be reached.");
+    QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.Shell"), QStringLiteral("/org/ferrix/Shell"),
+                                                       QStringLiteral("org.ferrix.Shell"), QStringLiteral("JoinWifiCode"));
+    call << code;
+    const QDBusMessage reply = bus.call(call, QDBus::Block, 10000);
+    QDBusConnection::disconnectFromBus(QStringLiteral("ferrix-open"));
+    if (reply.type() != QDBusMessage::ReplyMessage) return tr("The desktop didn't answer.");
+    return reply.arguments().value(0).toString().simplified().left(300);
+}
 }

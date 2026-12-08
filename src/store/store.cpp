@@ -1064,7 +1064,7 @@ QVariantList Store::shelf(bool community) const
 void Store::startProgram(const QString &name, const QStringList &args)
 {
     // Only Ferrix's own programs the pages point to
-    static const QStringList allowed{QStringLiteral("ferrix-lockers"), QStringLiteral("ferrix-control-panel")};
+    static const QStringList allowed{QStringLiteral("ferrix-lockers"), QStringLiteral("ferrix-control-panel"), QStringLiteral("ferrix-office")};
     if (!allowed.contains(name) || m_sample) return;
     QProcess::startDetached(QStringLiteral("/usr/bin/systemd-run"),
                             QStringList{QStringLiteral("--user"), QStringLiteral("--collect"), QStringLiteral("--quiet"), QStringLiteral("--slice=app.slice"),

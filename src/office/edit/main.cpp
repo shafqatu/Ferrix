@@ -1,0 +1,203 @@
+// ferrix-office-edit: starts the editor behind Ferrix Office, Debian's
+// LibreOffice (the "office" add-on), behind ferrix-seal's walls (spec
+// "office": no network, no session bus, its own /tmp) and AppArmor's
+// ferrix.office (only the person's visible folders, its own settings
+// folder). Ferrix Office, Files and Open with start documents through here;
+// LibreOffice is never started any other way.
+//
+//   ferrix-office-edit FILE…                    open these documents
+//   ferrix-office-edit --new writer|calc|impress|draw
+//   ferrix-office-edit --template FILE          a new document from a template
+//
+// What it sets: the Qt 6 window plugin (SAL_USE_VCLPLUGIN=qt6) drawn in
+// Ferrix's style (QT_STYLE_OVERRIDE=ferrix, src/office/style), the title bar
+// left to Ferrix (server-side decorations), the settings folder
+// ~/.local/share/ferrix/office/profile, LibreOffice's icons for the theme,
+// "xdg-open" on its PATH meaning Ferrix's link question. Its copies share one
+// /tmp (ferrix-seal's spec "office"), where LibreOffice keeps the pipe a second
+// start hands its documents to the first through. The settings Ferrix locks
+// (macros never run, nothing fetched) come with the add-on
+// (share/registry/ferrix.xcd). Exit 3: no editor yet.
+#include "seal.h"
+
+#include <cerrno>
+#include <dirent.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <vector>
+
+namespace
+{
+const char *kSoffice = "/usr/lib/libreoffice/program/soffice";
+
+std::string home()
+{
+    const char *h = std::getenv("HOME");
+    return h && *h == '/' ? h : "";
+}
+
+bool exists(const std::string &p)
+{
+    struct stat st{};
+    return ::stat(p.c_str(), &st) == 0;
+}
+
+void mkdirs(const std::string &path)
+{
+    std::string at;
+    std::stringstream ss(path);
+    std::string part;
+    while (std::getline(ss, part, '/')) {
+        if (part.empty()) continue;
+        at += '/' + part;
+        ::mkdir(at.c_str(), 0700);
+    }
+}
+
+std::string readFile(const std::string &p, size_t cap = 256 * 1024)
+{
+    std::ifstream f(p, std::ios::binary);
+    std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    return s.size() > cap ? s.substr(0, cap) : s;
+}
+
+// The theme in the shell's settings ("theme":"Glass", "dark":true)
+std::string jsonString(const std::string &json, const std::string &key)
+{
+    const size_t k = json.find("\"" + key + "\"");
+    if (k == std::string::npos) return "";
+    size_t q = json.find('"', json.find(':', k) + 1);
+    if (q == std::string::npos) return "";
+    const size_t e = json.find('"', q + 1);
+    return e == std::string::npos ? "" : json.substr(q + 1, e - q - 1);
+}
+bool jsonTrue(const std::string &json, const std::string &key)
+{
+    const size_t k = json.find("\"" + key + "\"");
+    if (k == std::string::npos) return false;
+    const size_t c = json.find(':', k);
+    const size_t v = c == std::string::npos ? c : json.find_first_not_of(" \t", c + 1);
+    return v != std::string::npos && json.compare(v, 4, "true") == 0;
+}
+
+// LibreOffice's icons for the theme: Colibre (light), Colibre Dark (Glass and
+// the dark versions), Sifr (Mono, one bit), written into the person's own
+// settings before LibreOffice starts (Tools › Options can still change them).
+// The very first start also picks the Tabbed toolbar for Writer, Calc,
+// Impress and Draw (the mode's command, notebookbar.ui), as if the person
+// had (View › User Interface switches)
+void setIcons(const std::string &profile)
+{
+    const std::string shell = readFile(home() + "/.config/ferrix/shell.json");
+    const std::string theme = jsonString(shell, "theme");
+    const bool dark = jsonTrue(shell, "dark") || theme == "Glass";
+    const std::string style = theme == "Mono" ? (dark ? "sifr_dark" : "sifr") : (dark ? "colibre_dark" : "colibre");
+    const std::string path = profile + "/user/registrymodifications.xcu";
+    struct stat st{};
+    if (::stat(path.c_str(), &st) == 0 && st.st_size > 8 * 1024 * 1024) return;   // (never write back a part of it)
+    std::string xcu = readFile(path, 8 * 1024 * 1024);
+    const std::string item = "<item oor:path=\"/org.openoffice.Office.Common/Misc\"><prop oor:name=\"SymbolStyle\" oor:op=\"fuse\"><value>" + style
+                             + "</value></prop></item>";
+    if (xcu.empty()) {
+        mkdirs(profile + "/user");
+        std::string tabbed;
+        for (const char *app : {"Writer", "Calc", "Impress", "Draw"})
+            tabbed += std::string("<item oor:path=\"/org.openoffice.Office.UI.ToolbarMode/Applications/org.openoffice.Office.UI.ToolbarMode:Application['")
+                      + app + "']\"><prop oor:name=\"Active\" oor:op=\"fuse\"><value>notebookbar.ui</value></prop></item>\n";
+        xcu = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<oor:items xmlns:oor=\"http://openoffice.org/2001/registry\" "
+              "xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n"
+            + item + "\n" + tabbed + "</oor:items>\n";
+    } else {
+        const std::string marker = "<item oor:path=\"/org.openoffice.Office.Common/Misc\"><prop oor:name=\"SymbolStyle\"";
+        const size_t at = xcu.find(marker);
+        if (at != std::string::npos) {
+            const size_t end = xcu.find("</item>", at);
+            if (end == std::string::npos) return;
+            xcu.replace(at, end + 7 - at, item);
+        } else {
+            const size_t close = xcu.rfind("</oor:items>");
+            if (close == std::string::npos) return;
+            xcu.insert(close, item + "\n");
+        }
+    }
+    const std::string tmp = path + ".ferrix";
+    {
+        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+        if (!o) return;
+        o << xcu;
+    }
+    ::rename(tmp.c_str(), path.c_str());
+}
+
+int usage()
+{
+    std::fprintf(stderr, "usage: ferrix-office-edit FILE… | --new writer|calc|impress|draw | --template FILE\n");
+    return 2;
+}
+}
+
+int main(int argc, char **argv)
+{
+    ferrix::seal("office", argc, argv);
+    if (!exists(kSoffice)) {
+        std::fprintf(stderr, "ferrix-office-edit: the editor (LibreOffice) isn't here yet: Ferrix Office gets it the first time someone edits\n");
+        return 3;
+    }
+    const std::string h = home();
+    if (h.empty()) return 1;
+
+    std::vector<std::string> args{kSoffice, "--nologo", "--nofirststartwizard"};
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--new" && i + 1 < argc) {
+            const std::string k = argv[++i];
+            if (k != "writer" && k != "calc" && k != "impress" && k != "draw") return usage();
+            args.push_back("--" + k);
+        } else if (a == "--template" && i + 1 < argc) {
+            args.push_back("-n");
+            args.push_back(argv[++i]);
+        } else if (!a.empty() && a[0] == '-') {
+            return usage();   // no other LibreOffice switches from outside (no -env:, no macros on the command line)
+        } else {
+            args.push_back(a.rfind("file:", 0) == 0 || a[0] == '/' ? a : std::string(argv[i]));
+        }
+    }
+
+    const std::string profile = h + "/.local/share/ferrix/office/profile";
+    mkdirs(profile);
+    // Its settings and icons; only when it isn't running (a second start
+    // hands the documents to the first and ends)
+    // (LibreOffice's pipe between its copies is in /tmp, which they share)
+    bool running = false;
+    if (DIR *d = ::opendir("/tmp")) {
+        while (dirent *e = ::readdir(d))
+            if (std::strncmp(e->d_name, "OSL_PIPE_", 9) == 0) running = true;
+        ::closedir(d);
+    }
+    if (!running) setIcons(profile);
+    args.push_back("-env:UserInstallation=file://" + profile);
+
+    ::setenv("SAL_USE_VCLPLUGIN", "qt6", 1);
+    ::setenv("QT_QPA_PLATFORM", "wayland", 1);
+    ::setenv("QT_STYLE_OVERRIDE", "ferrix", 1);
+    ::setenv("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1", 1);   // Ferrix draws the title bar
+    // LibreOffice opens links with "xdg-open" found on the PATH: Ferrix's
+    // stand-in comes first (ferrix-office-link's question, then ferrix-open)
+    ::setenv("PATH", "/usr/lib/ferrix/office:/usr/bin:/bin", 1);
+    ::unsetenv("QT_PLUGIN_PATH");
+    ::unsetenv("SAL_ENABLE_JAVA");
+    ::unsetenv("LD_PRELOAD");
+    ::unsetenv("LD_LIBRARY_PATH");
+    std::vector<char *> argvOut;
+    for (std::string &a : args) argvOut.push_back(a.data());
+    argvOut.push_back(nullptr);
+    ::execv(kSoffice, argvOut.data());
+    std::fprintf(stderr, "ferrix-office-edit: can't start LibreOffice: %s\n", std::strerror(errno));
+    return 70;
+}

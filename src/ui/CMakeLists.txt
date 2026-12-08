@@ -15,6 +15,7 @@ qt_add_qml_module(ferrixui
         Avatar.qml
         Repainter.qml
         PathIcon.qml
+        WeatherGlyph.qml
         Stripes.qml
         WindowButtons.qml
         TitleBar.qml

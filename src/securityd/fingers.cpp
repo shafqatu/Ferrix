@@ -59,7 +59,10 @@ const QStringList &FingerMethod::fingerNames()
 
 QString FingerMethod::unavailable(const QString &user) const
 {
-    if (!m_reader.present) return QStringLiteral("reader");
+    // Not "reader": that word means "a different reader than the one used with
+    // the password last time" to the login and lock screens and Control Panel
+    // (they say so); with no reader at all they say nothing
+    if (!m_reader.present) return QStringLiteral("no-reader");
     if (m_enrolling) return QStringLiteral("busy");
     if (m_enrolled.value(user).isEmpty()) return QStringLiteral("none");
     return {};

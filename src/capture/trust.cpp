@@ -1,10 +1,15 @@
 #include "trust.hpp"
 
+#include <cstdio>
 #include <cstdlib>
+#include <dirent.h>
 #include <cstring>
+#include <fcntl.h>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 namespace ferrix_trust
@@ -45,6 +50,134 @@ std::string read_file(const std::string& path, size_t limit)
     return data;
 }
 
+namespace
+{
+bool is_usr_path(const char *path)
+{
+    return strncmp(path, "/usr/", 5) == 0;
+}
+
+// Anonymous devices /usr's files were on, each held by a descriptor kept for
+// good (trust.hpp: a pinned superblock keeps its number)
+std::map<dev_t, int>& pinned()
+{
+    static std::map<dev_t, int> devices;
+    return devices;
+}
+
+void pin(const char *path, dev_t dev)
+{
+    if ((major(dev) != 0) || pinned().count(dev))
+    {
+        return;
+    }
+
+    const int fd = open(path, O_PATH | O_CLOEXEC);
+    struct stat st;
+    if ((fd < 0) || (fstat(fd, &st) != 0) || (st.st_dev != dev))
+    {
+        if (fd >= 0)
+        {
+            close(fd);
+        }
+
+        return;
+    }
+
+    pinned()[dev] = fd;
+}
+
+// A real block device mounted at /usr now (the covered ones too)
+bool usr_block_device(dev_t dev)
+{
+    if (major(dev) == 0)
+    {
+        return false;
+    }
+
+    std::istringstream info(read_file("/proc/self/mountinfo"));
+    for (std::string line; std::getline(info, line);)
+    {
+        std::istringstream fields(line);
+        std::string id, parent, majmin, root, mountpoint;
+        fields >> id >> parent >> majmin >> root >> mountpoint;
+        unsigned maj = 0, min = 0;
+        if ((mountpoint == "/usr") && (sscanf(majmin.c_str(), "%u:%u", &maj, &min) == 2) && (makedev(maj, min) == dev))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+}
+
+void pin_system_layers()
+{
+    struct stat st;
+    // The merge itself: its directories, and every file in its maps lines,
+    // show the overlay's own device
+    if (stat("/usr", &st) == 0)
+    {
+        pin("/usr", st.st_dev);
+    }
+
+    // Each layer: its files' device (stat, /proc/<pid>/exe)
+    if (stat("/usr/lib/os-release", &st) == 0)
+    {
+        pin("/usr/lib/os-release", st.st_dev);
+    }
+
+    const std::string dir = "/usr/lib/extension-release.d";
+    if (DIR *d = opendir(dir.c_str()))
+    {
+        while (const dirent *e = readdir(d))
+        {
+            const std::string name = e->d_name;
+            if (name.rfind("extension-release.", 0) != 0)
+            {
+                continue;
+            }
+
+            const std::string file = dir + "/" + name;
+            if ((stat(file.c_str(), &st) == 0) && S_ISREG(st.st_mode))
+            {
+                pin(file.c_str(), st.st_dev);
+            }
+        }
+
+        closedir(d);
+    }
+}
+
+bool system_code(const std::string& path, const std::string& device, const std::string& exe)
+{
+    if ((path.rfind("/usr/", 0) == 0) || (path == exe))
+    {
+        return true;
+    }
+
+    unsigned maj = 0, min = 0;
+    if (sscanf(device.c_str(), "%x:%x", &maj, &min) != 2)
+    {
+        return false;
+    }
+
+    const dev_t dev = makedev(maj, min);
+    return (major(dev) == 0) && (pinned().count(dev) > 0);
+}
+
+void remember_system_file(const char *path)
+{
+    struct stat st;
+    if (is_usr_path(path) && (stat(path, &st) == 0))
+    {
+        pin(path, st.st_dev);
+    }
+
+    pin_system_layers();
+}
+
 bool runs(pid_t pid, const char *path)
 {
     struct stat want, have;
@@ -53,7 +186,32 @@ bool runs(pid_t pid, const char *path)
         return false;
     }
 
-    return same_file(want, have);
+    if (same_file(want, have))
+    {
+        if (is_usr_path(path))
+        {
+            pin(path, want.st_dev);
+        }
+
+        return true;
+    }
+
+    if (!is_usr_path(path))
+    {
+        return false;
+    }
+
+    // /usr merged again since the process started (trust.hpp)
+    if (major(want.st_dev) == 0 && !pinned().count(want.st_dev))
+    {
+        pin_system_layers();
+    }
+
+    pin(path, want.st_dev);
+    const bool trusted_device = (major(have.st_dev) == 0) ? (pinned().count(have.st_dev) > 0) : usr_block_device(have.st_dev);
+    return trusted_device && S_ISREG(want.st_mode) && S_ISREG(have.st_mode) && (want.st_ino == have.st_ino) &&
+           (want.st_size == have.st_size) && (want.st_mtim.tv_sec == have.st_mtim.tv_sec) &&
+           (want.st_mtim.tv_nsec == have.st_mtim.tv_nsec);
 }
 
 std::string exe_of(pid_t pid)
@@ -158,6 +316,9 @@ std::string distrust(pid_t pid, const std::string& exe)
     // in a memfd it names itself (the shell has it once it has run a while);
     // getting other code in would take the loader variables above or
     // attaching to the program, which the kernel refuses (ptrace_scope 1).
+    // /usr's layers as merged now (trust.hpp: code mapped from an earlier
+    // merge shows with a pinned layer's device)
+    pin_system_layers();
     std::istringstream maps(read_file(dir + "/maps", 8 << 20));
     for (std::string line; std::getline(maps, line);)
     {
@@ -175,7 +336,7 @@ std::string distrust(pid_t pid, const std::string& exe)
             continue;
         }
 
-        if ((path.rfind("/usr/", 0) != 0) && (path != exe))
+        if (!system_code(path, dev, exe))
         {
             return "has code loaded from " + path;
         }

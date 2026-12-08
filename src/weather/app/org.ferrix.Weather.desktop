@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrix Weather
+GenericName=Weather
+Comment=Today, the next hours, nine days, rain, wind and official warnings for your places, from MET Norway
+Keywords=weather;forecast;rain;wind;temperature;warnings;sun;sunrise;sunset;radar;
+Exec=ferrix-weather
+Icon=org.ferrix.Weather
+Terminal=false
+StartupNotify=true
+DBusActivatable=false
+Categories=Utility;

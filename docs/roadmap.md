@@ -1,7 +1,7 @@
 # Ferrix feature roadmap (to-do)
 
 What Ferrix still needs to feel complete, in the order we plan to do it. Each feature is designed on the canvas
-first and built after the go (see docs/design.md for everything already built). Last updated 4 December 2026.
+first and built after the go (see docs/design.md for everything already built). Last updated 6 December 2026.
 
 Status: **designing** = on the canvas now · **to design** = not started · **later** = after the ones above.
 
@@ -26,14 +26,14 @@ Status: **designing** = on the canvas now · **to design** = not started · **la
 | Fingerprint login | Log in, unlock and answer admin questions with a fingerprint (fprintd), Ferrix-drawn enrolment (user asked 4 Dec) | built 4 Dec |
 | Security keys (FIDO2) | A YubiKey or similar for login, admin passwords and unlocking the disk (systemd-cryptenroll --fido2-device) | to design |
 | Cloud drives in Files | OneDrive, Google Drive, Dropbox, Nextcloud and WebDAV folders in Files' sidebar, with offline files (user asked 4 Dec); iCloud Drive as experimental; rclone 1.76 built by Ferrix (src/clouds, scripts/build-rclone.sh) | built 4 Dec (Google, Microsoft, Dropbox await Ferrix's registrations) |
-| Camera | Webcam photos and video, QR-code reading, mirror; Ferrix's camera light shows it | to design |
+| Camera | Webcam photos and video, QR-code reading, mirror; Ferrix's camera light shows it (user asked 6 Dec) | built 6 Dec, QEMU-tested 8 Dec with the vivid test camera (Ferrix Camera, src/camera; two doors, Strict blocks direct opens); real webcams untested |
 | Phone link | iPhone and Android: notifications and messages on the computer (Android: KDE Connect protocol, texts read and reply; iPhone: Bluetooth notifications and messages like Phone Link), ring a lost phone, clipboard, battery (user asked 4 Dec) | built 4 Dec (Ferrix Phone, src/phone; Android tested against a pretend phone, iPhone by unit tests; real phones untested) |
-| Clocks | Alarms (that wake the computer if it can), timers, stopwatch, world clocks | to design |
-| Weather | Today and the week ahead, in the top bar's calendar panel and an app; a privacy-friendly source, no account | to design |
+| Clocks | Alarms (that wake the computer if it can), timers, stopwatch, world clocks (user asked 6 Dec) | built 6–7 Dec (Ferrix Clocks, src/clocks) |
+| Weather | Today and the week ahead, in the top bar's calendar panel and an app; a privacy-friendly source, no account (user asked 6 Dec) | built 6–7 Dec (Ferrix Weather, src/weather: MET Norway direct, MeteoAlarm + NWS warnings, GeoNames places list; sealed fetcher named "Weather" by the firewall); QEMU-tested 8 Dec (arm64) |
 | Help | An offline "How do I…" guide, searchable, linked from Control Panel pages and Ask Ferrix | to design |
 | Guest session | A visitor uses the computer without seeing anyone's files; wiped at log-out | to design |
 | Family controls | Screen time, app and website limits for a child's account, run by the administrator | to design |
-| Documents | Office files through LibreOffice from Ferrix Store (and how it looks next to Ferrix's own apps) | to design |
+| Documents | Office files (Word, Excel, PowerPoint, OpenDocument): which suite (LibreOffice, ONLYOFFICE, …), how it looks next to Ferrix's own apps, previews and search (user asked 6 Dec: "like office") | built (Ferrix Office: LibreOffice 26.8 as a signed add-on, sealed; designed 6 Dec, built 6–8 Dec) |
 | Ferrix Reader | Ferrix PDF renamed: one app for PDF, Markdown and EPUB (user asked 4 Dec): the rename with ferrix-migrate, books in the sealed MuPDF reader (ferrix-reader-book), the library, the reading view with highlights and notes, PDF night colours | built (4 Dec) |
 
 ## 3. Nice to have (later)
@@ -44,6 +44,7 @@ Status: **designing** = on the canvas now · **to design** = not started · **la
 | Get help from a friend | A one-time code to let someone see (and, if allowed, control) the screen for a while; built on Ferrix's remote desktop | later |
 | Offline maps | Maps from OpenStreetMap kept on the computer, search and directions without an online service | later |
 | Desktop widgets | Small live cards (calendar, weather, clocks, notes, system meters) on the desktop or a side panel | later |
+| Ferrix on M1–M3 Macs | Run Ferrix natively on Apple Silicon Macs (M1, M2, M3) using Asahi Linux's kernel and drivers: install from macOS (Macs can't start Linux from a USB stick), Asahi's boot chain (m1n1, U-Boot), and a new design for disk unlocking and verified start, since these Macs have no TPM or UEFI Secure Boot. M3 depends on Asahi's GPU driver; M4/M5 only as a VM until Asahi supports them (user asked 6 Dec) | later |
 
 ## Other open items (not features)
 

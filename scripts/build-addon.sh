@@ -447,6 +447,13 @@ if [ -n "$PACKAGES" ]; then
         # add-on's copies replace the base's while it's merged)
         depmod -b "$R" "$KVER"
     fi
+    # An add-on may finish its root before it's packed (mkosi/addons/NAME/
+    # finish.sh, run with R, the root, and UUP, /usr's upper layer): the office
+    # add-on puts LibreOffice's settings files, which Debian keeps in /etc
+    # behind links from /usr, in /usr itself
+    if [ -x "$ADD/finish.sh" ]; then
+        R="$R" UUP="$W/p/uup" "$ADD/finish.sh" || { echo "$ADD/finish.sh failed" >&2; exit 1; }
+    fi
     # Settings that packages put in /etc go to their /usr places
     resolve() { chroot "$R" readlink -f "$1" 2>/dev/null; }
     copy_etc() {   # ETC-DIR USR-DIR: each file or link there, as a plain file

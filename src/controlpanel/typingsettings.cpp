@@ -1,5 +1,6 @@
 #include "typingsettings.h"
 
+#include "cjkfonts.h"
 #include "passwordwait.h"
 
 #include <QDBusConnection>
@@ -134,6 +135,9 @@ void TypingSettings::refresh()
         m_current = o.value(QStringLiteral("current")).toString();
         m_methods = o.value(QStringLiteral("methods")).toArray().toVariantList();
         m_available = o.value(QStringLiteral("available")).toArray().toVariantList();
+        // The fonts joined since this window opened: its own text gets them too
+        // (Qt Quick lays its text out again when the font database changes)
+        ferrix::cjk::registerInProcess();
         emit changed();
         if (!m_adding.isEmpty()) finishAdd();
     });
@@ -155,7 +159,14 @@ bool TypingSettings::hasEngine(const QString &id) const
 
 bool TypingSettings::fonts() const
 {
-    return QFile::exists(QStringLiteral("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"));
+    return ferrix::cjk::present();
+}
+
+// Mozc's files are here (its add-on joined) though Fcitx, started before,
+// doesn't list it yet: the shell starts Fcitx again when asked to Refresh
+static bool engineOnDisk(const QString &id)
+{
+    return QFile::exists(QStringLiteral("/usr/share/fcitx5/inputmethod/%1.conf").arg(id));
 }
 
 QString TypingSettings::fontsState() const
@@ -180,7 +191,7 @@ QVariantList TypingSettings::offers() const
                                {"lang", QString::fromLatin1(o.lang)}, {"langName", tr(o.langName)},
                                {"script", tr(o.script)}, {"about", tr(o.about)}, {"sample", QString::fromUtf8(o.sample)},
                                {"addon", QString::fromLatin1(o.addon)}, {"size", QString::fromLatin1(o.size)},
-                               {"installed", hasEngine(id)}, {"added", have.contains(id)}});
+                               {"installed", hasEngine(id) || engineOnDisk(id)}, {"added", have.contains(id)}});
     }
     return out;
 }
@@ -305,8 +316,13 @@ void TypingSettings::fetched(const QString &name, bool ok, const QString &state)
                 : state == QLatin1String("password")
                     ? tr("The fonts need an administrator’s password to come. Typing works; the letters show once the fonts arrive.")
                     : tr("Ferrix couldn’t get the fonts right now. Typing works; the letters show once the fonts arrive.");
-    // The top bar shows 拼, あ, 한 instead of ZH, JA, KO now
-    if (ok) QDBusConnection::sessionBus().asyncCall(shellCall("Refresh"), 3000);
+    // This window's own text (Qt read the fonts at start), and the shell: the
+    // top bar's 拼, あ, 한 instead of ZH, JA, KO, and Fcitx started again for
+    // its candidate window
+    if (ok) {
+        ferrix::cjk::registerInProcess();
+        QDBusConnection::sessionBus().asyncCall(shellCall("Refresh"), 3000);
+    }
     emit changed();
 }
 
@@ -333,6 +349,14 @@ void TypingSettings::add(const QString &id)
     m_tries = 0;
     m_error.clear();
     const QString addon = QString::fromLatin1(offer->addon);
+    if (!addon.isEmpty() && !hasEngine(id) && engineOnDisk(id)) {
+        // Its add-on is here already: Fcitx needs starting again to have it
+        m_busy = QStringLiteral("adding");
+        emit changed();
+        QDBusConnection::sessionBus().asyncCall(shellCall("Refresh"), 3000);
+        QTimer::singleShot(1500, this, &TypingSettings::refresh);
+        return;
+    }
     if (addon.isEmpty() || hasEngine(id)) {
         // In Ferrix already: added at once; the fonts follow (finishAdd)
         m_busy = QStringLiteral("adding");
@@ -367,8 +391,9 @@ void TypingSettings::finishAdd()
 {
     if (m_adding.isEmpty()) return;
     if (!hasEngine(m_adding)) {
-        // Wait for Fcitx to say it has it (an add-on just came), a few times
-        if (++m_tries > 8) {
+        // Wait for Fcitx to say it has it (an add-on just came, and the shell
+        // starts Fcitx again for it: a few seconds)
+        if (++m_tries > 20) {
             m_error = tr("It came, but the typing service doesn’t have it yet. Log out and in, then try again.");
             m_adding.clear();
             m_busy.clear();

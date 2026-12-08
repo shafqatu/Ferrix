@@ -83,8 +83,7 @@ NetSheet {
                             Text { anchors.verticalCenter: parent.verticalCenter; text: way.modelData.name; color: sheet.c.text
                                    font.family: sheet.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
                             Repeater {
-                                model: [way.modelData.id === "pinyin" ? qsTr("Recommended") : "", way.modelData.script || "",
-                                        way.modelData.added ? qsTr("Added") : ""].filter((x) => x !== "")
+                                model: [way.modelData.id === "pinyin" ? qsTr("Recommended") : "", way.modelData.script || ""].filter((x) => x !== "")
                                 delegate: Rectangle {
                                     required property string modelData
                                     anchors.verticalCenter: parent.verticalCenter
@@ -96,9 +95,13 @@ NetSheet {
                                 }
                             }
                         }
+                        // Where it is: added already (then nothing else), its download size, or in Ferrix
                         Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                               text: way.modelData.addon !== "" && !way.modelData.installed ? way.modelData.size : qsTr("In Ferrix")
-                               color: sheet.c.muted; font.family: sheet.t.font; font.pixelSize: Theme.fs(10.5) }
+                               text: way.modelData.added ? "✓ " + qsTr("Added")
+                                   : way.modelData.addon === "" ? qsTr("In Ferrix")
+                                   : way.modelData.installed ? qsTr("On this computer") : way.modelData.size
+                               color: way.modelData.added ? sheet.c.text : sheet.c.muted
+                               font.family: sheet.t.font; font.pixelSize: Theme.fs(10.5); font.weight: way.modelData.added ? Font.DemiBold : Font.Normal }
                     }
                     Rectangle {
                         width: parent.width; height: 34; radius: sheet.c.square ? 0 : 6
@@ -125,12 +128,17 @@ NetSheet {
             x: 12; y: 10; width: parent.width - 24; wrapMode: Text.Wrap
             textFormat: Text.StyledText
             text: {
-                const o = sheet.choice
+                // The one picked, else the tab's first (Japanese: Mozc, an add-on)
+                const o = sheet.choice || (sheet.shown.length ? sheet.shown[0] : null)
                 let s = o && o.addon !== "" && !o.installed
                         ? qsTr("<b>Comes as a signed add-on</b> for everyone on this computer, so it asks an administrator’s password once.")
+                        : o && o.addon !== "" ? qsTr("<b>On this computer already</b> (a signed add-on). It types here.")
                         : qsTr("<b>Already in Ferrix.</b> It types on this computer.")
                 if (!TypingSettings.fonts) s += " " + qsTr("The fonts for Chinese, Japanese and Korean (55 MB) follow in the background; until they’re here, the letters may show as boxes.")
-                return s + " " + qsTr("<b>Cloud pinyin</b>, which sends what you type to a web service for better guesses, is never included.")
+                // Chinese: the one way that would send what you type away is left out
+                if (sheet.lang === "zh") s += " " + qsTr("<b>Cloud pinyin</b>, which sends what you type to a web service for better guesses, is never included.")
+                else s += " " + qsTr("Nothing you type is sent anywhere.")
+                return s
             }
             color: sheet.c.text; font.family: sheet.t.font; font.pixelSize: Theme.fs(11.5)
         }

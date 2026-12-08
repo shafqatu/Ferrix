@@ -139,6 +139,9 @@ Column {
         }
     }
 
+    // ---- The camera: who may use it (CameraPrivacy.qml) -------------------------
+    CameraPrivacy { width: parent.width; host: page.host }
+
     // ---- Used today / this week ----------------------------------------------
     Card {
         width: parent.width

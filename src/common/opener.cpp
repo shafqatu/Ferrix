@@ -30,6 +30,7 @@ struct DesktopApp
     QString id, path, name, exec, icon;
     QStringList mimeTypes;
     bool terminal = false;
+    bool noDisplay = false;
 };
 
 // Key/value pairs of one [Section] of an ini-style freedesktop file.
@@ -76,6 +77,7 @@ const QHash<QString, DesktopApp> &installedApps()
             a.exec = kv.value("Exec");
             a.icon = kv.value("Icon");
             a.terminal = kv.value("Terminal") == "true";
+            a.noDisplay = kv.value("NoDisplay") == "true";
             a.mimeTypes = kv.value("MimeType").split(';', Qt::SkipEmptyParts);
             // Hidden entries are deleted ones; keep them so they shadow system copies.
             if (kv.value("Hidden") == "true" || kv.value("Type", "Application") != "Application") a.exec.clear();
@@ -308,10 +310,15 @@ QString appForProgram(const QString &program)
 {
     const QString name = QFileInfo(program).fileName();
     if (name.isEmpty()) return {};
-    for (const DesktopApp &a : installedApps()) {
-        const QString exe = QProcess::splitCommand(a.exec).value(0);
-        if (exe.isEmpty()) continue;
-        if (exe == program || QFileInfo(exe).fileName() == name) return a.id;
+    // The app's own entry before a hidden one that runs the same program (Ferrix Office's
+    // read-only viewer is ferrix-office too: a password prompt named it, by the hash's order)
+    for (const bool hidden : {false, true}) {
+        for (const DesktopApp &a : installedApps()) {
+            if (a.noDisplay != hidden) continue;
+            const QString exe = QProcess::splitCommand(a.exec).value(0);
+            if (exe.isEmpty()) continue;
+            if (exe == program || QFileInfo(exe).fileName() == name) return a.id;
+        }
     }
     return {};
 }
