@@ -6,12 +6,13 @@ import Ferrix.Shell
 // A panel that drops down from the top bar. Open while Shell.openPanel
 // equals its name; closes on Esc or when it loses focus (a click elsewhere).
 //
-// The window stays mapped at its final size from the start. While closed it
-// is fully transparent, takes no keyboard and only a 1-pixel corner of
-// pointer input, so it is invisible and clicks pass through. Opening only
-// changes opacity, focus and the input region: no map, no resize. (Mapping a
-// layer surface on Wayfire 0.9 passes through a 0x0 configure, and content
-// painted during that moment is never repainted whole.)
+// The window is on the screen only while open (and a moment after, see
+// Presence.qml): closed panels cost no memory for pictures and no time in
+// the compositor. It is laid out and sized before it goes on the screen, so
+// it never resizes while shown. Mapping a layer surface on Wayfire 0.9 passes
+// through a 0x0 configure: the content stays transparent until the window
+// has its size ("sized"), and every frame is drawn whole (fullframes.h).
+// While closed it also takes no keyboard and only a 1-pixel corner of input.
 Window {
     id: win
     property string name: ""
@@ -28,10 +29,10 @@ Window {
     readonly property Item page: body.children.length > 0 ? body.children[0] : null
     readonly property int contentW: (page ? Math.ceil(page.width) : 0) + 2
     readonly property int contentH: (page ? Math.ceil(page.height) : 0) + 2
-    // Growth waits until the panel is closed: a resize while it is on screen
-    // leaves stale pixels. Panels keep a constant layout while open anyway.
+    // Growth waits until the panel is off the screen: a resize while it is
+    // shown leaves stale pixels. Panels keep a constant layout while open anyway.
     function grow() {
-        if (open) return
+        if (open && visible) return
         if (contentW > width) width = contentW
         if (contentH > height) height = contentH
     }
@@ -48,8 +49,9 @@ Window {
         Layer.setup(win, Layer.Overlay, Layer.AnchorTop | (edge === "right" ? Layer.AnchorRight : Layer.AnchorLeft),
                     0, Layer.KeyboardNone, "ferrix-panel", 4, edge === "right" ? margin : 0, 0, edge === "left" ? margin : 0)
         updateInput()
-        visible = true
+        presence.ready = true
     }
+    Presence { id: presence; window: win; shown: win.open; onBeforeShow: win.grow() }
     function updateInput() {
         // Right-hung panels keep their card at the right edge of the surface.
         const x0 = edge === "right" ? width - contentW : 0

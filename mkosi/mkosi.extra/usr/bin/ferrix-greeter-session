@@ -9,7 +9,8 @@ export XCURSOR_THEME=Adwaita XCURSOR_SIZE=24
 # (virtual machines, first boot before the hardware probe). Real GPUs are
 # still used when present.
 export WLR_RENDERER_ALLOW_SOFTWARE=1
-export WLR_NO_HARDWARE_CURSORS=1
+# The graphics' own pointer, except where it goes missing (ferrix-software-cursor)
+ferrix-software-cursor && export WLR_NO_HARDWARE_CURSORS=1
 # The keyboard chosen in Welcome or Control Panel (/etc/default/keyboard), so
 # the password types as it will in the desktop. The values are read, not run.
 kb() { sed -n "s/^$1=[\"']\{0,1\}\([A-Za-z0-9_,:()+-]*\)[\"']\{0,1\}$/\1/p" /etc/default/keyboard 2>/dev/null | head -n 1; }

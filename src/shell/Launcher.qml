@@ -25,18 +25,18 @@ Window {
     readonly property int cardX: Math.round((width - cardW) / 2)
     // Search's card: a fixed height, between the top bar and the dock
     readonly property int searchH: Math.max(420, Math.min(600, (screen ? screen.height : 900) - 28 - 90 - 24))
-    // The surface only grows, and only while closed (see Popup.qml). The
+    // The surface only grows, and only while off the screen (see Popup.qml). The
     // visible card follows the content, so a short result list leaves a
     // transparent, click-through strip under the card.
     readonly property int contentH: searching ? searchH : content.implicitHeight + 36
     height: Math.max(400, searchH)
-    onContentHChanged: { if (!open && contentH > height) height = contentH; updateInput() }
+    onContentHChanged: { if (!(open && visible) && contentH > height) height = contentH; updateInput() }
     readonly property var t: Theme.t
     property string query: ""
     property int selected: 0
     property var overlay: null          // Overlay.qml (kept for symmetry with the dock)
 
-    // Always mapped; opening only changes opacity, focus and input. See Popup.qml.
+    // On the screen only while open (Presence.qml, see Popup.qml)
     visible: false
     readonly property bool open: Shell.openPanel === "launcher"
     readonly property bool sized: width > 1 && height > 1
@@ -44,8 +44,9 @@ Window {
     Component.onCompleted: {
         Layer.setup(win, Layer.Overlay, Layer.AnchorTop, 0, Layer.KeyboardNone, "ferrix-launcher", 28)
         updateInput()
-        visible = true
+        presence.ready = true
     }
+    Presence { id: presence; window: win; shown: win.open; onBeforeShow: if (win.contentH > win.height) win.height = win.contentH }
     function updateInput() {
         // While the app menu is open it may hang below the card: take the whole surface
         if (open && appMenu.visible) Layer.setInputRect(win, 0, 0, width, height)

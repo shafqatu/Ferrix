@@ -18,7 +18,11 @@ Card {
     readonly property var hue: Paint.hue("#EC4899", t, c)
     readonly property var bar: Appearance.topBar || {}
     readonly property string style: bar.style || "island"
-    readonly property string activity: bar.activity || "graphs"
+    // As chosen (Auto by default), and what the bar shows: Auto is graphs with a
+    // GPU and off without one, where every reading redraws the bar in software
+    readonly property string activityChoice: bar.activity || "auto"
+    readonly property string autoActivity: Appearance.gpu ? "graphs" : "off"
+    readonly property string activity: activityChoice === "auto" ? autoActivity : activityChoice
     readonly property string size: bar.size || "standard"
     readonly property var meters: bar.meters || ({ cpu: true, gpu: true, mem: true, swap: true, net: true })
     readonly property var custom: bar.custom || ({})
@@ -166,13 +170,15 @@ Card {
         Accessible.role: Accessible.Grouping
         Accessible.name: qsTr("Activity meters")
         Repeater {
-            model: [{ label: qsTr("Off"), value: "off" }, { label: qsTr("Bars"), value: "bars" },
+            model: [{ label: qsTr("Auto"), value: "auto" }, { label: qsTr("Off"), value: "off" }, { label: qsTr("Bars"), value: "bars" },
                     { label: qsTr("Graphs"), value: "graphs" }, { label: qsTr("Numbers"), value: "numbers" }]
             delegate: Choice {
                 id: act
                 required property var modelData
-                width: (parent.width - 30) / 4; height: 76
-                on: card.activity === modelData.value
+                // What the picture shows: Auto shows what it chose
+                readonly property string look: modelData.value === "auto" ? card.autoActivity : modelData.value
+                width: (parent.width - 40) / 5; height: 76
+                on: card.activityChoice === modelData.value
                 name: modelData.label
                 onPicked: ControlPanel.setTopBar("activity", act.modelData.value)
                 // A piece of the bar, with the meters as chosen
@@ -185,7 +191,7 @@ Card {
                     Row {
                         anchors.centerIn: parent
                         spacing: 7
-                        visible: act.modelData.value !== "off"
+                        visible: act.look !== "off"
                         Repeater {
                             model: [{ k: "CPU", v: 0.34, h: [0.2, 0.3, 0.25, 0.5, 0.4, 0.34] }, { k: "MEM", v: 0.62, h: [0.55, 0.58, 0.6, 0.61, 0.6, 0.62] }, { k: "NET", v: 0.18, h: [0.1, 0.4, 0.15, 0.2, 0.6, 0.18] }]
                             delegate: Row {
@@ -195,14 +201,14 @@ Card {
                                 Text { anchors.verticalCenter: parent.verticalCenter; text: meter.modelData.k; color: card.c.muted; font.family: card.t.font; font.pixelSize: 7; font.weight: Font.Bold }
                                 // Bars: a level; graphs: the last minute; numbers: the reading
                                 Rectangle {
-                                    visible: act.modelData.value === "bars"
+                                    visible: act.look === "bars"
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 5; height: 16; radius: card.c.square ? 0 : 1
                                     color: Paint.alpha(card.c.text, 0.12)
                                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: parent.height * meter.modelData.v; radius: parent.radius; color: card.c.mono ? card.c.text : card.hue.mid }
                                 }
                                 Row {
-                                    visible: act.modelData.value === "graphs"
+                                    visible: act.look === "graphs"
                                     anchors.verticalCenter: parent.verticalCenter
                                     height: 16
                                     spacing: 1
@@ -212,7 +218,7 @@ Card {
                                     }
                                 }
                                 Text {
-                                    visible: act.modelData.value === "numbers"
+                                    visible: act.look === "numbers"
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: Math.round(meter.modelData.v * 100) + "%"
                                     color: card.c.text; font.family: card.t.font; font.pixelSize: 9; font.weight: Font.DemiBold
@@ -220,12 +226,27 @@ Card {
                             }
                         }
                     }
-                    Text { visible: act.modelData.value === "off"; anchors.centerIn: parent; text: "—"; color: card.c.muted; font.pixelSize: 14 }
+                    Text { visible: act.look === "off"; anchors.centerIn: parent; text: "—"; color: card.c.muted; font.pixelSize: 14 }
+                    // Auto: what it chose, as the Effects choice shows it
+                    Rectangle {
+                        visible: act.modelData.value === "auto"
+                        anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 3
+                        width: autoText.implicitWidth + 8; height: 13; radius: card.c.square ? 0 : 6.5
+                        color: card.c.mono ? card.c.bg : card.c.card
+                        border.width: 1; border.color: card.c.mono ? card.c.text : card.c.cardBorder
+                        Text { id: autoText; anchors.centerIn: parent; text: card.autoActivity === "off" ? qsTr("Off") : qsTr("Graphs"); color: card.c.text; font.family: card.t.font; font.pixelSize: Theme.fs(8.5); font.weight: Font.DemiBold }
+                    }
                 }
                 Text { x: 10; y: actPic.y + actPic.height + 7; text: act.modelData.label; color: card.c.text; font.family: card.t.font; font.pixelSize: Theme.fs(12); font.weight: act.on ? Font.DemiBold : Font.Medium }
                 Tick { on: act.on; anchors.right: parent.right; anchors.rightMargin: 8; y: actPic.y + actPic.height + 7 }
             }
         }
+    }
+    Small {
+        visible: card.activityChoice === "auto"
+        width: parent.width
+        text: Appearance.gpu ? qsTr("Auto follows the graphics hardware: this computer has a GPU, so the meters are graphs.")
+                             : qsTr("Auto follows the graphics hardware: without a GPU every reading redraws the bar on the processor, so the meters are off.")
     }
 
     // ---- Which meters ----

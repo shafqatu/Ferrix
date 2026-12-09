@@ -27,8 +27,12 @@ Window {
     Component.onCompleted: {
         Layer.setup(win, Layer.Overlay, Layer.AnchorTop, -1, Layer.KeyboardNone, "ferrix-clipboard", 140, 0, 0, 0)
         updateInput()
-        visible = true
+        if (shown) opened()
+        presence.ready = true
     }
+    // Made at the first Super+V (MainParts.qml), on the screen while open
+    Presence { id: presence; window: win; shown: win.shown }
+    function opened() { search.text = ""; filter = "all"; current = 0; Qt.callLater(() => keys.forceActiveFocus()) }
     function updateInput() {
         if (shown) Layer.setInputRect(win, 0, 0, width, height)
         else Layer.setInputRect(win, 0, 0, 1, 1)
@@ -36,7 +40,7 @@ Window {
     }
     onShownChanged: {
         updateInput()
-        if (shown) { search.text = ""; filter = "all"; current = 0; Qt.callLater(() => keys.forceActiveFocus()) }
+        if (shown) opened()
         repaint.kick()
     }
     onActiveChanged: if (!active && shown && openedFor > 400) Clipboard.close()
@@ -44,7 +48,6 @@ Window {
     Timer { running: win.shown; interval: 450; onTriggered: win.openedFor = 450 }
     Repainter { id: repaint }
     // Super+V (ferrix-shell --clipboard, the shell's D-Bus)
-    Connections { target: Shell; function onClipboardRequested() { Clipboard.toggle() } }
     Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
 
     // ---- What's listed -------------------------------------------------------------

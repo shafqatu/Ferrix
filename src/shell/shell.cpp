@@ -898,7 +898,7 @@ void ShellController::normalizeTopBar()
         if (!allowed.contains(b.value(key).toString())) b[key] = allowed.first();
     };
     pick("style", {"island", "symbols", "readings", "custom"});
-    pick("activity", {"graphs", "off", "bars", "numbers"});
+    pick("activity", {"auto", "graphs", "off", "bars", "numbers"});
     pick("size", {"standard", "compact", "large"});
     QVariantMap meters = b.value("meters").toMap(), m;
     for (const QString &k : {"cpu", "gpu", "mem", "swap", "net"}) m[k] = meters.contains(k) ? meters.value(k).toBool() : true;
@@ -915,7 +915,22 @@ void ShellController::normalizeTopBar()
     b["custom"] = c;
     m_topBar = b;
     // The meters are only sampled while the bar shows them
-    if (m_activity) m_activity->setRunning(b.value("activity").toString() != "off");
+    if (m_activity) m_activity->setRunning(barActivity() != "off");
+}
+
+QString ShellController::barActivity() const
+{
+    const QString chosen = m_topBar.value("activity").toString();
+    if (chosen != "auto") return chosen;
+    return m_gpuAccelerated ? QStringLiteral("graphs") : QStringLiteral("off");
+}
+
+QVariantMap ShellController::topBar() const
+{
+    QVariantMap b = m_topBar;
+    b["activityChoice"] = b.value("activity");
+    b["activity"] = barActivity();
+    return b;
 }
 
 int ShellController::barHeight() const
@@ -1133,6 +1148,17 @@ void ShellController::applyMirror(bool on, const QString &main, const QStringLis
 void ShellController::prepareWindow(QObject *window)
 {
     if (auto *w = qobject_cast<QQuickWindow *>(window)) ferrix::paintWholeFrames(w);
+}
+
+void ShellController::polishNow(QObject *window)
+{
+    auto *w = qobject_cast<QQuickWindow *>(window);
+    if (!w) return;
+    // Qt gives the content a hidden window's size only once it is shown: a window
+    // never shown yet (or resized while hidden) would lay out at its old size,
+    // and the Overlay's menus placed themselves in a 0x0 window, in its corner.
+    if (!w->isVisible() && w->contentItem()) w->contentItem()->setSize(w->size());
+    QQuickWindowPrivate::get(w)->polishItems();
 }
 
 void ShellController::setOpenPanel(const QString &p)

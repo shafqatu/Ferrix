@@ -24,8 +24,10 @@ Window {
     Component.onCompleted: {
         Layer.setup(win, Layer.Overlay, Layer.AnchorBottom, -1, Layer.KeyboardNone, "ferrix-typing-switch", 0, 0, 220, 0)
         Layer.setInputRect(win, 0, 0, 1, 1)
-        visible = true
+        presence.ready = true
     }
+    // Made at the first Ctrl+Space (MainParts.qml), on the screen while switching
+    Presence { id: presence; window: win; shown: win.shown }
     onShownChanged: repaint.kick()
     Repainter { id: repaint }
     Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }

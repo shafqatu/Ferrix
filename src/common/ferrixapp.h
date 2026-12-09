@@ -31,6 +31,7 @@ class Appearance : public QObject
     Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY changed)
     Q_PROPERTY(bool dark READ dark NOTIFY changed)            // the theme's dark version
     Q_PROPERTY(QString effects READ effects NOTIFY changed)          // as chosen: Auto, Full, Balanced, Basic
+    Q_PROPERTY(bool gpu READ gpu CONSTANT)                           // a real GPU draws (what the Auto choices follow)
     Q_PROPERTY(QString dockPosition READ dockPosition NOTIFY changed)
     Q_PROPERTY(QString uiFont READ uiFont NOTIFY changed)            // "" = the theme's
     Q_PROPERTY(QString monoFont READ monoFont NOTIFY changed)
@@ -49,6 +50,7 @@ class Appearance : public QObject
     bool reduceMotion() const { return m_reduceMotion; }
     bool dark() const { return m_dark; }
     QString effects() const { return m_effects; }
+    bool gpu() const { return m_gpu; }
     QString dockPosition() const { return m_dock; }
     QString uiFont() const { return m_uiFont; }
     QString monoFont() const { return m_monoFont; }

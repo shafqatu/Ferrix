@@ -1,0 +1,16 @@
+#!/bin/sh
+# Exits 0 when the pointer must be drawn in software (WLR_NO_HARDWARE_CURSORS)
+# because the graphics' own pointer is known to go missing or lag: VirtualBox's
+# and VMware's adapters and NVIDIA's driver. Everywhere else (real GPUs, QEMU
+# and UTM's virtio-gpu) the hardware draws it, and a moving pointer costs no
+# redraw of what is under it, which matters most where there's no GPU.
+# The session, the login screen and Welcome all use this one answer.
+for card in /sys/class/drm/card[0-9]*; do
+    [ -e "$card" ] || continue
+    case "$card" in *-*) continue ;; esac
+    driver=$(basename "$(readlink -f "$card/device/driver" 2>/dev/null)" 2>/dev/null)
+    case "$driver" in
+        vboxvideo|vmwgfx|nvidia|nvidia-drm) exit 0 ;;
+    esac
+done
+exit 1

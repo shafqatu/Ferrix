@@ -16,6 +16,8 @@ Item {
     readonly property bool still: Theme.reduceMotion === true
     property string kind: ""
     property rect area: Qt.rect(0, 0, 0, 0)
+    // Showing now: the Overlay is on the screen for it (Presence.qml)
+    readonly property bool active: shown.opacity > 0
     enabled: false   // never takes a click
 
     Connections {

@@ -27,8 +27,12 @@ Window {
     Component.onCompleted: {
         Layer.setup(win, Layer.Overlay, Layer.AnchorTop, -1, Layer.KeyboardNone, "ferrix-emoji", 160, 0, 0, 0)
         updateInput()
-        visible = true
+        if (shown) opened()
+        presence.ready = true
     }
+    // Made at the first Super+. (MainParts.qml), on the screen while open
+    Presence { id: presence; window: win; shown: win.shown }
+    function opened() { search.text = ""; current = 0; Qt.callLater(() => search.forceActiveFocus()) }
     function updateInput() {
         if (shown) Layer.setInputRect(win, 0, 0, width, height)
         else Layer.setInputRect(win, 0, 0, 1, 1)
@@ -36,7 +40,7 @@ Window {
     }
     onShownChanged: {
         updateInput()
-        if (shown) { search.text = ""; current = 0; Qt.callLater(() => search.forceActiveFocus()) }
+        if (shown) opened()
         repaint.kick()
     }
     property bool settled: false
@@ -45,7 +49,6 @@ Window {
     Connections { target: Emoji; function onOpenChanged() { if (!Emoji.open) win.settled = false } }
     Repainter { id: repaint }
     // Super+. (ferrix-shell --emoji), the typing menu, the on-screen keyboard
-    Connections { target: Shell; function onEmojiRequested() { Emoji.toggle() } }
     Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
 
     // ---- The list: search results, or used often and every group ------------------

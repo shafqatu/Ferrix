@@ -10,8 +10,8 @@ import Ferrix.Shell
 //   - Admin: any other program asking polkit for an administrator (pkexec…).
 //   - The right-click menu of an app in the dock or the launcher.
 //
-// Like the panels (see Popup.qml) the surface stays mapped at full size; while
-// nothing shows it is transparent, takes no keyboard and one pixel of input.
+// Like the panels (see Popup.qml) the surface is on the screen only while it
+// shows something (Presence.qml): a dialog's card, a menu, a note or a flash.
 Window {
     id: win
     color: "transparent"
@@ -57,13 +57,15 @@ Window {
         Layer.setup(win, Layer.Overlay, Layer.AnchorTop | Layer.AnchorBottom | Layer.AnchorLeft | Layer.AnchorRight,
                     -1, Layer.KeyboardNone, "ferrix-overlay")
         updateInput()
-        visible = true
+        presence.ready = true
     }
+    Presence { id: presence; window: win; linger: 300; shown: win.modal || win.menuOpen || win.noteOpen || flash.active }
     function updateInput() {
         if (modal || menuOpen) Layer.setInputRect(win, 0, 0, width, height)
         else if (noteOpen) Layer.setInputRect(win, note.x, note.y, note.width, note.height)
         else Layer.setInputRect(win, 0, 0, 1, 1)
-        Layer.setKeyboard(win, modal ? Layer.KeyboardExclusive : Layer.KeyboardNone)
+        // A menu takes the keyboard like the panels do (Esc, arrows, Enter)
+        Layer.setKeyboard(win, modal ? Layer.KeyboardExclusive : menuOpen ? Layer.KeyboardOnDemand : Layer.KeyboardNone)
     }
     onModalChanged: {
         updateInput()
@@ -87,7 +89,7 @@ Window {
 
     // Visual alerts: a flash of the window that rang, or of the screen, above
     // everything else here and taking no input (AlertFlash.qml, a11ykeys.h)
-    AlertFlash { anchors.fill: parent; z: 1000 }
+    AlertFlash { id: flash; anchors.fill: parent; z: 1000 }
 
     // ---- the app menu (dock, launcher) ------------------------------------------------
     property string menuApp: ""

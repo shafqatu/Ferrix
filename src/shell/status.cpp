@@ -48,7 +48,9 @@ QVariantList toList(const QList<int> &hist)
 
 ActivityMonitor::ActivityMonitor(QObject *parent) : QObject(parent)
 {
-    m_timer.setInterval(2000);
+    // Every 3 s: each reading redraws the top bar, which costs a computer without
+    // a GPU (a VM) a frame drawn in software; 16 readings are 48 s
+    m_timer.setInterval(3000);
     connect(&m_timer, &QTimer::timeout, this, &ActivityMonitor::sample);
     findGpu();
 }

@@ -70,6 +70,8 @@ class ShellController : public QObject
     Q_PROPERTY(QVariantMap bluetooth READ bluetooth NOTIFY factsChanged)
     // The top bar: {style: symbols|readings|island|custom, activity: off|bars|graphs|numbers,
     //  size: compact|standard|large, meters: {cpu, gpu, mem, swap: bool}, custom: {item: symbol|reading|hidden}}
+    // "activity" is what the bar shows; what was chosen (auto by default) is in shell.json
+    // and in "activityChoice": auto is graphs with a GPU and off without one (barActivity())
     Q_PROPERTY(QVariantMap topBar READ topBar NOTIFY settingsChanged)
     // Control Panel › Desktop & Dock, Accessibility, Language & Region: flat keys
     // ("dock.size", "corner.tl", "a11y.invert"…), see prefSpecs() in shell.cpp
@@ -124,6 +126,9 @@ public:
     /** A window made after start-up (another screen's wallpaper, the bar on a new main screen):
         draw it in whole frames like the others (see fullframes.h). */
     Q_INVOKABLE void prepareWindow(QObject *window);
+    /** Size and lay out a hidden window's items now (Qt does it only as it shows it and
+        draws a frame), so a panel about to be shown knows its real size first (Presence.qml). */
+    Q_INVOKABLE void polishNow(QObject *window);
     QString wallpaper() const;
     /** A theme's wallpaper: a Ferrix wallpaper id, a picture's path, "pattern" for the theme's own, or "" for the default. */
     Q_INVOKABLE void setWallpaper(const QString &theme, const QString &value);
@@ -160,7 +165,7 @@ public:
     QVariantMap brightness() const { return m_brightness; }
     QVariantMap security() const { return m_security; }
     QVariantMap bluetooth() const { return m_bluetooth; }
-    QVariantMap topBar() const { return m_topBar; }
+    QVariantMap topBar() const;
     QVariantMap prefs() const { return m_prefs; }
     // "" or why not
     Q_INVOKABLE QString setPref(const QString &key, const QVariant &value);
@@ -272,6 +277,9 @@ private:
     void saveSettings();
     void applyThemeToCompositor();
     void detectGpu();
+    /** What the top bar's activity meters show: the choice, or for "auto" graphs with a
+        GPU and nothing without one (each redraw of the bar costs a VM's processor). */
+    QString barActivity() const;
     void refreshViews();
     void refreshWorkspace();
     void onEvent(const QString &name, const QJsonObject &data);

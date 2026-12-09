@@ -22,13 +22,17 @@ Window {
 
     Component.onCompleted: {
         Layer.setup(win, Layer.Overlay, Layer.AnchorTop | Layer.AnchorRight, -1, Layer.KeyboardNone, "ferrix-timers", 44, 10, 0, 0)
-        Layer.setInputRect(win, 0, 0, 1, 1)
-        visible = true
+        updateInput()
+        presence.ready = true
     }
+    // Made when a timer first rings (MainParts.qml), on the screen while one does
+    Presence { id: presence; window: win; shown: win.rings.length > 0 }
+    function updateInput() { Layer.setInputRect(win, 0, 0, rings.length ? win.width : 1, rings.length ? win.height : 1) }
     onRingsChanged: {
-        Qt.callLater(() => Layer.setInputRect(win, 0, 0, rings.length ? win.width : 1, rings.length ? win.height : 1))
+        Qt.callLater(updateInput)
         repaint.kick()
     }
+    onHeightChanged: Qt.callLater(updateInput)
     Repainter { id: repaint }
     Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
 

@@ -26,8 +26,10 @@ Window {
         // Above the dock (its tiles and gap), centred
         Layer.setup(win, Layer.Overlay, Layer.AnchorBottom, -1, Layer.KeyboardNone, "ferrix-screenreader", 0, 0, 88, 0)
         Layer.setInputRect(win, 0, 0, 1, 1)
-        visible = true
+        presence.ready = true
     }
+    // Made when the screen reader is first on (MainParts.qml), on the screen while it speaks
+    Presence { id: presence; window: win; shown: win.shown }
     Repainter { id: repaint }
     Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
     Connections { target: Reader; function onSpokenChanged() { repaint.kick() } function onStateChanged() { repaint.kick() } }

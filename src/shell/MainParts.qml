@@ -6,7 +6,9 @@ import Ferrix.Shell
 // What only the main screen has, each a layer-shell window of its own on the
 // host's screen: the top bar, the dock, the launcher, the top bar's panels,
 // the security questions and the dialogs. Each also takes the host's place
-// on the screen (see ScreenDesktop.qml).
+// on the screen (see ScreenDesktop.qml). Each is on the screen only while it
+// shows something (Presence.qml); the rarely used ones are made on first use
+// (Lazy.qml).
 Item {
     id: parts
     required property Window host
@@ -32,7 +34,7 @@ Item {
     // Ferrix Phone: the panel under the top bar's phone (PhonePanel.qml), and the
     // reply box for its cards, which takes the keyboard only once Reply is clicked
     Popup { id: p30; name: "phone";   edge: "right"; margin: 160; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p30); PhonePanel {} }
-    PhoneReply { id: phoneReply; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(phoneReply) }
+    Lazy { when: PhoneLink.replying !== ""; sourceComponent: Component { PhoneReply { id: phoneReply; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(phoneReply) } } }
     // Cloud drives: the panel under the top bar's cloud capsule (CloudsPanel.qml)
     // The camera and microphone capsule's panel: who uses them now, Stop, today (PrivacyPanel.qml)
     Popup { id: p40; name: "privacy"; edge: "right"; margin: 160; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p40); PrivacyPanel {} }
@@ -40,25 +42,28 @@ Item {
     // Ferrix Clocks: the timers' panel under the bar's pill (TimersPanel.qml), a timer
     // that's done (TimerBanner.qml), and an alarm ringing, over everything (AlarmCard.qml)
     Popup { id: p32; name: "timers";  edge: "right"; margin: 220; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p32); TimersPanel {} }
-    TimerBanner { id: timerBanner; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(timerBanner) }
-    AlarmCard { id: alarmCard; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(alarmCard) }
+    Lazy { when: Clocks.timerRings.length > 0; sourceComponent: Component { TimerBanner { id: timerBanner; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(timerBanner) } } }
+    Lazy { when: Clocks.alarmRing.key !== undefined; sourceComponent: Component { AlarmCard { id: alarmCard; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(alarmCard) } } }
     Popup { id: p13; name: "ai";      edge: "right"; margin: 6;   screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p13); AiPanel {} }
     Popup { id: p9; name: "appmenu";  edge: "left";  margin: 72;  screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p9); AppMenu {} }
     // Security questions (apps going online, USB devices), top right; they never take the keyboard
     SecurityPrompts { id: prompts; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(prompts) }
     // Live captions' bar, while they are on (CaptionsBar.qml, captions.h); it never takes the keyboard
-    CaptionsBar { id: captionsBar; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(captionsBar) }
+    Lazy { when: Captions.on; sourceComponent: Component { CaptionsBar { id: captionsBar; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(captionsBar) } } }
     // The screen reader's speech panel, bottom centre (ReaderPanel.qml, reader.h); it never takes the keyboard
-    ReaderPanel { id: readerPanel; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(readerPanel) }
+    Lazy { when: Reader.state === "on"; sourceComponent: Component { ReaderPanel { id: readerPanel; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(readerPanel) } } }
     // Typing (typing.h): the typing menu under the top bar's "EN", the Ctrl+Space
     // strip, the on-screen keyboard (none take the keyboard), Fcitx's look
     Popup { id: p20; name: "typing";  edge: "right"; margin: 280; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p20); TypingMenu {} }
-    TypingSwitch { id: typingSwitch; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(typingSwitch) }
-    OnScreenKeyboard { id: osk; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(osk) }
+    Lazy { when: Typing.switching; sourceComponent: Component { TypingSwitch { id: typingSwitch; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(typingSwitch) } } }
+    Lazy { when: Typing.keyboardShown || Shell.prefs["a11y.osk"] === true; sourceComponent: Component { OnScreenKeyboard { id: osk; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(osk) } } }
     TypingLook {}
-    // Clipboard history (Super+V) and the emoji picker (Super+.): they take the keyboard while open
-    ClipboardPanel { id: clipPanel; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(clipPanel) }
-    EmojiPicker { id: emojiPicker; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(emojiPicker) }
+    // Clipboard history (Super+V) and the emoji picker (Super+.): they take the keyboard while open.
+    // The shortcuts are heard here: the windows are made on first use (Lazy.qml)
+    Connections { target: Shell; function onClipboardRequested() { Clipboard.toggle() } }
+    Connections { target: Shell; function onEmojiRequested() { Emoji.toggle() } }
+    Lazy { when: Clipboard.open; sourceComponent: Component { ClipboardPanel { id: clipPanel; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(clipPanel) } } }
+    Lazy { when: Emoji.open; sourceComponent: Component { EmojiPicker { id: emojiPicker; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(emojiPicker) } } }
     // Dialogs (uninstall, administrator's password) and the app menus, above everything
     Overlay { id: overlay; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(overlay) }
 }

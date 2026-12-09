@@ -55,8 +55,10 @@ Window {
     Component.onCompleted: {
         Layer.setup(win, Layer.Top, Layer.AnchorBottom, 0, Layer.KeyboardNone, "ferrix-keyboard", 0, 0, 6, 0)
         updateInput()
-        visible = true
+        presence.ready = true
     }
+    // Made when first shown or set to come up by itself (MainParts.qml), on the screen while shown
+    Presence { id: presence; window: win; shown: win.shown }
     function updateInput() {
         if (shown) Layer.setInputRect(win, 0, 0, width, height)
         else Layer.setInputRect(win, 0, 0, 1, 1)

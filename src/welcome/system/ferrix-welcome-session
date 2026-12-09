@@ -22,10 +22,11 @@ export QT_QPA_PLATFORM=wayland
 export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 export XCURSOR_THEME=Adwaita XCURSOR_SIZE=24
 # As for the login screen (ferrix-greeter-session): software rendering where
-# there's no usable GPU, a longer wait for frame callbacks, and llvmpipe
-# finishing each frame before it goes on screen
+# there's no usable GPU, the graphics' own pointer where it works, a longer
+# wait for frame callbacks, and llvmpipe finishing each frame before it goes
+# on screen
 export WLR_RENDERER_ALLOW_SOFTWARE=1
-export WLR_NO_HARDWARE_CURSORS=1
+ferrix-software-cursor && export WLR_NO_HARDWARE_CURSORS=1
 export QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=3000
 ferrix-gpu-accelerated || export LP_NUM_THREADS=0
 # pkexec refuses a SHELL that isn't in /etc/shells, and ferrix-welcome's is nologin

@@ -26,10 +26,13 @@ Window {
 
     Component.onCompleted: {
         Layer.setup(win, Layer.Overlay, Layer.AnchorNone, -1, Layer.KeyboardNone, "ferrix-alarm")
-        Layer.setInputRect(win, 0, 0, 1, 1)
-        visible = true
+        ringState()
+        presence.ready = true
     }
-    onRingingChanged: {
+    // Made when an alarm first rings (MainParts.qml), on the screen while one does
+    Presence { id: presence; window: win; shown: win.ringing }
+    onRingingChanged: ringState()
+    function ringState() {
         // The keyboard while it rings (Space, Escape), nothing otherwise
         Layer.setKeyboard(win, ringing ? Layer.KeyboardExclusive : Layer.KeyboardNone)
         if (ringing) { Layer.setInputRect(win, card.x, card.y, card.width, card.height); card.forceActiveFocus() }

@@ -9,8 +9,9 @@ import Ferrix.Shell
 // the canvas boards "Security" and "Network Monitor".
 //
 // The surface never takes the keyboard, so typing in a window can't answer a
-// question by accident: answers are clicks. Like the other surfaces it stays
-// mapped at full size; only the cards take pointer input.
+// question by accident: answers are clicks. Like the other surfaces it is on
+// the screen only while it has a card (Presence.qml); only the cards take
+// pointer input.
 //
 // An app going online can be explained by the built-in assistant
 // (SecurityExplain.qml, canvas board AIDesktop "Explain this request"), when
@@ -43,10 +44,12 @@ Window {
         Layer.setup(win, Layer.Overlay, Layer.AnchorTop | Layer.AnchorRight | Layer.AnchorBottom,
                     -1, Layer.KeyboardNone, "ferrix-security")
         updateInput()
-        visible = true
+        presence.ready = true
     }
+    readonly property bool hasCards: list.length > 0 || banners.length > 0 || nearbyCards.length > 0 || printCards.length > 0 || phoneCards.length > 0 || cameraCards.length > 0
+    Presence { id: presence; window: win; shown: win.hasCards }
     function updateInput() {
-        if (list.length === 0 && banners.length === 0 && nearbyCards.length === 0 && printCards.length === 0 && phoneCards.length === 0 && cameraCards.length === 0) Layer.setInputRect(win, 0, 0, 1, 1)
+        if (!hasCards) Layer.setInputRect(win, 0, 0, 1, 1)
         else Layer.setInputRect(win, Math.round(cards.x), Math.round(cards.y), Math.ceil(cards.width), Math.ceil(cards.height))
     }
     onListChanged: {

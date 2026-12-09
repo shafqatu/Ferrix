@@ -94,6 +94,8 @@ qt_add_qml_module(ferrix-shell
         Launcher.qml
         AppTile.qml
         Popup.qml
+        Presence.qml
+        Lazy.qml
         QuickSettings.qml
         LookPanel.qml
         ClockPanel.qml

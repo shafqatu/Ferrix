@@ -20,8 +20,10 @@ Window {
     Component.onCompleted: {
         Layer.setup(win, Layer.Overlay, Layer.AnchorTop | Layer.AnchorRight, -1, Layer.KeyboardNone, "ferrix-phone-reply", Shell.barHeight + 8, 8, 0, 0)
         update()
-        visible = true
+        presence.ready = true
     }
+    // Made when Reply is first clicked (MainParts.qml), on the screen while open
+    Presence { id: presence; window: win; shown: win.open }
     function update() {
         if (open) Layer.setInputRect(win, 0, 0, width, height)
         else Layer.setInputRect(win, 0, 0, 1, 1)

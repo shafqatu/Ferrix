@@ -38,8 +38,10 @@ Window {
         Layer.setup(win, Layer.Overlay, Layer.AnchorBottom | Layer.AnchorLeft, -1, Layer.KeyboardNone, "ferrix-captions",
                     0, 0, Math.max(0, barY - pad), leftMargin)
         updateInput()
-        visible = true
+        presence.ready = true
     }
+    // Made when captions are first turned on (MainParts.qml), on the screen while on
+    Presence { id: presence; window: win; shown: win.shown }
     function place() { Layer.setMargins(win, 0, 0, Math.max(0, barY - pad), leftMargin) }
     function updateInput() {
         if (shown) Layer.setInputRect(win, pad, pad, width - 2 * pad, height - 2 * pad)

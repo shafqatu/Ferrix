@@ -20,7 +20,9 @@ export WLR_RENDERER_ALLOW_SOFTWARE=1
 # and treats it as hidden; on slow machines that leaves panels half drawn.
 # Wait longer before deciding a window is hidden.
 export QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=3000
-export WLR_NO_HARDWARE_CURSORS=1
+# The pointer is the graphics' own (a cursor plane) except where that one is
+# known to go missing (ferrix-software-cursor): moving it then redraws nothing.
+ferrix-software-cursor && export WLR_NO_HARDWARE_CURSORS=1
 # This person's languages, formats and pointer size (Control Panel › Language
 # & Region, › Accessibility), which the shell keeps in this file. Only plain
 # KEY=VALUE lines for these variables are taken.
