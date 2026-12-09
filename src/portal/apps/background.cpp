@@ -20,17 +20,21 @@ QString instancesDir()
     return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + QStringLiteral("/.flatpak");
 }
 
-// An argument on a desktop file's Exec line, quoted when it has to be
+// An argument the autostart file can hold with no escaping at all: the
+// desktop-entry rules and what reads it back at login (the shell, with
+// QProcess::splitCommand, which knows quotes but not backslashes) can only
+// agree on it then. No quotes, backslashes, $, `, % or line breaks: an app
+// that asks for one is refused, so nothing it says can become another word on
+// the line (a flatpak option before its id) or another line of the file.
+bool plainArgument(const QString &arg)
+{
+    static const QRegularExpression plain(QStringLiteral("^[A-Za-z0-9_@+=:,./ -]*$"));
+    return arg.size() <= 4096 && plain.match(arg).hasMatch();
+}
+
 QString execQuote(const QString &arg)
 {
-    static const QRegularExpression plain(QStringLiteral("^[A-Za-z0-9_@%+=:,./-]+$"));
-    if (plain.match(arg).hasMatch()) return arg;
-    QString out = arg;
-    out.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""))
-       .replace(QLatin1Char('`'), QStringLiteral("\\`")).replace(QLatin1Char('$'), QStringLiteral("\\$"));
-    // A desktop file's own escaping comes on top (a backslash is written twice)
-    out.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
-    return QLatin1Char('"') + out + QLatin1Char('"');
+    return arg.isEmpty() || arg.contains(QLatin1Char(' ')) ? QLatin1Char('"') + arg + QLatin1Char('"') : arg;
 }
 
 bool validAppId(const QString &id)
@@ -111,7 +115,13 @@ bool BackgroundPortal::enableAutostart(const QDBusMessage &call, const QString &
         QFile::remove(file);
         return false;
     }
-    if (commandline.isEmpty()) return false;
+    if (commandline.isEmpty() || commandline.size() > 64) return false;
+    // The program inside the app: one plain word (it goes into flatpak's
+    // own --command= option, before the app's id)
+    static const QRegularExpression program(QStringLiteral("^[A-Za-z0-9_.+/-]+$"));
+    if (!program.match(commandline.first()).hasMatch()) return false;
+    for (const QString &a : commandline)
+        if (!plainArgument(a)) return false;
     QStringList exec{QStringLiteral("flatpak"), QStringLiteral("run"), QStringLiteral("--command=") + commandline.first(), appId};
     exec += commandline.mid(1);
     for (QString &a : exec) a = execQuote(a);

@@ -40,6 +40,8 @@ class ReaderSettings : public QObject
     Q_PROPERTY(bool playing READ playing NOTIFY playingChanged)
     // A braille display is plugged in (USB IDs BRLTTY knows), and BRLTTY isn't in Ferrix
     Q_PROPERTY(QString braille READ braille NOTIFY changed)
+    // The page is open: the shell is asked how its reader is every 2 s
+    Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
 
 public:
     explicit ReaderSettings(QObject *parent = nullptr);
@@ -51,6 +53,8 @@ public:
     QVariantList voices() const { return m_voices; }
     bool playing() const { return m_playing; }
     QString braille() const { return m_braille; }
+    bool watching() const { return m_poll.isActive(); }
+    void setWatching(bool on);
 
     Q_INVOKABLE void set(const QString &key, const QVariant &value);
     Q_INVOKABLE void playSample(const QString &text);
@@ -63,6 +67,7 @@ signals:
     void changed();
     void voicesChanged();
     void playingChanged();
+    void watchingChanged();
 
 private:
     void read();

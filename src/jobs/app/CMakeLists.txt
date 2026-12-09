@@ -26,6 +26,7 @@ qt_add_qml_module(ferrix-jobs
         ImportSheet.qml
     SOURCES
         jobsapp.cpp jobsapp.h
+        systemdwatch.cpp systemdwatch.h
 )
 target_include_directories(ferrix-jobs PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ferrix-jobs PRIVATE

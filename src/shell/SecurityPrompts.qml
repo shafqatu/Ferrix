@@ -85,6 +85,7 @@ Window {
         return b >= 1048576 ? Math.round(b / 1048576) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB"
     }
     function title(q) {
+        if (q.source === "give") return qsTr("Give “%1” to %2?").arg(q.name || qsTr("this USB device")).arg(q.box ? "“" + q.box + "”" : qsTr("a virtual machine"))
         if (q.source === "screen") return q.can === "see" ? qsTr("Someone wants to see your screen") : qsTr("Someone wants to use your screen")
         if (q.source === "usb") {
             if (q.whileLocked) return qsTr("Plugged in while the screen was locked")
@@ -98,6 +99,9 @@ Window {
         return qsTr("%1 wants to go online").arg(appName(q))
     }
     function sub(q) {
+        // Who asked isn't shown: nothing the helper can see of it is beyond faking
+        if (q.source === "give") return q.sensitive ? qsTr("Your password comes next: in the box it could type or sign in as you")
+                                                    : qsTr("Say Give only if you just asked for this in Lockers")
         if (q.source === "screen") return qsTr("Remote desktop · from %1").arg(q.address)
         if (q.source === "usb") {
             if (q.whileLocked) return qsTr("It was kept blocked while you were away")
@@ -113,6 +117,12 @@ Window {
         return q.app.origin || qsTr("Going online for the first time")
     }
     function lines(q) {
+        // Lockers giving a USB device to a virtual machine (src/lockers/vmusb.cpp)
+        if (q.source === "give") return [
+            { k: qsTr("Device"), v: (q.name || qsTr("A device that doesn’t give its name")) + (q.maker ? " · " + q.maker : "") },
+            { k: qsTr("Meanwhile"), v: q.sensitive ? qsTr("A keyboard, mouse, security key or card reader in a virtual machine can type or sign in as you there, and this computer can’t use it until it’s back. If it’s your only keyboard or mouse, you may not get it back until the machine stops.")
+                                                   : qsTr("This computer can’t use it until the box gives it back or it’s unplugged.") }
+        ]
         if (q.source === "screen") return [
             { k: qsTr("From"), v: qsTr("%1, on %2").arg(q.address).arg(q.network || qsTr("this network")) },
             { k: qsTr("Then"), v: qsTr("They still need this account’s password to sign in.") }
@@ -130,9 +140,10 @@ Window {
             const ch = q.changed || {}
             const was = sizeWords(ch.oldSize), now = sizeWords(ch.newSize)
             return [
-                { k: qsTr("Changed"), v: qsTr("Its file was replaced %1").arg(dateWords(ch.when)) + (was && now ? " (" + was + ", " + qsTr("now") + " " + now + ")" : "") },
+                { k: qsTr("Changed"), v: (q.app && q.app.script ? qsTr("The script was edited %1") : qsTr("Its file was replaced %1")).arg(dateWords(ch.when)) + (was && now ? " (" + was + ", " + qsTr("now") + " " + now + ")" : "") },
                 { k: qsTr("You said"), v: (ch.scope === "site" && ch.host ? qsTr("Always, for %1 only").arg(ch.host) : qsTr("Always, any site")) + (ch.since ? ", " + qsTr("on %1").arg(dateWords(ch.since)) : "") },
-                { k: qsTr("If unsure"), v: qsTr("Did you just update %1? If not, keep it offline and look in Applications.").arg(appName(q)) }
+                { k: qsTr("If unsure"), v: q.app && q.app.script ? qsTr("Did you just edit it? If not, keep it offline and look at what changed in it.")
+                                                                 : qsTr("Did you just update %1? If not, keep it offline and look in Applications.").arg(appName(q)) }
             ]
         }
         if (q.kind === "in") {
@@ -170,6 +181,7 @@ Window {
                     required property var modelData
                     readonly property var q: modelData
                     readonly property bool usb: q.source === "usb"
+                    readonly property bool give: q.source === "give"
                     readonly property bool screen: q.source === "screen"
                     property string can: q.can === "see" ? "see" : "use"
                     readonly property bool changed: q.kind === "changed"
@@ -181,7 +193,7 @@ Window {
                     property bool remember: true
                     readonly property real secondsLeft: q.deadline ? Math.max(0, q.deadline - win.now) : -1
                     // Explain this request: app-going-online questions only
-                    readonly property bool goingOnline: !usb && !screen && !changed && !incoming
+                    readonly property bool goingOnline: !usb && !give && !screen && !changed && !incoming
                     readonly property bool explaining: SecurityExplain.questionId !== "" && SecurityExplain.questionId === q.id
                     readonly property bool held: q.held === true
 
@@ -206,7 +218,7 @@ Window {
                             Rectangle {
                                 width: 46; height: 46
                                 radius: win.square ? 0 : 11
-                                readonly property bool hasApp: !card.usb && !card.screen && card.q.app && (card.q.app.kind === "app" || card.q.app.kind === "container" || card.q.app.kind === "flatpak")
+                                readonly property bool hasApp: !card.usb && !card.give && !card.screen && card.q.app && (card.q.app.kind === "app" || card.q.app.kind === "container" || card.q.app.kind === "flatpak")
                                 color: hasApp ? "transparent" : Qt.alpha(win.t.text, 0.07)
                                 border.width: win.square && !hasApp ? 1 : 0
                                 border.color: win.t.popBorder
@@ -226,7 +238,7 @@ Window {
                                     size: 26
                                     color: win.t.text
                                     path: card.screen ? "M3 4h18v12H3z M8 20h8 M12 16v4"
-                                        : card.usb ? (card.q.kind === "keyboard" ? "M3 7h18v10H3z M6.5 10.5h.01 M9.5 10.5h.01 M12.5 10.5h.01 M15.5 10.5h.01 M18 10.5h.01 M7.5 14h9"
+                                        : card.usb || card.give ? (card.q.kind === "keyboard" ? "M3 7h18v10H3z M6.5 10.5h.01 M9.5 10.5h.01 M12.5 10.5h.01 M15.5 10.5h.01 M18 10.5h.01 M7.5 14h9"
                                                       : card.q.kind === "network" ? "M5 3h14v12H5z M9 19h6 M12 15v4 M8 7h8 M8 11h5"
                                                       : "M9 3h6v5H9z M7 8h10v9a4 4 0 0 1-4 4h-2a4 4 0 0 1-4-4z M11 5v1 M13 5v1")
                                           : card.q.app && card.q.app.kind === "program" ? "M4 5h16v14H4z M7.5 9.5l3 2.5-3 2.5 M12.5 15h4"
@@ -364,7 +376,7 @@ Window {
                             }
                         }
                         Row {
-                            visible: !card.usb && !card.screen && !card.changed && !card.incoming
+                            visible: !card.usb && !card.give && !card.screen && !card.changed && !card.incoming
                             width: parent.width
                             spacing: 10
                             Text { width: 70; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Allow"); color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12.5) }
@@ -377,7 +389,7 @@ Window {
                             }
                         }
                         Row {
-                            visible: !card.usb && !card.screen && !card.changed && !card.incoming
+                            visible: !card.usb && !card.give && !card.screen && !card.changed && !card.incoming
                             width: parent.width
                             spacing: 10
                             Text { width: 70; anchors.verticalCenter: parent.verticalCenter; text: qsTr("For"); color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12.5) }
@@ -430,7 +442,7 @@ Window {
                                     wrapMode: Text.Wrap
                                     color: win.t.muted
                                     font.family: win.t.font; font.pixelSize: Theme.fs(11.5)
-                                    text: card.screen ? (card.secondsLeft >= 0 ? qsTr("No answer in %1 s means no").arg(Math.ceil(card.secondsLeft)) : "")
+                                    text: card.screen || card.give ? (card.secondsLeft >= 0 ? qsTr("No answer in %1 s means no").arg(Math.ceil(card.secondsLeft)) : "")
                                         : card.usb ? qsTr("It stays blocked until you answer")
                                         : card.incoming ? qsTr("It stays closed until you answer")
                                         : card.held ? qsTr("Timer stopped: take your time")
@@ -440,18 +452,19 @@ Window {
                                     visible: !card.usb && !card.incoming && card.secondsLeft >= 0 && !card.held
                                     width: parent.width; height: 3; radius: win.square ? 0 : 2
                                     color: Qt.alpha(win.t.text, 0.12)
-                                    Rectangle { height: 3; radius: parent.radius; color: win.t.muted; width: parent.width * Math.min(1, card.secondsLeft / (card.screen ? 30 : 24)) }
+                                    Rectangle { height: 3; radius: parent.radius; color: win.t.muted; width: parent.width * Math.min(1, card.secondsLeft / (card.screen ? 30 : card.give ? 60 : 24)) }
                                 }
                             }
                             PushButton {
                                 id: blockButton
-                                text: card.screen ? qsTr("Turn away") : card.changed ? qsTr("Keep offline") : qsTr("Block")
+                                text: card.screen ? qsTr("Turn away") : card.give ? qsTr("Don’t give") : card.changed ? qsTr("Keep offline") : qsTr("Block")
                                 onClicked: Security.answer(card.q.id, { verdict: "deny", scope: card.scope, duration: card.duration, network: card.network, remember: card.remember, can: card.can })
                             }
                             PushButton {
                                 id: allowButton
                                 primary: true
-                                text: card.changed ? qsTr("Allow new %1").arg(win.appName(card.q)) : qsTr("Allow")
+                                // A long name ("python3 running backup.py") would squeeze the countdown
+                                text: card.give ? qsTr("Give") : card.changed ? (win.appName(card.q).length <= 16 ? qsTr("Allow new %1").arg(win.appName(card.q)) : qsTr("Allow the new one")) : qsTr("Allow")
                                 onClicked: Security.answer(card.q.id, { verdict: "allow", scope: card.scope, duration: card.duration, network: card.network, remember: card.remember, can: card.can })
                             }
                         }
@@ -460,7 +473,7 @@ Window {
                         Rectangle { visible: details.visible; width: parent.width; height: 1; color: win.t.divider !== undefined ? win.t.divider : Qt.alpha(win.t.text, 0.12) }
                         Text {
                             id: details
-                            visible: !card.usb && !card.incoming && !card.changed
+                            visible: !card.usb && !card.give && !card.incoming && !card.changed
                             width: parent.width
                             wrapMode: Text.Wrap
                             color: win.t.muted

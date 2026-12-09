@@ -36,12 +36,23 @@ PrivacyCenter::PrivacyCenter(QObject *parent) : QObject(parent)
     QDir().mkpath(stateDir());
     m_watcher.addPath(stateDir());
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &PrivacyCenter::refresh);
-    // "Still going" grows with the clock
-    auto *tick = new QTimer(this);
-    tick->setInterval(60000);
-    connect(tick, &QTimer::timeout, this, &PrivacyCenter::refresh);
-    tick->start();
+    // "Still going" grows with the clock, while the page is open (watching)
+    m_tick.setInterval(60000);
+    connect(&m_tick, &QTimer::timeout, this, &PrivacyCenter::refresh);
     refresh();
+}
+
+void PrivacyCenter::setWatching(bool on)
+{
+    if (on == m_tick.isActive()) return;
+    if (on) {
+        if (m_stale) refresh();   // the clock has moved on since the page was last open
+        m_tick.start();
+    } else {
+        m_tick.stop();
+        m_stale = true;
+    }
+    emit watchingChanged();
 }
 
 bool PrivacyCenter::cameraOn() const { return !QFileInfo::exists(kCameraOff); }

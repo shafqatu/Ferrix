@@ -1,5 +1,7 @@
 #include "callers.h"
 
+#include "../capture/trust.hpp"
+
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusReply>
@@ -8,11 +10,14 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QStandardPaths>
 
 #include <cerrno>
 #include <csignal>
+#include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -57,6 +62,106 @@ bool processAlive(int pidfd)
     return true;
 #endif
 }
+
+const QString kStorePrefix = QStringLiteral("flatpak:");
+
+// Where Store apps' entries are: Exec=/usr/bin/flatpak run … <id>, so they
+// name the app by its id (X-Flatpak=), never by that program
+QStringList storeEntryDirs()
+{
+    return {QDir::homePath() + QStringLiteral("/.local/share/flatpak/exports/share/applications"),
+            QStringLiteral("/var/lib/flatpak/exports/share/applications")};
+}
+
+bool isAppId(const QString &id)
+{
+    static const QRegularExpression re(QStringLiteral("^[A-Za-z_][A-Za-z0-9_-]*(\\.[A-Za-z_][A-Za-z0-9_-]*)+$"));
+    return id.size() <= 255 && re.match(id).hasMatch();
+}
+
+// The shell and the lock screen run setgid (their own groups), which makes
+// them non-dumpable: their /proc/PID/exe is closed to this process. They're
+// told by the group the kernel gave them instead, and keep the identity
+// their path gave them before, so what they saved stays theirs.
+QString protectedProgram(uint pid, int pidfd)
+{
+    using ferrix_trust::protected_program;
+    if (ferrix_trust::is_protected(pid_t(pid), pidfd, protected_program::shell, ::getuid())) return QStringLiteral("/usr/bin/ferrix-shell");
+    if (ferrix_trust::is_protected(pid_t(pid), pidfd, protected_program::lock, ::getuid())) return QStringLiteral("/usr/bin/ferrix-lock");
+    return {};
+}
+}
+
+// ---- Ferrix Store (Flatpak) apps ----------------------------------------------------------------------------
+// bubblewrap gives each app its own /.flatpak-info, whose [Application] name=
+// is the app's id; flatpak binds the same file into the sandbox of the app's
+// D-Bus proxy (xdg-dbus-proxy), which is who the bus names for an app that
+// hasn't the whole session bus. So the file is what tells Store apps apart,
+// and it's required: a program outside any sandbox can name its own systemd
+// scope app-flatpak-<id>-<n>.scope, so the scope proves nothing on its own;
+// when it's there too it must name the same app. An app inside can't make a
+// root of its own with another file there (Flatpak's seccomp filter refuses
+// new namespaces and mounts); a program outside could do anything the user
+// can anyway (see callers.h), `flatpak run` an app's own command included.
+QString CallerResolver::flatpakInfoApp(const QByteArray &info)
+{
+    bool inApp = false;
+    for (const QByteArray &raw : info.split('\n')) {
+        const QByteArray line = raw.trimmed();
+        if (line.startsWith('[')) {
+            inApp = line == "[Application]";
+            continue;
+        }
+        if (!inApp || !line.startsWith("name")) continue;
+        const qsizetype eq = line.indexOf('=');
+        if (eq < 0 || line.left(eq).trimmed() != "name") continue;
+        const QString id = QString::fromUtf8(line.mid(eq + 1).trimmed());
+        return isAppId(id) ? id : QString();
+    }
+    return {};
+}
+
+QString CallerResolver::flatpakScopeApp(const QByteArray &cgroup)
+{
+    static const QRegularExpression scopeRe(QStringLiteral("/app-flatpak-([A-Za-z0-9_.-]+)-[0-9]+\\.scope(/|$)"),
+                                            QRegularExpression::MultilineOption);
+    const QRegularExpressionMatch m = scopeRe.match(QString::fromUtf8(cgroup));
+    return m.hasMatch() ? m.captured(1) : QString();
+}
+
+CallerResolver::Sandbox CallerResolver::flatpakAppOf(uint pid, QString *app)
+{
+    app->clear();
+    if (pid == 0) return Sandbox::Unknown;
+    // The process's own root: only an ordinary file, not through a symlink,
+    // opened without waiting (a FIFO would) and read up to a limit
+    constexpr qsizetype kMax = 16 * 1024;
+    const QByteArray path = "/proc/" + QByteArray::number(pid) + "/root/.flatpak-info";
+    const int fd = ::open(path.constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+    if (fd < 0) return errno == ENOENT ? Sandbox::None : Sandbox::Unknown;
+    QByteArray info;
+    struct stat st;
+    bool ok = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= kMax;
+    if (ok) {
+        info.resize(kMax + 1);
+        qsizetype got = 0;
+        while (got < info.size()) {
+            const ssize_t n = ::read(fd, info.data() + got, size_t(info.size() - got));
+            if (n > 0) got += n;
+            else if (n < 0 && errno == EINTR) continue;
+            else break;
+        }
+        info.truncate(got);
+        ok = got <= kMax;
+    }
+    ::close(fd);
+    const QString id = ok ? flatpakInfoApp(info) : QString();
+    if (id.isEmpty()) return Sandbox::Unknown;
+    QFile cgroup(QStringLiteral("/proc/%1/cgroup").arg(pid));
+    const QString scope = cgroup.open(QIODevice::ReadOnly) ? flatpakScopeApp(cgroup.read(8192)) : QString();
+    if (!scope.isEmpty() && scope != id) return Sandbox::Unknown;
+    *app = id;
+    return Sandbox::App;
 }
 
 QString CallerResolver::exeOf(uint pid)
@@ -87,13 +192,16 @@ void CallerResolver::scan()
     m_scanned = now;
     m_names.clear();
     QStringList dirs = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
-    dirs << "/var/lib/flatpak/exports/share/applications";
+    const QStringList storeDirs = storeEntryDirs();
+    for (const QString &dir : storeDirs)
+        if (!dirs.contains(dir)) dirs << dir;
     for (const QString &dir : std::as_const(dirs)) {
         const QDir d(dir);
+        const bool store = storeDirs.contains(dir);
         for (const QString &name : d.entryList({"*.desktop"}, QDir::Files)) {
             QFile f(d.filePath(name));
             if (!f.open(QIODevice::ReadOnly)) continue;
-            QString appName, exec, tryExec;
+            QString appName, exec, tryExec, flatpak;
             bool inEntry = false;
             while (!f.atEnd()) {
                 const QString line = QString::fromUtf8(f.readLine(4096)).trimmed();
@@ -102,6 +210,14 @@ void CallerResolver::scan()
                 if (line.startsWith("Name=") && appName.isEmpty()) appName = line.mid(5);
                 else if (line.startsWith("Exec=") && exec.isEmpty()) exec = line.mid(5);
                 else if (line.startsWith("TryExec=") && tryExec.isEmpty()) tryExec = line.mid(8);
+                else if (line.startsWith("X-Flatpak=") && flatpak.isEmpty()) flatpak = line.mid(10).trimmed();
+            }
+            if (!flatpak.isEmpty()) {
+                // A Store app: named by its id (its own entry first, if it has several)
+                const QString key = kStorePrefix + flatpak;
+                if (store && isAppId(flatpak) && !appName.isEmpty() && (!m_names.contains(key) || name == flatpak + ".desktop"))
+                    m_names.insert(key, appName);
+                continue;
             }
             for (const QString &prog : {programOf(exec), tryExec}) {
                 if (prog.isEmpty() || appName.isEmpty()) continue;
@@ -118,6 +234,18 @@ QString CallerResolver::appName(const QString &exe)
     if (exe.isEmpty()) return {};
     scan();
     return m_names.value(exe);
+}
+
+QString CallerResolver::nameOf(const QString &identity)
+{
+    if (identity.isEmpty()) return {};
+    const QString name = appName(identity);
+    if (!name.isEmpty()) return name;
+    if (identity.startsWith(kStorePrefix)) return identity.mid(kStorePrefix.size());
+    const QString file = QFileInfo(identity).fileName();
+    // What Store apps saved before each was told apart was saved under their D-Bus proxy (see describe)
+    if (file == QLatin1String("xdg-dbus-proxy")) return QObject::tr("a Ferrix Store app");
+    return file;
 }
 
 Caller CallerResolver::resolve(const QString &busName)
@@ -177,10 +305,25 @@ Caller CallerResolver::resolvePeer(int socketFd, const QString &owner)
 
 void CallerResolver::describe(Caller &c, int pidfd)
 {
-    c.exe = exeOf(c.pid);
+    // A Store app by its id; a sandbox that can't be named is nobody, whatever its paths say
+    QString store;
+    const Sandbox sandbox = flatpakAppOf(c.pid, &store);
+    if (sandbox == Sandbox::App) c.exe = kStorePrefix + store;
+    else if (sandbox == Sandbox::None) c.exe = exeOf(c.pid);
+    if (c.exe.isEmpty()) c.exe = protectedProgram(c.pid, pidfd);
+    // A D-Bus proxy speaks for whoever is behind it, so its own path names
+    // nobody (Flatpak's are named by their app's file, above). Store apps'
+    // items from before they were told apart were saved under its path: no
+    // program reads those quietly now, each read is asked about.
+    if (sandbox == Sandbox::None && QFileInfo(c.exe).fileName() == QLatin1String("xdg-dbus-proxy")) c.exe.clear();
     if (pidfd >= 0 && !processAlive(pidfd)) c.exe.clear();
     if (c.exe.isEmpty()) {
         c.app = QObject::tr("An unknown program");
+        return;
+    }
+    if (!c.storeApp().isEmpty()) {
+        c.app = appName(c.exe);
+        if (c.app.isEmpty()) c.app = store.section(u'.', -1);
         return;
     }
     c.app = appName(c.exe);

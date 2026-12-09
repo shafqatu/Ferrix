@@ -35,10 +35,18 @@ ReaderSettings::ReaderSettings(QObject *parent) : QObject(parent)
 {
     read();
     m_braille = findBraille();
+    // Asked again every 2 s only while the page is open (watching): each ask
+    // wakes the shell
     m_poll.setInterval(2000);
     connect(&m_poll, &QTimer::timeout, this, &ReaderSettings::askShell);
-    m_poll.start();
     askShell();
+}
+
+void ReaderSettings::setWatching(bool on)
+{
+    if (on == m_poll.isActive()) return;
+    if (on) m_poll.start(); else m_poll.stop();
+    emit watchingChanged();
 }
 
 bool ReaderSettings::installed() const

@@ -35,7 +35,9 @@ Column {
         const why = ControlPanel.setPref("a11y.reader", want)
         if (why && host) host.toast(why)
     }
-    Component.onCompleted: { ReaderSettings.refresh(); if (ReaderSettings.installed) ReaderSettings.loadVoices() }
+    // How the shell's reader is: asked again every few seconds only while this page is open
+    Component.onCompleted: { ReaderSettings.watching = true; ReaderSettings.refresh(); if (ReaderSettings.installed) ReaderSettings.loadVoices() }
+    Component.onDestruction: ReaderSettings.watching = false
 
     // ---- pieces --------------------------------------------------------------------
     component KeyCap: Rectangle {

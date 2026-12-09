@@ -13,7 +13,7 @@ chooses. There is no network code, no sync and no plaintext export.
 | `ferrix-keyring --daemon` | `/usr/libexec/ferrix/`, systemd user service | Secret Service (`org.freedesktop.secrets`) and `org.ferrix.Keyring` on the session bus; holds the keys |
 | `ferrix-keyring-prompt` | `/usr/libexec/ferrix/` | One prompt (layer-shell overlay, desktop theme), started by the daemon with a private socket |
 | `pam_ferrix_keyring.so` | `/usr/lib/<arch>/security/` | Hands the login password to the keyring at login; follows password changes |
-| `ferrix-keyring --pam-helper` | (same binary) | Run by the PAM module as the user; passes the password to the control socket |
+| `ferrix-keyring --pam-helper` | (same binary) | Run by the PAM module as the user; passes the password over the connection the module opened as root |
 | `libferrix-keyring-client` (static) | `src/keyring/client` | What the Passwords app and the Firefox bridge link |
 
 ## Collections and keys
@@ -219,31 +219,46 @@ the daemon never writes outside its folder.
 1. `auth`: the module keeps a copy of the typed password (`pam_set_data`,
    wiped by its cleanup when PAM ends).
 2. `session` open: fork; the child forks again and exits (the login doesn't
-   wait); the grandchild sets groups, gid and uid to the user's (all three
-   ids), makes itself non-dumpable, writes the password into a pipe and execs
-   `ferrix-keyring --pam-helper unlock` with the pipe as stdin and a fixed
-   environment (`HOME`, `USER`, `LOGNAME`, `XDG_RUNTIME_DIR`, `PATH`, `LANG`).
-3. The helper connects to `$XDG_RUNTIME_DIR/ferrix-keyring/control`, retrying
-   for 30 s while the user's service manager starts. systemd owns that socket
+   wait). The grandchild, still root, connects to
+   `$XDG_RUNTIME_DIR/ferrix-keyring/control`, retrying for 30 s while the
+   user's service manager starts. systemd owns that socket
    (`ferrix-keyring.socket`, 0600 in a 0700 folder) from the moment the user
-   manager runs, and connecting starts the daemon. The daemon accepts only
-   peers with its own uid.
-4. The daemon opens `login` with it (or creates the keyring on the first
-   login) and forgets the password. If it doesn't open the keyring (changed
-   elsewhere), the daemon keeps it in locked memory until the person types the
-   old one once, then wraps the keys with the new one.
+   manager runs, and connecting starts the daemon. Each step there is opened
+   `O_PATH|O_NOFOLLOW` and must be the user's (the folders writable by nobody
+   else), `connect()` goes through `/proc/self/fd` to that very inode, and the
+   listener must run as the user.
+3. Then it sets groups, gid and uid to the user's (all three ids), makes
+   itself non-dumpable, writes the password into a pipe and execs
+   `ferrix-keyring --pam-helper unlock --socket-fd=3` with the pipe as stdin,
+   the connection as fd 3 and a fixed environment (`HOME`, `USER`, `LOGNAME`,
+   `XDG_RUNTIME_DIR`, `PATH`, `LANG`). The helper sends the password over it.
+   (No socket in time: the helper connects itself, as the user.)
+4. The daemon accepts peers with its own uid and root. The kernel keeps the
+   credentials of `connect()` for the connection's life (`SO_PEERCRED`), so
+   it sees uid 0 on PAM's connection and on none a program of the user
+   opens. On root's, it opens `login` with the password, or creates the
+   keyring on the first login, and forgets the password; if the password
+   doesn't open it (changed elsewhere), it keeps it in locked memory until
+   the person types the old one once, then wraps the keys with the new one.
+   On a connection of the user's, it only opens an existing keyring with its
+   password (`ferrix-keyring --unlock`); five wrong ones and those aren't
+   heard until the next login.
 
-Password changes (`chauthtok`, PAM's update phase): the same hand-off with
-`old NUL new`; a running daemon wraps its keys again, otherwise the helper
-does it on the files itself. Root changing someone's password gives no old
-password: that keyring asks for the old one at its next use.
+Password changes (`chauthtok`, PAM's update phase, run by setuid `passwd` as
+root): the same hand-off with `old NUL new` (2 s for the socket); a running
+daemon wraps its keys again, otherwise the helper does it on the files
+itself. Only root's connection may change the keyring's password. Root
+changing someone's password gives no old password: that keyring asks for the
+old one at its next use. After a finger login, `pam_ferrix_finger` hands the
+keyring's keys over the same way (`unlock-keys`, op `K`), root's connection
+only.
 
-Why it's safe: the password is never on disk; nothing runs as root with the
-user's files (privileges are dropped before the socket is touched); the
-helper, the daemon and the prompts aren't dumpable, so the user's other
-programs can't ptrace them or read `/proc/PID/mem`; the socket is the user's
-alone. Every failure is ignored by PAM: the keyring then simply stays locked
-and asks when needed.
+Why it's safe: the password is never on disk; root only finds and connects
+to the socket, checked as above, and does nothing else with the user's files
+(nothing is written before the drop); the helper, the daemon and the prompts
+aren't dumpable, so the user's other programs can't ptrace them or read
+`/proc/PID/mem`; the socket is the user's alone. Every failure is ignored by
+PAM: the keyring then simply stays locked and asks when needed.
 
 ## Bus sessions (org.ferrix.Keyring)
 
@@ -265,14 +280,24 @@ is the client's choice).
   could also replace the control socket before the daemon starts. A program
   that makes itself non-dumpable can't be identified and shows as "An unknown
   program" (its grace is per bus connection, "Always allow" isn't offered).
+  The shell and the lock screen are non-dumpable (setgid to their own
+  groups) and are recognised by that group instead (`src/capture/trust.hpp`).
 * Prompts are buttons and a text field: a program that can inject input
   through the compositor (virtual keyboard/pointer protocols) could press
   "Allow"; it still can't type a password it doesn't know.
 * Qt's strings and D-Bus buffers may hold copies of secrets we can't wipe;
   keys and passwords being checked live in a locked, non-dumped pool.
 * Rolling back a whole collection file to an older copy isn't detected.
-* Flatpak apps' executables are inside their sandboxes; they should use the
-  Secret portal.
+* Ferrix Store (Flatpak) apps are told apart by their app id, from the
+  `/.flatpak-info` in their sandbox (Flatpak binds the app's into its D-Bus
+  proxy's sandbox too); the identity is `flatpak:<id>`, never a path, and a
+  systemd scope `app-flatpak-<id>-N.scope`, when there, must name the same
+  app. A sandbox that names no app is "an unknown program". Items Store apps
+  saved before were kept under their D-Bus proxy's path
+  (`/usr/bin/xdg-dbus-proxy`); that path now names nobody, so every read of
+  them is asked about. A program outside any sandbox could fake the file in a
+  user namespace of its own, or simply `flatpak run` the app's own command:
+  as above, the rules don't wall the user's own programs off.
 * The service's sandbox is the syscall filter (no sockets but `AF_UNIX`, so
   no network; no W+X memory; no namespaces, set-uid or privilege gain), not
   mount namespaces: in a user service those bring a user namespace, from

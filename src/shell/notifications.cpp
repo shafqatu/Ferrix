@@ -261,9 +261,17 @@ void NotificationServer::reconsider()
     const QString why = computeQuiet();
     if (why == m_quietReason) return;
     m_quietReason = why;
-    // Becoming quiet hides what is showing, except urgent ones
-    if (!why.isEmpty())
-        for (Note &n : m_notes) if (n.urgency < 2) n.banner = false;
+    // Becoming quiet hides what is showing, except urgent ones. A transient one
+    // is never listed, so it's over: its app hears so (it may be waiting for it).
+    if (!why.isEmpty()) {
+        QList<uint> over;
+        for (Note &n : m_notes) {
+            if (n.urgency >= 2 || !n.banner) continue;
+            n.banner = false;
+            if (n.transient) over << n.id;
+        }
+        for (uint id : std::as_const(over)) close(id, 1);
+    }
     emit changed();
 }
 
@@ -356,7 +364,9 @@ void NotificationServer::prune()
     for (int i = m_notes.size() - 1; i >= 0; --i) {
         if (m_notes[i].time >= oldest) continue;
         if (m_notes[i].timer) m_notes[i].timer->deleteLater();
+        const uint id = m_notes[i].id;
         m_notes.removeAt(i);
+        emit closed(id, 1);   // expired: an app still waiting on it can let go
         any = true;
     }
     if (any) emit changed();
@@ -367,10 +377,12 @@ uint NotificationServer::notify(const QString &appName, uint replacesId, const Q
 {
     Note n;
     n.id = replacesId;
+    bool replaced = false;
     for (int i = 0; i < m_notes.size(); ++i) {
         if (replacesId != 0 && m_notes[i].id == replacesId) {
             if (m_notes[i].timer) m_notes[i].timer->deleteLater();
             m_notes.removeAt(i);
+            replaced = true;
             break;
         }
     }
@@ -402,11 +414,22 @@ uint NotificationServer::notify(const QString &appName, uint replacesId, const Q
     // This app may not notify: nothing shows, nothing is kept (urgent ones too:
     // it was turned off)
     const QString mode = m_modes.value(key, QStringLiteral("banners"));
-    if (mode == QLatin1String("off")) return id;
+    // Closed at once, as far as the app knows (it may wait for that), once it has
+    // its id: the signal goes after Notify's answer. As expired (1), not dismissed
+    // (2): nobody saw it, and the shell's own notes read 2 as the person saying no
+    // (the power note cancels a log-out on it).
+    auto over = [this, id, replaced](uint reason) {
+        QTimer::singleShot(0, this, [this, id, reason] { emit closed(id, reason); });
+        if (replaced) emit changed();
+        return id;
+    };
+    if (mode == QLatin1String("off")) return over(1);
 
     // A banner, unless Do Not Disturb holds it back (urgent ones always show)
     // or the app goes in the list only
     n.banner = mode == QLatin1String("banners") && (!quiet() || n.urgency == 2);
+    // A transient one is never listed: one that can't show now is over (expired, 1)
+    if (n.transient && !n.banner) return over(1);
     // An app asking for a sound: Ferrix plays none, but a visual alert stands
     // in for it (a11ykeys.cpp, Accessibility › Hearing), unless it's quiet now
     if (n.banner && !hints.value(QStringLiteral("suppress-sound")).toBool()
@@ -430,7 +453,9 @@ uint NotificationServer::notify(const QString &appName, uint replacesId, const Q
     m_notes.prepend(n);
     while (m_notes.size() > kKeep) {
         if (m_notes.last().timer) m_notes.last().timer->deleteLater();
+        const uint gone = m_notes.last().id;
         m_notes.removeLast();
+        emit closed(gone, 1);   // the oldest, past the list's limit: expired
     }
     emit changed();
     return id;

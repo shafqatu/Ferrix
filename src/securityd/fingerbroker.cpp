@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "fingerbroker.h"
 #include "fingers.h"
+#include "../capture/trust.hpp"
 
 #include <QCryptographicHash>
 #include <QDBusConnection>
@@ -42,8 +43,6 @@ const QString kLogFile = QStringLiteral("/var/lib/ferrix-security/fingers-log.js
 
 const char kGreetd[] = "/usr/sbin/greetd";
 const char kPolkitHelper[] = "/usr/lib/polkit-1/polkit-agent-helper-1";
-const char kShell[] = "/usr/bin/ferrix-shell";
-const char kLock[] = "/usr/bin/ferrix-lock";
 const char kLockAuth[] = "/usr/libexec/ferrix/ferrix-lock-auth";
 const char kKeyring[] = "/usr/libexec/ferrix/ferrix-keyring";
 
@@ -79,6 +78,20 @@ pid_t parentOf(pid_t pid)
     if (close < 0) return 0;
     const QList<QByteArray> rest = s.mid(close + 2).split(' ');
     return rest.size() > 1 ? pid_t(rest.at(1).toInt()) : 0;
+}
+
+// Whose a process is (its real user); -1 when it's gone
+uid_t realUidOf(pid_t pid)
+{
+    QFile f(QStringLiteral("/proc/%1/status").arg(pid));
+    if (pid <= 0 || !f.open(QIODevice::ReadOnly)) return uid_t(-1);
+    for (const QByteArray &line : f.read(16384).split('\n'))
+        if (line.startsWith("Uid:")) {
+            bool ok = false;
+            const uint uid = line.mid(4).simplified().split(' ').value(0).toUInt(&ok);
+            return ok ? uid_t(uid) : uid_t(-1);
+        }
+    return uid_t(-1);
 }
 
 QString userName(uid_t uid)
@@ -673,9 +686,18 @@ FingerBroker::Peer FingerBroker::identify(QLocalSocket *s) const
     if (cr.uid == 0 && runs(cr.pid, kGreetd)) { p.exe = QStringLiteral("greetd"); p.place = QStringLiteral("login"); return p; }
     if (cr.uid == 0 && runs(cr.pid, kPolkitHelper)) {
         p.exe = QStringLiteral("polkit");
-        // Only the card of the shell of a local session at the computer
+        // Only the card of the shell of a local session at the computer: the
+        // helper's parent must be the kernel-protected shell (src/capture/
+        // trust.hpp), not another program of the person's that runs polkit's
+        // helper to fake a card. The helper is setuid root, so whose shell it
+        // is comes from the shell itself. Its parent is read again afterwards:
+        // a shell that quit and whose number came back to another process
+        // doesn't count.
         const pid_t shell = parentOf(cr.pid);
-        if (!runs(shell, kShell)) return p;
+        const uid_t person = realUidOf(shell);
+        if (shell <= 1 || person < 1000 || person == uid_t(-1)
+            || !ferrix_trust::is_protected(shell, -1, ferrix_trust::protected_program::shell, person) || parentOf(cr.pid) != shell)
+            return p;
         QDBusInterface login(QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"),
                              QStringLiteral("org.freedesktop.login1.Manager"), QDBusConnection::systemBus());
         const QDBusReply<QDBusObjectPath> session = login.call(QStringLiteral("GetSessionByPID"), uint(shell));
@@ -686,9 +708,17 @@ FingerBroker::Peer FingerBroker::identify(QLocalSocket *s) const
         p.place = QStringLiteral("admin");
         return p;
     }
-    if (cr.uid >= 1000 && runs(cr.pid, kLockAuth) && runs(parentOf(cr.pid), kLock)) {
-        p.exe = QStringLiteral("lock");
-        p.place = QStringLiteral("lock");
+    // The lock screen's PAM step: ferrix-lock-auth, which the lock screen
+    // starts, so it doesn't hold the lock screen's group itself. Its parent
+    // must be the kernel-protected lock screen of the same person: then only
+    // that lock screen (or what started it) could attach to the helper. Its
+    // parent is read again afterwards, as for polkit's helper above.
+    if (cr.uid >= 1000 && runs(cr.pid, kLockAuth)) {
+        const pid_t lock = parentOf(cr.pid);
+        if (lock > 1 && ferrix_trust::is_protected(lock, -1, ferrix_trust::protected_program::lock, cr.uid) && parentOf(cr.pid) == lock) {
+            p.exe = QStringLiteral("lock");
+            p.place = QStringLiteral("lock");
+        }
         return p;
     }
     if (cr.uid >= 1000 && runs(cr.pid, kKeyring)) {
@@ -726,7 +756,25 @@ void FingerBroker::readable(QLocalSocket *s)
         else if (w.first() == "KEEP" && w.size() == 2) need = w.at(1).toInt();
         if (need < 0 || need > 4096) { wipeBytes(it->buffer); s->disconnectFromServer(); return; }
         if (it->buffer.size() < nl + 1 + need) return;
-        if (!handleLine(s, *it, line)) { wipeBytes(it->buffer); s->disconnectFromServer(); return; }
+        // Handled out of m_conns: answering may end other connections (a write
+        // to a socket whose other end left emits disconnected at once, which
+        // takes it out of m_conns), and a QHash moves its entries when one
+        // goes, so a reference into it could point at another connection or
+        // freed memory by the time the line is done. Moved, not copied: the
+        // buffer may hold a password, and a copy would be left unwiped.
+        Conn conn = std::move(*it);
+        const bool ok = handleLine(s, conn, line);
+        it = m_conns.find(s);
+        if (it == m_conns.end()) {
+            // This connection ended while its line was handled (its handler saw
+            // only the moved-out shell): end its check as that handler would
+            wipeBytes(conn.buffer);
+            if (Check *check = find(conn.token); check && !check->ended && check->state != QLatin1String("matched"))
+                endCheck(*check, QStringLiteral("stopped"));
+            return;
+        }
+        *it = std::move(conn);
+        if (!ok) { wipeBytes(it->buffer); s->disconnectFromServer(); return; }
     }
 }
 

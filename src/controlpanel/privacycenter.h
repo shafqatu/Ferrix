@@ -9,6 +9,7 @@
 #include <QFileSystemWatcher>
 #include <QObject>
 #include <QQmlEngine>
+#include <QTimer>
 #include <QVariantList>
 
 class PrivacyCenter : public QObject
@@ -27,6 +28,8 @@ class PrivacyCenter : public QObject
     Q_PROPERTY(QVariantMap lastUse READ lastUse NOTIFY changed)
     Q_PROPERTY(bool rememberRecent READ rememberRecent NOTIFY changed)
     Q_PROPERTY(int recentCount READ recentCount NOTIFY changed)
+    // The page is open: what's still going is read again every minute
+    Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
 
 public:
     explicit PrivacyCenter(QObject *parent = nullptr);
@@ -38,6 +41,8 @@ public:
     QVariantMap lastUse() const { return m_last; }
     bool rememberRecent() const;
     int recentCount() const;
+    bool watching() const { return m_tick.isActive(); }
+    void setWatching(bool on);
 
     Q_INVOKABLE void setCamera(bool on);
     Q_INVOKABLE void setRememberRecent(bool on);
@@ -46,6 +51,7 @@ public:
 
 signals:
     void changed();
+    void watchingChanged();
 
 private:
     bool m_busy = false;
@@ -53,4 +59,6 @@ private:
     QVariantList m_today, m_week;
     QVariantMap m_last;
     QFileSystemWatcher m_watcher;
+    QTimer m_tick;
+    bool m_stale = false;   // the page was closed for a while
 };

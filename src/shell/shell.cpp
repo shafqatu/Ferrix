@@ -6,6 +6,7 @@
 #include "wayfire.h"
 #include "wallpapers.h"
 #include "status.h"
+#include "pwwatch.h"
 #include "security.h"
 #include "notifications.h"
 #include "clocks.h"
@@ -19,6 +20,7 @@
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
 #include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QColor>
 #include <QDateTime>
 #include <QDir>
@@ -196,6 +198,9 @@ ShellController::ShellController(QObject *parent)
     m_privacy = new PrivacyMonitor(this);
     connect(m_activity, &ActivityMonitor::changed, this, &ShellController::activityChanged);
     connect(m_privacy, &PrivacyMonitor::changed, this, &ShellController::updatePrivacy);
+    // The volume: looked at when PipeWire's nodes or defaults change (pwwatch.h),
+    // and every 5 s (refreshFacts) only while that can't be followed
+    connect(PipeWireWatch::instance(), &PipeWireWatch::changed, this, &ShellController::refreshSound);
     // Screen sharing and recording go in Privacy's usage log too
     QTimer::singleShot(0, this, [this] {
         if (CaptureMonitor *c = CaptureMonitor::instance()) connect(c, &CaptureMonitor::changed, this, &ShellController::updatePrivacy);
@@ -253,6 +258,19 @@ ShellController::ShellController(QObject *parent)
     connect(&m_clock, &QTimer::timeout, this, &ShellController::tickClock);
     m_clock.start();
 
+    // Wi-Fi's name and Bluetooth follow iwd's and BlueZ's change signals (and a
+    // look every minute, in case one is missed) instead of a busctl every 5 s
+    {
+        QDBusConnection sys = QDBusConnection::systemBus();
+        const QString props = QStringLiteral("org.freedesktop.DBus.Properties"), objects = QStringLiteral("org.freedesktop.DBus.ObjectManager");
+        sys.connect(QStringLiteral("net.connman.iwd"), QString(), props, QStringLiteral("PropertiesChanged"), this, SLOT(wifiMayHaveChanged()));
+        sys.connect(QStringLiteral("org.bluez"), QString(), props, QStringLiteral("PropertiesChanged"), this, SLOT(bluetoothMayHaveChanged()));
+        sys.connect(QStringLiteral("org.bluez"), QStringLiteral("/"), objects, QStringLiteral("InterfacesAdded"), this, SLOT(bluetoothMayHaveChanged()));
+        sys.connect(QStringLiteral("org.bluez"), QStringLiteral("/"), objects, QStringLiteral("InterfacesRemoved"), this, SLOT(bluetoothMayHaveChanged()));
+        auto *owners = new QDBusServiceWatcher(QStringLiteral("net.connman.iwd"), sys, QDBusServiceWatcher::WatchForOwnerChange, this);
+        owners->addWatchedService(QStringLiteral("org.bluez"));
+        connect(owners, &QDBusServiceWatcher::serviceOwnerChanged, this, [this] { m_wifiAt = m_btAt = 0; });
+    }
     refreshFacts();
     m_facts.setInterval(5000);
     connect(&m_facts, &QTimer::timeout, this, [this] { refreshFacts(); refreshViews(); });
@@ -808,7 +826,11 @@ void ShellController::refreshViews()
             if (m_onTop.contains(o.value("id").toInt())) onTop.insert(o.value("id").toInt());
             if (e && m_launching.remove(e->id)) emit launchingChanged();
         }
-        m_windows = list; m_focused = focused; m_dockCovered = covered; m_onTop = onTop;
+        m_onTop = onTop;
+        // Asked again every 5 s and after every event: say so only when something differs,
+        // or every list built from it (the dock, the bar, the switcher) is made again
+        if (list == m_windows && focused == m_focused && covered == m_dockCovered) return;
+        m_windows = list; m_focused = focused; m_dockCovered = covered;
         emit windowsChanged();
     });
 }
@@ -1222,9 +1244,15 @@ void ShellController::refreshFacts()
             }
         }
         net["ssid"] = m_wifiName;
-        refreshWifiName(iface);
-    } else if (net.value("up").toBool()) {
-        net["signal"] = 3;
+        const qint64 at = QDateTime::currentMSecsSinceEpoch();
+        if (iface != m_wifiIface || at - m_wifiAt > 60000) {
+            m_wifiIface = iface;
+            m_wifiAt = at;
+            refreshWifiName(iface);
+        }
+    } else {
+        m_wifiIface.clear();
+        if (net.value("up").toBool()) net["signal"] = 3;
     }
     // Battery, if there is one.
     QVariantMap bat{{"present", false}};
@@ -1264,21 +1292,26 @@ void ShellController::refreshFacts()
     }
     // Security facts the Security Center (M5) will grow from. Only what is true today.
     QVariantMap sec;
+    // These three are settled when the computer starts and can't change while
+    // it runs: looked at once, not on every 5-s tick.
     // Verified system (sealed Ferrix): /usr is dm-verity, checked against the
     // signed start file's usrhash=, as Security Center's tile decides it. The
     // lowest /usr mount (with add-ons merged, /usr is systemd-sysext's overlay
     // on top of it); the development image's /usr is an ordinary folder.
-    {
+    static const bool verifiedBoot = [] {
         QString usrDev;
         for (const QString &row : readFile("/proc/self/mountinfo").split('\n')) {
             const QStringList f = row.split(' ');
             if (f.size() > 4 && f.at(4) == QLatin1String("/usr")) { usrDev = f.at(2); break; }
         }
-        sec["verifiedBoot"] = !usrDev.isEmpty() && !usrDev.startsWith(QLatin1String("0:"))
+        return !usrDev.isEmpty() && !usrDev.startsWith(QLatin1String("0:"))
             && readFile(QStringLiteral("/sys/dev/block/%1/dm/uuid").arg(usrDev)).startsWith(QLatin1String("CRYPT-VERITY-"))
             && readFile("/proc/cmdline").contains(QLatin1String("usrhash="));
-    }
-    sec["diskEncrypted"] = QFileInfo::exists("/dev/mapper/root") || readFile("/proc/cmdline").contains("rd.luks");
+    }();
+    static const bool diskEncrypted = QFileInfo::exists("/dev/mapper/root") || readFile("/proc/cmdline").contains("rd.luks");
+    static const bool developmentBuild = QFileInfo::exists("/home/dev");
+    sec["verifiedBoot"] = verifiedBoot;
+    sec["diskEncrypted"] = diskEncrypted;
     // The firewall, the app firewall and USB control, as Ferrix's security service sees them
     const QVariantMap guard = SecurityAgent::instance() ? SecurityAgent::instance()->status() : QVariantMap();
     if (SecurityAgent::instance() && !m_securityHooked) {
@@ -1292,7 +1325,7 @@ void ShellController::refreshFacts()
     sec["service"] = !guard.isEmpty();
     net["offline"] = guard.value("offline").toBool();
     sec["x11"] = false;                                           // Xwayland is off in wayfire.ini
-    sec["developmentBuild"] = QFileInfo::exists("/home/dev");
+    sec["developmentBuild"] = developmentBuild;
     // How many of the Security panel's rows are not yet in place
     int checks = sec.value("x11").toBool() ? 1 : 0;
     for (const char *k : {"verifiedBoot", "diskEncrypted", "firewall", "appFirewall", "usbGuard"}) if (!sec.value(k).toBool()) ++checks;
@@ -1302,8 +1335,11 @@ void ShellController::refreshFacts()
         m_network = net; m_battery = bat; m_brightness = bl; m_security = sec;
         emit factsChanged();
     }
-    refreshSound();
-    refreshBluetooth();
+    if (!PipeWireWatch::instance()->live()) refreshSound();
+    if (QDateTime::currentMSecsSinceEpoch() - m_btAt > 60000) {
+        m_btAt = QDateTime::currentMSecsSinceEpoch();
+        refreshBluetooth();
+    }
 }
 
 // The Wi-Fi network's name, from iwd (the computer's Wi-Fi service)
@@ -1625,9 +1661,13 @@ QString ShellController::fullName() const
 QString ShellController::hostName() const { return QSysInfo::machineHostName(); }
 QString ShellController::version() const
 {
-    for (const QString &line : readFile("/usr/lib/os-release").split('\n'))
-        if (line.startsWith("PRETTY_NAME=")) return line.mid(12).remove('"');
-    return "Ferrix";
+    // Read once: every notifying app asks (GetServerInformation)
+    static const QString pretty = [] {
+        for (const QString &line : readFile("/usr/lib/os-release").split('\n'))
+            if (line.startsWith("PRETTY_NAME=")) return line.mid(12).remove('"');
+        return QStringLiteral("Ferrix");
+    }();
+    return pretty;
 }
 QString ShellController::keyboardLayout() const
 {

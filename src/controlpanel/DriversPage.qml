@@ -93,6 +93,9 @@ Column {
     readonly property bool busy: Addons.pending !== ""
 
     Binding { target: Addons; property: "watching"; value: page.visible && (page.view === "on" || page.view === "holding") }
+    // Leaving the page: the Loader stops the binding above before the page
+    // goes, so it never says false and nvidia-smi would go on every 2 s
+    Component.onDestruction: Addons.watching = false
 
     // ---- colours -------------------------------------------------------------------------
     function toneInk(kind) {

@@ -92,8 +92,39 @@ private:
 //     WAYLAND_SOCKET, and Wayfire's IPC socket, see takeIpcSocket()), then
 //     drops the group for good: the rest runs as the person's own group, and
 //     nothing the program starts (ffmpeg, Files) inherits it
+//   - with the group: also takes Qt's own options out of argv (-platformpluginpath
+//     would load any library into the program; whoever starts it chooses argv)
 // In a build tree (no group) it only does the first.
-void startProgram();
+void startProgram(int &argc, char **argv);
+
+// ---- Starting a protected desktop program ----------------------------------
+//
+// The shell (/usr/bin/ferrix-shell, setgid ferrix-shell) and the lock screen
+// (/usr/bin/ferrix-lock, setgid ferrix-lock) start like a capture program,
+// but keep their group as the saved group id for life: that is how services
+// tell the real shell's answer to a security question, or the real lock
+// screen's unlock, from anyone else's (src/capture/trust.hpp, "Kernel-
+// protected desktop programs"). Non-dumpable from exec, nothing can attach
+// to them or load code into them; what they start gets its own group back.
+// They keep it only when the compositor they reached is the session's own
+// (Wayfire, started by the person's active login session, nothing loaded
+// into it, and they in its login session): a compositor someone else
+// started could click their buttons.
+enum class Protected { Shell, Lock };
+
+/** First thing in main(), before Qt: what startProgram() does before it
+    connects (code-loading variables and caches, Qt's own options, the
+    session's runtime folder, bus and PATH). */
+void cleanStart(int &argc, char **argv);
+
+/** Connects to the compositor and keeps the group as the saved group id if
+    the compositor is the session's, gives it up otherwise. True if kept. Call
+    it in the process that will show the windows, before Qt. */
+bool connectProtected(Protected which);
+
+/** Gives the program's group up for good (a shell started only to pass an
+    action to the running one, say). */
+void giveUpGroup();
 
 /** The IPC connection startProgram() made while it held the group: once, then -1. */
 int takeIpcSocket();

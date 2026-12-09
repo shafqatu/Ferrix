@@ -77,6 +77,8 @@ class DesktopModel : public QAbstractListModel
     QList<Entry> m_entries;
     QFileSystemWatcher m_watcher;
     QTimer m_refresh;
-    QTimer m_drivePoll;
+    QTimer m_drivePoll;                    // only if /proc/self/mounts can't be watched
+    int m_mountsFd = -1;
+    class QSocketNotifier *m_mounts = nullptr;
     bool m_showHome = true, m_showTrash = true, m_showDrives = false, m_showFiles = true;
 };

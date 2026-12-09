@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hotspot.h"
+
+#include <algorithm>
 #include "netfilter.h"
 #include "tools.h"
 
@@ -343,13 +345,17 @@ QString Hotspot::set(const QJsonObject &o)
     bool restart = false;
     if (o.contains(QLatin1String("ssid"))) {
         const QString s = o.value(QLatin1String("ssid")).toString().trimmed();
-        if (s.isEmpty() || s.toUtf8().size() > 32 || s.contains(u'/') || s.startsWith(u'.')) return tr("A hotspot’s name is 1 to 32 letters, without “/”.");
+        const bool control = std::any_of(s.cbegin(), s.cend(), [](QChar c) { return c.category() == QChar::Other_Control; });
+        if (s.isEmpty() || s.toUtf8().size() > 32 || s.contains(u'/') || s.startsWith(u'.') || control) return tr("A hotspot’s name is 1 to 32 letters, without “/”.");
         restart |= s != m_ssid;
         m_ssid = s;
     }
     if (o.contains(QLatin1String("password"))) {
         const QString p = o.value(QLatin1String("password")).toString();
-        if (p.size() < 8 || p.size() > 63) return tr("The password needs 8 to 63 characters.");
+        // WPA's rule: 8 to 63 printable ASCII characters (a line break would also
+        // be another line in iwd's file)
+        const bool printable = std::all_of(p.cbegin(), p.cend(), [](QChar c) { return c.unicode() >= 0x20 && c.unicode() < 0x7f; });
+        if (p.size() < 8 || p.size() > 63 || !printable) return tr("The password needs 8 to 63 characters (letters, digits and signs, without accents).");
         restart |= p != m_password;
         m_password = p;
     }

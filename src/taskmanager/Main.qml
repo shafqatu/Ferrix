@@ -35,8 +35,10 @@ Window {
     Binding { target: Theme; property: "uiFont"; value: Appearance.uiFont }
     Binding { target: Theme; property: "monoFont"; value: Appearance.monoFont }
     Binding { target: Theme; property: "textScale"; value: Theme.scaleFor(Appearance.textSize) }
-    // No need to measure while nobody looks
-    Binding { target: Monitor; property: "paused"; value: win.visibility === Window.Minimized || win.visibility === Window.Hidden }
+    // No need to measure while nobody looks. Only a hidden window can be
+    // told: on Wayland Qt never reports Window.Minimized (xdg-shell has no
+    // such state), so a minimised window goes on measuring
+    Binding { target: Monitor; property: "paused"; value: !win.visible }
 
     readonly property var t: Theme.t
     readonly property var c: Theme.c

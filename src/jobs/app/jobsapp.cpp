@@ -3,6 +3,8 @@
 #include "control.h"
 #include "job.h"
 #include "schedule.h"
+#include "systemdwatch.h"
+#include "watch.h"
 
 #include <QClipboard>
 #include <QDBusPendingCall>
@@ -14,6 +16,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QFutureWatcher>
 #include <QGuiApplication>
 #include <QHash>
@@ -28,6 +31,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <QTimeZone>
+#include <QWindow>
 #include <QtConcurrent>
 
 #include <functional>
@@ -62,14 +66,15 @@ QByteArray runOut(const QString &program, const QStringList &args, int timeoutMs
     return p.readAllStandardOutput();
 }
 
-// systemctl show for many units at once: unit → property → value
+// systemctl show for many units at once: unit → property → value (times as
+// @seconds since the epoch)
 QHash<QString, QHash<QString, QString>> show(bool user, const QStringList &units, const QStringList &props)
 {
     QHash<QString, QHash<QString, QString>> out;
     if (units.isEmpty()) return out;
     QStringList args;
     if (user) args << QStringLiteral("--user");
-    args << QStringLiteral("show") << QStringLiteral("--property=Id,") + props.join(QLatin1Char(',')) << units;
+    args << QStringLiteral("show") << QStringLiteral("--timestamp=unix") << QStringLiteral("--property=Id,") + props.join(QLatin1Char(',')) << units;
     const QByteArray text = runOut(QStringLiteral("systemctl"), args);
     QHash<QString, QString> cur;
     auto flush = [&] { if (!cur.value(QStringLiteral("Id")).isEmpty()) out.insert(cur.value(QStringLiteral("Id")), cur); cur.clear(); };
@@ -207,6 +212,22 @@ QString sourceLabel(const Job &j)
 
 struct SvcState { QString active; qint64 since = 0; };
 
+bool isRunning(const QString &active)
+{
+    return active == QLatin1String("active") || active == QLatin1String("activating") || active == QLatin1String("deactivating");
+}
+
+// A service's state, and when this run started: when it left "inactive"
+// (a stable start for the page's "Now" tab, and for following its log)
+SvcState svcStateOf(const QHash<QString, QString> &props)
+{
+    SvcState x;
+    x.active = props.value(QStringLiteral("ActiveState"));
+    const QString at = props.value(QStringLiteral("InactiveExitTimestamp"));
+    if (isRunning(x.active) && at.startsWith(QLatin1Char('@'))) x.since = at.mid(1).toLongLong() * 1000;
+    return x;
+}
+
 QVariantMap jobMap(const Job &j, const TimerInfo &t, const SvcState &svc, const QList<Run> &history, const QDateTime &now)
 {
     QVariantMap m;
@@ -248,7 +269,7 @@ QVariantMap jobMap(const Job &j, const TimerInfo &t, const SvcState &svc, const 
     m.insert("spreadMinutes", j.spreadMinutes);
     m.insert("wake", j.wake);
     m.insert("made", double(j.made));
-    const bool running = svc.active == QLatin1String("active") || svc.active == QLatin1String("activating") || svc.active == QLatin1String("deactivating");
+    const bool running = isRunning(svc.active);
     m.insert("running", running);
     m.insert("runningSince", double(running ? svc.since : 0));
     QList<QDateTime> next = j.paused ? QList<QDateTime>() : nextRuns(j.schedule, now, 6);
@@ -305,10 +326,10 @@ QVariantMap otherMap(const QString &timer, const QString &kind, bool user, const
     m.insert("where", user ? QStringLiteral("ferrix") : QStringLiteral("system"));
     m.insert("whereLabel", user ? tr("Ferrix") : tr("System"));
     m.insert("sourceLabel", kind == QLatin1String("hand") ? tr("Made by hand") : tr("Ferrix’s own"));
-    const QString active = sp.value(QStringLiteral("ActiveState"));
-    const bool running = active == QLatin1String("active") || active == QLatin1String("activating");
+    const SvcState svc = svcStateOf(sp);
+    const bool running = svc.active == QLatin1String("active") || svc.active == QLatin1String("activating");
     m.insert("running", running);
-    m.insert("runningSince", 0.0);
+    m.insert("runningSince", double(running ? svc.since : 0));
     m.insert("next", double(t.next));
     m.insert("nextRuns", t.next ? QVariantList{double(t.next)} : QVariantList());
     m.insert("last", double(t.last));
@@ -325,8 +346,9 @@ QVariantMap otherMap(const QString &timer, const QString &kind, bool user, const
 struct Snapshot
 {
     QVariantList list;
-    QVariantList boxes;
     bool linger = false;
+    // The units in the list, for SystemdWatch: yours, and the system's
+    Watched user, system;
 };
 
 QVariantList readBoxes()
@@ -351,7 +373,7 @@ QVariantList readBoxes()
     return out;
 }
 
-Snapshot collect(bool withBoxes)
+Snapshot collect()
 {
     Snapshot s;
     const QDateTime now = QDateTime::currentDateTime();
@@ -369,32 +391,35 @@ Snapshot collect(bool withBoxes)
     QStringList uOtherSvc, sOtherSvc;
     for (const QString &t : userTimers) uOtherSvc << (ut.value(t).activates.isEmpty() ? t.chopped(6) + QStringLiteral(".service") : ut.value(t).activates);
     for (const QString &t : sysTimers) sOtherSvc << (st.value(t).activates.isEmpty() ? t.chopped(6) + QStringLiteral(".service") : st.value(t).activates);
-    const QStringList sprops{"ActiveState", "Result", "ExecMainStatus", "ExecMainStartTimestamp", "ExecStart"};
+    const QStringList sprops{"ActiveState", "Result", "ExecMainStatus", "InactiveExitTimestamp", "ExecStart"};
     const auto uSvc = show(true, userUnits + uOtherSvc, sprops), sSvc = show(false, sysUnits + sOtherSvc, sprops);
-    auto svcState = [](const QHash<QString, QHash<QString, QString>> &all, const QString &unit) {
-        SvcState x;
-        x.active = all.value(unit).value(QStringLiteral("ActiveState"));
-        return x;
-    };
     for (const Job &j : mine) {
-        QVariantMap m = jobMap(j, ut.value(j.unit() + QStringLiteral(".timer")), svcState(uSvc, j.unit() + QStringLiteral(".service")), readHistory(j.id, false, 60), now);
-        s.list << m;
+        s.list << jobMap(j, ut.value(j.unit() + QStringLiteral(".timer")), svcStateOf(uSvc.value(j.unit() + QStringLiteral(".service"))), readHistory(j.id, false, 60), now);
+        s.user.units << j.unit() + QStringLiteral(".timer") << j.unit() + QStringLiteral(".service");
     }
-    for (const Job &j : sys) s.list << jobMap(j, st.value(j.unit() + QStringLiteral(".timer")), svcState(sSvc, j.unit() + QStringLiteral(".service")), readHistory(j.id, true, 60), now);
-    for (const QString &t : userTimers) {
+    for (const Job &j : sys) {
+        s.list << jobMap(j, st.value(j.unit() + QStringLiteral(".timer")), svcStateOf(sSvc.value(j.unit() + QStringLiteral(".service"))), readHistory(j.id, true, 60), now);
+        s.system.units << j.unit() + QStringLiteral(".timer") << j.unit() + QStringLiteral(".service");
+    }
+    for (int i = 0; i < userTimers.size(); ++i) {
+        const QString &t = userTimers[i];
         const auto tp = uTimerProps.value(t);
         const QString path = tp.value(QStringLiteral("FragmentPath"));
         const bool own = path.startsWith(QLatin1String("/usr/")) || path.startsWith(QLatin1String("/lib/"));
-        s.list << otherMap(t, own ? QStringLiteral("own") : QStringLiteral("hand"), true, ut.value(t), tp, uSvc.value(uOtherSvc.value(userTimers.indexOf(t))));
+        s.list << otherMap(t, own ? QStringLiteral("own") : QStringLiteral("hand"), true, ut.value(t), tp, uSvc.value(uOtherSvc[i]));
+        s.user.units << t << uOtherSvc[i];
     }
-    for (const QString &t : sysTimers) {
+    for (int i = 0; i < sysTimers.size(); ++i) {
+        const QString &t = sysTimers[i];
         const auto tp = sTimerProps.value(t);
         const QString path = tp.value(QStringLiteral("FragmentPath"));
         if (!(path.startsWith(QLatin1String("/usr/")) || path.startsWith(QLatin1String("/lib/")))) continue;   // hand-made system timers aren't shown
-        s.list << otherMap(t, QStringLiteral("own"), false, st.value(t), tp, sSvc.value(sOtherSvc.value(sysTimers.indexOf(t))));
+        s.list << otherMap(t, QStringLiteral("own"), false, st.value(t), tp, sSvc.value(sOtherSvc[i]));
+        s.system.units << t << sOtherSvc[i];
     }
+    for (auto it = ut.cbegin(); it != ut.cend(); ++it) s.user.timers << it.key();
+    for (auto it = st.cbegin(); it != st.cend(); ++it) s.system.timers << it.key();
     s.linger = lingerOn();
-    if (withBoxes) s.boxes = readBoxes();
     return s;
 }
 
@@ -424,6 +449,41 @@ QVariantMap countsOf(const QVariantList &list, const QDateTime &now)
     return {{"yours", yours}, {"system", system + own}, {"systemMine", system}, {"own", own}, {"failed", failed}, {"paused", paused}, {"all", list.size()},
             {"today", today}, {"todayBad", todayBad}, {"inBoxes", inBoxes}, {"weekMs", double(weekMs)}};
 }
+// journalctl -o json's lines → the page's: {ms, t, text, err, sys}
+QVariantList logLines(const QByteArray &out, const QStringList &tail)
+{
+    QVariantList lines;
+    static const QRegularExpression errRe(QStringLiteral("error|refused|denied|not found|failed|fatal|no such file|cannot|can't|couldn't"), QRegularExpression::CaseInsensitiveOption);
+    for (const QByteArray &l : out.split('\n')) {
+        const QJsonObject o = QJsonDocument::fromJson(l).object();
+        if (o.isEmpty()) continue;
+        QString text;
+        const QJsonValue mv = o.value("MESSAGE");
+        if (mv.isString()) text = mv.toString();
+        else if (mv.isArray()) { QByteArray b; for (const QJsonValue &x : mv.toArray()) b.append(char(x.toInt())); text = QString::fromUtf8(b); }
+        const qint64 us = o.value("__REALTIME_TIMESTAMP").toString().toLongLong();
+        const int prio = o.value("PRIORITY").toString().toInt();
+        const bool ferrix = text.startsWith(QLatin1String("Ferrix: ")) || text.startsWith(QLatin1String("Started ")) || text.startsWith(QLatin1String("Starting "))
+                            || text.contains(QLatin1String("Main process exited")) || text.contains(QLatin1String("Failed with result")) || text.contains(QLatin1String("Deactivated successfully"))
+                            || text.contains(QLatin1String("Consumed "));
+        const bool err = !ferrix && (prio <= 3 || (tail.contains(text) && errRe.match(text).hasMatch()) || (errRe.match(text).hasMatch() && prio <= 4));
+        lines << QVariantMap{{"ms", double(us / 1000)}, {"t", QDateTime::fromMSecsSinceEpoch(us / 1000).toString(QStringLiteral("HH:mm:ss"))}, {"text", text}, {"err", err}, {"sys", ferrix}};
+    }
+    return lines;
+}
+
+// A job whose log is in your own journal (--user-unit), not the system's
+bool isUserUnit(const QVariantMap &job)
+{
+    const QString kind = job.value("kind").toString();
+    return kind == QLatin1String("yours") || kind == QLatin1String("hand") || (kind == QLatin1String("own") && job.value("user").toBool());
+}
+
+QStringList logArgs(bool userUnit, const QString &unit)
+{
+    return {userUnit ? QStringLiteral("--user-unit=") + unit : QStringLiteral("--unit=") + unit, QStringLiteral("-o"), QStringLiteral("json"), QStringLiteral("--no-pager"), QStringLiteral("-q"),
+            QStringLiteral("--output-fields=MESSAGE,PRIORITY,__REALTIME_TIMESTAMP")};
+}
 }   // namespace
 
 // =====================================================================
@@ -435,15 +495,38 @@ JobsApp::JobsApp(QObject *parent) : QObject(parent)
     s_instance = this;
     m_sample = !qEnvironmentVariableIsEmpty("FERRIX_JOBS_SAMPLE");
     if (m_sample) { loadSample(); return; }
-    QTimer *t = new QTimer(this);
-    connect(t, &QTimer::timeout, this, [this] { emit tick(); });
-    t->start(30000);
-    // Runs end while the window is open: the histories change
-    QTimer *r = new QTimer(this);
-    connect(r, &QTimer::timeout, this, &JobsApp::refresh);
-    r->start(5000);
+    // Runs start and end, timers move on, jobs are saved elsewhere (crontab,
+    // Ferrix Workflows, the system helper): systemd says so, and the list is
+    // read again once per burst of its signals. Nothing is read on a timer.
+    m_userWatch = new SystemdWatch(QDBusConnection::sessionBus(), QStringLiteral("yours"), this);
+    m_systemWatch = new SystemdWatch(QDBusConnection::systemBus(), QStringLiteral("system"), this);
+    connect(m_userWatch, &SystemdWatch::changed, this, &JobsApp::lookSoon);
+    connect(m_systemWatch, &SystemdWatch::changed, this, &JobsApp::lookSoon);
+    m_soon.setSingleShot(true);
+    connect(&m_soon, &QTimer::timeout, this, [this] {
+        qCDebug(lcWatch) << "looking again";
+        refresh();
+    });
+    // "Run while logged out" is a file of logind's, changed by this window,
+    // by crontab (after its jobs are saved, so after their look) or by hand
+    m_lingerWatch = new QFileSystemWatcher(this);
+    connect(m_lingerWatch, &QFileSystemWatcher::directoryChanged, this, [this] {
+        watchLinger();
+        lookSoon(QStringLiteral("linger folder changed"));
+    });
+    watchLinger();
+    // "in 5 min", "5 min ago" and the clock move with the minute, while the
+    // window is on screen (see watchWindow)
+    m_tick.setSingleShot(true);
+    m_tick.setTimerType(Qt::PreciseTimer);
+    connect(&m_tick, &QTimer::timeout, this, &JobsApp::onTick);
+    m_followSend.setSingleShot(true);
+    connect(&m_followSend, &QTimer::timeout, this, [this] { emit logReady(m_followKey, double(m_followFrom), m_followLines); });
     refresh();
+    refreshBoxes();
 }
+
+JobsApp::~JobsApp() { stopFollowing(); }
 
 JobsApp *JobsApp::instance() { return s_instance ? s_instance : new JobsApp(qApp); }
 JobsApp *JobsApp::create(QQmlEngine *, QJSEngine *)
@@ -461,24 +544,107 @@ void JobsApp::refresh()
     if (m_sample) return;
     if (m_refreshing) { m_again = true; return; }
     m_refreshing = true;
-    // Podman is slow to ask: its boxes and containers once a minute
-    const bool withBoxes = m_refreshes++ % 12 == 0;
+    // This look starts after every signal so far: they need no other
+    m_soon.stop();
     auto *w = new QFutureWatcher<Snapshot>(this);
-    connect(w, &QFutureWatcher<Snapshot>::finished, this, [this, w, withBoxes] {
-        Snapshot s = w->result();
+    connect(w, &QFutureWatcher<Snapshot>::finished, this, [this, w] {
+        const Snapshot s = w->result();
         w->deleteLater();
         m_refreshing = false;
-        if (!withBoxes) s.boxes = m_boxes;
-        const bool same = s.list == m_list && s.boxes == m_boxes && s.linger == m_linger && m_loaded;
+        m_userWatch->setWatched(s.user);
+        m_systemWatch->setWatched(s.system);
+        const bool same = s.list == m_list && s.linger == m_linger && m_loaded;
         m_list = s.list;
-        m_boxes = s.boxes;
         m_linger = s.linger;
+        m_countedOn = QDate::currentDate();
         m_counts = countsOf(m_list, QDateTime::currentDateTime());
         m_loaded = true;
         if (!same) emit changed();
         if (m_again) { m_again = false; refresh(); }
     });
-    w->setFuture(QtConcurrent::run([withBoxes] { return collect(withBoxes); }));
+    w->setFuture(QtConcurrent::run(collect));
+}
+
+void JobsApp::refreshBoxes()
+{
+    if (m_sample) return;
+    if (m_boxing) { m_boxAgain = true; return; }
+    m_boxing = true;
+    auto *w = new QFutureWatcher<QVariantList>(this);
+    connect(w, &QFutureWatcher<QVariantList>::finished, this, [this, w] {
+        const QVariantList boxes = w->result();
+        w->deleteLater();
+        m_boxing = false;
+        if (boxes != m_boxes) {
+            m_boxes = boxes;
+            emit changed();
+        }
+        if (m_boxAgain) { m_boxAgain = false; refreshBoxes(); }
+    });
+    w->setFuture(QtConcurrent::run(readBoxes));
+}
+
+void JobsApp::lookSoon(const QString &why)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!m_soon.isActive()) m_burstFirst = now;
+    m_soon.start(int(std::max<qint64>(0, lookAt(m_burstFirst, now) - now)));
+    qCDebug(lcWatch) << why;
+}
+
+void JobsApp::watchLinger()
+{
+    // Its folder appears with the first account to linger; until then, its parent's
+    const QString dir = QStringLiteral("/var/lib/systemd/linger");
+    const QString at = QFileInfo::exists(dir) ? dir : QStringLiteral("/var/lib/systemd");
+    if (m_lingerWatch->directories() == QStringList{at}) return;
+    if (!m_lingerWatch->directories().isEmpty()) m_lingerWatch->removePaths(m_lingerWatch->directories());
+    m_lingerWatch->addPath(at);
+}
+
+// ----------------------------------------------------------- on screen
+void JobsApp::watchWindow(QWindow *window)
+{
+    if (!window || m_window) return;
+    m_window = window;
+    window->installEventFilter(this);
+    connect(window, &QWindow::visibilityChanged, this, &JobsApp::updateShown);
+    updateShown();
+}
+
+bool JobsApp::eventFilter(QObject *watched, QEvent *event)
+{
+    // Shown, hidden, or (where the compositor says so) covered or minimised
+    if (watched == m_window && (event->type() == QEvent::Expose || event->type() == QEvent::Show || event->type() == QEvent::Hide))
+        QMetaObject::invokeMethod(this, &JobsApp::updateShown, Qt::QueuedConnection);
+    return QObject::eventFilter(watched, event);
+}
+
+void JobsApp::updateShown()
+{
+    const bool on = m_window && m_window->isVisible() && m_window->isExposed() && m_window->visibility() != QWindow::Minimized;
+    if (on == m_shown) return;
+    m_shown = on;
+    emit shownChanged();
+    if (m_sample) return;
+    // Back on screen: the time moved on while it was away
+    if (on) onTick();
+    else m_tick.stop();
+}
+
+void JobsApp::onTick()
+{
+    emit tick();
+    // Today's runs are counted again from midnight; nothing is asked of systemd
+    if (m_loaded && QDate::currentDate() != m_countedOn) {
+        m_countedOn = QDate::currentDate();
+        m_counts = countsOf(m_list, QDateTime::currentDateTime());
+        emit changed();
+    }
+    if (!m_shown) return;
+    // Just after the minute turns, as the top bar's clock does
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    m_tick.start(int(60000 - now % 60000) + 50);
 }
 
 QVariantMap JobsApp::job(const QString &key) const
@@ -739,37 +905,18 @@ void JobsApp::log(const QString &key, double fromMs, double untilMs)
         return;
     }
     if (m.isEmpty()) return;
-    const QString kind = m.value("kind").toString(), unit = m.value("unit").toString();
-    const bool userUnit = kind == QLatin1String("yours") || kind == QLatin1String("hand") || (kind == QLatin1String("own") && m.value("user").toBool());
-    auto parseLines = [](const QByteArray &out, const QStringList &tail) {
-        QVariantList lines;
-        static const QRegularExpression errRe(QStringLiteral("error|refused|denied|not found|failed|fatal|no such file|cannot|can't|couldn't"), QRegularExpression::CaseInsensitiveOption);
-        for (const QByteArray &l : out.split('\n')) {
-            const QJsonObject o = QJsonDocument::fromJson(l).object();
-            if (o.isEmpty()) continue;
-            QString text;
-            const QJsonValue mv = o.value("MESSAGE");
-            if (mv.isString()) text = mv.toString();
-            else if (mv.isArray()) { QByteArray b; for (const QJsonValue &x : mv.toArray()) b.append(char(x.toInt())); text = QString::fromUtf8(b); }
-            const qint64 us = o.value("__REALTIME_TIMESTAMP").toString().toLongLong();
-            const int prio = o.value("PRIORITY").toString().toInt();
-            const bool ferrix = text.startsWith(QLatin1String("Ferrix: ")) || text.startsWith(QLatin1String("Started ")) || text.startsWith(QLatin1String("Starting "))
-                                || text.contains(QLatin1String("Main process exited")) || text.contains(QLatin1String("Failed with result")) || text.contains(QLatin1String("Deactivated successfully"))
-                                || text.contains(QLatin1String("Consumed "));
-            const bool err = !ferrix && (prio <= 3 || (tail.contains(text) && errRe.match(text).hasMatch()) || (errRe.match(text).hasMatch() && prio <= 4));
-            lines << QVariantMap{{"ms", double(us / 1000)}, {"t", QDateTime::fromMSecsSinceEpoch(us / 1000).toString(QStringLiteral("HH:mm:ss"))}, {"text", text}, {"err", err}, {"sys", ferrix}};
-        }
-        return lines;
-    };
+    const QString unit = m.value("unit").toString();
+    const bool userUnit = isUserUnit(m);
+    const auto parseLines = logLines;
     QStringList tail;
     for (const QVariant &h : m.value("history").toList())
         if (qint64(h.toMap().value("start").toDouble()) == qint64(fromMs)) tail = h.toMap().value("tail").toStringList();
-    QStringList args{QStringLiteral("-o"), QStringLiteral("json"), QStringLiteral("--no-pager"), QStringLiteral("-q"), QStringLiteral("--output-fields=MESSAGE,PRIORITY,__REALTIME_TIMESTAMP")};
+    QStringList args;
     if (fromMs > 0) args << QStringLiteral("--since=@%1").arg(qint64(fromMs) / 1000);
     if (untilMs > 0) args << QStringLiteral("--until=@%1").arg(qint64(untilMs) / 1000 + 2);
     if (fromMs <= 0 && untilMs <= 0) args << QStringLiteral("-n") << QStringLiteral("200");
     if (userUnit || inJournalGroup()) {
-        args.prepend(userUnit ? QStringLiteral("--user-unit=") + unit : QStringLiteral("--unit=") + unit);
+        args = logArgs(userUnit, unit) + args;
         QPointer<JobsApp> guard(this);
         auto *w = new QFutureWatcher<QByteArray>(this);
         connect(w, &QFutureWatcher<QByteArray>::finished, this, [guard, w, key, fromMs, parseLines, tail] {
@@ -791,6 +938,80 @@ void JobsApp::log(const QString &key, double fromMs, double untilMs)
         emit logReady(key, fromMs, parseLines(out, tail));
     });
     p->start();
+}
+
+int JobsApp::follow(const QString &key, double fromMs)
+{
+    // Asked again for the same run (a new page for it): its lines so far at
+    // once, and only the new page's unfollow stops it
+    if (m_follow && m_followKey == key && m_followFrom == qint64(fromMs)) {
+        if (!m_followSend.isActive()) m_followSend.start(0);
+        return ++m_followToken;
+    }
+    stopFollowing();
+    const QVariantMap m = job(key);
+    const bool userUnit = isUserUnit(m);
+    // The sample, and a system job's log without the journal's group (the
+    // helper asks once and can't follow): the lines so far, once; the run's
+    // whole log is read again when it ends
+    if (m_sample || m.isEmpty() || !(userUnit || inJournalGroup())) {
+        log(key, fromMs, 0);
+        return 0;
+    }
+    // The run's lines so far, then each new one as the journal gets it
+    // (journalctl waits on the journal's files; nothing asks again and again)
+    const QStringList args = logArgs(userUnit, m.value("unit").toString())
+                             << QStringLiteral("--since=@%1").arg(qint64(fromMs) / 1000) << QStringLiteral("--follow") << QStringLiteral("--no-tail");
+    m_followKey = key;
+    m_followFrom = qint64(fromMs);
+    m_followLines.clear();
+    m_followPartial.clear();
+    auto *p = new QProcess(this);
+    m_follow = p;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+    env.insert(QStringLiteral("SYSTEMD_COLORS"), QStringLiteral("0"));
+    p->setProcessEnvironment(env);
+    p->setStandardErrorFile(QProcess::nullDevice());
+    connect(p, &QProcess::readyReadStandardOutput, this, [this, p] {
+        m_followPartial += p->readAllStandardOutput();
+        const qsizetype nl = m_followPartial.lastIndexOf('\n');
+        if (nl < 0) return;
+        m_followLines += logLines(m_followPartial.left(nl), {});
+        m_followPartial.remove(0, nl + 1);
+        // A chatty job keeps its last 2000 lines on the page
+        if (m_followLines.size() > 2000) m_followLines.remove(0, m_followLines.size() - 2000);
+        // A burst of lines is one change of the page
+        if (!m_followSend.isActive()) m_followSend.start(100);
+    });
+    connect(p, &QProcess::finished, this, [this, p] {
+        p->deleteLater();
+        if (p != m_follow) return;
+        m_follow = nullptr;
+        m_followSend.stop();
+        emit logReady(m_followKey, double(m_followFrom), m_followLines);
+    });
+    p->start(QStringLiteral("journalctl"), args);
+    // Lines or none, the page stops saying "Reading the journal…" soon
+    m_followSend.start(300);
+    return ++m_followToken;
+}
+
+void JobsApp::unfollow(int token)
+{
+    if (token != 0 && token == m_followToken) stopFollowing();
+}
+
+void JobsApp::stopFollowing()
+{
+    m_followSend.stop();
+    if (!m_follow) return;
+    QProcess *p = m_follow;
+    m_follow = nullptr;
+    p->disconnect(this);
+    p->kill();
+    p->waitForFinished(1000);
+    delete p;
 }
 
 // ---------------------------------------------------------------- import

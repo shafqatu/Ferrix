@@ -76,7 +76,9 @@ Column {
             else if (p.startsWith("search/")) page.view = p.slice(7)
         }
     }
-    Component.onCompleted: SearchCenter.refresh()
+    // Asked again every so often only while this page is open
+    Component.onCompleted: { SearchCenter.watching = true; SearchCenter.refresh() }
+    Component.onDestruction: SearchCenter.watching = false
 
     // The page's own buttons in its header
     property Component headerTools: view === "leftout" ? addTool : (view === "overview" || view === "speed" ? pauseTool : null)

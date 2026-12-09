@@ -21,6 +21,14 @@ bool horizontal(Direction d) { return d == Direction::LR || d == Direction::RL; 
 
 namespace
 {
+// The layered drawing's work grows much faster than the diagram (a long arrow gets a stand-in in
+// every rank it crosses). Mermaid's readers stop well below these; past them a diagram is set out
+// in plain rows, and past the stand-in budget long arrows join their ends directly for ordering
+constexpr int kMaxNodes = 4000;
+constexpr int kMaxEdges = 8000;
+constexpr int kMaxStandIns = 200000;
+constexpr int kMaxMinLength = 8;   // Mermaid's longest arrow
+
 struct V {
     QString key;
     qreal along = 0, across = 0;   // size along the ranks' direction, and across it
@@ -51,6 +59,25 @@ Result layered(const QList<Node> &nodesIn, const QList<Edge> &edgesIn, Direction
     const int n0 = int(vs.size());
     if (n0 == 0) return out;
 
+    // Too big to arrange: rows of boxes, no ranks or clusters
+    if (n0 > kMaxNodes || edgesIn.size() > kMaxEdges) {
+        const int perRow = int(std::ceil(std::sqrt(double(n0))));
+        qreal along = 0;
+        for (int i = 0; i < n0; i += perRow) {
+            qreal across = 0, deepest = 0;
+            for (int j = i; j < std::min(n0, i + perRow); ++j) {
+                const V &v = vs[j];
+                const QRectF box = hz ? QRectF(along, across, v.along, v.across) : QRectF(across, along, v.across, v.along);
+                out.boxes.insert(v.key, box);
+                out.bounds = out.bounds.isNull() ? box : out.bounds.united(box);
+                across += v.across + nodeGap;
+                deepest = std::max(deepest, v.along);
+            }
+            along += deepest + rankGap;
+        }
+        return out;
+    }
+
     // Edges between known nodes, without self loops
     struct E { int a, b; int minLen; qreal labelAlong; };
     QList<E> es;
@@ -58,7 +85,7 @@ Result layered(const QList<Node> &nodesIn, const QList<Edge> &edgesIn, Direction
         const int a = index.value(e.from, -1), b = index.value(e.to, -1);
         if (a < 0 || b < 0 || a == b) continue;
         const qreal la = hz ? e.label.width() : e.label.height();
-        es << E{a, b, std::max(0, e.minLength), la};
+        es << E{a, b, std::clamp(e.minLength, 0, kMaxMinLength), la};
     }
 
     // ---- break cycles: depth-first, edges back to an open node are turned round ----
@@ -116,7 +143,14 @@ Result layered(const QList<Node> &nodesIn, const QList<Edge> &edgesIn, Direction
     // ---- long edges get stand-ins in every rank they cross (for ordering) ----
     struct Link { int a, b; };
     QList<Link> links;
+    int standIns = 0;
     for (const E &e : es) {
+        const int span = vs[e.b].rank - vs[e.a].rank - 1;
+        if (span > 0 && standIns + span > kMaxStandIns) {
+            links << Link{e.a, e.b};   // past the budget: ordered by its ends alone
+            continue;
+        }
+        standIns += std::max(0, span);
         int prev = e.a;
         for (int r = vs[e.a].rank + 1; r < vs[e.b].rank; ++r) {
             V d;

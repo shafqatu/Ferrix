@@ -60,6 +60,9 @@ signals:
 private slots:
     void onAsk(const QString &id, const QString &json);
     void onAskDone(const QString &id);
+    // Lockers' USB helper asks before a USB device goes to a virtual machine
+    void onGiveAsked(const QString &id, uint uid);
+    void onGiveClosed(const QString &id);
     void onChanged();
     void onUsbPresence(uint id, uint event, uint target, const QString &rule, const QMap<QString, QString> &attributes);
 
@@ -79,6 +82,7 @@ private:
     // waits for udev's record of it (up to 3 s), then lets it in or asks
     void devboardOrAsk(const Usb &d, const QString &port, const QString &usbId, int attempt);
     void allowUsb(uint id);
+    void answerUsb(uint id, bool allow, bool remember);
     bool standard() const;
     bool locked() const;
     bool sessionActive() const;

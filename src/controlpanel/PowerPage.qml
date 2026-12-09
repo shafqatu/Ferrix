@@ -18,6 +18,9 @@ Column {
     readonly property var c: Theme.c
     readonly property color hueColor: "#16A34A"
     readonly property var hue: Paint.hue(hueColor, t, c)
+    // The battery is read again every few seconds only while this page is open
+    Component.onCompleted: Power.watching = true
+    Component.onDestruction: Power.watching = false
     // What the power services say (one place to read it)
     readonly property var bat: Power.battery
     readonly property var modes: Power.modes

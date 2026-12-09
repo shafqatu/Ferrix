@@ -32,12 +32,24 @@ DiskHealthInfo::DiskHealthInfo(QObject *parent) : QObject(parent)
         if (QFile::exists(diskhealth::runFile())) m_watch->addPath(diskhealth::runFile());
         reload();
     });
-    // A self-test under way: its progress straight from udisks2 (anyone may read it), every few seconds
-    auto *t = new QTimer(this);
-    t->setInterval(4000);
-    connect(t, &QTimer::timeout, this, &DiskHealthInfo::pollTests);
-    t->start();
+    // A self-test under way: its progress straight from udisks2 (anyone may
+    // read it), every few seconds; the clock runs only while one is (followTests)
+    m_testPoll = new QTimer(this);
+    m_testPoll->setInterval(4000);
+    connect(m_testPoll, &QTimer::timeout, this, &DiskHealthInfo::pollTests);
     reload();
+}
+
+void DiskHealthInfo::followTests()
+{
+    bool testing = false;
+    for (const QVariant &v : std::as_const(m_drives)) {
+        const QVariantMap d = v.toMap();
+        testing = testing || d.value(QStringLiteral("selftest")).toString() == QLatin1String("inprogress")
+                  || m_asked.contains(d.value(QStringLiteral("key")).toString());
+    }
+    if (!testing) m_testPoll->stop();
+    else if (!m_testPoll->isActive()) m_testPoll->start();
 }
 
 void DiskHealthInfo::reload()
@@ -46,6 +58,7 @@ void DiskHealthInfo::reload()
     m_checked = qlonglong(o.value(QLatin1String("checked")).toDouble());
     m_drives.clear();
     for (const QJsonValue &v : o.value(QLatin1String("drives")).toArray()) m_drives << diskhealth::describe(v.toObject());
+    followTests();
     emit changed();
 }
 
@@ -75,7 +88,7 @@ QVariantMap DiskHealthInfo::history(const QString &key) const
 
 void DiskHealthInfo::call(const QString &key, const QString &method, const QVariantList &args)
 {
-    if (method == QLatin1String("SmartSelftestStart")) m_asked.insert(key);
+    if (method == QLatin1String("SmartSelftestStart")) { m_asked.insert(key); followTests(); }
     const QVariantMap d = byKey(key);
     const QString path = d.value(QStringLiteral("path")).toString();
     if (path.isEmpty()) return;
@@ -119,6 +132,7 @@ void DiskHealthInfo::pollTests()
         v = d;
         any = true;
     }
+    followTests();
     if (any) emit changed();
 }
 

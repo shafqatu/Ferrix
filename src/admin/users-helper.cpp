@@ -125,9 +125,10 @@ int add(const std::string &name, const std::string &fullName, bool admin)
     if (const size_t nl = password.find('\n'); nl != std::string::npos) password.resize(nl);
     if (password.empty()) return refuse("A password is needed.", 2);
 
-    // The same groups every account gets (adduser.conf's EXTRA_GROUPS), that exist here
+    // The same groups every account gets (adduser.conf's EXTRA_GROUPS), that exist here.
+    // Never "input": its members can read every keyboard, other people's too.
     std::string groups;
-    for (const char *g : {"audio", "video", "input", "render", "netdev", "bluetooth"})
+    for (const char *g : {"audio", "video", "render", "netdev", "bluetooth"})
         if (getgrnam(g)) groups += std::string(groups.empty() ? "" : ",") + g;
     // Administrators also add printers (CUPS lets the lpadmin group do that)
     if (admin) groups += std::string(groups.empty() ? "" : ",") + "sudo";

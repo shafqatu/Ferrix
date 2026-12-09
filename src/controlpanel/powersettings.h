@@ -30,6 +30,8 @@ class PowerSettings : public QObject
     Q_PROPERTY(QVariantMap idle READ idle NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    // The page is open: the battery is read again every 10 s
+    Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
 
 public:
     explicit PowerSettings(QObject *parent = nullptr);
@@ -43,6 +45,8 @@ public:
     QVariantMap idle() const;
     QString error() const { return m_error; }
     bool busy() const { return m_busy; }
+    bool watching() const { return m_tick.isActive(); }
+    void setWatching(bool on);
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void setMode(const QString &mode);
@@ -53,10 +57,12 @@ public:
 
 signals:
     void changed();
+    void watchingChanged();
 
 private:
     QString sys(const QString &path) const;
     void readBattery();
+    void batteryTick();
     void readModes();
     void readButtons();
     void helper(const QStringList &args);

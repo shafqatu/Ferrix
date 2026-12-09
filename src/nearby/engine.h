@@ -32,6 +32,7 @@
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QObject>
+#include <QSet>
 #include <QPointer>
 #include <QTimer>
 
@@ -176,6 +177,7 @@ private:
     LinkDoor m_link;
     QUdpSocket *m_udp = nullptr;
     QNetworkAccessManager m_net;
+    QSet<QString> m_registering;   // address|port of /register requests under way
     QTimer m_netPoll, m_ticker, m_announceTimer;
 
     QString m_netId, m_netName, m_why;

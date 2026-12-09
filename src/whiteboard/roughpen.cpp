@@ -164,9 +164,15 @@ void hatch(QPainterPath &out, const QPolygonF &pts, qreal gap, quint32 seed, qre
         lo = std::min(lo, p.x() + p.y());
         hi = std::max(hi, p.x() + p.y());
     }
+    if (!std::isfinite(lo) || !std::isfinite(hi)) return;
     if ((hi - lo) / gap > 3000) gap = (hi - lo) / 3000;   // a sane number of lines on huge shapes
     quint32 s = seed;
-    for (qreal c = lo + gap; c < hi; c += gap) {
+    // Counted, not stepped: far out (x = 1e20, from a file) adding the gap
+    // no longer changes c, and the loop would never end
+    const int lines = int(std::min<qreal>(3000, std::floor((hi - lo) / gap)));
+    for (int k = 1; k <= lines; ++k) {
+        const qreal c = lo + k * gap;
+        if (c >= hi) break;
         QList<qreal> xs;
         for (int i = 0; i < pts.size(); ++i) {
             const QPointF a = pts[i], b = pts[(i + 1) % pts.size()];

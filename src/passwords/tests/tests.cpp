@@ -176,6 +176,10 @@ class Daemon
         QProcessEnvironment he;
         he.insert("HOME", home);
         he.insert("XDG_RUNTIME_DIR", run);
+        // A test build hands over through its stand-in for root's connection
+        // (only root's hand-off may set the keyring up: src/keyring/control.h)
+        he.insert("FERRIX_KEYRING_TEST", "1");
+        he.insert("FERRIX_KEYRING_TEST_AS_ROOT", "1");
         helper.setProcessEnvironment(he);
         helper.start(m_bin + "/ferrix-keyring", {"--pam-helper", "unlock"});
         helper.waitForStarted();

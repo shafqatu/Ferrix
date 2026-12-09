@@ -81,7 +81,8 @@ private:
         QString kind;                       // text, link, colour, picture, files, secret
         QString text;                       // text, link, colour, file list ("" for pictures and secrets)
         QHash<QString, QByteArray> data;    // the copy as it came (for pasting back)
-        QImage picture;
+        QImage picture;                     // a small copy of a picture, for the panel (pasting uses data)
+        QSize size;                         // the picture's own size
         QString app, appId, why;
         QDateTime time;
         bool pinned = false;

@@ -1,4 +1,5 @@
 #include "cameraguard.h"
+#include "pwwatch.h"
 #include "security.h"
 #include "wifiagent.h"
 #include "netcontrol.h"
@@ -163,8 +164,22 @@ void CameraGuard::watch()
     m_monitor->setChildProcessModifier([] { ::prctl(PR_SET_PDEATHSIG, SIGTERM); });
     m_monitor->start(QStringLiteral("stdbuf"), {"-oL", "pw-metadata", "-n", "ferrix-camera", "-m"});
     // pw-metadata -m keeps following an object that's gone when WirePlumber restarts:
-    // every 10 s, see which object is the current one and start again on a change
+    // see which object is the current one and start again on a change. When
+    // PipeWire's metadata changes (the shell's PipeWire watch, pwwatch.h), or
+    // every 10 s while that can't be followed.
     if (!m_check) {
+        PipeWireWatch *pw = PipeWireWatch::instance();
+        connect(pw, &PipeWireWatch::changed, this, [this] {
+            PipeWireWatch *pw = PipeWireWatch::instance();
+            if (!pw->live()) return;
+            const QJsonObject meta = pw->metadata(QStringLiteral("ferrix-camera"));
+            const QString id = meta.isEmpty() ? QString() : QString::number(meta.value(QLatin1String("id")).toInt());
+            if (!id.isEmpty() && !m_metaId.isEmpty() && id != m_metaId && m_monitor) m_monitor->kill();
+        });
+        connect(pw, &PipeWireWatch::liveChanged, this, [this] {
+            if (PipeWireWatch::instance()->live()) m_check->stop();
+            else m_check->start();
+        });
         m_check = new QTimer(this);
         m_check->setInterval(10000);
         connect(m_check, &QTimer::timeout, this, [this] {
@@ -177,7 +192,7 @@ void CameraGuard::watch()
             });
             p->start(QStringLiteral("timeout"), {QStringLiteral("3"), QStringLiteral("pw-metadata"), QStringLiteral("-n"), QStringLiteral("ferrix-camera")});
         });
-        m_check->start();
+        if (!pw->live()) m_check->start();
     }
     // What the hook needs to know, once the metadata is there
     QTimer::singleShot(1500, this, [this] {

@@ -35,8 +35,10 @@ Window {
     Binding { target: Theme; property: "uiFont"; value: Appearance.uiFont }
     Binding { target: Theme; property: "monoFont"; value: Appearance.monoFont }
     Binding { target: Theme; property: "textScale"; value: Theme.scaleFor(Appearance.textSize) }
-    // Asked every 2 seconds while the window can be seen, not while minimised
-    Binding { target: Network; property: "watching"; value: win.visibility !== Window.Minimized && win.visibility !== Window.Hidden }
+    // Asked every 2 seconds while the window is shown. Only a hidden window
+    // can be told: on Wayland Qt never reports Window.Minimized (xdg-shell
+    // has no such state), so a minimised window goes on asking
+    Binding { target: Network; property: "watching"; value: win.visible }
 
     readonly property var t: Theme.t
     readonly property var c: Theme.c

@@ -56,7 +56,9 @@ add_library(ferrix-capture-client STATIC
 )
 set_target_properties(ferrix-capture-client PROPERTIES AUTOMOC OFF)
 target_include_directories(ferrix-capture-client PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${CAPTURE_GEN})
-target_link_libraries(ferrix-capture-client PUBLIC Qt6::Gui PRIVATE PkgConfig::WAYLAND_CLIENT)
+# startProgram/connectProtected (program.cpp) ask logind about the compositor's session
+pkg_check_modules(CAPTURE_SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
+target_link_libraries(ferrix-capture-client PUBLIC Qt6::Gui PRIVATE PkgConfig::WAYLAND_CLIENT PkgConfig::CAPTURE_SYSTEMD)
 target_compile_options(ferrix-capture-client PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
 
 # --- Test programs (not installed) -------------------------------------------

@@ -271,7 +271,17 @@ void LanProvider::connectTo(const QHostAddress &address, quint16 port, const QSt
     auto *ctx = new QObject(s);
     auto *timer = new QTimer(ctx);
     timer->setSingleShot(true);
-    connect(timer, &QTimer::timeout, s, [s] { s->abort(); });
+    // A phone that doesn't answer: abort() on a socket still connecting emits
+    // nothing, so the slot, the phone's busy mark and the socket are given up
+    // here too (they used to stay, and after 8 such phones nothing linked)
+    auto give = [this, s, ctx, targetId] {
+        delete ctx;
+        --m_handshakes;
+        m_busy.remove(targetId);
+        s->abort();
+        s->deleteLater();
+    };
+    connect(timer, &QTimer::timeout, ctx, give);
     timer->start(kHandshakeMs);
     connect(s, &QSslSocket::connected, ctx, [this, s, ctx, targetId] {
         delete ctx;
@@ -279,12 +289,7 @@ void LanProvider::connectTo(const QHostAddress &address, quint16 port, const QSt
         m_busy.remove(targetId);
         outgoing(s, targetId);
     });
-    connect(s, &QSslSocket::errorOccurred, ctx, [this, s, ctx, targetId] {
-        delete ctx;
-        --m_handshakes;
-        m_busy.remove(targetId);
-        s->deleteLater();
-    });
+    connect(s, &QSslSocket::errorOccurred, ctx, give);
     s->connectToHost(address, port);
 }
 

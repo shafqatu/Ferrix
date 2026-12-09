@@ -71,7 +71,14 @@ int main(int argc, char *argv[])
     ctx.engine = &engine;
     ctx.look = look;
     ctx.canShow = display || !demo.isEmpty();
+    // Only xdg-desktop-portal itself may call (it says which app asks). A switch
+    // to let anyone call is for test builds only: in an installed one, any
+    // program of the person could set it for the next start of this service.
+#ifdef FERRIX_PORTAL_TEST_HOOKS
     ctx.portal.frontendExe = qEnvironmentVariableIsSet("FERRIX_PORTAL_ANY_CALLER") ? QString() : QStringLiteral(PORTAL_FRONTEND);
+#else
+    ctx.portal.frontendExe = QStringLiteral(PORTAL_FRONTEND);
+#endif
     portal::AppsService service(ctx);
 
     if (!demo.isEmpty()) {

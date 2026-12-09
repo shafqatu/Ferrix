@@ -24,8 +24,14 @@
 #include <wayfire/signal-definitions.hpp>
 #include <wayfire/util.hpp>
 #include <wayfire/nonstd/wlroots-full.hpp>
+extern "C" {
+#include <wlr/interfaces/wlr_output.h>
+}
+#include <drm_fourcc.h>
 #include <algorithm>
+#include <cstring>
 #include <string>
+#include <vector>
 
 static const char *vertex_shader = R"(
 #version 100
@@ -49,6 +55,70 @@ void main()
 }
 )";
 
+// The graphics' own pointer (a cursor plane) when Wayfire draws in software.
+//
+// Without a usable GPU (a virtual machine's virtio-gpu, a card Mesa can't
+// drive) Wayfire renders with llvmpipe, and every buffer it gets is a plain
+// "dumb" one, laid out line by line. wlroots 0.18 asks for such a (linear)
+// buffer for the pointer, but Mesa then reports its layout as the driver's
+// implicit one (DRM_FORMAT_MOD_INVALID), and wlroots takes only linear buffers
+// on a cursor plane ("cannot be scanned out"). So it drew the pointer into the
+// screen itself, and every movement redrew that part of the screen in
+// software: ~90 frames a second while the mouse moves, a fifth of a core in
+// QEMU (9 Dec 2026). A dumb buffer's implicit layout is linear, so with
+// software rendering the cursor plane is told it takes those too, as wlroots
+// already tells every other plane. Not where the pointer plane is known to go
+// missing: ferrix-session sets WLR_NO_HARDWARE_CURSORS there, and wlroots then
+// never offers it a buffer.
+static bool rendering_in_software()
+{
+    OpenGL::render_begin();
+    const char *renderer = (const char*)glGetString(GL_RENDERER);
+    const bool software  = renderer &&
+        (std::strstr(renderer, "llvmpipe") || std::strstr(renderer, "softpipe"));
+    OpenGL::render_end();
+    return software;
+}
+
+static void accept_implicit_pointer_buffers(wlr_output *handle)
+{
+    if (!wlr_output_is_drm(handle) || !handle->impl->get_cursor_formats)
+    {
+        return;
+    }
+
+    // The cursor plane's own list, the one wlroots checks a pointer buffer against
+    auto *formats = const_cast<wlr_drm_format_set*>(
+        handle->impl->get_cursor_formats(handle, WLR_BUFFER_CAP_DMABUF));
+    if (!formats)
+    {
+        return;
+    }
+
+    std::vector<uint32_t> linear_only;
+    for (size_t i = 0; i < formats->len; i++)
+    {
+        const uint32_t f = formats->formats[i].format;
+        if (wlr_drm_format_set_has(formats, f, DRM_FORMAT_MOD_LINEAR) &&
+            !wlr_drm_format_set_has(formats, f, DRM_FORMAT_MOD_INVALID))
+        {
+            linear_only.push_back(f);
+        }
+    }
+
+    // (Adding can move the list, so after looking through it)
+    for (uint32_t f : linear_only)
+    {
+        wlr_drm_format_set_add(formats, f, DRM_FORMAT_MOD_INVALID);
+    }
+
+    if (!linear_only.empty())
+    {
+        LOGI("ferrix-desktop: the pointer on ", handle->name,
+            " can use the cursor plane (software rendering)");
+    }
+}
+
 class ferrix_desktop_screen : public wf::per_output_plugin_instance_t
 {
     wf::option_wrapper_t<bool> zoom_on{"ferrix-desktop/zoom"};
@@ -71,6 +141,14 @@ class ferrix_desktop_screen : public wf::per_output_plugin_instance_t
     {
         progression.set(1, 1);
         output->add_axis(modifier, &axis);
+
+        // Before the first pointer image is set on this screen (plugins load first;
+        // a screen plugged in later gets this as it appears)
+        static const bool software = rendering_in_software();
+        if (software)
+        {
+            accept_implicit_pointer_buffers(output->handle);
+        }
 
         OpenGL::render_begin();
         program.set_simple(OpenGL::compile_program(vertex_shader, fragment_shader));

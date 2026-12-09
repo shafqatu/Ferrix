@@ -10,7 +10,9 @@
 // A server whose certificate no authority vouches for is refused, unless the
 // person trusted that exact certificate (its SHA-256, kept as the account's
 // "pin"); discovery then reports the certificate so it can be shown first.
-// Redirects are followed by hand (5 at most, never from HTTPS to HTTP).
+// Redirects are followed by hand (5 at most, never from HTTPS to HTTP). The
+// name and password (or token) go only to the account's own server, whatever
+// hrefs, home sets or redirects the server names (see ownServer in dav.cpp).
 #include <QByteArray>
 #include <QHash>
 #include <QJsonObject>

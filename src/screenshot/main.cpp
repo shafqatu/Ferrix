@@ -110,7 +110,7 @@ int main(int argc, char *argv[])
     // capture.h, "Starting a capture program"). No app can attach to it,
     // not even one that started it.
 #ifdef FERRIX_HAVE_CAPTURE
-    FerrixCapture::startProgram();
+    FerrixCapture::startProgram(argc, argv);
 #endif
     ferrix::prepareRendering();
     // Without a GPU, llvmpipe must finish each frame on the calling thread

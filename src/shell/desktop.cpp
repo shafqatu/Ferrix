@@ -10,7 +10,11 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QRegularExpression>
+#include <QSocketNotifier>
 #include <QStorageInfo>
+
+#include <fcntl.h>
+#include <unistd.h>
 
 namespace
 {
@@ -135,11 +139,26 @@ DesktopModel::DesktopModel(QObject *parent) : QAbstractListModel(parent)
     m_refresh.setSingleShot(true);
     m_refresh.setInterval(250);
     connect(&m_refresh, &QTimer::timeout, this, &DesktopModel::refresh);
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_refresh, qOverload<>(&QTimer::start));
-    // Drives come and go under /media/NAME (udisks2): look again every few
-    // seconds while they're shown
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString &path) {
+        // The home folder is watched only for its Desktop folder coming or
+        // going: anything else there (zsh's history lock, every few seconds
+        // while a terminal is open) isn't the desktop's business
+        if (path == QDir::homePath() && path != folder()
+            && QFileInfo(folder()).isDir() == m_watcher.directories().contains(folder()))
+            return;
+        m_refresh.start();
+    });
+    // Drives come and go under /media/NAME (udisks2): the kernel says when the
+    // mount table changes (POLLPRI on /proc/self/mounts); a poll every few
+    // seconds only if that can't be opened
     m_drivePoll.setInterval(3000);
     connect(&m_drivePoll, &QTimer::timeout, this, &DesktopModel::refresh);
+    m_mountsFd = ::open("/proc/self/mounts", O_RDONLY | O_CLOEXEC);
+    if (m_mountsFd >= 0) {
+        m_mounts = new QSocketNotifier(m_mountsFd, QSocketNotifier::Exception, this);
+        m_mounts->setEnabled(false);
+        connect(m_mounts, &QSocketNotifier::activated, &m_refresh, qOverload<>(&QTimer::start));
+    }
     refresh();
 }
 
@@ -200,7 +219,8 @@ void DesktopModel::refresh()
         std::sort(drives.begin(), drives.end(), [](const Entry &a, const Entry &b) { return a.name < b.name; });
         list += drives;
     }
-    if (m_showDrives != m_drivePoll.isActive()) { if (m_showDrives) m_drivePoll.start(); else m_drivePoll.stop(); }
+    if (m_mounts) m_mounts->setEnabled(m_showDrives);
+    else if (m_showDrives != m_drivePoll.isActive()) { if (m_showDrives) m_drivePoll.start(); else m_drivePoll.stop(); }
 
     QList<Entry> items;
     const QFileInfoList infos = m_showFiles ? QDir(folder()).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot, QDir::NoSort) : QFileInfoList();

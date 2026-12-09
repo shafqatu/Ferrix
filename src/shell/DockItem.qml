@@ -42,6 +42,7 @@ Item {
         badge: item.app.boxLetter || ""
         badgeColor: item.app.boxHue || "#64748B"
         size: item.tileSize
+        maxSize: item.base + item.grow   // decoded once, at its grown size (see AppIcon.qml)
         Behavior on size { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
         x: item.edge === "left" ? item.inset + item.hop
          : item.edge === "right" ? item.width - item.inset - size - item.hop

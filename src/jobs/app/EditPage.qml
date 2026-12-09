@@ -55,7 +55,8 @@ Item {
         notify = j.notify || "first"; wake = j.wake === true; paused = j.paused; source = j.source || "app"; sourceDetail = j.sourceDetail || ""
         keepLoggedOut = Jobs.linger
     }
-    Component.onCompleted: load()
+    // The boxes and containers it can run in, asked of podman as the editor opens
+    Component.onCompleted: { load(); Jobs.refreshBoxes() }
     onKeyChanged: load()
 
     function setMode(m) {

@@ -168,6 +168,13 @@ private:
                 if (m_bodyRead >= m_req->contentLength) { finishBody(true); return; }
                 continue;
             }
+            if (m_chunkLeft == -2) {              // waiting for the trailer's end (before "< 0": -2 is not a size line)
+                const qsizetype tr = m_in.indexOf("\r\n");
+                if (tr < 0) { if (m_in.size() > 64) fail(400); return; }
+                m_in.remove(0, tr + 2);
+                finishBody(true);
+                return;
+            }
             if (m_chunkLeft < 0) {                // a chunk's size line
                 const qsizetype eol = m_in.indexOf("\r\n");
                 if (eol < 0) { if (m_in.size() > 64) fail(400); return; }
@@ -184,13 +191,6 @@ private:
                 }
                 m_chunkLeft = size;
                 continue;
-            }
-            if (m_chunkLeft == -2) {              // waiting for the trailer's end
-                const qsizetype tr = m_in.indexOf("\r\n");
-                if (tr < 0) return;
-                m_in.remove(0, tr + 2);
-                finishBody(true);
-                return;
             }
             if (m_chunkLeft == 0) {               // the CRLF after a chunk's data
                 if (m_in.size() < 2) return;

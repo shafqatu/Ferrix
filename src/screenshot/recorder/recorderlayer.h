@@ -30,7 +30,7 @@ public:
     Q_INVOKABLE void setup(QObject *window, const QString &scope, const QString &screen, int x, int y,
                            int layer = Overlay, int keyboard = KeyboardNone);
     Q_INVOKABLE void moveTo(QObject *window, int x, int y);
-    // Every frame painted whole with the software renderer (see common/fullframes.h);
+    // Complete frames with the software renderer (see common/fullframes.h);
     // setup() does it for the surfaces.
     Q_INVOKABLE void paintWhole(QObject *window);
     Q_INVOKABLE void setKeyboard(QObject *window, int keyboard);

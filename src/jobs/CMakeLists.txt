@@ -8,7 +8,7 @@
 #   /usr/libexec/ferrix-jobs-helper      root helper for system jobs (pkexec, org.ferrix.jobs.system)
 #
 # The schedule, job and control code is one small library (core/), shared by
-# all five and the tests:
+# all five and the tests (with what the app makes of systemd's signals):
 #   ninja ferrix-jobs-tests && ./jobs/ferrix-jobs-tests
 find_package(Qt6 REQUIRED COMPONENTS Core DBus Concurrent)
 
@@ -16,6 +16,7 @@ add_library(ferrix-jobs-core STATIC
     core/schedule.cpp core/schedule.h
     core/job.cpp core/job.h
     core/control.cpp core/control.h
+    core/watch.cpp core/watch.h
 )
 target_include_directories(ferrix-jobs-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_link_libraries(ferrix-jobs-core PUBLIC Qt6::Core)

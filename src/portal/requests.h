@@ -8,6 +8,7 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QObject>
+#include <QPointer>
 #include <QVariant>
 #include <QVariantMap>
 
@@ -78,7 +79,9 @@ class Session : public QObject
 
     // While asking and sharing
     int askId = -1;
-    Request *starting = nullptr;
+    // The Start call waiting for its answer. A QPointer: the app may close the
+    // request (and it goes) while a share is still being set up
+    QPointer<Request> starting;
     ShareStream *share = nullptr;
     QString label;            // the app's name, for the light and Stop
     bool started = false;

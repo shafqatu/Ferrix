@@ -64,7 +64,14 @@ public slots:
     void SetLevel(const QString &level);
     void SetOffline(bool on);
     void SetQuiet(uint minutes);
+    // Answer, AnswerCamera, AnswerUsb, Hold and VpnAnswer are the person's
+    // answers, given in the shell's cards: only the kernel-protected shell
+    // (src/capture/trust.hpp) or root may call them (fromShell())
     void Answer(const QString &id, const QString &json);
+    // A USB device's card: allow or block it (and remember that), through
+    // USBGuard as root. For the shell to use in place of calling USBGuard
+    // itself, so no other program of the person's can let a device in.
+    void AnswerUsb(uint device, bool allow, bool remember);
     // The camera's card at Strict (camerastrict.h): the shell's answer for a camera stream
     // (WirePlumber's question ask.<node>), written into the caller's PipeWire as root,
     // since at Strict no program of theirs may write it (so none can answer itself)
@@ -243,11 +250,18 @@ private:
         qint64 since = 0;
     };
     QPair<QString, QString> currentNetwork() const;   // id, name
+    mutable QString m_wifiId, m_wifiName;             // the last Wi-Fi name iwd gave, for currentNetwork()
+    mutable qint64 m_wifiAt = 0;
+    mutable bool m_wifiFound = false;
     // Bits
     void authorize(const QString &action, const std::function<void()> &then, bool interactive = false);
     // The same, where then() can still refuse: "" or why not (the caller's error)
     void authorizeWhy(const QString &action, const std::function<QString()> &then, bool interactive = false);
     uint callerUid() const;
+    bool callerAtSeat() const;
+    // The call comes from the person's kernel-protected shell, or from root
+    // (or not over D-Bus); otherwise it's refused (an error reply) and false
+    bool fromShell();
     void log(const QString &kind, const QString &text);
     void loadState();
     void saveState();

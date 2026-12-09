@@ -12,10 +12,15 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <pwd.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <unistd.h>
+#include <cerrno>
+#include <cstring>
+#include <algorithm>
 
 // QT_LOGGING_RULES="ferrix.securityd.containers.debug=true" shows how
 // Podman's helpers were matched to containers
@@ -23,11 +28,29 @@ Q_LOGGING_CATEGORY(lcCtr, "ferrix.securityd.containers", QtWarningMsg)
 
 namespace {
 
+// Many of these paths are the person's to choose (their apps folder, a
+// process's own root): only an ordinary file is read, and never in a way that
+// can wait. A FIFO named like a .desktop file would otherwise stop the whole
+// service (firewall questions, USB, every D-Bus call) as it waits for a writer.
 QString readText(const QString &path, qint64 max = 1 << 20)
 {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    return QString::fromUtf8(f.read(max));
+    const int fd = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+    if (fd < 0) return {};
+    struct stat st;
+    QByteArray out;
+    if (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) {
+        out.resize(qsizetype(std::min<qint64>(max, 1 << 24)));
+        qsizetype got = 0;
+        while (got < out.size()) {
+            const ssize_t n = ::read(fd, out.data() + got, size_t(out.size() - got));
+            if (n > 0) got += n;
+            else if (n < 0 && errno == EINTR) continue;
+            else break;
+        }
+        out.truncate(got);
+    }
+    ::close(fd);
+    return QString::fromUtf8(out);
 }
 
 QString realPath(const QString &path)
@@ -36,26 +59,55 @@ QString realPath(const QString &path)
     return r.isEmpty() ? path : r;
 }
 
-// Flatpak apps (Ferrix Store): flatpak runs each in a systemd scope named
-// app-flatpak-<app id>-<number>.scope, and bubblewrap gives it /.flatpak-info,
-// whose [Application] name says the same. When both are there they must agree;
-// a sub-sandbox (flatpak-spawn) has only the file. "" for anything else.
+// A small file of a process's (in its own root: /proc/<pid>/root/…), read
+// with more care still: not through a link at its last step, a plain file,
+// never waiting on a pipe, and whole only: one bigger than max isn't read.
+QByteArray readSmallFile(const QString &path, qint64 max)
+{
+    const int fd = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY | O_NOFOLLOW);
+    if (fd < 0) return {};
+    struct stat st{};
+    QByteArray out;
+    if (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size <= max) {
+        out.resize(qsizetype(max) + 1);
+        qsizetype got = 0;
+        while (got < out.size()) {
+            const ssize_t n = ::read(fd, out.data() + got, size_t(out.size() - got));
+            if (n > 0) got += n;
+            else if (n < 0 && errno == EINTR) continue;
+            else break;
+        }
+        // (it grew past what it said its size was: not taken)
+        out.truncate(got > max ? 0 : got);
+    }
+    ::close(fd);
+    return out;
+}
+
+// Flatpak apps (Ferrix Store): bubblewrap gives each sandbox /.flatpak-info,
+// whose [Application] name is the app's id, and flatpak runs each in a
+// systemd scope named app-flatpak-<app id>-<number>.scope. The file decides:
+// any program of the person can start itself in a scope of that name
+// (systemd-run --user --scope --unit=…), while the file has to be at the top
+// of the process's own root, which takes a sandbox of its own. When the
+// scope is there too the two must agree; a sub-sandbox (flatpak-spawn) has
+// only the file. "" for anything else.
 QString flatpakAppOf(uint pid)
 {
-    static const QRegularExpression scopeRe(QStringLiteral("/app-flatpak-([A-Za-z0-9_.-]+)-[0-9]+\\.scope"));
-    const QRegularExpressionMatch m = scopeRe.match(readText(QStringLiteral("/proc/%1/cgroup").arg(pid), 8192));
     QString infoName;
     bool inApp = false;
-    const QString info = readText(QStringLiteral("/proc/%1/root/.flatpak-info").arg(pid), 16384);
+    const QString info = QString::fromUtf8(readSmallFile(QStringLiteral("/proc/%1/root/.flatpak-info").arg(pid), 64 << 10));
     for (const QString &raw : info.split(u'\n')) {
         const QString line = raw.trimmed();
         if (line.startsWith(u'[')) { inApp = line == QLatin1String("[Application]"); continue; }
         if (inApp && line.startsWith(QLatin1String("name="))) { infoName = line.mid(5).trimmed(); break; }
     }
-    if (m.hasMatch()) {
-        if (!infoName.isEmpty() && infoName != m.captured(1)) return {};
-        return m.captured(1);
-    }
+    // An app id as Flatpak makes them (it names files looked at below)
+    static const QRegularExpression appId(QStringLiteral("^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+$"));
+    if (infoName.size() > 255 || !appId.match(infoName).hasMatch()) return {};
+    static const QRegularExpression scopeRe(QStringLiteral("/app-flatpak-([A-Za-z0-9_.-]+)-[0-9]+\\.scope"));
+    const QRegularExpressionMatch m = scopeRe.match(readText(QStringLiteral("/proc/%1/cgroup").arg(pid), 8192));
+    if (m.hasMatch() && m.captured(1) != infoName) return {};
     return infoName;
 }
 
@@ -311,6 +363,466 @@ Identity vmIdentity(uint pid, uint uid, const QString &exe)
     return id;
 }
 
+// ---- A process's family ----
+
+// The process it was started from (/proc/<pid>/stat, field 4); 0 once gone
+uint parentOf(uint pid)
+{
+    const QString st = readText(QStringLiteral("/proc/%1/stat").arg(pid), 4096);
+    return st.mid(st.lastIndexOf(u')') + 2).section(u' ', 1, 1).toUInt();
+}
+
+// Whose it is (the real user id); -1 once gone
+uint userOf(uint pid)
+{
+    for (const QString &line : readText(QStringLiteral("/proc/%1/status").arg(pid), 16384).split(u'\n'))
+        if (line.startsWith(QLatin1String("Uid:"))) return line.section(u'\t', 1, 1).toUInt();
+    return uint(-1);
+}
+
+QByteArray procPath(uint pid, const char *what)
+{
+    return "/proc/" + QByteArray::number(pid) + '/' + what;
+}
+
+// A path as the process sees it: through its own root, so /tmp is its /tmp
+// (this service's own is private: ferrix-securityd.service)
+QByteArray inRootOf(uint pid, const QString &path)
+{
+    return procPath(pid, "root") + QFile::encodeName(path);
+}
+
+// Someone is attached to it (a debugger, or a program steering it)
+bool tracedNow(uint pid)
+{
+    for (const QString &line : readText(QStringLiteral("/proc/%1/status").arg(pid), 16384).split(u'\n'))
+        if (line.startsWith(QLatin1String("TracerPid:"))) return line.mid(10).trimmed() != QLatin1String("0");
+    return true;   // gone, or not readable: not vouched for
+}
+
+// Code mapped from outside /usr (a library of the person's, a memfd):
+// someone else's code is in there
+bool foreignCode(uint pid)
+{
+    const QString maps = readText(QStringLiteral("/proc/%1/maps").arg(pid), 8 << 20);
+    if (maps.isEmpty()) return true;
+    for (const QString &line : maps.split(u'\n', Qt::SkipEmptyParts)) {
+        const QStringList f = line.split(u' ', Qt::SkipEmptyParts);
+        if (f.size() < 6 || f[1].size() < 3 || f[1][2] != u'x') continue;
+        const QString path = f.mid(5).join(u' ');
+        if (!path.startsWith(u'/')) continue;   // [vdso] and the like
+        if (!path.startsWith(QLatin1String("/usr/")) || path.startsWith(QLatin1String("/usr/local/"))) return true;
+    }
+    return false;
+}
+
+// The process sees the computer's own files: it's in the same mount namespace
+// as the system's first process. One in a namespace of its own (a sandbox it
+// made) could have a file of its own at any of /usr's paths.
+bool hostMounts(uint pid)
+{
+    struct stat a{}, b{};
+    return ::stat(procPath(pid, "ns/mnt").constData(), &a) == 0 && ::stat("/proc/1/ns/mnt", &b) == 0 && a.st_dev == b.st_dev
+           && a.st_ino == b.st_ino;
+}
+
+// ---- Single-file apps (AppImages) ----
+
+// statfs's name for FUSE, which an AppImage's programs run from
+constexpr unsigned long kFuseMagic = 0x65735546;
+
+// An AppImage's runtime mounts the app inside the file (FUSE, at
+// /tmp/.mount_…), keeps a process of its own serving that mount, which runs
+// the AppImage file, and starts the app from the mount with APPIMAGE set to
+// the file. Any program can set that variable, so it only names a candidate,
+// which counts when the process runs a program from a FUSE mount and the
+// AppImage file is running in its family: the process itself, one it was
+// started from, or a child of one of those (the runtime forks the process
+// that serves the mount, then becomes the app). The file, or "".
+QString verifiedAppImage(uint pid, uint uid, const QString &claimed)
+{
+    if (!claimed.startsWith(u'/')) return {};
+    const QString file = realPath(claimed);
+    struct stat want{};
+    if (::stat(inRootOf(pid, file).constData(), &want) != 0 || !S_ISREG(want.st_mode) || (want.st_uid != uid && want.st_uid != 0)
+        || (want.st_mode & S_IWOTH))
+        return {};
+    const auto onFuse = [](uint p) {
+        struct statfs fs{};
+        return ::statfs(procPath(p, "exe").constData(), &fs) == 0 && static_cast<unsigned long>(fs.f_type) == kFuseMagic;
+    };
+    if (!onFuse(pid)) return {};
+    const auto runsIt = [&want](uint p) {
+        struct stat st{};
+        return ::stat(procPath(p, "exe").constData(), &st) == 0 && st.st_dev == want.st_dev && st.st_ino == want.st_ino;
+    };
+    // Up through the app's own processes (run from the mount), and the one
+    // they were started from (an AppRun that's a script runs as bash): the
+    // runtime's mount-serving process is a child of one of those
+    uint p = pid;
+    for (int depth = 0; depth < 16 && p > 1 && userOf(p) == uid; ++depth, p = parentOf(p)) {
+        if (runsIt(p)) return file;
+        for (const QString &kid : readText(QStringLiteral("/proc/%1/task/%1/children").arg(p), 65536).split(u' ', Qt::SkipEmptyParts))
+            if (const uint k = kid.toUInt(); k && userOf(k) == uid && runsIt(k)) return file;
+        if (!onFuse(p)) break;
+    }
+    return {};
+}
+
+// ---- Interpreters and network tools ----
+//
+// A script goes online as its interpreter: to the engine every Python script
+// is /usr/bin/python3.13, which came with Ferrix. So an interpreter is asked
+// about per script ("python3 running backup.py", the answer kept for that
+// script), and a network tool (curl, nc) per tool, or per the script that
+// started it. A script that came with Ferrix, run by an interpreter that came
+// with Ferrix with nothing of the person's loaded first, is part of Ferrix.
+
+enum class Lang { None, Python, Perl, Ruby, Node, Lua, Php, Tcl, Shell, Awk };
+
+// By the program file's name
+Lang langOf(const QString &name)
+{
+    static const QRegularExpression python(QStringLiteral("^(python|pypy)[0-9.]*$")), perl(QStringLiteral("^perl[0-9.]*$")),
+        ruby(QStringLiteral("^ruby[0-9.]*$")), lua(QStringLiteral("^(lua|luajit)[-0-9.]*$")), php(QStringLiteral("^php[0-9.]*$")),
+        tcl(QStringLiteral("^(tclsh|wish)[0-9.]*$")), shell(QStringLiteral("^(sh|dash|bash|zsh|ksh|ksh93|mksh|lksh|yash|posh)$"));
+    if (python.match(name).hasMatch()) return Lang::Python;
+    if (perl.match(name).hasMatch()) return Lang::Perl;
+    if (ruby.match(name).hasMatch()) return Lang::Ruby;
+    if (name == QLatin1String("node") || name == QLatin1String("nodejs")) return Lang::Node;
+    if (lua.match(name).hasMatch()) return Lang::Lua;
+    if (php.match(name).hasMatch()) return Lang::Php;
+    if (tcl.match(name).hasMatch()) return Lang::Tcl;
+    if (shell.match(name).hasMatch()) return Lang::Shell;
+    // Of the awks, only GNU awk opens connections itself (/inet/tcp/…)
+    if (name == QLatin1String("gawk")) return Lang::Awk;
+    return Lang::None;
+}
+
+// Programs whose job is to connect wherever they're told
+bool networkToolName(const QString &name)
+{
+    static const QSet<QString> tools{
+        QStringLiteral("curl"), QStringLiteral("wget"), QStringLiteral("wget2"), QStringLiteral("nc"), QStringLiteral("ncat"),
+        QStringLiteral("netcat"), QStringLiteral("nc.openbsd"), QStringLiteral("nc.traditional"), QStringLiteral("socat"),
+        QStringLiteral("telnet"), QStringLiteral("telnet.netkit"), QStringLiteral("inetutils-telnet"), QStringLiteral("openssl"),
+        QStringLiteral("gnutls-cli"), QStringLiteral("busybox"), QStringLiteral("aria2c"), QStringLiteral("axel"), QStringLiteral("lftp"),
+        QStringLiteral("ftp"), QStringLiteral("tnftp"), QStringLiteral("tftp"), QStringLiteral("atftp"), QStringLiteral("nmap"),
+        QStringLiteral("nping"), QStringLiteral("hping3"), QStringLiteral("http"), QStringLiteral("https"), QStringLiteral("xh"),
+        QStringLiteral("websocat"), QStringLiteral("grpcurl"), QStringLiteral("cryptcat"),
+        // written as scripts (libwww-perl's, yt-dlp): asked about like the rest
+        // even though they're scripts
+        QStringLiteral("lwp-request"), QStringLiteral("lwp-download"), QStringLiteral("lwp-mirror"), QStringLiteral("GET"),
+        QStringLiteral("HEAD"), QStringLiteral("POST"), QStringLiteral("yt-dlp"), QStringLiteral("youtube-dl")};
+    return tools.contains(name);
+}
+
+// Programs that only pass a command on (timeout 10 curl …): a tool started
+// through one was started by whoever started it
+bool passesOn(const QString &real)
+{
+    static const QSet<QString> names{QStringLiteral("env"), QStringLiteral("nice"), QStringLiteral("nohup"), QStringLiteral("timeout"),
+                                     QStringLiteral("stdbuf"), QStringLiteral("setsid"), QStringLiteral("ionice"), QStringLiteral("chrt"),
+                                     QStringLiteral("taskset"), QStringLiteral("xargs"), QStringLiteral("flock"), QStringLiteral("watch"),
+                                     QStringLiteral("find"), QStringLiteral("time"), QStringLiteral("parallel")};
+    return real.startsWith(QLatin1String("/usr/")) && !real.startsWith(QLatin1String("/usr/local/")) && names.contains(QFileInfo(real).fileName());
+}
+
+// The name people know it by: python3 for python3.13, perl for perl5.40.1,
+// sh for dash (Debian's sh)
+QString familyName(const QString &name)
+{
+    if (name == QLatin1String("dash")) return QStringLiteral("sh");
+    static const QRegularExpression py(QStringLiteral("^(python|pypy)([0-9]?)[0-9.]*$")), other(QStringLiteral("^([a-z]+)[-0-9.]+$"));
+    if (const auto m = py.match(name); m.hasMatch()) return m.captured(1) + m.captured(2);
+    if (const auto m = other.match(name); m.hasMatch()) return m.captured(1);
+    return name;
+}
+
+// How an interpreter's command line says what it runs
+struct Syntax {
+    const char *code = "";       // -c CODE, -e CODE: commands given on the command line
+    const char *module = "";     // -m MODULE
+    const char *file = "";       // -f FILE: the script
+    const char *arg = "";        // take an argument: the rest of the word, or the next one
+    const char *attached = "";   // take one only in the same word (perl -i.bak)
+    const char *digits = "";     // take digits in the same word (perl -l, -0777)
+    const char *harmless = "";   // of those with an argument, the ones that load no code from elsewhere
+    const char *risky = "";      // flags that do (bash -i reads ~/.bashrc first)
+    QStringList longCode, longFile, longArg, longHarmless, longRisky;
+    bool firstIsCode = false;    // gawk: without -f the first word is the program itself
+};
+
+const Syntax &syntaxOf(Lang lang)
+{
+    static const Syntax python{"c", "m", "", "WX", "", "", "W", "", {}, {}, {QStringLiteral("--check-hash-based-pycs")},
+                               {QStringLiteral("--check-hash-based-pycs")}, {}, false};
+    // (perl -S and ruby -S look for the script in PATH, -x and -C change
+    // folder first: the script's file isn't the one named, so not vouched for)
+    static const Syntax perl{"eE", "", "", "I", "MmxFiCdDV", "l0", "FiCDV", "S", {}, {}, {}, {}, {}, false};
+    static const Syntax ruby{"e", "", "", "IrCE", "FiKTWx0", "", "EFiKTW0", "S", {}, {}, {}, {}, {}, false};
+    static const Syntax node{"ep", "", "", "rC", "", "", "C", "",
+                             {QStringLiteral("--eval"), QStringLiteral("--print")}, {},
+                             {QStringLiteral("--require"), QStringLiteral("--import"), QStringLiteral("--loader"), QStringLiteral("--experimental-loader"),
+                              QStringLiteral("--conditions"), QStringLiteral("--input-type"), QStringLiteral("--title"), QStringLiteral("--env-file"),
+                              QStringLiteral("--inspect-port"), QStringLiteral("--watch-path")},
+                             {QStringLiteral("--conditions"), QStringLiteral("--input-type"), QStringLiteral("--title"), QStringLiteral("--inspect-port")},
+                             {}, false};
+    static const Syntax lua{"eb", "", "", "ljO", "", "", "O", "", {}, {}, {}, {}, {}, false};
+    static const Syntax php{"rBREaS", "", "f", "cdzt", "", "", "t", "",
+                            {QStringLiteral("--run"), QStringLiteral("--process-begin"), QStringLiteral("--process-code"),
+                             QStringLiteral("--process-end"), QStringLiteral("--interactive")},
+                            {QStringLiteral("--file")},
+                            {QStringLiteral("--php-ini"), QStringLiteral("--define"), QStringLiteral("--zend-extension"), QStringLiteral("--docroot")},
+                            {QStringLiteral("--docroot")}, {}, false};
+    static const Syntax shell{"cs", "", "", "oO", "", "", "oO", "il", {}, {},
+                              {QStringLiteral("--rcfile"), QStringLiteral("--init-file"), QStringLiteral("--emulate")},
+                              {QStringLiteral("--emulate")}, {QStringLiteral("--login"), QStringLiteral("--debugger")}, false};
+    static const Syntax awk{"e", "", "fE", "vFil", "", "", "vF", "", {QStringLiteral("--source")},
+                            {QStringLiteral("--file"), QStringLiteral("--exec")},
+                            {QStringLiteral("--assign"), QStringLiteral("--field-separator"), QStringLiteral("--include"), QStringLiteral("--load")},
+                            {QStringLiteral("--assign"), QStringLiteral("--field-separator")}, {}, true};
+    static const Syntax none;
+    switch (lang) {
+    case Lang::Python: return python;
+    case Lang::Perl: return perl;
+    case Lang::Ruby: return ruby;
+    case Lang::Node: return node;
+    case Lang::Lua: return lua;
+    case Lang::Php: return php;
+    case Lang::Shell: return shell;
+    case Lang::Awk: return awk;
+    default: return none;
+    }
+}
+
+// What an interpreter runs, by its command line
+struct Run {
+    enum Kind { Typed, Script, Module } kind = Typed;
+    QString what;          // the script as written, or the module
+    QString flags;         // the plain flags it was given (python -s, zsh -f)
+    bool given = false;    // typed commands given on the command line (-c, -e), not read from a terminal or a pipe
+    bool risky = false;    // an option that loads code from elsewhere first (bash -i, perl -M, python -X)
+};
+
+Run parseRun(Lang lang, const QStringList &args)
+{
+    Run r;
+    if (lang == Lang::None || args.isEmpty()) return r;
+    // A login shell (its name starts with "-") reads the person's ~/.profile first
+    if (lang == Lang::Shell && args.first().startsWith(u'-')) r.risky = true;
+    // tclsh ?-encoding name? ?script?: anything else starting with "-" is the person typing
+    if (lang == Lang::Tcl) {
+        const int i = args.value(1) == QLatin1String("-encoding") ? 3 : 1;
+        if (i < args.size() && !args[i].startsWith(u'-')) {
+            r.kind = Run::Script;
+            r.what = args[i];
+        }
+        return r;
+    }
+    const Syntax &s = syntaxOf(lang);
+    const auto in = [](const char *set, QChar c) {
+        const char l = c.toLatin1();
+        return l != 0 && std::strchr(set, l) != nullptr;
+    };
+    for (int i = 1; i < args.size(); ++i) {
+        const QString &a = args[i];
+        if (a == QLatin1String("--")) {
+            if (i + 1 < args.size() && !s.firstIsCode) {
+                r.kind = Run::Script;
+                r.what = args[i + 1];
+            }
+            return r;
+        }
+        if (a == QLatin1String("-")) return r;   // the program comes on its standard input
+        const bool plus = lang == Lang::Shell && a.size() > 1 && a.startsWith(u'+');   // set +o name
+        if (!plus && (a.size() < 2 || !a.startsWith(u'-'))) {
+            if (!s.firstIsCode) {
+                r.kind = Run::Script;
+                r.what = a;
+            }
+            return r;
+        }
+        if (a.startsWith(QLatin1String("--"))) {
+            const QString name = a.section(u'=', 0, 0);
+            const bool inline_ = a.contains(u'=');
+            if (s.longCode.contains(name)) {
+                r.given = true;
+                return r;
+            }
+            if (s.longFile.contains(name)) {
+                const QString f = inline_ ? a.section(u'=', 1) : args.value(i + 1);
+                if (!f.isEmpty()) {
+                    r.kind = Run::Script;
+                    r.what = f;
+                }
+                return r;
+            }
+            if (s.longRisky.contains(name)) r.risky = true;
+            if (s.longArg.contains(name)) {
+                if (!s.longHarmless.contains(name)) r.risky = true;
+                if (!inline_) ++i;
+            }
+            continue;
+        }
+        // A cluster of short options: -Bc, -euo pipefail, -lne
+        for (int j = 1; j < a.size(); ++j) {
+            const QChar c = a[j];
+            const QString rest = a.mid(j + 1);
+            if (in(s.code, c)) {
+                r.given = true;
+                return r;
+            }
+            if (in(s.module, c) || in(s.file, c)) {
+                const QString w = !rest.isEmpty() ? rest : args.value(i + 1);
+                if (!w.isEmpty()) {
+                    r.kind = in(s.module, c) ? Run::Module : Run::Script;
+                    r.what = w;
+                }
+                return r;
+            }
+            if (in(s.arg, c) || in(s.attached, c)) {
+                if (!in(s.harmless, c)) r.risky = true;
+                if (in(s.arg, c) && rest.isEmpty()) ++i;
+                break;
+            }
+            if (in(s.digits, c)) {
+                while (j + 1 < a.size() && a[j + 1].isDigit()) ++j;
+                continue;
+            }
+            if (in(s.risky, c)) r.risky = true;
+            r.flags += c;
+        }
+    }
+    return r;
+}
+
+// Where interpreters keep their libraries: a file there run as a script is
+// asked about as -m is, as some connect wherever they're told (Python's
+// ftplib and poplib, run with a host's name)
+bool libraryFile(const QString &path)
+{
+    static const QRegularExpression lib(QStringLiteral(
+        "^/usr/(lib|share)/((python|pypy)[0-9.]*|perl[0-9.]*|perl5|ruby|rubygems-integration|lua|nodejs|node_modules|php|tcltk|awk)/"
+        "|^/usr/lib/[^/]+-linux-[^/]+/(perl[0-9.]*|perl5|perl-base|lua|ruby)/"));
+    return lib.match(path).hasMatch();
+}
+
+// A script that came with Ferrix: named by a path under /usr (or the merged
+// /bin, /sbin, /lib) that still leads into /usr once links are followed, to a
+// plain file of root's that nobody else may change, in a folder of root's
+// that nobody else may change. Not /usr/local (the administrator's own), not
+// a library file of an interpreter's, and not a network tool written as a
+// script (HTTPie's http).
+bool systemScriptFile(const QString &written, const QString &canonical)
+{
+    static const QRegularExpression under(QStringLiteral("^/(usr|bin|sbin|lib|lib64)/"));
+    if (!under.match(QDir::cleanPath(written)).hasMatch() || !canonical.startsWith(QLatin1String("/usr/"))
+        || canonical.startsWith(QLatin1String("/usr/local/")) || libraryFile(canonical) || networkToolName(QFileInfo(canonical).fileName()))
+        return false;
+    struct stat f{}, d{};
+    return ::lstat(QFile::encodeName(canonical).constData(), &f) == 0 && S_ISREG(f.st_mode) && f.st_uid == 0 && !(f.st_mode & (S_IWGRP | S_IWOTH))
+           && ::stat(QFile::encodeName(QFileInfo(canonical).path()).constData(), &d) == 0 && d.st_uid == 0 && !(d.st_mode & (S_IWGRP | S_IWOTH));
+}
+
+// Variables that make the loader or an interpreter run code from elsewhere
+// before (or instead of) its script: with one set, even a script of Ferrix's
+// isn't only Ferrix's
+bool codeFromElsewhere(const QHash<QString, QString> &env)
+{
+    static const QStringList vars{
+        QStringLiteral("LD_PRELOAD"), QStringLiteral("LD_LIBRARY_PATH"), QStringLiteral("LD_AUDIT"), QStringLiteral("GCONV_PATH"),
+        QStringLiteral("PYTHONPATH"), QStringLiteral("PYTHONHOME"), QStringLiteral("PYTHONSTARTUP"), QStringLiteral("PYTHONUSERBASE"),
+        QStringLiteral("PYTHONPYCACHEPREFIX"), QStringLiteral("PERL5LIB"), QStringLiteral("PERLLIB"), QStringLiteral("PERL5OPT"),
+        QStringLiteral("PERL5DB"), QStringLiteral("RUBYOPT"), QStringLiteral("RUBYLIB"), QStringLiteral("NODE_OPTIONS"),
+        QStringLiteral("NODE_PATH"), QStringLiteral("BASH_ENV"), QStringLiteral("ENV"), QStringLiteral("ZDOTDIR"),
+        QStringLiteral("TCLLIBPATH"), QStringLiteral("PHPRC"), QStringLiteral("PHP_INI_SCAN_DIR"), QStringLiteral("AWKPATH"),
+        QStringLiteral("AWKLIBPATH")};
+    for (const QString &v : vars)
+        if (env.contains(v)) return true;
+    // Lua's LUA_INIT, LUA_PATH, LUA_CPATH, with or without a version
+    for (auto it = env.cbegin(); it != env.cend(); ++it)
+        if (it.key().startsWith(QLatin1String("LUA_"))) return true;
+    return false;
+}
+
+// Nothing of the person's is loaded before the script: no option or variable
+// that does it, and none of the person's own start-up files the interpreter
+// reads by itself: Python's own site-packages (its modules and .pth files run
+// in every Python, unless -s or -I), zsh's ~/.zshenv (unless -f)
+bool startsClean(Lang lang, const Run &run, const QString &real, const QHash<QString, QString> &env, uint uid)
+{
+    if (run.risky || codeFromElsewhere(env)) return false;
+    const QString home = Identities::homeOf(uid);
+    if (home.size() < 2) return false;
+    if (lang == Lang::Python && !run.flags.contains(u's') && !run.flags.contains(u'I') && !env.contains(QStringLiteral("PYTHONNOUSERSITE"))
+        && QFileInfo::exists(home + QStringLiteral("/.local/lib/") + QFileInfo(real).fileName() + QStringLiteral("/site-packages")))
+        return false;
+    if (QFileInfo(real).fileName() == QLatin1String("zsh") && !run.flags.contains(u'f') && QFileInfo::exists(home + QStringLiteral("/.zshenv")))
+        return false;
+    return true;
+}
+
+// A shell reads its script as it goes, so it keeps the file open while it
+// runs it: one that doesn't hold the script its command line names is
+// running something else. (Each open file is only looked at, never opened.)
+bool holdsOpen(uint pid, const QString &file)
+{
+    struct stat want{};
+    if (::stat(inRootOf(pid, file).constData(), &want) != 0) return false;
+    const QByteArray dir = procPath(pid, "fd/");
+    DIR *d = ::opendir(dir.constData());
+    if (!d) return false;
+    bool found = false;
+    int seen = 0;
+    while (const dirent *e = ::readdir(d)) {
+        if (e->d_name[0] == '.') continue;
+        if (++seen > 4096) break;
+        struct stat st{};
+        if (::stat((dir + e->d_name).constData(), &st) == 0 && st.st_dev == want.st_dev && st.st_ino == want.st_ino) {
+            found = true;
+            break;
+        }
+    }
+    ::closedir(d);
+    return found;
+}
+
+// A script's file as an absolute path (relative ones from the folder the
+// interpreter is in), and with links followed where that can be done: not
+// in /tmp or /var/tmp, which this service sees only its own private copy of
+struct ScriptPath {
+    QString written, canonical;
+    QString file() const { return canonical.isEmpty() ? written : canonical; }
+};
+
+ScriptPath scriptPath(const QString &what, const QString &folder)
+{
+    ScriptPath p;
+    p.written = what.startsWith(u'/') ? QDir::cleanPath(what) : folder.startsWith(u'/') ? QDir::cleanPath(folder + u'/' + what) : what;
+    static const QRegularExpression privateHere(QStringLiteral("^/(var/)?tmp(/|$)"));
+    if (p.written.startsWith(u'/') && !privateHere.match(p.written).hasMatch()) p.canonical = QFileInfo(p.written).canonicalFilePath();
+    return p;
+}
+
+// The folder a process is in
+QString folderOf(uint pid)
+{
+    return QFile::symLinkTarget(QStringLiteral("/proc/%1/cwd").arg(pid));
+}
+
+// Its program file, links followed
+QString exeOf(uint pid)
+{
+    return realPath(QFile::symLinkTarget(QStringLiteral("/proc/%1/exe").arg(pid)));
+}
+
+// A module's name or a script's, cut to a sane length for names and keys
+QString shortened(const QString &s)
+{
+    return s.size() > 300 ? s.left(300) : s;
+}
+
 }   // namespace
 
 QString Identities::homeOf(uint uid)
@@ -381,7 +893,146 @@ Identities::Entry Identities::appImageEntry(const QString &file, uint uid)
     return e;
 }
 
-Identity Identities::identify(uint pid, uint uid, const QString &exePath, const QHash<QString, QString> &envIn)
+bool Identities::sharedProgram(const QString &exe)
+{
+    const QString name = QFileInfo(realPath(exe)).fileName();
+    return langOf(name) != Lang::None || networkToolName(name);
+}
+
+// An interpreter: named by what it runs. "python3 running backup.py" (the
+// script, its file with links followed), "python3 running module http.server"
+// (-m), or "python3 running typed commands" (-c, -e, its standard input, a
+// terminal): one of each per interpreter. Its command line is the one it was
+// started with, as the engine saw it; a program can change its own later
+// (Perl's $0, Python through ctypes), not that one.
+Identity Identities::scriptIdentity(uint pid, uint uid, const QString &exe, const QString &real, const QHash<QString, QString> &env,
+                                    const QStringList &args, const QString &cwd)
+{
+    Identity id;
+    id.uid = uid;
+    id.exe = exe;
+    id.kind = QStringLiteral("program");
+    id.kept = true;
+    const QString base = QFileInfo(real).fileName();
+    const Lang lang = langOf(base);
+    const QString shown = familyName(base);
+    const QStringList now = cmdlineOf(pid);
+    const QStringList started = args.isEmpty() ? now : args;
+    const QString folder = cwd.startsWith(u'/') ? cwd : folderOf(pid);
+    const Run run = parseRun(lang, started);
+    // One key for the system's interpreter whichever version it is (python3.13
+    // and a later python3.14 are both python3); one of the person's is its file
+    const QString interp = real.startsWith(QLatin1String("/usr/")) && !real.startsWith(QLatin1String("/usr/local/")) ? QStringLiteral("/usr/bin/") + shown : real;
+
+    ScriptPath sp;
+    bool confirmed = run.kind == Run::Script;
+    if (confirmed) {
+        sp = scriptPath(run.what, folder);
+        // The engine's folder is the one the program was started from, as it
+        // should be, but taken before the start when something changes folder
+        // between its fork and its exec (a systemd unit's WorkingDirectory,
+        // env -C, "(cd dir && python3 x.py)"): the parent's. A relative script
+        // that isn't there is looked for in the folder the program is in now.
+        if (!run.what.startsWith(u'/')) {
+            struct stat st{};
+            const QString here = folderOf(pid);
+            if (::stat(inRootOf(pid, sp.written).constData(), &st) != 0 && here.startsWith(u'/') && here != folder) {
+                const ScriptPath there = scriptPath(run.what, here);
+                if (::stat(inRootOf(pid, there.written).constData(), &st) == 0 && S_ISREG(st.st_mode)) sp = there;
+            }
+        }
+        // A shell reads its script as it goes, so it holds the file open while
+        // it runs; one that doesn't is running something else (its typed commands)
+        if (lang == Lang::Shell && !holdsOpen(pid, sp.written)) confirmed = false;
+    }
+    if (confirmed) {
+        id.script = sp.file();
+        id.file = sp.file();
+        id.key = QStringLiteral("script:%1|%2").arg(interp, id.script);
+        id.name = QStringLiteral("%1 running %2").arg(shown, shortened(QFileInfo(id.script).fileName()));
+    } else if (run.kind == Run::Module) {
+        id.key = QStringLiteral("script:%1|-m %2").arg(interp, shortened(run.what));
+        id.name = QStringLiteral("%1 running module %2").arg(shown, shortened(run.what));
+    } else {
+        id.key = QStringLiteral("script:%1|typed").arg(interp);
+        id.name = QStringLiteral("%1 running typed commands").arg(shown);
+    }
+
+    // A script that came with Ferrix (systemScriptFile), named by its full
+    // path, run by an interpreter that came with Ferrix that sees the
+    // computer's own files, with nothing of anyone else's loaded first or
+    // since, nobody attached to it, and a command line that still says the
+    // same: part of Ferrix, so it goes online at Standard as Ferrix's
+    // programs do (at Strict it asks, as they do). A shell must hold the
+    // script open too (above).
+    bool system = confirmed && run.what.startsWith(u'/') && isBuiltin(real) && systemScriptFile(sp.written, sp.canonical) && hostMounts(pid)
+                  && startsClean(lang, run, real, env, uid) && !tracedNow(pid) && !foreignCode(pid);
+    if (system && !args.isEmpty()) {
+        const Run again = parseRun(lang, now);
+        system = again.kind == Run::Script && again.what == run.what;
+    }
+    id.builtin = system;
+    id.origin = system ? QStringLiteral("Came with Ferrix") : QString();
+    if (system) id.file.clear();   // updates change it; the system's updates are checked, not this service
+    return id;
+}
+
+// A network tool (curl, nc, openssl): named by the script that started it,
+// through any typed commands (sh -c "curl …") and programs that only pass a
+// command on (timeout, env, xargs): "curl, from backup.sh"; or, started any
+// other way (typed in a terminal, by a program), by itself: one "curl" per
+// person. It always asks when a person's program runs it: a script of
+// Ferrix's that starts a program it's told to (sensible-browser runs
+// $BROWSER) would otherwise let anything through, and none of Ferrix's own
+// programs run these tools as a person.
+Identity Identities::toolIdentity(uint pid, uint uid, const QString &exe, const QString &real)
+{
+    Identity id;
+    id.uid = uid;
+    id.exe = exe;
+    id.kind = QStringLiteral("program");
+    id.kept = true;
+    const QString tool = QFileInfo(real).fileName();
+    QString from, shownFrom;
+    uint p = parentOf(pid);
+    for (int depth = 0; depth < 8 && p > 1 && userOf(p) == uid; ++depth, p = parentOf(p)) {
+        const QString pexe = exeOf(p);
+        const Lang lang = langOf(QFileInfo(pexe).fileName());
+        if (lang == Lang::None) {
+            if (passesOn(pexe)) continue;
+            break;
+        }
+        const Run run = parseRun(lang, cmdlineOf(p));
+        if (run.kind == Run::Typed) continue;
+        const QString shown = familyName(QFileInfo(pexe).fileName());
+        if (run.kind == Run::Module) {
+            from = shown + QStringLiteral(" -m ") + shortened(run.what);
+            shownFrom = QStringLiteral("module ") + shortened(run.what);
+            break;
+        }
+        const ScriptPath sp = scriptPath(run.what, folderOf(p));
+        // A shell holds its script open while it runs it (above)
+        if (lang == Lang::Shell && !holdsOpen(p, sp.written)) break;
+        from = sp.file();
+        shownFrom = shortened(QFileInfo(from).fileName());
+        id.script = from;
+        break;
+    }
+    if (!from.isEmpty()) {
+        id.key = QStringLiteral("tool:%1|%2").arg(real, from);
+        id.name = QStringLiteral("%1, from %2").arg(tool, shownFrom);
+    } else {
+        id.key = QStringLiteral("tool:") + real;
+        id.name = tool;
+    }
+    // Noticed when it changes: the script that started it, or a tool of the person's own
+    id.file = !id.script.isEmpty() ? id.script : isBuiltin(real) ? QString() : real;
+    id.origin = isBuiltin(real) ? QStringLiteral("Came with Ferrix: a network tool") : QString();
+    return id;
+}
+
+Identity Identities::identify(uint pid, uint uid, const QString &exePath, const QHash<QString, QString> &envIn, const QStringList &args,
+                              const QString &cwd)
 {
     Identity id;
     id.uid = uid;
@@ -448,7 +1099,11 @@ Identity Identities::identify(uint pid, uint uid, const QString &exePath, const 
         return id;
     }
 
-    const QString appimage = env.value(QStringLiteral("APPIMAGE"));
+    // APPIMAGE only names the single-file app a process may be from: any
+    // program can set it, so it counts once checked (verifiedAppImage), and
+    // an unchecked one isn't shown either: a question naming another app
+    // would invite the person to allow the impostor
+    const QString appimage = verifiedAppImage(pid, uid, env.value(QStringLiteral("APPIMAGE")));
     const QString desktopId = desktopIdOf(pid);
     const Entry app = desktopId.isEmpty() ? Entry() : desktopEntry(desktopId, uid);
 
@@ -467,7 +1122,7 @@ Identity Identities::identify(uint pid, uint uid, const QString &exePath, const 
         return id;
     }
 
-    if (!appimage.isEmpty() && QFileInfo(appimage).isFile()) {
+    if (!appimage.isEmpty()) {
         const Entry e = appImageEntry(appimage, uid);
         id.key = QStringLiteral("appimage:") + appimage;
         id.kind = QStringLiteral("appimage");
@@ -475,10 +1130,19 @@ Identity Identities::identify(uint pid, uint uid, const QString &exePath, const 
         id.icon = e.icon;
         id.file = appimage;
         id.origin = QStringLiteral("Installed by you, a single-file app");
+        // The engine could tell its programs apart only by the variable
+        id.kept = true;
         return id;
     }
 
     const QString real = realPath(exe);
+    // Interpreters and network tools: by the script they run or were started from
+    if (sharedProgram(real)) {
+        Identity s = langOf(QFileInfo(real).fileName()) != Lang::None ? scriptIdentity(pid, uid, exe, real, env, args, cwd)
+                                                                     : toolIdentity(pid, uid, exe, real);
+        s.from = app.found ? app.name : QString();
+        return s;
+    }
     id.builtin = isBuiltin(real);
     id.file = real;
     if (app.found && !app.program.isEmpty() && app.program == real) {

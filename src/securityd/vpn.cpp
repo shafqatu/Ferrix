@@ -58,6 +58,16 @@ QString endpoint(const QString &host, int port)
     return host.contains(u':') ? QStringLiteral("[%1]:%2").arg(host).arg(port) : QStringLiteral("%1:%2").arg(host).arg(port);
 }
 
+// A name or answer for one line of a settings file or of OpenVPN's management
+// interface: no line breaks or other control characters
+QString oneLine(const QString &s)
+{
+    QString out;
+    for (const QChar c : s)
+        if (c.category() != QChar::Other_Control && c.category() != QChar::Separator_Line && c.category() != QChar::Separator_Paragraph) out += c;
+    return out.trimmed();
+}
+
 // What OpenVPN's management interface wants quoted
 QByteArray quoted(const QString &s)
 {
@@ -95,22 +105,51 @@ QString systemdUnit(const QString &method, const QString &unit)
     return r.type() == QDBusMessage::ErrorMessage ? r.errorMessage() : QString();
 }
 
-// Lines of an OpenVPN file that would run a program, choose files on this
-// computer or change what Ferrix sets: left out
-const QStringList kOvpnDrop = {
+// The lines of an OpenVPN file that are kept: settings for a client's tunnel,
+// none of which names a program, a library or a file on this computer.
+// Everything else is left out. The file runs as root (ferrix-vpn@.service),
+// with the hooks Ferrix adds itself (script-security 2), so this is a list of
+// what may stay, not of what may not: a line OpenVPN reads in a way Ferrix
+// didn't foresee must not get through.
+const QStringList kOvpnKeep = {
+    QStringLiteral("client"), QStringLiteral("tls-client"), QStringLiteral("pull"), QStringLiteral("nobind"), QStringLiteral("persist-key"),
+    QStringLiteral("resolv-retry"), QStringLiteral("remote-random"), QStringLiteral("remote-random-hostname"), QStringLiteral("connect-retry"),
+    QStringLiteral("connect-retry-max"), QStringLiteral("connect-timeout"), QStringLiteral("server-poll-timeout"), QStringLiteral("float"),
+    QStringLiteral("ping"), QStringLiteral("ping-restart"), QStringLiteral("ping-exit"), QStringLiteral("ping-timer-rem"), QStringLiteral("keepalive"),
+    QStringLiteral("inactive"), QStringLiteral("explicit-exit-notify"), QStringLiteral("remote-cert-tls"), QStringLiteral("remote-cert-ku"),
+    QStringLiteral("remote-cert-eku"), QStringLiteral("verify-x509-name"), QStringLiteral("ns-cert-type"), QStringLiteral("verify-hash"),
+    QStringLiteral("peer-fingerprint"), QStringLiteral("tls-version-min"), QStringLiteral("tls-version-max"), QStringLiteral("tls-cipher"),
+    QStringLiteral("tls-ciphersuites"), QStringLiteral("tls-groups"), QStringLiteral("ecdh-curve"), QStringLiteral("tls-timeout"),
+    QStringLiteral("tls-cert-profile"), QStringLiteral("tls-exit"), QStringLiteral("reneg-sec"), QStringLiteral("reneg-bytes"),
+    QStringLiteral("reneg-pkts"), QStringLiteral("hand-window"), QStringLiteral("tran-window"), QStringLiteral("auth"), QStringLiteral("cipher"),
+    QStringLiteral("data-ciphers"), QStringLiteral("data-ciphers-fallback"), QStringLiteral("ncp-ciphers"), QStringLiteral("ncp-disable"),
+    QStringLiteral("comp-lzo"), QStringLiteral("compress"), QStringLiteral("allow-compression"), QStringLiteral("key-direction"),
+    QStringLiteral("key-method"), QStringLiteral("auth-nocache"), QStringLiteral("mute-replay-warnings"), QStringLiteral("replay-window"),
+    QStringLiteral("mssfix"), QStringLiteral("fragment"), QStringLiteral("tun-mtu"), QStringLiteral("tun-mtu-extra"), QStringLiteral("link-mtu"),
+    QStringLiteral("mtu-disc"), QStringLiteral("sndbuf"), QStringLiteral("rcvbuf"), QStringLiteral("txqueuelen"), QStringLiteral("fast-io"),
+    QStringLiteral("route"), QStringLiteral("route-ipv6"), QStringLiteral("route-metric"), QStringLiteral("route-delay"),
+    QStringLiteral("route-gateway"), QStringLiteral("route-nopull"), QStringLiteral("redirect-gateway"), QStringLiteral("redirect-private"),
+    QStringLiteral("dhcp-option"), QStringLiteral("dns"), QStringLiteral("block-ipv6"), QStringLiteral("pull-filter"),
+    QStringLiteral("push-peer-info"), QStringLiteral("topology"), QStringLiteral("ifconfig"), QStringLiteral("ifconfig-ipv6"),
+    QStringLiteral("ifconfig-nowarn"), QStringLiteral("tun-ipv6"), QStringLiteral("single-session"), QStringLiteral("opt-verify"),
+    QStringLiteral("ignore-unknown-option"), QStringLiteral("verb"), QStringLiteral("mute"), QStringLiteral("mlock"),
+    // only as "ca [inline]" and so on (kOvpnFiles); a file's name is missing
+    QStringLiteral("ca"), QStringLiteral("cert"), QStringLiteral("key"), QStringLiteral("tls-auth"), QStringLiteral("tls-crypt"),
+    QStringLiteral("tls-crypt-v2"), QStringLiteral("pkcs12"), QStringLiteral("dh"), QStringLiteral("extra-certs"), QStringLiteral("secret"),
+    QStringLiteral("crl-verify"),
+    // a proxy by address only (a third word would be a file of passwords)
+    QStringLiteral("http-proxy"), QStringLiteral("socks-proxy"), QStringLiteral("http-proxy-option")};
+// Left out and named in the profile's "Left out": lines that run a program or load one
+const QStringList kOvpnNoted = {
     QStringLiteral("up"), QStringLiteral("down"), QStringLiteral("down-pre"), QStringLiteral("route-up"), QStringLiteral("route-pre-down"),
-    QStringLiteral("ipchange"), QStringLiteral("client-connect"), QStringLiteral("client-disconnect"), QStringLiteral("learn-address"),
-    QStringLiteral("tls-verify"), QStringLiteral("auth-user-pass-verify"), QStringLiteral("script-security"), QStringLiteral("plugin"),
-    QStringLiteral("management"), QStringLiteral("management-hold"), QStringLiteral("management-query-passwords"),
-    QStringLiteral("management-client-auth"), QStringLiteral("management-signal"), QStringLiteral("daemon"), QStringLiteral("log"),
-    QStringLiteral("log-append"), QStringLiteral("status"), QStringLiteral("writepid"), QStringLiteral("user"), QStringLiteral("group"),
-    QStringLiteral("chroot"), QStringLiteral("cd"), QStringLiteral("dev"), QStringLiteral("dev-type"), QStringLiteral("dev-node"),
-    QStringLiteral("askpass"), QStringLiteral("iproute"), QStringLiteral("auth-retry"), QStringLiteral("mark"), QStringLiteral("syslog"),
-    QStringLiteral("tmp-dir"), QStringLiteral("config"), QStringLiteral("auth-user-pass"), QStringLiteral("static-challenge"),
-    QStringLiteral("setenv"), QStringLiteral("setenv-safe"), QStringLiteral("route-noexec"), QStringLiteral("ifconfig-noexec"),
-    QStringLiteral("service"), QStringLiteral("cryptoapicert"), QStringLiteral("show-net-up"), QStringLiteral("dhcp-release"),
-    QStringLiteral("register-dns"), QStringLiteral("block-outside-dns"), QStringLiteral("remote"), QStringLiteral("proto"),
-    QStringLiteral("port"), QStringLiteral("rport"), QStringLiteral("dns-updown"), QStringLiteral("persist-tun")};
+    QStringLiteral("ipchange"), QStringLiteral("tls-verify"), QStringLiteral("learn-address"), QStringLiteral("auth-user-pass-verify"),
+    QStringLiteral("client-connect"), QStringLiteral("client-disconnect"), QStringLiteral("script-security"), QStringLiteral("plugin"),
+    QStringLiteral("providers"), QStringLiteral("engine"), QStringLiteral("pkcs11-providers"), QStringLiteral("tls-crypt-v2-verify")};
+// Blocks of a certificate or key written into the file (<ca>…</ca>)
+const QStringList kOvpnBlocks = {QStringLiteral("ca"), QStringLiteral("cert"), QStringLiteral("key"), QStringLiteral("tls-auth"),
+                                 QStringLiteral("tls-crypt"), QStringLiteral("tls-crypt-v2"), QStringLiteral("pkcs12"), QStringLiteral("dh"),
+                                 QStringLiteral("extra-certs"), QStringLiteral("secret"), QStringLiteral("crl-verify"),
+                                 QStringLiteral("peer-fingerprint")};
 // Lines naming a file next to the .ovpn; Control Panel puts the file inside
 // before sending (as <ca>…</ca> and so on), so one left here is missing
 const QStringList kOvpnFiles = {QStringLiteral("ca"), QStringLiteral("cert"), QStringLiteral("key"), QStringLiteral("tls-auth"),
@@ -263,7 +302,7 @@ Vpns::Parsed Vpns::parse(const QString &text, const QString &fileName) const
     Parsed r = wg ? parseWireGuard(text) : ovpn ? parseOpenVpn(text) : Parsed{};
     if (!wg && !ovpn) r.error = tr("This isn’t a WireGuard or OpenVPN file.");
     if (r.p.name.isEmpty()) {
-        QString base = QFileInfo(fileName).completeBaseName();
+        QString base = oneLine(QFileInfo(fileName).completeBaseName()).left(64);
         base.replace(u'_', u' ').replace(u'-', u' ');
         r.p.name = base.isEmpty() || fileName == QLatin1String("qr") ? r.p.server : base;
     }
@@ -329,21 +368,50 @@ Vpns::Parsed Vpns::parseOpenVpn(const QString &text) const
     QStringList kept, missing;
     QString inBlock;
     bool redirect = false, sawClient = false;
+    // A certificate's or key's lines: PEM, hex and comments. No "<", so OpenVPN
+    // can't see a block end where Ferrix doesn't (it ends one on any line
+    // starting "</ca>"), and no line in a block is ever read as a setting.
+    static const QRegularExpression blockLine(QStringLiteral("^[A-Za-z0-9+/=:,.#_ \\t-]*$"));
+    static const QRegularExpression optionName(QStringLiteral("^[a-z0-9][a-z0-9-]*$"));
+    bool skipBlock = false;
     for (const QString &raw : text.split(u'\n')) {
         const QString line = raw.trimmed();
         if (!inBlock.isEmpty()) {
-            kept << raw.trimmed();
-            if (line == QStringLiteral("</%1>").arg(inBlock)) inBlock.clear();
+            if (line == QStringLiteral("</%1>").arg(inBlock)) {
+                inBlock.clear();
+                if (!skipBlock) kept << line;
+            } else if (!blockLine.match(line).hasMatch()) {
+                r.error = tr("Something inside <%1> isn’t a certificate or key.").arg(inBlock);
+                return r;
+            } else if (!skipBlock) {
+                kept << line;
+            }
             continue;
         }
         if (line.startsWith(u'<') && line.endsWith(u'>') && !line.startsWith(QLatin1String("</"))) {
             inBlock = line.mid(1, line.size() - 2);
-            kept << line;
+            // Other blocks (<connection>, <http-proxy-user-pass>…) are left out whole
+            skipBlock = !kOvpnBlocks.contains(inBlock);
+            if (!skipBlock) kept << line;
+            else {
+                const QString named = optionName.match(inBlock).hasMatch() ? inBlock : QStringLiteral("?");
+                if (!p.warnings.contains(named)) p.warnings << named;
+            }
             continue;
         }
         if (line.isEmpty() || line.startsWith(u'#') || line.startsWith(u';')) continue;
         const QStringList w = line.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
-        const QString key = w.value(0).toLower().remove(QRegularExpression(QStringLiteral("^--")));
+        // The setting's name as OpenVPN reads it, with nothing that OpenVPN would
+        // read differently (quotes, backslashes): one that isn't plain is left out
+        QString key = w.value(0).toLower();
+        if (key.startsWith(QLatin1String("--"))) key = key.mid(2);
+        if (!optionName.match(key).hasMatch()) {
+            QString plain = key;
+            plain.remove(u'"').remove(u'\'').remove(u'\\');
+            if (!optionName.match(plain).hasMatch()) plain = QStringLiteral("?");
+            if (!p.warnings.contains(plain)) p.warnings << plain;
+            continue;
+        }
         if (key == QLatin1String("client") || key == QLatin1String("tls-client")) sawClient = true;
         if (key == QLatin1String("remote") && p.server.isEmpty()) {
             p.server = w.value(1);
@@ -375,11 +443,11 @@ Vpns::Parsed Vpns::parseOpenVpn(const QString &text) const
             missing << w[1];
             continue;
         }
-        if (kOvpnDrop.contains(key)) {
-            static const QStringList noted = {QStringLiteral("up"), QStringLiteral("down"), QStringLiteral("route-up"), QStringLiteral("plugin"),
-                                              QStringLiteral("script-security"), QStringLiteral("tls-verify"), QStringLiteral("ipchange"),
-                                              QStringLiteral("route-pre-down"), QStringLiteral("learn-address"), QStringLiteral("down-pre")};
-            if (noted.contains(key) && !p.warnings.contains(key)) p.warnings << key;
+        const bool proxy = key == QLatin1String("http-proxy") || key == QLatin1String("socks-proxy");
+        if (!kOvpnKeep.contains(key) || (proxy && w.size() > 3)) {
+            // Named in the list of what was left out (a proxy too, so a VPN
+            // that then can't reach its server says why)
+            if ((kOvpnNoted.contains(key) || proxy) && !p.warnings.contains(key)) p.warnings << key;
             continue;
         }
         kept << line;
@@ -387,7 +455,8 @@ Vpns::Parsed Vpns::parseOpenVpn(const QString &text) const
     // Without redirect-gateway or routes, the server decides when it connects
     // (it may push either): learnt then (managementLine), not guessed now
     if (redirect) p.allowedIps = {QStringLiteral("0.0.0.0/0"), QStringLiteral("::/0")};
-    if (!sawClient) r.error = tr("This OpenVPN file isn’t for connecting to a server (it has no “client” line).");
+    if (!inBlock.isEmpty()) r.error = tr("The file’s <%1> has no end.").arg(inBlock);
+    else if (!sawClient) r.error = tr("This OpenVPN file isn’t for connecting to a server (it has no “client” line).");
     else if (p.server.isEmpty()) r.error = tr("The file doesn’t say where the server is (remote).");
     else if (!missing.isEmpty()) r.error = tr("The file needs %1 from the same folder, and it isn’t there.").arg(missing.join(QStringLiteral(", ")));
     r.ovpn = kept.join(u'\n').toUtf8() + '\n';
@@ -422,7 +491,8 @@ QString Vpns::add(const QString &text, const QString &fileName, const QString &n
     if (!r.error.isEmpty()) return r.error;
     if (m_list.size() >= 50) return tr("That’s a lot of VPNs: remove one first.");
     r.p.id = QUuid::createUuid().toString(QUuid::Id128).left(10);
-    if (!name.trimmed().isEmpty()) r.p.name = name.trimmed().left(64);
+    if (!oneLine(name).isEmpty()) r.p.name = oneLine(name).left(64);
+    r.p.name = oneLine(r.p.name);
     r.p.added = tools::now();
     if (r.p.kind == QLatin1String("wireguard")) {
         if (!writeForNetworkd(kKeys + u'/' + r.p.id + QStringLiteral(".key"), r.privateKey + '\n')) return tr("Couldn’t keep the VPN’s key.");
@@ -498,8 +568,8 @@ QString Vpns::set(const QString &id, const QJsonObject &o)
 {
     Profile *p = find(id);
     if (!p) return tr("There’s no such VPN.");
-    if (o.contains(QLatin1String("name")) && !o.value(QLatin1String("name")).toString().trimmed().isEmpty())
-        p->name = o.value(QLatin1String("name")).toString().trimmed().left(64);
+    if (o.contains(QLatin1String("name")) && !oneLine(o.value(QLatin1String("name")).toString()).isEmpty())
+        p->name = oneLine(o.value(QLatin1String("name")).toString()).left(64);
     if (o.contains(QLatin1String("killSwitch"))) {
         const QString k = o.value(QLatin1String("killSwitch")).toString();
         if (k == QLatin1String("never") || k == QLatin1String("drop") || k == QLatin1String("always")) p->killSwitch = p->all() ? k : QStringLiteral("never");
@@ -623,7 +693,7 @@ QString Vpns::bringUp(Profile &p)
         const bool pq = p.pq && Rosenpass::installed() && m_pq.ready(p.id);
         if (pq) m_pq.prepare(p.id, pqChoice(p), p.psk ? tools::readFile(kKeys + u'/' + p.id + QStringLiteral(".psk"), 256).trimmed() : QByteArray());
         else m_pq.stop();
-        QByteArray netdev = "# Ferrix VPN (ferrix-securityd): " + p.name.toUtf8() + "\n[NetDev]\nName=" + kWgIf.toLatin1()
+        QByteArray netdev = "# Ferrix VPN (ferrix-securityd): " + oneLine(p.name).toUtf8() + "\n[NetDev]\nName=" + kWgIf.toLatin1()
                             + "\nKind=wireguard\n";
         if (p.mtu > 0) netdev += "MTUBytes=" + QByteArray::number(p.mtu) + "\n";
         netdev += "\n[WireGuard]\nPrivateKeyFile=" + (kKeys + u'/' + p.id + QStringLiteral(".key")).toUtf8()
@@ -633,7 +703,7 @@ QString Vpns::bringUp(Profile &p)
         if (pq) netdev += "PresharedKeyFile=" + m_pq.pskFile(p.id).toUtf8() + "\n";
         else if (p.psk) netdev += "PresharedKeyFile=" + (kKeys + u'/' + p.id + QStringLiteral(".psk")).toUtf8() + "\n";
         netdev += "PersistentKeepalive=" + QByteArray::number(p.keepalive > 0 ? p.keepalive : 25) + "\n";
-        QByteArray network = "# Ferrix VPN (ferrix-securityd): " + p.name.toUtf8() + "\n[Match]\nName=" + kWgIf.toLatin1()
+        QByteArray network = "# Ferrix VPN (ferrix-securityd): " + oneLine(p.name).toUtf8() + "\n[Match]\nName=" + kWgIf.toLatin1()
                              + "\n\n[Link]\nRequiredForOnline=no\n\n[Network]\n";
         for (const QString &a : p.addresses) network += "Address=" + a.toLatin1() + "\n";
         if (p.names && !p.dns.isEmpty()) {
@@ -667,14 +737,14 @@ QString Vpns::bringUp(Profile &p)
     QByteArray conf = tools::readFile(kFiles + u'/' + p.id + QStringLiteral(".ovpn"));
     if (conf.isEmpty()) return tr("The VPN’s file is missing: add it again.");
     const QString mgmt = kRun + QStringLiteral("/vpn-%1.mgmt").arg(p.id);
-    conf = "# Ferrix VPN (ferrix-securityd): " + p.name.toUtf8() + "\n" + conf;
+    conf = "# Ferrix VPN (ferrix-securityd): " + oneLine(p.name).toUtf8() + "\n" + conf;
     conf += "\n# Added by Ferrix\nremote " + p.endpointIp.toLatin1() + ' ' + QByteArray::number(p.port) + "\nproto "
             + (p.proto == QLatin1String("tcp") ? "tcp-client" : "udp") + "\nnobind\ndev " + kTunIf.toLatin1() + "\ndev-type tun\n"
             + "mark " + QByteArray::number(kMark) + "\nmanagement " + mgmt.toUtf8() + " unix\nmanagement-hold\nmanagement-query-passwords\n"
             + "auth-retry interact\nscript-security 2\nup /usr/libexec/ferrix/ferrix-vpn-names\ndown /usr/libexec/ferrix/ferrix-vpn-names\n"
             + "down-pre\nsetenv FERRIX_NAMES " + (!p.names ? "off" : p.all() ? "all" : "some") + "\nsuppress-timestamps\nverb 3\n";
     if (p.signIn) conf += "auth-user-pass\n";
-    if (!p.challenge.isEmpty()) conf += "static-challenge " + quoted(p.challenge) + " 1\n";
+    if (!p.challenge.isEmpty()) conf += "static-challenge " + quoted(oneLine(p.challenge)) + " 1\n";
     if (!tools::writeFile(kRun + QStringLiteral("/vpn-%1.ovpn").arg(p.id), conf, 0600)) return tr("Couldn’t write the VPN’s settings.");
     QFile::remove(mgmt);
     systemdUnit(QStringLiteral("StopUnit"), QStringLiteral("ferrix-vpn@%1.service").arg(p.id));
@@ -937,11 +1007,12 @@ void Vpns::answer(const QString &askId, const QJsonObject &o)
         return;
     }
     const Profile *p = find(m_active);
-    const QString user = o.value(QLatin1String("user")).toString(), pass = o.value(QLatin1String("password")).toString();
+    // One line each: a line break would be another command to OpenVPN
+    const QString user = oneLine(o.value(QLatin1String("user")).toString()), pass = oneLine(o.value(QLatin1String("password")).toString());
     sendManagement("username \"Auth\" " + quoted(user));
     if (p && !p->challenge.isEmpty())
         sendManagement("password \"Auth\" " + quoted(QStringLiteral("SCRV1:%1:%2").arg(QString::fromLatin1(pass.toUtf8().toBase64()),
-                                                                                     QString::fromLatin1(o.value(QLatin1String("code")).toString().toUtf8().toBase64()))));
+                                                                                     QString::fromLatin1(oneLine(o.value(QLatin1String("code")).toString()).toUtf8().toBase64()))));
     else
         sendManagement("password \"Auth\" " + quoted(pass));
     m_error.clear();

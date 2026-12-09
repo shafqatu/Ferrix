@@ -88,7 +88,7 @@ for _ in range(100):
         break
     time.sleep(0.05)
 # First login: the keyring is created with the login password (as PAM's hand-off would).
-r = subprocess.run([DAEMON, "--unlock"], input=LOGIN_PW + "\n", env=env, capture_output=True, text=True)
+r = subprocess.run([DAEMON, "--unlock"], input=LOGIN_PW + "\n", env=dict(env, FERRIX_KEYRING_TEST_AS_ROOT="1"), capture_output=True, text=True)
 check(r.returncode == 0, "the test keyring is set up", r.stderr)
 
 

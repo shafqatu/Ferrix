@@ -14,6 +14,7 @@
 // counts as "sound", which the top bar names as the computer's sound. Polled every three seconds;
 // nothing leaves the computer.
 #include <QElapsedTimer>
+#include <QJsonArray>
 #include <QObject>
 #include <QStringList>
 #include <QTimer>
@@ -62,9 +63,14 @@ public:
 signals:
     void changed();
 private:
-    void sample();
-    void finish(const QStringList &cameraProcs, const QByteArray &pwDump);
-    QTimer m_timer;
+    void sample();                    // only when PipeWire or the cameras can't be followed: every 3 s
+    void followMode();
+    void watchCameras();
+    QStringList cameraHolders() const;
+    void finish(const QStringList &cameraProcs, const QJsonArray &pipewire);
+    QTimer m_timer, m_scanSoon;
     QProcess *m_dump = nullptr;
     QVariantMap m_values;
+    QStringList m_cameraProcs;        // this user's programs holding /dev/video*
+    int m_inotify = -1;               // /dev and the cameras in it
 };

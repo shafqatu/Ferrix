@@ -119,7 +119,15 @@ TerminalView::TerminalView(QQuickItem *parent) : QQuickPaintedItem(parent)
     });
     const int flash = QGuiApplication::styleHints()->cursorFlashTime();
     m_blink.setInterval(flash > 0 ? flash / 2 : 530);
-    connect(&m_blink, &QTimer::timeout, this, [this] { m_blinkOn = !m_blinkOn; update(); });
+    connect(&m_blink, &QTimer::timeout, this, [this] {
+        m_blinkOn = !m_blinkOn;
+        // As in GNOME's and Firefox's text fields: after 10 s without typing or
+        // output the cursor stops blinking and stays lit. Each blink repaints
+        // the whole view, and without a GPU the compositor then redraws all of
+        // it on one core (a tenth of a core, for as long as the window has focus).
+        if (++m_blinkTicks * m_blink.interval() >= 10000 && m_blinkOn) m_blink.stop();
+        update();
+    });
 
     updateMetrics();
     applyColors();
@@ -237,6 +245,7 @@ void TerminalView::scheduleUpdate()
 void TerminalView::resetBlink()
 {
     m_blinkOn = true;
+    m_blinkTicks = 0;
     if (hasActiveFocus() && m_cursorBlinkWanted) m_blink.start();
     else m_blink.stop();
     scheduleUpdate();
@@ -328,7 +337,12 @@ void TerminalView::readPty()
 void TerminalView::writePty(const QByteArray &bytes)
 {
     if (m_master < 0 || bytes.isEmpty()) return;
-    if (!m_pending.isEmpty()) { m_pending += bytes; return; }
+    if (!m_pending.isEmpty()) {
+        // A program that stops reading while output keeps asking the terminal
+        // questions (each answer is written here) can't make this grow forever
+        if (m_pending.size() + bytes.size() <= (64 << 20)) m_pending += bytes;
+        return;
+    }
     const ssize_t n = ::write(m_master, bytes.constData(), size_t(bytes.size()));
     const qsizetype done = n < 0 ? 0 : n;
     if (n < 0 && errno != EAGAIN && errno != EINTR) return;
@@ -418,7 +432,10 @@ int TerminalView::onSetTermProp(VTermProp prop, VTermValue *val, void *user)
     switch (prop) {
     case VTERM_PROP_TITLE:
         if (val->string.initial) v->m_titleBuf.clear();
-        v->m_titleBuf.append(val->string.str, qsizetype(val->string.len));
+        // Only the first 200 characters are shown: keep no more than that's worth
+        // (a program could otherwise send a title without end)
+        if (v->m_titleBuf.size() < 4096)
+            v->m_titleBuf.append(val->string.str, qsizetype(std::min<size_t>(val->string.len, size_t(4096 - v->m_titleBuf.size()))));
         if (val->string.final) {
             // Titles come from programs: one line, printable, not too long
             QString t = QString::fromUtf8(v->m_titleBuf).simplified().left(200);
@@ -809,7 +826,7 @@ void TerminalView::keyPressEvent(QKeyEvent *e)
 
     auto typed = [this] {
         if (m_scrollOffset) setScrollOffset(0);
-        m_blinkOn = true;
+        resetBlink();   // lit, and blinking again if it had stopped
         if (hasSelection()) { m_selActive = false; emit selectionChanged(); }
         scheduleUpdate();
     };

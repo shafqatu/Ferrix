@@ -36,7 +36,7 @@ if [ "${FERRIX_DEV:-0}" = 1 ]; then
     # Welcome (M8) creates the real user instead.
     if ! id dev >/dev/null 2>&1; then
         useradd --create-home --shell /bin/zsh --comment "Ferrix Developer" \
-            --groups audio,video,input,render,netdev,bluetooth,systemd-journal dev
+            --groups audio,video,render,netdev,bluetooth,systemd-journal dev
         echo 'dev:ferrix' | chpasswd
     fi
     # Console shows the whole system's log to members of systemd-journal
@@ -68,7 +68,10 @@ find /etc/ssl/certs -maxdepth 1 -xtype l -delete 2>/dev/null || true
 # Wi-Fi (iwd) and Bluetooth (BlueZ) answer the members of netdev and
 # bluetooth: every person with an account here, as on other desktops
 sed -i 's|^#\?ADD_EXTRA_GROUPS=.*|ADD_EXTRA_GROUPS=1|' /etc/adduser.conf
-sed -i 's|^#\?EXTRA_GROUPS=.*|EXTRA_GROUPS="audio video input render netdev bluetooth"|' /etc/adduser.conf
+# Not "input": its members read every keyboard (a password typed at the lock
+# screen or in another person's session too). The compositor gets its
+# devices from logind, so nothing here needs it (checked 9 Dec 2026).
+sed -i 's|^#\?EXTRA_GROUPS=.*|EXTRA_GROUPS="audio video render netdev bluetooth"|' /etc/adduser.conf
 
 # Everything the image comes with is part of Ferrix: the Software helper
 # refuses to remove these (or anything whose removal would take one along),
@@ -93,6 +96,10 @@ dpkg-query -W -f '${db:Status-Status} ${Package}\n' | awk '$1 == "installed" { p
 install -d -m 0700 /etc/usbguard /var/log/usbguard
 [ -f /etc/usbguard/rules.conf ] || install -m 0600 /dev/null /etc/usbguard/rules.conf
 chmod 0600 /etc/usbguard/rules.conf /etc/usbguard/usbguard-daemon.conf
+# Debian's usbguard lets the plugdev group allow devices over USBGuard's own
+# socket, around polkit; on Ferrix only root does (the security service, for
+# the shell's cards), so nobody added to plugdev later gets that
+rm -f /etc/usbguard/IPCAccessControl.d/:plugdev
 # The app firewall's rules are root's alone
 chmod 0700 /etc/opensnitchd/rules
 chmod 0600 /etc/opensnitchd/rules/*.json
@@ -188,6 +195,20 @@ getent group ferrix-capture >/dev/null || groupadd --system ferrix-capture
 for capture in /usr/bin/ferrix-screenshot /usr/libexec/xdg-desktop-portal-ferrix /usr/libexec/ferrix-cast-mirror; do
     chown root:ferrix-capture "$capture"
     chmod 2755 "$capture"
+done
+
+# The shell and the lock screen run setgid to a group of their own
+# (ferrix-shell, ferrix-lock; no members, no files), and keep it as their
+# saved group id while they run, but only when the compositor they reached
+# is the session's own Wayfire (src/capture/capture.h, "Starting a protected
+# desktop program"). Non-dumpable from exec, nothing can attach to them or
+# load code into them; the gate, Wayfire's IPC server and the services
+# (firewall answers, the fingerprint unlock, Screenshot, Cast, Nearby Share,
+# the phone) know them by that group, which no other process can get.
+for protected in shell lock; do
+    getent group "ferrix-$protected" >/dev/null || groupadd --system "ferrix-$protected"
+    chown "root:ferrix-$protected" "/usr/bin/ferrix-$protected"
+    chmod 2755 "/usr/bin/ferrix-$protected"
 done
 
 # Live captions: only the listener the shell runs may connect to the speech

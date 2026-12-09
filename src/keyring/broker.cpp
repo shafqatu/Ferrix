@@ -3,7 +3,6 @@
 
 #include <QDateTime>
 #include <QTimer>
-#include <QFileInfo>
 #include <QJsonArray>
 
 #include <cstring>
@@ -20,6 +19,7 @@ qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
 QString askedBy(const Caller &c)
 {
     if (c.exe.isEmpty()) return QObject::tr("Asked by a program Ferrix couldn’t identify");
+    if (!c.storeApp().isEmpty()) return QObject::tr("Asked by %1 from the Ferrix Store (%2)").arg(c.app, c.storeApp());
     if (!c.via.isEmpty()) return QObject::tr("Asked by %1, started by %2").arg(c.exe, c.app);
     return QObject::tr("Asked by %1").arg(c.exe);
 }
@@ -342,9 +342,8 @@ void Broker::askAccess(const Caller &caller, const QString &cid, const QString &
         done(false);
         return;
     }
-    const QString creatorExe = it->meta.value("creator").toString();
-    QString creator = m_callers.appName(creatorExe);
-    if (creator.isEmpty()) creator = creatorExe.isEmpty() ? tr("another program") : QFileInfo(creatorExe).fileName();
+    QString creator = m_callers.nameOf(it->meta.value("creator").toString());
+    if (creator.isEmpty()) creator = tr("another program");
     QJsonObject show = card("access", tr("Allow %1 to use a password saved by %2?").arg(caller.app, creator),
                             it->meta.value("label").toString(), caller, {}, QString());
     QJsonArray choices{QJsonObject{{"action", "deny"}, {"label", tr("Don’t Allow")}},
@@ -435,39 +434,83 @@ void Broker::askImportPassphrase(const Caller &caller, const QString &fileName, 
 }
 
 // ---- PAM's hand-off ---------------------------------------------------------------------------------------
-Broker::HandoffResult Broker::handoffUnlock(SecureBytes password)
+// The control socket is this user's, so anything the user runs can reach it
+// and say it's PAM. What only a login may do is done only on a connection
+// root opened (control.h): setting up a keyring, keeping a login password that
+// doesn't open it as the new one (the next "type the one you used before"
+// would otherwise lock the keyring with a password someone made up), changing
+// the keyring's password, opening it with the finger broker's keys. The
+// user's programs may open it with its password, as `ferrix-keyring --unlock`
+// does: whoever knows the password could read the files anyway.
+//
+// Their wrong passwords are counted: after five, theirs aren't heard until the
+// next login (each try is a slow Argon2id check, and guessing has no place
+// here). PAM's are never refused, nor held up by anyone else's.
+namespace
 {
-    m_handoffSeen = true;
-    const bool waited = m_handoffWait.isActive();
-    m_handoffWait.stop();
+constexpr int kMaxRefused = 5;
+}
+
+void Broker::handoffRefused()
+{
+    if (++m_handoffRefused == kMaxRefused)
+        qWarning("ferrix-keyring: five wrong passwords handed over by programs; no more are taken until the next login");
+}
+
+Broker::HandoffResult Broker::handoffUnlock(SecureBytes password, bool fromRoot)
+{
+    bool waited = false;
+    if (fromRoot) {
+        // The login's: what a daemon an app started first waits for (showUnlock)
+        m_handoffSeen = true;
+        m_handoffRefused = 0;
+        waited = m_handoffWait.isActive();
+        m_handoffWait.stop();
+    }
     HandoffResult result = Failed;
     if (password.isEmpty()) {
         result = Failed;   // no password (autologin, empty password): stay as we are
+    } else if (!fromRoot && m_handoffRefused >= kMaxRefused) {
+        result = Failed;
     } else if (!m_keyring.exists()) {
-        result = m_keyring.create(password) == Keyring::Result::Created ? Created : Failed;
+        // Only at a login: otherwise the keyring is set up when an app first needs it (asked on screen)
+        if (fromRoot) {
+            result = m_keyring.create(password) == Keyring::Result::Created ? Created : Failed;
+            if (result == Failed) qWarning("ferrix-keyring: the keyring couldn't be set up: %s", qPrintable(m_keyring.lastError()));
+        }
     } else {
         const Keyring::Result r = m_keyring.unlock(password);
         if (r == Keyring::Result::Ok) {
             result = Opened;
-            m_pendingLogin.clear();
+            // The login password opens it: nothing changed elsewhere. (A
+            // program's password that opens it is the old one, if any.)
+            if (fromRoot) m_pendingLogin.clear();
         } else if (r == Keyring::Result::WrongPassword) {
             // Changed elsewhere: keep the new one until the old one is typed.
-            m_pendingLogin = std::move(password);
+            // Only a login's: anyone else's wrong password is just wrong.
+            if (fromRoot) m_pendingLogin = std::move(password);
+            else handoffRefused();
             result = Mismatch;
+        } else {
+            qWarning("ferrix-keyring: the password handed over couldn't be used: %s", qPrintable(m_keyring.lastError()));
         }
     }
-    if (result == Failed && !password.isEmpty())
-        qWarning("ferrix-keyring: the login password couldn't be used: %s", qPrintable(m_keyring.lastError()));
     // Fingerprint login: the keys a finger may use later (after this answer)
-    if ((result == Opened || result == Created) && !password.isEmpty()) afterPassword(password.copy(), true);
+    if ((result == Opened || result == Created) && !password.isEmpty()) afterPassword(password.copy(), fromRoot);
     if (m_keyring.isOpen()) finishWaiting(true);
     else if (waited) showUnlock();
     return result;
 }
 
-Broker::HandoffResult Broker::handoffKeys(SecureBytes keys)
+Broker::HandoffResult Broker::handoffKeys(SecureBytes keys, bool fromRoot)
 {
+    // Only PAM has the finger broker's keys to give
+    if (!fromRoot) {
+        keys.clear();
+        return Failed;
+    }
     m_handoffSeen = true;
+    m_handoffRefused = 0;
     const bool waited = m_handoffWait.isActive();
     m_handoffWait.stop();
     HandoffResult result = Failed;
@@ -540,8 +583,11 @@ void Broker::offerFinger(int promptId, const Caller &caller)
     m_finger->offer(QString::fromLocal8Bit(pw->pw_name));
 }
 
-Broker::HandoffResult Broker::handoffChange(SecureBytes oldPassword, SecureBytes newPassword)
+Broker::HandoffResult Broker::handoffChange(SecureBytes oldPassword, SecureBytes newPassword, bool fromRoot)
 {
+    // passwd's word only: its PAM stack checked the old password and changed
+    // the login's before this module ran
+    if (!fromRoot) return Failed;
     m_handoffSeen = true;
     const Keyring::Result r = m_keyring.changePassword(oldPassword, newPassword);
     if (r == Keyring::Result::Ok) {
@@ -549,6 +595,8 @@ Broker::HandoffResult Broker::handoffChange(SecureBytes oldPassword, SecureBytes
         return Opened;
     }
     if (r == Keyring::Result::WrongPassword && m_keyring.exists()) {
+        // The keyring still has an older password (changed elsewhere before):
+        // as after such a login, the new one is kept until the old one is typed
         m_pendingLogin = std::move(newPassword);
         return Mismatch;
     }

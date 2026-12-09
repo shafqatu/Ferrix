@@ -41,6 +41,7 @@ qt_add_executable(ferrix-cast
     main.cpp
     service.cpp service.h
     ${CMAKE_SOURCE_DIR}/capture/trust.cpp ${CMAKE_SOURCE_DIR}/capture/trust.hpp
+    ${CMAKE_SOURCE_DIR}/common/protectedcaller.cpp ${CMAKE_SOURCE_DIR}/common/protectedcaller.h
 )
 target_include_directories(ferrix-cast PRIVATE ${CMAKE_SOURCE_DIR}/capture)
 target_compile_definitions(ferrix-cast PRIVATE FERRIX_HAVE_TRUST)

@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
@@ -139,16 +140,23 @@ ScreenReader::ScreenReader(QObject *parent) : QObject(parent), m_monitor(new Key
     // The talking light: a little time per word after the last thing said
     m_talkTimer.setSingleShot(true);
     connect(&m_talkTimer, &QTimer::timeout, this, [this] { m_talking = false; emit spokenChanged(); });
-    // reader.json changed (Control Panel writes it): Orca reloads its settings
-    m_settingsWatch.setInterval(1500);
-    connect(&m_settingsWatch, &QTimer::timeout, this, [this] {
+    // reader.json changed (Control Panel writes it): Orca reloads its settings.
+    // Told by the file system, not looked at every 1.5 s: Control Panel saves
+    // it whole (a new file in the folder), and an edit in place changes the file.
+    auto *files = new QFileSystemWatcher(this);
+    QDir().mkpath(QFileInfo(configPath()).path());
+    files->addPath(QFileInfo(configPath()).path());
+    if (QFileInfo::exists(configPath())) files->addPath(configPath());
+    auto settingsMayHaveChanged = [this, files] {
+        if (QFileInfo::exists(configPath()) && !files->files().contains(configPath())) files->addPath(configPath());
         const qint64 stamp = QFileInfo(configPath()).lastModified().toMSecsSinceEpoch();
-        if (stamp == m_settingsStamp) return;
+        if (stamp == m_settingsStamp) return;   // another file in the folder
         m_settingsStamp = stamp;
         emit settingsChanged();
         if (m_state == QLatin1String("on")) { writeOrcaSettings(); send(QJsonObject{{"t", "reload"}}); }
-    });
-    m_settingsWatch.start();
+    };
+    connect(files, &QFileSystemWatcher::directoryChanged, this, settingsMayHaveChanged);
+    connect(files, &QFileSystemWatcher::fileChanged, this, settingsMayHaveChanged);
     m_settingsStamp = QFileInfo(configPath()).lastModified().toMSecsSinceEpoch();
     // Super+Alt+S (src/common/shortcuts.h calls Toggle with busctl) and Control Panel
     QDBusConnection::sessionBus().registerObject(QStringLiteral("/org/ferrix/Shell/Reader"), new ReaderBus(this), QDBusConnection::ExportAllSlots);

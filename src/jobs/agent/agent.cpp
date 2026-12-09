@@ -58,7 +58,12 @@ class Agent : public QObject
                                               QDBusServiceWatcher::WatchForOwnerChange, this);
         connect(shell, &QDBusServiceWatcher::serviceOwnerChanged, this, [this](const QString &, const QString &, const QString &owner) {
             if (owner.isEmpty()) m_leave.start();
-            else m_leave.stop();
+            else {
+                m_leave.stop();
+                // A restarted shell has no count for the Jobs icon yet
+                m_sentCount = -1;
+                if (m_count >= 0) setCount(m_count);
+            }
         });
         m_leave.setSingleShot(true);
         m_leave.setInterval(8000);
@@ -77,10 +82,6 @@ class Agent : public QObject
         for (const Job &j : loadJobs(false))
             if (j.schedule.kind == Schedule::Login && !j.paused) runJob(j.id, nullptr);
         scan(true);
-        // Files appear later too (the system's folder is made at start-up)
-        QTimer *again = new QTimer(this);
-        connect(again, &QTimer::timeout, this, [this] { watchAll(); });
-        again->start(60000);
     }
 
   private slots:
@@ -103,13 +104,28 @@ class Agent : public QObject
   private:
     void watchAll()
     {
+        // New histories appear in the watched folders, which brings a scan and
+        // this. A folder not there yet (the system's is made at start-up) is
+        // waited for in the nearest folder above it that is, until it comes:
+        // nothing looks again on a timer.
+        QStringList waitIn;
         for (bool system : {false, true}) {
             const QString dir = historyDir(system);
-            if (!QFileInfo::exists(dir)) continue;
+            if (!QFileInfo::exists(dir)) {
+                QString up = QFileInfo(dir).absolutePath();
+                while (!QFileInfo::exists(up) && up != QLatin1String("/")) up = QFileInfo(up).absolutePath();
+                waitIn << up;
+                continue;
+            }
             if (!m_watch.directories().contains(dir)) m_watch.addPath(dir);
             for (const QFileInfo &fi : QDir(dir).entryInfoList({QStringLiteral("*.jsonl")}, QDir::Files))
                 if (!m_watch.files().contains(fi.filePath())) m_watch.addPath(fi.filePath());
         }
+        for (const QString &up : std::as_const(m_waitIn))
+            if (!waitIn.contains(up) && up != historyDir(false) && up != historyDir(true)) m_watch.removePath(up);
+        for (const QString &up : std::as_const(waitIn))
+            if (!m_watch.directories().contains(up)) m_watch.addPath(up);
+        m_waitIn = waitIn;
     }
 
     void loadOffsets()
@@ -136,6 +152,11 @@ class Agent : public QObject
     void scan(bool atLogin)
     {
         watchAll();
+        // Saving the offsets below changes the watched folder, which brings one
+        // more scan; that one finds nothing new and saves nothing, so it ends
+        // there. (Until 9 Dec 2026 every scan saved, and the agent re-read every
+        // history, rewrote .agent.json and signalled the dock 2.5 times a second.)
+        bool changed = atLogin;
         QList<Missed> told;
         int stillBad = 0;
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -151,6 +172,7 @@ class Agent : public QObject
                 if (!runs.isEmpty() && bad(runs.last().result)) ++stillBad;
                 qint64 seen = m_offsets.value(key, -1);
                 const qint64 size = fi.size();
+                if (seen != size) changed = true;
                 m_offsets.insert(key, size);
                 // A history we haven't read before is a new job's first runs. At
                 // login, only the runs since the agent last looked are news (a
@@ -192,8 +214,10 @@ class Agent : public QObject
                 }
             }
         }
-        m_scanned = now;
-        saveOffsets();
+        if (changed) {
+            m_scanned = now;
+            saveOffsets();
+        }
         if (atLogin && told.size() > 2) {
             int failed = 0;
             for (const Missed &m : told) failed += bad(m.run.result);
@@ -230,6 +254,9 @@ class Agent : public QObject
 
     void setCount(int n)
     {
+        m_count = n;
+        if (n == m_sentCount) return;
+        m_sentCount = n;
         QDBusMessage s = QDBusMessage::createSignal(QStringLiteral("/org/ferrix/Jobs/launcher"), QStringLiteral("com.canonical.Unity.LauncherEntry"), QStringLiteral("Update"));
         s << QStringLiteral("application://org.ferrix.Jobs.desktop")
           << QVariantMap{{QStringLiteral("count"), qint64(n)}, {QStringLiteral("count-visible"), n > 0}};
@@ -237,12 +264,14 @@ class Agent : public QObject
     }
 
     QFileSystemWatcher m_watch;
+    QStringList m_waitIn;   // folders watched only until a history folder appears in them
     QTimer m_debounce;
     QString m_statePath;
     QHash<QString, qint64> m_offsets;
-    qint64 m_scanned = 0;
-    QTimer m_leave;   // when the agent last looked (ms), kept in .agent.json as "@scanned"
+    qint64 m_scanned = 0;   // when the agent last found something new (ms), kept in .agent.json as "@scanned"
+    QTimer m_leave;
     QHash<uint, QPair<QString, bool>> m_notes;
+    int m_count = -1, m_sentCount = -1;   // jobs whose last run failed; what the dock was last told
 };
 
 int main(int argc, char **argv)

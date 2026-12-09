@@ -35,6 +35,8 @@ ClocksClient::ClocksClient(QObject *parent) : QObject(parent)
     });
     m_retry.setSingleShot(true);
     connect(&m_retry, &QTimer::timeout, this, &ClocksClient::connectNow);
+    // Unanswered requests give up after 20 s; looked for only while there
+    // are some (the shell and the lock screen keep this open all day)
     m_expire.setInterval(5000);
     connect(&m_expire, &QTimer::timeout, this, [this] {
         const qint64 now = QDateTime::currentSecsSinceEpoch();
@@ -45,8 +47,8 @@ ClocksClient::ClocksClient(QObject *parent) : QObject(parent)
             Waiting w = m_waiting.take(id);
             if (w.answer) w.answer({{"error", tr("Ferrix Clocks’ alarm keeper isn’t answering.")}});
         }
+        if (m_waiting.isEmpty()) m_expire.stop();
     });
-    m_expire.start();
     connectNow();
 }
 
@@ -83,6 +85,7 @@ void ClocksClient::ask(const QString &op, const QJsonObject &args, Answer answer
     if (m_ready) { m_socket.write(clocks::frame(req)); w.sent = true; }
     else connectNow();
     m_waiting.insert(id, w);
+    if (!m_expire.isActive()) m_expire.start();
 }
 
 void ClocksClient::ask(const QString &op, const QVariantMap &args, const QJSValue &callback)

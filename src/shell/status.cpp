@@ -1,4 +1,5 @@
 #include "status.h"
+#include "pwwatch.h"
 
 #include <algorithm>
 
@@ -12,8 +13,10 @@
 #include <QLocale>
 #include <QProcess>
 #include <QSet>
+#include <QSocketNotifier>
 #include <QStandardPaths>
 
+#include <sys/inotify.h>
 #include <unistd.h>
 
 namespace
@@ -182,15 +185,73 @@ void ActivityMonitor::sample()
 PrivacyMonitor::PrivacyMonitor(QObject *parent) : QObject(parent)
 {
     m_values = {{"camera", false}, {"mic", false}, {"sound", false}, {"cameraBy", QStringList()}, {"micBy", QStringList()}, {"soundBy", QStringList()}};
+    // What goes through PipeWire comes from the shell's PipeWire watch the
+    // moment it changes (pwwatch.h); cameras opened directly, from who holds
+    // /dev/video*, looked at again when one is opened or closed (inotify).
+    // Whatever of the two can't be followed is looked at every 3 s, as before.
+    PipeWireWatch *pw = PipeWireWatch::instance();
+    connect(pw, &PipeWireWatch::changed, this, [this] {
+        if (PipeWireWatch::instance()->live()) finish(m_cameraProcs, PipeWireWatch::instance()->objects());
+    });
+    connect(pw, &PipeWireWatch::liveChanged, this, &PrivacyMonitor::followMode);
+    m_scanSoon.setSingleShot(true);
+    m_scanSoon.setInterval(200);
+    connect(&m_scanSoon, &QTimer::timeout, this, [this] {
+        m_cameraProcs = cameraHolders();
+        if (PipeWireWatch::instance()->live()) finish(m_cameraProcs, PipeWireWatch::instance()->objects());
+    });
+    watchCameras();
     m_timer.setInterval(3000);
     connect(&m_timer, &QTimer::timeout, this, &PrivacyMonitor::sample);
-    m_timer.start();
+    followMode();
     QTimer::singleShot(1500, this, &PrivacyMonitor::sample);
 }
 
-void PrivacyMonitor::sample()
+void PrivacyMonitor::followMode()
 {
-    if (m_dump) return;   // the last look hasn't finished
+    if (m_inotify >= 0 && PipeWireWatch::instance()->live()) {
+        m_timer.stop();
+        sample();
+    } else if (!m_timer.isActive()) {
+        m_timer.start();
+    }
+}
+
+void PrivacyMonitor::watchCameras()
+{
+    m_inotify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    if (m_inotify < 0) return;
+    // Cameras that come later, and the access udev gives them a moment after
+    if (inotify_add_watch(m_inotify, "/dev", IN_CREATE | IN_ATTRIB | IN_DELETE) < 0) {
+        ::close(m_inotify);
+        m_inotify = -1;
+        return;
+    }
+    for (const QString &n : QDir(QStringLiteral("/dev")).entryList({QStringLiteral("video*")}, QDir::System))
+        inotify_add_watch(m_inotify, QFile::encodeName(QStringLiteral("/dev/") + n).constData(), IN_OPEN | IN_CLOSE);
+    auto *note = new QSocketNotifier(m_inotify, QSocketNotifier::Read, this);
+    connect(note, &QSocketNotifier::activated, this, [this] {
+        alignas(inotify_event) char buf[4096];
+        bool look = false;
+        ssize_t n;
+        while ((n = ::read(m_inotify, buf, sizeof buf)) > 0) {
+            for (const char *p = buf; p < buf + n;) {
+                const auto *e = reinterpret_cast<const inotify_event *>(p);
+                p += sizeof(inotify_event) + e->len;
+                if (e->len == 0) { look = true; continue; }   // a camera was opened or closed (or went)
+                const QByteArray name(e->name);                // the kernel ends it with zeros
+                if (!name.startsWith("video")) continue;
+                if (e->mask & (IN_CREATE | IN_ATTRIB))
+                    inotify_add_watch(m_inotify, QByteArray("/dev/" + name).constData(), IN_OPEN | IN_CLOSE);
+                look = true;
+            }
+        }
+        if (look && !m_scanSoon.isActive()) m_scanSoon.start();
+    });
+}
+
+QStringList PrivacyMonitor::cameraHolders() const
+{
     // Cameras opened directly: this user's processes holding /dev/video*
     QStringList cams;
     const uid_t me = getuid();
@@ -207,6 +268,14 @@ void PrivacyMonitor::sample()
             }
         }
     }
+    return cams;
+}
+
+void PrivacyMonitor::sample()
+{
+    if (m_dump) return;   // the last look hasn't finished
+    const QStringList cams = m_cameraProcs = cameraHolders();
+    if (PipeWireWatch::instance()->live()) { finish(cams, PipeWireWatch::instance()->objects()); return; }
     static const QString pwDump = QStandardPaths::findExecutable("pw-dump");
     if (pwDump.isEmpty()) { finish(cams, {}); return; }
     m_dump = new QProcess(this);
@@ -214,7 +283,7 @@ void PrivacyMonitor::sample()
         const QByteArray out = m_dump->readAllStandardOutput();
         m_dump->deleteLater();
         m_dump = nullptr;
-        finish(cams, out);
+        finish(cams, QJsonDocument::fromJson(out).array());
     });
     connect(m_dump, &QProcess::errorOccurred, this, [this, cams](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart || !m_dump) return;
@@ -225,7 +294,7 @@ void PrivacyMonitor::sample()
     m_dump->start(pwDump, {"-N"});
 }
 
-void PrivacyMonitor::finish(const QStringList &cameraProcs, const QByteArray &pwDump)
+void PrivacyMonitor::finish(const QStringList &cameraProcs, const QJsonArray &objects)
 {
     QStringList cams;
     QStringList mics;
@@ -234,7 +303,6 @@ void PrivacyMonitor::finish(const QStringList &cameraProcs, const QByteArray &pw
     // those show up as video capture streams below.
     for (const QString &c : cameraProcs)
         if (c != "pipewire" && c != "wireplumber") cams << c;
-    const QJsonArray objects = QJsonDocument::fromJson(pwDump).array();
     // What feeds each capture stream. A screen share is a picture an app makes
     // (the screen-sharing portal's stream), not a camera; recording the sound
     // apps play takes a speaker's monitor, not a microphone. So a stream

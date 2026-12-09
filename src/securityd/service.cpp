@@ -5,6 +5,7 @@
 #include "tools.h"
 #include "../common/devboard.h"
 #include "../common/passwordwait.h"
+#include "../common/protectedcaller.h"
 
 #include <QRegularExpression>
 #include <QCoreApplication>
@@ -26,6 +27,9 @@
 #include <QUuid>
 
 #include <climits>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 
@@ -91,8 +95,16 @@ QString shortHash(const QString &s)
 
 QString fileHash(const QString &path)
 {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
+    // Scripts are the person's files, anywhere: only a plain file is read,
+    // never a pipe named like one, which would stop the service waiting
+    const int fd = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+    if (fd < 0) return {};
+    struct stat st{};
+    QFile f;
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || !f.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle)) {
+        ::close(fd);
+        return {};
+    }
     QCryptographicHash h(QCryptographicHash::Sha256);
     h.addData(&f);
     return QString::fromLatin1(h.result().toHex());
@@ -166,10 +178,26 @@ QString keptAnswer(const QList<QJsonObject> &rules, const Identity &who, const s
     return allow ? QStringLiteral("allow") : QString();
 }
 
+// Answers this service keeps itself (decide()): written off for the engine,
+// which can't tell these apart, and read by handleAsk (keptAnswer). Rules
+// from before "kept" was written are known by their kind or key.
+bool keptRule(const QJsonObject &m)
+{
+    const QString kind = m.value(QLatin1String("kind")).toString();
+    const QString key = m.value(QLatin1String("key")).toString();
+    return m.value(QLatin1String("kept")).toBool() || kind == QLatin1String("container") || kind == QLatin1String("site")
+           || kind == QLatin1String("flatpak") || kind == QLatin1String("appimage") || key.startsWith(QLatin1String("script:"))
+           || key.startsWith(QLatin1String("tool:")) || Containers::isHelper(m.value(QLatin1String("exe")).toString());
+}
+
+// The question's app. Its file is the one it's known by: the single-file
+// app, the script ("python3 running backup.py": the shell shows
+// "Program: <name> · <file>"), or the program.
 QJsonObject appJson(const Identity &who)
 {
+    const QString file = who.kind == QLatin1String("appimage") ? who.file : !who.script.isEmpty() ? who.script : who.exe;
     return QJsonObject{{"key", who.key}, {"name", who.name}, {"icon", who.icon}, {"kind", who.kind},
-                       {"from", who.from}, {"origin", who.origin}, {"file", who.kind == QLatin1String("appimage") ? who.file : who.exe}};
+                       {"from", who.from}, {"origin", who.origin}, {"file", file}, {"script", !who.script.isEmpty()}};
 }
 
 struct BlocklistInfo { const char *id; const char *name; };
@@ -219,6 +247,36 @@ bool Service::start()
         else if (r.value(QLatin1String("enabled")).toBool())
             writeRule(r.value(QLatin1String("name")).toString(), r.value(QLatin1String("action")).toString(), false, r.value(QLatin1String("ops")).toArray(), m);
     }
+    // Interpreters and network tools ask one script at a time now (identity.h):
+    // to the engine every Python script is the same python3, so Ferrix's
+    // standing permission for one, or a person's "allow" for one as a whole,
+    // would let every script through. Those go; blocks stay (they only keep
+    // things offline). Single-file apps' answers move here too: the engine
+    // matched them by a variable any program can set.
+    QStringList cleared;
+    for (const QJsonObject &r : ferrixRules()) {
+        QJsonObject m = r.value(QLatin1String("meta")).toObject();
+        const QString name = r.value(QLatin1String("name")).toString();
+        const QString key = m.value(QLatin1String("key")).toString();
+        if (m.value(QLatin1String("kind")).toString() == QLatin1String("appimage")) {
+            if (!r.value(QLatin1String("enabled")).toBool()) continue;
+            m.insert(QStringLiteral("kept"), true);
+            writeRule(name, r.value(QLatin1String("action")).toString(), false, r.value(QLatin1String("ops")).toArray(), m);
+            continue;
+        }
+        if (key.startsWith(QLatin1String("script:")) || key.startsWith(QLatin1String("tool:")) || !Identities::sharedProgram(m.value(QLatin1String("exe")).toString()))
+            continue;
+        if (name.startsWith(QLatin1String("100-ferrix-builtin"))) {
+            QFile::remove(r.value(QLatin1String("file")).toString());
+        } else if (m.value(QLatin1String("verdict")).toString() == QLatin1String("allow")) {
+            QFile::remove(r.value(QLatin1String("file")).toString());
+            cleared << m.value(QLatin1String("name")).toString();
+        }
+    }
+    cleared.removeDuplicates();
+    if (!cleared.isEmpty())
+        log(QStringLiteral("rule"), QStringLiteral("Scripts and network tools now ask one script at a time: what you allowed for %1 as a whole was cleared")
+                                        .arg(cleared.join(QStringLiteral(", "))));
     connect(&m_remote, &RemoteAccess::logged, this, [this](const QString &kind, const QString &text) { log(kind, text); });
     connect(&m_remote, &RemoteAccess::changed, this, [this] {
         saveState();
@@ -364,7 +422,7 @@ void Service::handleAsk(const snitch::Connection &c, const Promise &p)
 {
     const QHostAddress dst(c.dstIp);
     if (dst.isLoopback()) { p->set_value({QStringLiteral("allow")}); return; }
-    const Identity who = m_ids.identify(c.pid, c.uid, c.path, c.env);
+    const Identity who = m_ids.identify(c.pid, c.uid, c.path, c.env, c.args, c.cwd);
     if (who.kind == QLatin1String("system")) { p->set_value({QStringLiteral("allow")}); return; }   // 010-ferrix-system covers these
 
     // Containers (Lockers): Podman's helpers carry every container's traffic,
@@ -378,19 +436,46 @@ void Service::handleAsk(const snitch::Connection &c, const Promise &p)
     // So are store apps (Flatpak): the engine sees programs inside the sandbox
     // (/app/bin/…), the same paths in many apps; at Standard they go online
     // (Security's table: "Store apps allowed") unless blocked, at Strict they ask.
-    if (who.kind == QLatin1String("container") || who.kind == QLatin1String("site") || who.kind == QLatin1String("flatpak") || who.helper) {
+    // Scripts (python3 running backup.py), network tools and single-file apps
+    // are kept the same way (identity.h, Identity::kept), but they ask at
+    // Standard too, unless they came with Ferrix (below).
+    const bool walled = who.kind == QLatin1String("container") || who.kind == QLatin1String("site") || who.kind == QLatin1String("flatpak") || who.helper;
+    if (walled || who.kept) {
         const qint64 ms = QDateTime::currentMSecsSinceEpoch();
         if (ms - g_keptAt > 1000) {
             g_kept = ferrixRules();
             g_keptAt = ms;
         }
+        // A script (or single-file app) edited since it was allowed doesn't
+        // ride on that answer until the minute's look (checkChangedApps):
+        // its answer's file is looked at now (size and time; the content
+        // only when they differ)
+        if (!who.file.isEmpty()) {
+            for (const QJsonObject &r : std::as_const(g_kept)) {
+                const QJsonObject m = r.value(QLatin1String("meta")).toObject();
+                if (m.value(QLatin1String("key")).toString() != who.key || uint(m.value(QLatin1String("uid")).toInteger()) != who.uid
+                    || m.value(QLatin1String("changed")).toBool() || m.value(QLatin1String("file")).toString().isEmpty())
+                    continue;
+                const QFileInfo fi(m.value(QLatin1String("file")).toString());
+                if (fi.isFile() && (fi.size() != m.value(QLatin1String("size")).toInteger()
+                                    || fi.lastModified().toSecsSinceEpoch() != m.value(QLatin1String("mtime")).toInteger())) {
+                    checkChangedApps();
+                    g_kept = ferrixRules();
+                    g_keptAt = ms;
+                    break;
+                }
+            }
+        }
         const QString kept = keptAnswer(g_kept, who, c);
         if (!kept.isEmpty()) { p->set_value({kept}); return; }
-        if (m_level == QLatin1String("standard")) { p->set_value({QStringLiteral("allow")}); return; }
+        if (walled && m_level == QLatin1String("standard")) { p->set_value({QStringLiteral("allow")}); return; }
     }
 
     // Programs that came with Ferrix go online without a question at the
-    // Standard level, and are remembered so the engine doesn't ask again
+    // Standard level, and are remembered so the engine doesn't ask again;
+    // a script of Ferrix's isn't: a rule would let its interpreter's every
+    // script through, so each of its connections is let through here
+    if (who.builtin && who.kept && m_level == QLatin1String("standard")) { p->set_value({QStringLiteral("allow")}); return; }
     if (who.builtin && m_level == QLatin1String("standard")) {
         const QJsonObject meta{{"ferrix", 1}, {"key", who.key}, {"uid", qint64(who.uid)}, {"name", who.name}, {"icon", who.icon},
                                {"kind", who.kind}, {"exe", who.exe}, {"scope", "any"}, {"verdict", "allow"}, {"why", "builtin"}, {"since", now()}};
@@ -493,6 +578,7 @@ void Service::finish(const QString &id, const QString &action)
 
 void Service::Hold(const QString &id)
 {
+    if (!fromShell()) return;
     const uint caller = callerUid();
     auto it = m_questions.find(id);
     if (it == m_questions.end()) return;
@@ -509,6 +595,7 @@ void Service::Hold(const QString &id)
 
 void Service::Answer(const QString &id, const QString &json)
 {
+    if (!fromShell()) return;
     const uint caller = callerUid();
     auto it = m_questions.constFind(id);
     if (it == m_questions.constEnd()) return;   // already answered or timed out
@@ -555,8 +642,9 @@ void Service::Answer(const QString &id, const QString &json)
                 } else {
                     m.insert(QStringLiteral("verdict"), QStringLiteral("deny"));
                 }
+                // (answers kept here stay written off for the engine)
                 writeRule(r.value(QLatin1String("name")).toString(), verdict == QLatin1String("allow") ? r.value(QLatin1String("action")).toString() : QStringLiteral("deny"),
-                          true, r.value(QLatin1String("ops")).toArray(), m);
+                          !keptRule(m), r.value(QLatin1String("ops")).toArray(), m);
             }
             log(QStringLiteral("asked"), verdict == QLatin1String("allow") ? QStringLiteral("%1 changed: you allowed the new version").arg(q.who.name)
                                                                            : QStringLiteral("%1 changed: you kept it offline").arg(q.who.name));
@@ -590,9 +678,10 @@ QString Service::Questions()
 
 QJsonArray Service::matcher(const Identity &who) const
 {
+    // (A single-file app's answers are kept here, never matched by its
+    // APPIMAGE variable, which any program can set: decide())
     QJsonArray ops{simple(QStringLiteral("user.id"), QString::number(who.uid))};
-    if (who.kind == QLatin1String("appimage")) ops.append(simple(QStringLiteral("process.env.APPIMAGE"), who.file));
-    else ops.append(simple(QStringLiteral("process.path"), who.exe));
+    ops.append(simple(QStringLiteral("process.path"), who.exe));
     // Firefox's answers are for the browser, not for the web apps, which run
     // the same program with FERRIX_SITE set (ferrix-site) and answer for themselves
     if (who.exe == QLatin1String("/usr/lib/firefox-esr/firefox-esr")) ops.append(simple(QStringLiteral("process.env.FERRIX_SITE"), QString()));
@@ -643,6 +732,7 @@ void Service::decide(const Identity &who, const snitch::Connection &c, const QSt
                      {"exe", who.exe}, {"scope", scope}, {"host", scope == QLatin1String("site") ? site : QString()}, {"verdict", verdict},
                      {"why", "you"}, {"since", now()}};
     if (who.kind == QLatin1String("appimage")) meta.insert(QStringLiteral("appimage"), who.file);
+    if (!who.script.isEmpty()) meta.insert(QStringLiteral("script"), who.script);
     // Remember the file, to notice when it's replaced
     if (!who.builtin && QFileInfo(who.file).isFile()) {
         const QFileInfo fi(who.file);
@@ -666,10 +756,11 @@ void Service::decide(const Identity &who, const snitch::Connection &c, const QSt
                 QFile::remove(r.value(QLatin1String("file")).toString());
         }
     }
-    // A container's rule would match Podman's helper, and so every container:
-    // it's written off for the engine, and handleAsk answers from it
-    const bool engine = who.kind != QLatin1String("container") && who.kind != QLatin1String("site") && who.kind != QLatin1String("flatpak")
-                        && !Containers::isHelper(who.exe);
+    // A container's rule would match Podman's helper, and so every container;
+    // a script's, its interpreter, and so every script: these are written off
+    // for the engine, and handleAsk answers from them (keptRule())
+    const bool engine = !who.kept && !keptRule(meta);
+    if (!engine) meta.insert(QStringLiteral("kept"), true);
     g_keptAt = 0;
     writeRule(QStringLiteral("%1-ferrix-%2-%3").arg(prefix).arg(who.uid).arg(shortHash(who.key + u'|' + scope + u'|' + site)), verdict, engine, ops, meta);
 }
@@ -680,7 +771,8 @@ void Service::checkChangedApps()
     for (const QJsonObject &r : ferrixRules()) {
         QJsonObject m = r.value(QLatin1String("meta")).toObject();
         const QString file = m.value(QLatin1String("file")).toString();
-        if (file.isEmpty() || m.value(QLatin1String("changed")).toBool() || !r.value(QLatin1String("enabled")).toBool()) continue;
+        const bool kept = keptRule(m);   // written off for the engine, so "enabled" says nothing
+        if (file.isEmpty() || m.value(QLatin1String("changed")).toBool() || (!kept && !r.value(QLatin1String("enabled")).toBool())) continue;
         if (m.value(QLatin1String("verdict")).toString() != QLatin1String("allow")) continue;
         const QFileInfo fi(file);
         if (!fi.isFile()) continue;   // uninstalled: nothing can run it
@@ -688,7 +780,7 @@ void Service::checkChangedApps()
             continue;
         if (fileHash(file) == m.value(QLatin1String("sha256")).toString()) {   // touched, not changed
             m.insert(QStringLiteral("mtime"), fi.lastModified().toSecsSinceEpoch());
-            writeRule(r.value(QLatin1String("name")).toString(), r.value(QLatin1String("action")).toString(), true, r.value(QLatin1String("ops")).toArray(), m);
+            writeRule(r.value(QLatin1String("name")).toString(), r.value(QLatin1String("action")).toString(), !kept, r.value(QLatin1String("ops")).toArray(), m);
             continue;
         }
         // Until someone answers, the old answer doesn't count
@@ -861,6 +953,13 @@ QPair<QString, QString> Service::currentNetwork() const
     // Wi-Fi networks by name (iwd), wired ones as "this wired network"
     QString name;
     if (QFileInfo::exists(QStringLiteral("/sys/class/net/%1/wireless").arg(iface))) {
+        // Asked several times every 2 s (the tick, the listeners, Nearby Share):
+        // the name of the network behind this router stays known for 30 s (a
+        // failed look, 4 s) instead of starting busctl each time. Another Wi-Fi
+        // network is another router, so another id, and is looked up at once.
+        const qint64 at = QDateTime::currentMSecsSinceEpoch();
+        if (id == m_wifiId && at - m_wifiAt < (m_wifiFound ? 30000 : 4000))
+            return {id, m_wifiName};
         QProcess p;
         p.start(QStringLiteral("busctl"), {QStringLiteral("--json=short"), QStringLiteral("call"), QStringLiteral("net.connman.iwd"), QStringLiteral("/"),
                                            QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("GetManagedObjects")});
@@ -872,7 +971,11 @@ QPair<QString, QString> Service::currentNetwork() const
                     name = net.value(QLatin1String("Name")).toObject().value(QLatin1String("data")).toString();
             }
         }
+        m_wifiFound = !name.isEmpty();
         if (name.isEmpty()) name = QStringLiteral("this Wi-Fi network");
+        m_wifiId = id;
+        m_wifiName = name;
+        m_wifiAt = at;
     } else {
         name = QStringLiteral("this wired network");
     }
@@ -1393,9 +1496,13 @@ void Service::events(std::vector<snitch::Event> evs)
     QMetaObject::invokeMethod(this, [this, evs = std::move(evs)] {
         for (const snitch::Event &e : evs) {
             if (QHostAddress(e.c.dstIp).isLoopback()) continue;
-            const Identity who = m_ids.identify(e.c.pid, e.c.uid, e.c.path, e.c.env);
+            const Identity who = m_ids.identify(e.c.pid, e.c.uid, e.c.path, e.c.env, e.c.args, e.c.cwd);
             const QString action = e.action == QLatin1String("allow") ? QStringLiteral("allow") : QStringLiteral("deny");
-            m_traffic.seen(who, toTraffic(e.c), action, whyOf(e.rule, action), e.nano / 1000000000);
+            QString why = whyOf(e.rule, action);
+            // A script of Ferrix's let through by handleAsk (no rule of its own) wasn't the person's say-so
+            if (why == QLatin1String("you") && who.kept && who.builtin && action == QLatin1String("allow") && m_level == QLatin1String("standard"))
+                why = QStringLiteral("builtin");
+            m_traffic.seen(who, toTraffic(e.c), action, why, e.nano / 1000000000);
         }
     }, Qt::QueuedConnection);
 }
@@ -1513,6 +1620,7 @@ void Service::SetLevel(const QString &level)
 
 void Service::AnswerCamera(const QString &node, bool allow)
 {
+    if (!fromShell()) return;
     const uint caller = callerUid();
     bool numeric = false;
     node.toUInt(&numeric);
@@ -1679,6 +1787,8 @@ void Service::SetAppRule(const QString &key, const QString &verdict)
             who.exe = meta.value(QLatin1String("exe")).toString();
             who.file = meta.value(QLatin1String("appimage")).toString();
             if (who.file.isEmpty()) who.file = meta.value(QLatin1String("file")).toString();
+            who.script = meta.value(QLatin1String("script")).toString();
+            who.kept = keptRule(meta);
             who.builtin = meta.value(QLatin1String("why")).toString() == QLatin1String("builtin");
             decide(who, snitch::Connection(), verdict, QStringLiteral("any"), QStringLiteral("always"));
         }
@@ -1725,6 +1835,8 @@ void Service::SetSiteRule(const QString &key, const QString &host, const QString
         who.exe = meta.value(QLatin1String("exe")).toString();
         who.file = meta.value(QLatin1String("appimage")).toString();
         if (who.file.isEmpty()) who.file = meta.value(QLatin1String("file")).toString();
+        who.script = meta.value(QLatin1String("script")).toString();
+        who.kept = keptRule(meta);
         who.builtin = meta.value(QLatin1String("why")).toString() == QLatin1String("builtin");
         snitch::Connection c;
         if (QHostAddress(host).isNull()) c.host = host;
@@ -1897,9 +2009,24 @@ void Service::DisconnectRemote(const QString &session)
 
 // ---- VPN, hotspot, metered networks -------------------------------------------
 
+// The hotspot's password is for the person at the computer (Quick Settings and
+// Control Panel show it): other accounts' programs, here or logged in from
+// elsewhere, get the rest of the status without it
+bool Service::callerAtSeat() const
+{
+    if (!calledFromDBus()) return true;
+    const uint uid = callerUid();
+    if (uid == 0) return true;
+    for (const QByteArray &line : tools::readFile(QStringLiteral("/run/systemd/seats/seat0"), 4096).split('\n'))
+        if (line.startsWith("ACTIVE_UID=")) return line.mid(11).trimmed().toUInt() == uid;
+    return false;
+}
+
 QString Service::Net()
 {
-    return compact(QJsonObject{{"vpn", m_vpns.status()}, {"hotspot", m_hotspot.status()}, {"network", m_netUse.status()},
+    QJsonObject hotspot = m_hotspot.status();
+    if (!callerAtSeat()) hotspot.remove(QStringLiteral("password"));
+    return compact(QJsonObject{{"vpn", m_vpns.status()}, {"hotspot", hotspot}, {"network", m_netUse.status()},
                                {"tailscale", m_tailscale.status()}, {"level", m_level}});
 }
 
@@ -1980,6 +2107,7 @@ void Service::VpnSet(const QString &id, const QString &json)
 
 void Service::VpnAnswer(const QString &id, const QString &json)
 {
+    if (!fromShell()) return;
     authorize(QStringLiteral("org.ferrix.security.network"), [this, id, json] { m_vpns.answer(id, tools::object(json)); });
 }
 
@@ -2067,6 +2195,37 @@ uint Service::callerUid() const
 {
     if (!calledFromDBus()) return 0;
     return connection().interface()->serviceUid(message().service()).value();
+}
+
+// Answers are the person's, given in the shell's own cards. Any program of
+// theirs can call this service as them (and polkit says yes to them at the
+// computer), so the shell is told apart by the kernel: it runs with its own
+// group (src/capture/trust.hpp). If that group is missing (a build tree)
+// nothing passes. Polkit's and the question's own checks still follow.
+bool Service::fromShell()
+{
+    if (!calledFromDBus() || callerUid() == 0) return true;
+    if (ferrix::callerIsProtected(connection(), message(), ferrix_trust::protected_program::shell)) return true;
+    sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Only the desktop's own cards can answer this."));
+    return false;
+}
+
+void Service::AnswerUsb(uint device, bool allow, bool remember)
+{
+    if (!fromShell()) return;
+    // The person at the computer: the shell of another session (one logged
+    // in from elsewhere) can't let devices in here
+    if (!callerAtSeat()) {
+        sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Only the person at the computer can answer this."));
+        return;
+    }
+    authorize(QStringLiteral("org.ferrix.security.answer"), [device, allow, remember] {
+        // USBGuard's targets: 0 allow, 1 block (as the shell's own call did)
+        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.usbguard1"), QStringLiteral("/org/usbguard1/Devices"),
+                                                        QStringLiteral("org.usbguard.Devices1"), QStringLiteral("applyDevicePolicy"));
+        m << device << uint(allow ? 0 : 1) << remember;
+        QDBusConnection::systemBus().asyncCall(m);
+    });
 }
 
 // Ask polkit whether the caller may do this, then do it and reply. The reply

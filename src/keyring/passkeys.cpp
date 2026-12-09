@@ -180,6 +180,7 @@ QList<QVariantMap> Passkeys::listFor(const QString &origin, const QString &rpId,
 QString Passkeys::detailFor(const Caller &caller) const
 {
     if (caller.exe.isEmpty()) return tr("Asked by a program Ferrix couldn’t identify");
+    if (!caller.storeApp().isEmpty()) return tr("Asked by %1 from the Ferrix Store (%2)").arg(caller.app, caller.storeApp());
     if (caller.via == QLatin1String("ferrix-passwords-bridge")) return tr("Asked by %1, through the Ferrix Passwords add-on").arg(caller.app);
     if (!caller.via.isEmpty()) return tr("Asked by %1, started by %2").arg(caller.exe, caller.app);
     return tr("Asked by %1").arg(caller.exe);

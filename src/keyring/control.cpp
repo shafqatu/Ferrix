@@ -151,6 +151,39 @@ ControlServer::~ControlServer()
     for (int fd : fds) drop(fd);
     if (m_listenFd >= 0) ::close(m_listenFd);
     if (m_ownSocket) ::unlink(QFile::encodeName(m_path).constData());
+    if (m_testRootFd >= 0) {
+        ::close(m_testRootFd);
+        ::unlink(QFile::encodeName(m_testRootPath).constData());
+    }
+}
+
+int ControlServer::bindSocket(const QString &path)
+{
+    const QString dir = QFileInfo(path).path();
+    if (!makePrivateDir(dir)) {
+        qWarning("ferrix-keyring: can't make %s", qPrintable(dir));
+        return -1;
+    }
+    const QByteArray p = QFile::encodeName(path);
+    struct stat st;
+    if (::lstat(p.constData(), &st) == 0) {
+        if (!S_ISSOCK(st.st_mode) || st.st_uid != ::getuid()) return -1;
+        ::unlink(p.constData());   // left over from a daemon that died
+    }
+    sockaddr_un addr;
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0 || !fillAddress(path, &addr)) {
+        if (fd >= 0) ::close(fd);
+        return -1;
+    }
+    const mode_t old = ::umask(0177);
+    const bool bound = ::bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) == 0;
+    ::umask(old);
+    if (!bound || ::chmod(p.constData(), 0600) != 0 || ::listen(fd, 8) != 0) {
+        ::close(fd);
+        return -1;
+    }
+    return fd;
 }
 
 bool ControlServer::listen(const QString &path)
@@ -174,45 +207,39 @@ bool ControlServer::listen(const QString &path)
         qunsetenv("LISTEN_FDNAMES");
     }
     if (m_listenFd < 0) {
-        const QString dir = QFileInfo(m_path).path();
-        if (!makePrivateDir(dir)) {
-            qWarning("ferrix-keyring: can't make %s", qPrintable(dir));
-            return false;
-        }
-        const QByteArray p = QFile::encodeName(m_path);
-        struct stat st;
-        if (::lstat(p.constData(), &st) == 0) {
-            if (!S_ISSOCK(st.st_mode) || st.st_uid != ::getuid()) return false;
-            ::unlink(p.constData());   // left over from a daemon that died
-        }
-        sockaddr_un addr;
-        const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-        if (fd < 0 || !fillAddress(m_path, &addr)) {
-            if (fd >= 0) ::close(fd);
-            return false;
-        }
-        const mode_t old = ::umask(0177);
-        const bool bound = ::bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) == 0;
-        ::umask(old);
-        if (!bound || ::chmod(p.constData(), 0600) != 0 || ::listen(fd, 8) != 0) {
-            ::close(fd);
-            return false;
-        }
-        m_listenFd = fd;
+        m_listenFd = bindSocket(m_path);
+        if (m_listenFd < 0) return false;
         m_ownSocket = true;
     }
     m_notifier = new QSocketNotifier(qintptr(m_listenFd), QSocketNotifier::Read, this);
-    connect(m_notifier, &QSocketNotifier::activated, this, &ControlServer::onAccept);
+    connect(m_notifier, &QSocketNotifier::activated, this, [this] { onAccept(m_listenFd, false); });
+    // Tests can't be root: a test build takes this socket's connections as root's
+    if (keyringTestMode()) {
+        m_testRootPath = QFileInfo(m_path).path() + "/" + QLatin1String(kTestRootSocket);
+        m_testRootFd = bindSocket(m_testRootPath);
+        if (m_testRootFd >= 0) {
+            auto *n = new QSocketNotifier(qintptr(m_testRootFd), QSocketNotifier::Read, this);
+            connect(n, &QSocketNotifier::activated, this, [this] { onAccept(m_testRootFd, true); });
+        }
+    }
     return true;
 }
 
-void ControlServer::onAccept()
+void ControlServer::onAccept(int listenFd, bool testRoot)
 {
-    const int fd = ::accept4(m_listenFd, nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK);
+    const int fd = ::accept4(listenFd, nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK);
     if (fd < 0) return;
     ucred cred{};
     socklen_t len = sizeof cred;
-    if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0 || cred.uid != m_peerUid || m_clients.size() >= 16) {
+    if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0) {
+        ::close(fd);
+        return;
+    }
+    // This user's programs, and root: PAM's helper with the connection its
+    // module opened before it became the user (see control.h). The user's
+    // programs can't crowd PAM out: the limit is theirs.
+    const bool root = cred.uid == 0 || (testRoot && cred.uid == m_peerUid);
+    if ((cred.uid != m_peerUid && !root) || (!root && m_clients.size() >= 16)) {
         ::close(fd);
         return;
     }
@@ -220,6 +247,7 @@ void ControlServer::onAccept()
     c.fd = fd;
     c.id = m_nextId++;
     c.since = QDateTime::currentMSecsSinceEpoch();
+    c.root = root;
     c.notifier = new QSocketNotifier(qintptr(fd), QSocketNotifier::Read, this);
     connect(c.notifier, &QSocketNotifier::activated, this, [this, fd] { onReadable(fd); });
     m_clients.insert(fd, c);
@@ -266,6 +294,11 @@ void ControlServer::onReadable(int fd)
         return;
     }
     const char op = char(b[4]);
+    // Root's connection is PAM's helper: the hand-offs, nothing else
+    if (c.root && op != 'U' && op != 'C' && op != 'K') {
+        drop(fd);
+        return;
+    }
     const int count = b[5];
     qsizetype pos = 6;
     std::vector<SecureBytes> fields;
@@ -302,11 +335,11 @@ void ControlServer::handle(Client &c, char op, std::vector<SecureBytes> &fields)
     int code = 3;
     QByteArray text;
     if (op == 'U' && fields.size() == 1) {
-        code = m_broker.handoffUnlock(std::move(fields[0]));
+        code = m_broker.handoffUnlock(std::move(fields[0]), c.root);
     } else if (op == 'K' && fields.size() == 1) {
-        code = m_broker.handoffKeys(std::move(fields[0]));
+        code = m_broker.handoffKeys(std::move(fields[0]), c.root);
     } else if (op == 'C' && fields.size() == 2) {
-        code = m_broker.handoffChange(std::move(fields[0]), std::move(fields[1]));
+        code = m_broker.handoffChange(std::move(fields[0]), std::move(fields[1]), c.root);
     } else if (op == 'S') {
         code = 0;
         text = m_status ? m_status() : QByteArray();
@@ -511,6 +544,12 @@ int controlRequest(const QString &path, char op, const QList<const SecureBytes *
         if (QDateTime::currentMSecsSinceEpoch() >= deadline) return -1;
         ::usleep(200 * 1000);   // the user's service manager may still be starting
     }
+    return controlRequestOn(fd, op, fields, replyMs, text);
+}
+
+int controlRequestOn(int fd, char op, const QList<const SecureBytes *> &fields, int replyMs, QByteArray *text)
+{
+    if (fd < 0) return -1;
     size_t total = 6;
     for (const SecureBytes *f : fields) total += 4 + f->size();
     SecureBytes frame(total);

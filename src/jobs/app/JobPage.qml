@@ -31,15 +31,23 @@ Item {
     }
     property int tab: 0
     readonly property var run: tabs[Math.min(tab, tabs.length - 1)] || ({})
+    // Which run is shown. The tabs are made again as the minute turns (their
+    // labels); the log is read again only when the run itself is another
+    readonly property string runId: run.start === undefined ? "" : run.start + "/" + (run.end || 0) + (run.live ? "/live" : "") + (run.recent ? "/recent" : "")
     property var lines: []
     property bool loading: false
+    property int following: 0
     onKeyChanged: { tab = 0; lines = []; askLog() }
-    onRunChanged: askLog()
+    onRunIdChanged: askLog()
     function askLog() {
-        if (!key || run.start === undefined) return
+        if (!key || run.start === undefined) { Jobs.unfollow(following); following = 0; return }
         loading = true
-        Jobs.log(key, run.start, run.end || 0)
+        // A running job's lines arrive as it prints them (journalctl --follow);
+        // a finished run's are read once
+        if (run.live) following = Jobs.follow(key, run.start)
+        else { Jobs.unfollow(following); following = 0; Jobs.log(key, run.start, run.end || 0) }
     }
+    Component.onDestruction: Jobs.unfollow(following)
     Connections {
         target: Jobs
         function onLogReady(k, from, got) {
@@ -48,7 +56,9 @@ Item {
             page.loading = false
         }
     }
-    Timer { interval: 1000; repeat: true; running: page.run.live === true && !Jobs.sample; onTriggered: Jobs.log(page.key, page.run.start, 0) }
+    // "12 s so far" moves each second while a running job's page is on screen
+    property real liveNow: 0
+    Timer { interval: 1000; repeat: true; triggeredOnStart: true; running: page.run.live === true && Jobs.shown && !Jobs.sample; onTriggered: page.liveNow = Jobs.nowMs }
 
     readonly property var chart: history.slice(-40)
     readonly property real most: Math.max(1, ...chart.map(r => r.end - r.start))
@@ -463,7 +473,7 @@ Item {
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: page.run.result === "running" ? qsTr("Started %1 · %2 so far").arg(Look.clockSec(page.run.start)).arg(Look.took(page.now - page.run.start))
+                            text: page.run.result === "running" ? qsTr("Started %1 · %2 so far").arg(Look.clockSec(page.run.start)).arg(Look.took(Math.max(page.now, page.liveNow) - page.run.start))
                                 : page.run.recent ? qsTr("Its latest lines")
                                 : page.run.start ? qsTr("Started %1 · took %2").arg(Look.clockSec(page.run.start)).arg(Look.took(page.run.end - page.run.start)) : ""
                             color: Theme.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12)

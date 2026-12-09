@@ -164,6 +164,6 @@ class ScreenReader : public QObject
     bool m_wanted = false;                 // the pref says on
     QString m_heading, m_detail;
     bool m_talking = false;
-    QTimer m_talkTimer, m_settingsWatch;
-    qint64 m_settingsStamp = 0;
+    QTimer m_talkTimer;
+    qint64 m_settingsStamp = 0;            // reader.json's time when last read (watched in the constructor)
 };

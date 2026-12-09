@@ -53,6 +53,27 @@ QVariantMap defaults()
     };
 }
 
+// A setting from the settings file or a picture's ferrix/paint.json, kept to what its slider can
+// set: a crafted file's huge blur, brush or text size would take minutes or all the memory to draw
+// (and a blur's margin, three times its radius, would overflow)
+QVariant inRange(const QString &key, const QVariant &value)
+{
+    struct Range { const char *key; int lo, hi; };
+    static const Range ranges[] = {
+        {"filter.blur", 1, 60}, {"filter.sharpen", 10, 300}, {"filter.pixelate", 2, 50}, {"filter.grain", 5, 100},
+        {"brush.size", 1, 200}, {"pencil.size", 1, 200}, {"spray.size", 1, 200}, {"eraser.size", 1, 200}, {"shapes.size", 1, 200},
+        {"text.size", 6, 400}, {"select.feather", 0, 25},
+    };
+    for (const Range &r : ranges) {
+        if (key != QLatin1String(r.key)) continue;
+        const double v = value.toDouble();
+        if (!(v >= r.lo)) return r.lo;   // NaN too
+        return v > r.hi ? r.hi : qRound(v);
+    }
+    if (key == QLatin1String("recent")) return value.toStringList().mid(0, 8);
+    return value;
+}
+
 QVariantMap identityAdjust()
 {
     return {{"brightness", 0}, {"contrast", 0}, {"hue", 0}, {"saturation", 0}, {"black", 0}, {"white", 255}, {"gamma", 1.0}};
@@ -186,7 +207,7 @@ void PaintApp::loadSettings()
     if (f.open(QIODevice::ReadOnly)) {
         const QVariantMap saved = QJsonDocument::fromJson(f.read(256 * 1024)).object().toVariantMap();
         for (auto it = saved.begin(); it != saved.end(); ++it)
-            if (m_settings.contains(it.key()) || it.key().startsWith(QLatin1String("window."))) m_settings[it.key()] = it.value();
+            if (m_settings.contains(it.key()) || it.key().startsWith(QLatin1String("window."))) m_settings[it.key()] = inRange(it.key(), it.value());
     }
 }
 
@@ -490,7 +511,7 @@ void PaintApp::takeExtra(const QVariantMap &extra)
     bool any = false;
     for (auto it = extra.begin(); it != extra.end(); ++it) {
         if (!m_settings.contains(it.key()) || it.key() == QLatin1String("app")) continue;
-        m_settings[it.key()] = it.value();
+        m_settings[it.key()] = inRange(it.key(), it.value());
         any = true;
     }
     if (any) {

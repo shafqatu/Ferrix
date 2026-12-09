@@ -127,6 +127,8 @@ class Agent : public QObject
     QHash<QString, qint64> m_rang;   // alarm id → the last instance rung (ms), so it rings once
     qint64 m_lastSeen = 0;
     qint64 m_lastCheck = 0;      // everything due up to here was handled (ms)
+    QJsonObject m_savedState;    // state.json as last written, but for lastSeen
+    qint64 m_savedAt = 0;
     QJsonObject m_wake;          // {ok, wakeAt, error, sent}
 
     WallTimer m_wall;

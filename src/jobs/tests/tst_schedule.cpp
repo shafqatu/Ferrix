@@ -1,7 +1,9 @@
-// Ferrix Jobs' schedules: plain words, cron and systemd text, both ways.
+// Ferrix Jobs' schedules: plain words, cron and systemd text, both ways; and
+// which of systemd's signals bring the window a new look, and when.
 //   ninja ferrix-jobs-tests && ./jobs/ferrix-jobs-tests
 #include "job.h"
 #include "schedule.h"
+#include "watch.h"
 
 #include <QProcess>
 #include <QStandardPaths>
@@ -239,6 +241,118 @@ class TestSchedule : public QObject
         const QVariantMap e = explain(r, j);
         QCOMPARE(e.value("title").toString(), title);
         QVERIFY2(e.value("text").toString().startsWith(textStart), qPrintable(e.value("text").toString()));
+    }
+
+    // ------------------------------------------------ systemd's signals
+    void unitPaths_data()
+    {
+        QTest::addColumn<QString>("unit");
+        QTest::addColumn<QString>("path");
+        QTest::newRow("job") << "ferrix-job-back-up-2.timer" << "ferrix_2djob_2dback_2dup_2d2_2etimer";
+        // the same one Ferrix Store asks about
+        QTest::newRow("store") << "ferrix-store-update.timer" << "ferrix_2dstore_2dupdate_2etimer";
+        QTest::newRow("underscore") << "e2scrub_all.timer" << "e2scrub_5fall_2etimer";
+        QTest::newRow("digit first") << "0job.service" << "_30job_2eservice";
+        QTest::newRow("at") << "user@1000.service" << "user_401000_2eservice";
+        QTest::newRow("empty") << "" << "_";
+    }
+    void unitPaths()
+    {
+        QFETCH(QString, unit);
+        QFETCH(QString, path);
+        QCOMPARE(unitPath(unit), QStringLiteral("/org/freedesktop/systemd1/unit/") + path);
+    }
+
+    void managerSignals()
+    {
+        Watched w;
+        w.timers = {QStringLiteral("ferrix-job-report.timer"), QStringLiteral("fstrim.timer"), QStringLiteral("hand-made.timer")};
+        w.units = {QStringLiteral("ferrix-job-report.timer"), QStringLiteral("ferrix-job-report.service"), QStringLiteral("fstrim.timer"),
+                   QStringLiteral("fstrim.service"), QStringLiteral("ferrix-job-at-login.service")};
+        // A timer coming or going changes the list; one already known coming into memory doesn't
+        QVERIFY(unitSignalMatters(QStringLiteral("backup.timer"), true, w));
+        QVERIFY(!unitSignalMatters(QStringLiteral("fstrim.timer"), true, w));
+        QVERIFY(unitSignalMatters(QStringLiteral("fstrim.timer"), false, w));
+        QVERIFY(!unitSignalMatters(QStringLiteral("backup.timer"), false, w));
+        // Services load and unload whenever someone asks about one, even the list's own
+        // (a "when I log in" job's service): those would answer each look with another
+        QVERIFY(!unitSignalMatters(QStringLiteral("ferrix-job-at-login.service"), true, w));
+        QVERIFY(!unitSignalMatters(QStringLiteral("ferrix-job-at-login.service"), false, w));
+        QVERIFY(!unitSignalMatters(QStringLiteral("session-3.scope"), true, w));
+        // Starting and stopping: the list's units, any timer, any job (one made a moment ago)
+        QVERIFY(jobSignalMatters(QStringLiteral("fstrim.service"), w));
+        QVERIFY(jobSignalMatters(QStringLiteral("ferrix-job-at-login.service"), w));
+        QVERIFY(jobSignalMatters(QStringLiteral("ferrix-job-made-just-now.service"), w));
+        QVERIFY(jobSignalMatters(QStringLiteral("new-one.timer"), w));
+        QVERIFY(!jobSignalMatters(QStringLiteral("user@1000.service"), w));
+        QVERIFY(!jobSignalMatters(QStringLiteral("libpod-0123abcd.scope"), w));
+        QVERIFY(!jobSignalMatters(QStringLiteral("systemd-hostnamed.service"), w));
+    }
+
+    void unitProperties()
+    {
+        UnitStates st;
+        const QString svc = unitPath(QStringLiteral("apt-daily.service")), tmr = unitPath(QStringLiteral("apt-daily.timer"));
+        const QString unitIf = QStringLiteral("org.freedesktop.systemd1.Unit"), svcIf = QStringLiteral("org.freedesktop.systemd1.Service"),
+                      tmrIf = QStringLiteral("org.freedesktop.systemd1.Timer");
+        // systemd sends every property of the interface each time
+        QVariantMap u{{"ActiveState", "active"}, {"SubState", "running"}, {"LoadState", "loaded"}, {"ActiveEnterTimestamp", qulonglong(1)}};
+        QVERIFY(st.changed(svc, unitIf, u, {}));         // first heard: look
+        QVERIFY(!st.changed(svc, unitIf, u, {}));        // the same again: don't
+        u.insert("ActiveEnterTimestamp", qulonglong(2));  // not shown
+        QVERIFY(!st.changed(svc, unitIf, u, {}));
+        QVariantMap s{{"Result", "success"}, {"ExecMainStatus", 0}, {"ExecMainCode", 0}, {"StatusText", "Downloading 1 of 9"}};
+        QVERIFY(st.changed(svc, svcIf, s, {}));
+        s.insert("StatusText", "Downloading 2 of 9");     // a status line only
+        QVERIFY(!st.changed(svc, svcIf, s, {}));
+        u.insert("ActiveState", "deactivating");
+        QVERIFY(st.changed(svc, unitIf, u, {}));
+        s.insert("Result", "exit-code");
+        s.insert("ExecMainStatus", 1);
+        QVERIFY(st.changed(svc, svcIf, s, {}));
+        // An invalidated one: its value isn't sent, so look
+        QVERIFY(st.changed(svc, svcIf, {}, {QStringLiteral("Result")}));
+        QVERIFY(!st.changed(svc, svcIf, {}, {QStringLiteral("StatusText")}));
+        // A timer moving on
+        QVariantMap t{{"NextElapseUSecRealtime", qulonglong(1796821200000000)}, {"LastTriggerUSec", qulonglong(1796778000000000)}, {"Result", "success"}};
+        QVERIFY(st.changed(tmr, tmrIf, t, {}));
+        QVERIFY(!st.changed(tmr, tmrIf, t, {}));
+        t.insert("NextElapseUSecRealtime", qulonglong(1796864400000000));
+        QVERIFY(st.changed(tmr, tmrIf, t, {}));
+        // Each unit on its own; other interfaces aren't shown
+        QVERIFY(st.changed(unitPath(QStringLiteral("man-db.service")), unitIf, u, {}));
+        QVERIFY(!st.changed(svc, QStringLiteral("org.freedesktop.systemd1.Socket"), {{"NConnections", 3u}}, {}));
+        // Forgotten (no longer in the list), then heard again: look
+        st.forget(svc);
+        QVERIFY(st.changed(svc, unitIf, u, {}));
+    }
+
+    // The looks a run of signals brings, as the app's timer makes them
+    static QList<qint64> looks(const QList<qint64> &signalTimes)
+    {
+        QList<qint64> out;
+        qint64 first = -1, at = -1;
+        for (const qint64 t : signalTimes) {
+            if (at >= 0 && t >= at) { out << at; first = -1; at = -1; }
+            if (first < 0) first = t;
+            at = lookAt(first, t);
+        }
+        if (at >= 0) out << at;
+        return out;
+    }
+    void oneLookPerBurst()
+    {
+        QCOMPARE(lookAt(1000, 1000), qint64(1150));
+        QCOMPARE(lookAt(1000, 1100), qint64(1250));
+        QCOMPARE(lookAt(1000, 1950), qint64(2000));   // never later than a second after the first
+        // A save: reload, enable, restart, the timer's and the service's changes
+        QCOMPARE(looks({0, 20, 35, 60, 90, 140}), (QList<qint64>{290}));
+        // Two runs a while apart
+        QCOMPARE(looks({0, 30, 5000, 5010}), (QList<qint64>{180, 5160}));
+        // Signals all the time (a job that runs every second): a look each second, not each signal
+        QList<qint64> busy;
+        for (qint64 t = 0; t <= 2500; t += 100) busy << t;
+        QCOMPARE(looks(busy), (QList<qint64>{1000, 2000, 2650}));
     }
 };
 

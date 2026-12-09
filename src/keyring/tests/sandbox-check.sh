@@ -31,7 +31,11 @@ systemd-run --user --unit=krsb --collect \
   "$W/bin/ferrix-keyring" --daemon
 sleep 0.5
 echo "--- hand-off through the socket (starts the service)"
-printf 'login-pw' | env -i HOME="$W/home" XDG_RUNTIME_DIR="$W/run" "$W/bin/ferrix-keyring" --pam-helper unlock && echo "helper ok"
+# The first connection starts the service (an empty password changes nothing);
+# then the login's, through the test build's stand-in for PAM's root connection
+printf '' | env -i HOME="$W/home" XDG_RUNTIME_DIR="$W/run" "$W/bin/ferrix-keyring" --pam-helper unlock
+printf 'login-pw' | env -i HOME="$W/home" XDG_RUNTIME_DIR="$W/run" FERRIX_KEYRING_TEST=1 FERRIX_KEYRING_TEST_AS_ROOT=1 \
+    "$W/bin/ferrix-keyring" --pam-helper unlock && echo "helper ok"
 for i in $(seq 50); do busctl --user --address="$DBUS_SESSION_BUS_ADDRESS" status org.freedesktop.secrets >/dev/null 2>&1 && break; sleep 0.1; done
 "$W/bin/ferrix-keyring" --status | head -1
 echo "--- libsecret"

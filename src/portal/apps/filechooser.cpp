@@ -107,10 +107,19 @@ void FileChooserPortal::request(Mode mode, const QDBusMessage &call, const QStri
         if (folder.isEmpty()) folder = QFileInfo(currentFile).absolutePath();
         if (name.isEmpty()) name = QFileInfo(currentFile).fileName();
     }
+    // Names the app suggests are names, not paths: "../.bashrc" or ".." would
+    // point a save outside the folder the person chose ("Save Here" on ".."
+    // hands the app the folder above), and control characters hide what's there
+    const auto plainName = [](const QString &n) {
+        QString out = n.section(u'/', -1);
+        out.removeIf([](QChar c) { return c.category() == QChar::Other_Control; });
+        return out == QLatin1String(".") || out == QLatin1String("..") ? QString() : out;
+    };
+    name = plainName(name);
     QStringList files;
     if (mode == SaveMany && options.contains(QStringLiteral("files")))
         for (const QByteArray &f : fromArg<QList<QByteArray>>(options.value(QStringLiteral("files"))))
-            if (const QString n = QFileInfo(pathFromBytes(f)).fileName(); !n.isEmpty()) files << n;
+            if (const QString n = plainName(QFileInfo(pathFromBytes(f)).fileName()); !n.isEmpty()) files << n;
 
     const AppInfo app = identifyApp(appId, handle, m_ctx->portal.bus);
     const QString key = memoryKey(app.id.isEmpty() ? appId : app.id);

@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QQmlEngine>
+#include <QTimer>
 #include <QVariantList>
 
 namespace ferrix { class RowsModel; }
@@ -66,6 +67,8 @@ class JournalView : public QObject
     QString m_topic = "problems", m_level = "warnings", m_search;
     bool m_live = true, m_loading = false, m_systemAccess = false;
     int m_problemCount = 0;
+    QTimer m_countSoon;      // the next count of the boot's errors, while live
+    bool m_counting = false;
     int m_generation = 0;
     QProcess *m_follow = nullptr;
     QByteArray m_followBuffer;

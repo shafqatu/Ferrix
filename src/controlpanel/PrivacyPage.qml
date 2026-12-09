@@ -14,6 +14,9 @@ Column {
     id: page
     property var host
     spacing: 14
+    // What's still going is read again every minute only while this page is open
+    Component.onCompleted: PrivacyCenter.watching = true
+    Component.onDestruction: PrivacyCenter.watching = false
     readonly property var t: Theme.t
     readonly property var c: Theme.c
     readonly property var hue: Paint.hue("#D97706", t, c)

@@ -1080,7 +1080,11 @@ void Updates::GoBack()
 
 void Updates::TryAgain(const QString &version)
 {
-    authorize(QStringLiteral("org.ferrix.updates.restart"), [this, version] {
+    // After the computer came back by itself (the version didn't start), trying
+    // again is a restart. A version someone chose to go back from (which takes
+    // an administrator) takes one to bring back too.
+    const bool chosen = m_state.value(QLatin1String("userWentBack")).toString() == version;
+    authorize(chosen ? QStringLiteral("org.ferrix.updates.goback") : QStringLiteral("org.ferrix.updates.restart"), [this, version] {
         rescan();
         const Entry *e = entryFor(version);
         if (!e || e->left != 0) return QStringLiteral("Ferrix %1 isn't on this computer to try again.").arg(version);

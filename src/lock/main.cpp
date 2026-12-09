@@ -10,6 +10,7 @@
 //                        so swayidle can let the computer sleep
 //   FERRIX_LOCK_DEMO=waiting|missed|restart|misses FERRIX_SNAPSHOT=/x.png ferrix-lock
 //                        a picture of the lock screen for the docs, no lock
+#include "../capture/capture.h"
 #include "lockscreen.h"
 #include "sessionlock.h"
 
@@ -19,6 +20,7 @@
 #include <QGuiApplication>
 #include <QHash>
 #include <QIcon>
+#include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQuickWindow>
@@ -26,15 +28,61 @@
 #include <QTimer>
 
 #include <cerrno>
+#include <csignal>
+#include <cstdio>
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/file.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 namespace
 {
 int g_readyFd = -1;
+int g_doneFd = -1;   // to the keeper: "U" once the session is given back
+bool g_restarted = false;
+
+// The keeper (9 Dec 2026). If the lock screen dies while the screen is
+// locked (a crash, or Qt's Wayland connection failing), Wayfire keeps the
+// screen locked but can show only a 💥 on black, and nothing could unlock
+// it any more. A new lock may take over from a dead one, so this small
+// parent (no Qt) runs the lock screen in a child and starts it again if it
+// goes without giving the session back, up to 5 times. Its own ends (exit 0,
+// or 1: refused, couldn't start) end it too; a crash, or Qt's exit on a
+// broken Wayland connection (255), doesn't. Returns in the child.
+void keepLocked()
+{
+    for (int round = 0;; ++round) {
+        int done[2];
+        if (::pipe2(done, O_CLOEXEC) != 0) return;   // no keeper: carry on alone
+        const pid_t pid = ::fork();
+        if (pid < 0) {
+            ::close(done[0]);
+            ::close(done[1]);
+            return;
+        }
+        if (pid == 0) {
+            ::close(done[0]);
+            g_doneFd = done[1];
+            g_restarted = round > 0;
+            // A later round may still announce "locked" after the -f parent has gone
+            ::signal(SIGPIPE, SIG_IGN);
+            return;
+        }
+        ::close(done[1]);
+        int status = 0;
+        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+        char c = 0;
+        const bool unlocked = ::read(done[0], &c, 1) == 1 && c == 'U';
+        ::close(done[0]);
+        const bool ended = WIFEXITED(status) && WEXITSTATUS(status) <= 1;
+        if (unlocked || ended || round >= 4) _exit(unlocked ? 0 : ended ? WEXITSTATUS(status) : 1);
+        std::fprintf(stderr, "ferrix-lock: the lock screen ended without unlocking (%s %d): starting it again\n",
+                     WIFSIGNALED(status) ? "signal" : "exit", WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status));
+        ::sleep(1);
+    }
+}
 
 // True when a real GPU driver is bound to the first DRM card (as the login
 // screen decides): otherwise Qt Quick draws in software, which is faster and
@@ -67,6 +115,12 @@ void announceLocked()
 
 int main(int argc, char *argv[])
 {
+    // Installed setgid ferrix-lock (src/capture/capture.h, "Starting a
+    // protected desktop program"): the code-loading variables go before
+    // anything else; each lock screen the keeper starts connects to the
+    // compositor itself and keeps the group only if that is the session's
+    // own. The fingerprint service unlocks only for the protected lock screen.
+    FerrixCapture::cleanStart(argc, argv);
     bool daemonize = false;
     for (int i = 1; i < argc; ++i)
         if (!std::strcmp(argv[i], "-f") || !std::strcmp(argv[i], "--daemonize")) daemonize = true;
@@ -99,7 +153,11 @@ int main(int argc, char *argv[])
                 }
             }
         }
+        keepLocked();
     }
+    // In the process that shows the lock (a picture shows none)
+    if (picture) FerrixCapture::giveUpGroup();
+    else FerrixCapture::connectProtected(FerrixCapture::Protected::Lock);
 
     if (!gpuAccelerated() && !qEnvironmentVariableIsSet("QT_QUICK_BACKEND")) qputenv("QT_QUICK_BACKEND", "software");
     QGuiApplication app(argc, argv);
@@ -146,6 +204,9 @@ int main(int argc, char *argv[])
     // lock surface waits for its size (sessionlock.cpp)
     QObject::connect(&lock, &ferrix_lock::SessionLock::locked, &app, [&] {
         announceLocked();
+        // Started again by the keeper: nobody waits to repaint after us (swayidle
+        // does the first time), and Wayfire 0.9 would keep the 💥 until the next change
+        if (g_restarted) QProcess::startDetached(QStringLiteral("ferrix-shell"), {QStringLiteral("--repaint")});
         // (out of the round trip it may arrive in)
         QMetaObject::invokeMethod(&controller, [&] { controller.begin(); }, Qt::QueuedConnection);
     });
@@ -158,32 +219,70 @@ int main(int argc, char *argv[])
         // Give the session back (the compositor has it before unlock() returns), and go
         qInfo("ferrix-lock: giving the session back");
         lock.unlock();
+        // The keeper must not start it again, whatever happens on the way out
+        if (g_doneFd >= 0) {
+            (void)!::write(g_doneFd, "U", 1);
+            ::close(g_doneFd);
+            g_doneFd = -1;
+        }
         QCoreApplication::exit(0);
     };
 
-    const QList<QScreen *> screens = QGuiApplication::screens();
-    if (screens.isEmpty()) return 1;
-    QQuickWindow *first = makeWindow(screens.first(), true);
-    if (!first || !lock.lock(first)) {
-        qWarning("ferrix-lock: the compositor doesn't let this program lock the session");
-        return 1;
-    }
+    // Screens come and go while locked: a monitor unplugged, a screen woken,
+    // a virtual machine's window resized (QEMU drops its output and brings it
+    // back). Each real screen has a lock window of its own; Qt's stand-in
+    // while there is no screen at all has none. The password card is on
+    // exactly one of them: the primary screen's, else any. Until 9 Dec 2026
+    // the window made for the stand-in took the card's place, so a screen
+    // that came back had no card (no way to unlock), or the lock screen died
+    // and Wayfire showed its 💥.
     auto cover = [&](QScreen *screen, QQuickWindow *w) {
         if (!w) return;
         // The compositor gives each lock surface its whole output: the first
         // frame must already have that size
         w->setGeometry(screen->geometry());
-        if (!lock.attach(w)) return;
+        if (!lock.attach(w)) {
+            w->deleteLater();
+            return;
+        }
         windows.insert(screen, w);
         w->show();
-        w->requestActivate();
     };
-    cover(screens.first(), first);
-    for (int i = 1; i < screens.size(); ++i) cover(screens.at(i), makeWindow(screens.at(i), false));
-    QObject::connect(&app, &QGuiApplication::screenAdded, &app, [&](QScreen *s) { cover(s, makeWindow(s, windows.isEmpty())); });
+    auto settle = [&] {
+        QQuickWindow *card = windows.value(QGuiApplication::primaryScreen());
+        if (!card && !windows.isEmpty()) card = windows.cbegin().value();
+        for (QQuickWindow *w : std::as_const(windows)) w->setProperty("primary", w == card);
+        if (card) card->requestActivate();
+    };
+
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    if (screens.isEmpty()) return 1;
+    QScreen *firstScreen = nullptr;
+    for (QScreen *s : screens)
+        if (ferrix_lock::SessionLock::canCover(s)) {
+            firstScreen = s;
+            break;
+        }
+    QQuickWindow *first = makeWindow(firstScreen ? firstScreen : screens.first(), true);
+    if (!first || !lock.lock(first)) {
+        qWarning("ferrix-lock: the compositor doesn't let this program lock the session");
+        return 1;
+    }
+    // (with no screen at all, the first window only opened the lock: screens get theirs as they come)
+    if (firstScreen) cover(firstScreen, first);
+    else first->deleteLater();
+    for (QScreen *s : screens)
+        if (s != firstScreen && ferrix_lock::SessionLock::canCover(s)) cover(s, makeWindow(s, false));
+    settle();
+    QObject::connect(&app, &QGuiApplication::screenAdded, &app, [&](QScreen *s) {
+        if (ferrix_lock::SessionLock::canCover(s) && !windows.contains(s)) cover(s, makeWindow(s, false));
+        settle();
+    });
     QObject::connect(&app, &QGuiApplication::screenRemoved, &app, [&](QScreen *s) {
         if (QQuickWindow *w = windows.take(s)) w->deleteLater();
+        settle();
     });
+    QObject::connect(&app, &QGuiApplication::primaryScreenChanged, &app, [&](QScreen *) { settle(); });
 
     return app.exec();
 }

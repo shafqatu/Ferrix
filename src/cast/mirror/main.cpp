@@ -45,7 +45,6 @@ namespace
 std::atomic<bool> g_stop{false};
 std::atomic<bool> g_paused{false};
 
-constexpr const char *kShell = "/usr/bin/ferrix-shell";
 
 // Half size, each pixel the mean of four: cheap, and kinder to text than skipping
 QImage halve(const QImage &src)
@@ -119,13 +118,15 @@ int main(int argc, char **argv)
 {
     // Installed setgid ferrix-capture: the kernel set our group from the file
     const bool asCaptureProgram = getegid() != getgid();
-    FerrixCapture::startProgram();
+    FerrixCapture::startProgram(argc, argv);
 
     // Only the shell starts a cast of the screen: anything else that runs
     // this file gets nothing (the shell runs it only after the person chose)
     if (asCaptureProgram) {
         const pid_t parent = getppid();
-        const std::string why = ferrix_trust::runs(parent, kShell) ? ferrix_trust::distrust(parent, kShell) : std::string("isn't the desktop");
+        // The kernel-protected shell (capture.h): known by the group it keeps
+        const std::string why = ferrix_trust::is_protected(parent, -1, ferrix_trust::protected_program::shell, getuid())
+            ? std::string() : std::string("isn't the desktop");
         if (!why.empty()) {
             std::fprintf(stderr, "ferrix-cast-mirror: refused: the program that started it %s\n", why.c_str());
             return 3;

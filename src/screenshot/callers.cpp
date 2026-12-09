@@ -1,4 +1,5 @@
 #include "callers.h"
+#include "../common/protectedcaller.h"
 
 #include "appinfo.h"
 #ifdef FERRIX_HAVE_CAPTURE
@@ -33,11 +34,10 @@ bool isShell(const QDBusMessage &call)
     // request on, nor a program that became ferrix-shell after connecting
     const QDBusReply<QString> owner = bus->serviceOwner(QStringLiteral("org.ferrix.Shell"));
     if (!owner.isValid() || owner.value() != call.service()) return false;
-    const int pid = pidOf(call);
-    if (pid <= 0 || !ferrix_trust::runs(pid, SHELL_EXE)) return false;
-    const std::string why = ferrix_trust::distrust(pid, ferrix_trust::exe_of(pid));
-    if (!why.empty()) {
-        qWarning("ferrix-screenshot: not trusting the shell (pid %d): it %s", pid, why.c_str());
+    // The kernel-protected shell (src/capture/capture.h): not dumpable, so
+    // known by the group it keeps, never by its file
+    if (!ferrix::callerIsProtected(QDBusConnection::sessionBus(), call, ferrix_trust::protected_program::shell)) {
+        qWarning("ferrix-screenshot: not trusting the shell (pid %d): it isn't the protected shell", pidOf(call));
         return false;
     }
     return true;

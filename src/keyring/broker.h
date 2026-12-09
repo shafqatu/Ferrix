@@ -73,11 +73,16 @@ class Broker : public QObject
                              Done done);
 
     // ---- from PAM (control socket)
+    // `fromRoot`: the connection was opened by root, which only PAM's module
+    // does (control.h). Only then may a hand-off set up a keyring, say the
+    // login password changed, change the keyring's password or bring the
+    // finger broker's keys; otherwise it may only open the keyring with its
+    // password.
     enum HandoffResult { Opened = 0, Created = 1, Mismatch = 2, Failed = 3 };
-    HandoffResult handoffUnlock(SecureBytes password);
+    HandoffResult handoffUnlock(SecureBytes password, bool fromRoot);
     /** After a finger login: the login key and the passwords key, from the finger broker's sealed copy. */
-    HandoffResult handoffKeys(SecureBytes keys);
-    HandoffResult handoffChange(SecureBytes oldPassword, SecureBytes newPassword);
+    HandoffResult handoffKeys(SecureBytes keys, bool fromRoot);
+    HandoffResult handoffChange(SecureBytes oldPassword, SecureBytes newPassword, bool fromRoot);
     bool needsOldPassword() const { return !m_pendingLogin.isEmpty(); }
     /** A desktop is there to show prompts on. */
     bool canPrompt() { return m_prompter.available(); }
@@ -123,6 +128,7 @@ class Broker : public QObject
     // the finger broker wants; a finger at Passwords' question
     void afterPassword(SecureBytes password, bool login);
     void offerFinger(int promptId, const Caller &caller);
+    void handoffRefused();
 
     Keyring &m_keyring;
     Prompter &m_prompter;
@@ -136,6 +142,7 @@ class Broker : public QObject
     bool m_unlockShowing = false;
     QElapsedTimer m_uptime;
     bool m_handoffSeen = false;
+    int m_handoffRefused = 0;              // wrong passwords handed over by the user's programs (see handoffRefused)
     QTimer m_handoffWait;
     SecureBytes m_passwordsKey;            // for a finger at Passwords' question (locked memory)
     FingerLink *m_finger = nullptr;        // the finger broker, while Passwords' question shows

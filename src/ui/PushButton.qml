@@ -19,6 +19,10 @@ Item {
     opacity: enabled ? 1 : 0.45
     Accessible.role: Accessible.Button
     Accessible.name: text
+    // No Accessible.onPressAction, on purpose: any program of the person's can
+    // send accessibility actions (AT-SPI), and the shell's security cards
+    // (Allow, Give, Turn away) must be answered by a real click. Screen
+    // readers press buttons with the keyboard (Space, Return) instead.
     activeFocusOnTab: enabled
     Keys.onSpacePressed: clicked()
     Keys.onReturnPressed: clicked()

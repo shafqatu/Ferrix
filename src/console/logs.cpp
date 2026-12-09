@@ -29,6 +29,11 @@ JournalView::JournalView(QObject *parent)
     for (const char *name : {"systemd-journal", "adm", "wheel"}) {
         if (const group *g = getgrnam(name)) m_systemAccess = m_systemAccess || groups.contains(g->gr_gid) || getgid() == g->gr_gid;
     }
+    // New messages while live: the boot's errors counted again (a whole
+    // journalctl over them) at most every few seconds, not at every batch
+    m_countSoon.setSingleShot(true);
+    m_countSoon.setInterval(3000);
+    connect(&m_countSoon, &QTimer::timeout, this, &JournalView::countProblems);
     reload();
     countProblems();
 }
@@ -188,7 +193,7 @@ void JournalView::startFollowing()
             if (wanted(row)) fresh.prepend(row);
         }
         while (m_all.size() > kMaxRows) m_all.removeLast();
-        if (!fresh.isEmpty()) { m_rows->prepend(fresh, kMaxRows); emit shownChanged(); countProblems(); }
+        if (!fresh.isEmpty()) { m_rows->prepend(fresh, kMaxRows); emit shownChanged(); if (!m_countSoon.isActive()) m_countSoon.start(); }
     });
     m_follow->start("journalctl", QStringList{"-o", "json", "--no-pager", "-f", "-n", "0"} + filterArgs());
 }
@@ -205,9 +210,12 @@ void JournalView::stopFollowing()
 
 void JournalView::countProblems()
 {
+    if (m_counting) { m_countSoon.start(); return; }   // one at a time
+    m_counting = true;
     auto *w = new QFutureWatcher<int>(this);
     connect(w, &QFutureWatcher<int>::finished, this, [this, w] {
         w->deleteLater();
+        m_counting = false;
         if (w->result() != m_problemCount) { m_problemCount = w->result(); emit countsChanged(); }
     });
     w->setFuture(QtConcurrent::run([] {

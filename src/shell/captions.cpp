@@ -1,4 +1,5 @@
 #include "captions.h"
+#include "pwwatch.h"
 #include "shell.h"
 
 #include <QDir>
@@ -77,9 +78,14 @@ LiveCaptions::LiveCaptions(QObject *parent) : QObject(parent)
         m_current.clear();
         emit textChanged();
     });
-    // Mono sound follows the output in use (headphones plugged in…)
+    // Mono sound follows the output in use (headphones plugged in…): told by
+    // the shell's PipeWire watch when outputs change, else looked at every 5 s
     m_monoCheck.setInterval(5000);
     connect(&m_monoCheck, &QTimer::timeout, this, &LiveCaptions::applyMono);
+    connect(PipeWireWatch::instance(), &PipeWireWatch::changed, this, [this] { if (m_mono) applyMono(); });
+    connect(PipeWireWatch::instance(), &PipeWireWatch::liveChanged, this, [this] {
+        if (m_mono && !PipeWireWatch::instance()->live()) m_monoCheck.start(); else m_monoCheck.stop();
+    });
 
     // Pictures of the shell (main.cpp's FERRIX_SHELL_PICTURE): the board's
     // call, with no engine; FERRIX_SHELL_PICTURE_CAPTIONS=mic|model|error for the others
@@ -179,7 +185,7 @@ void LiveCaptions::followPrefs()
     const bool mono = prefs.value(QStringLiteral("a11y.mono")).toBool();
     if (mono != m_mono) {
         m_mono = mono;
-        if (m_mono) m_monoCheck.start(); else m_monoCheck.stop();
+        if (m_mono && !PipeWireWatch::instance()->live()) m_monoCheck.start(); else m_monoCheck.stop();
         applyMono();
     }
     if (on == m_on) return;
@@ -316,8 +322,7 @@ void LiveCaptions::applyMono()
 {
     const bool want = m_mono;
     if (!want && m_monoSink.isEmpty()) return;   // never changed anything
-    runThen(this, QStringLiteral("pw-dump"), {}, [this, want](const QByteArray &out) {
-        const QJsonArray all = QJsonDocument::fromJson(out).array();
+    const auto handle = [this, want](const QJsonArray &all) {
         QString sinkName;
         for (const QJsonValue &v : all) {
             const QJsonObject o = v.toObject();
@@ -358,5 +363,8 @@ void LiveCaptions::applyMono()
             else { m_monoSink.clear(); m_monoSinkKey.clear(); }
             return;
         }
-    });
+    };
+    // The shell's PipeWire watch already knows the outputs (no pw-dump to start)
+    if (PipeWireWatch::instance()->live()) { handle(PipeWireWatch::instance()->objects()); return; }
+    runThen(this, QStringLiteral("pw-dump"), {}, [handle](const QByteArray &out) { handle(QJsonDocument::fromJson(out).array()); });
 }

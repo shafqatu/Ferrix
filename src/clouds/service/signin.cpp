@@ -49,6 +49,20 @@ QString checkAddress(const QUrl &url)
     return local ? QString() : QObject::tr("This server must be reached with https:// (http would send your files and password unencrypted).");
 }
 
+// An address a server's answer names (Login Flow v2's poll endpoint, the
+// server the app password is for): it must be the server the person typed,
+// same host, and never plain http where they typed https. Its poll token and
+// the app password it hands out would otherwise go wherever the answer says.
+bool sameServer(const QUrl &typed, const QUrl &named)
+{
+    if (!named.isValid() || named.host().compare(typed.host(), Qt::CaseInsensitive) != 0 || !checkAddress(named).isEmpty()) return false;
+    if (typed.scheme() == QLatin1String("https") && named.scheme() != QLatin1String("https")) return false;
+    // The same scheme keeps the port the person typed (https in place of http is fine)
+    const int usual = named.scheme() == QLatin1String("https") ? 443 : 80;
+    if (named.scheme() == typed.scheme() && named.port(usual) != typed.port(usual)) return false;
+    return true;
+}
+
 QUrl normalServer(QString s)
 {
     s = s.trimmed();
@@ -290,10 +304,16 @@ void CloudsService::nextcloudStart(const QJsonObject &req, Reply reply)
             return;
         }
         m_flows.remove(QStringLiteral("pending:") + server.host());
+        const QUrl endpoint(poll.value(QLatin1String("endpoint")).toString());
+        if (!sameServer(server, endpoint)) {
+            updateFirewall();
+            reply({{"error", tr("%1 named another address (%2) for signing in, so Ferrix stopped there.").arg(server.host(), endpoint.host())}});
+            return;
+        }
         Flow f;
         f.kind = QStringLiteral("nextcloud");
         f.server = server.toString();
-        f.poll = poll.value(QLatin1String("endpoint")).toString();
+        f.poll = endpoint.toString();
         f.token = poll.value(QLatin1String("token")).toString();
         f.login = login;
         f.req = args;
@@ -319,6 +339,8 @@ void CloudsService::pollNextcloud(const QString &id)
     QNetworkRequest r{QUrl(f.poll)};
     r.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
     r.setTransferTimeout(20000);
+    // A redirect elsewhere would carry the poll token (and get the app password)
+    r.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
     QNetworkReply *nr = m_net.post(r, "token=" + QUrl::toPercentEncoding(f.token));
     connect(nr, &QNetworkReply::finished, this, [this, nr, id] {
         nr->deleteLater();
@@ -333,6 +355,12 @@ void CloudsService::pollNextcloud(const QString &id)
         const QString server = o.value(QLatin1String("server")).toString(f.server);
         const QString user = o.value(QLatin1String("loginName")).toString();
         const QString password = o.value(QLatin1String("appPassword")).toString();
+        // The app password goes only to the server the person typed
+        if (!sameServer(QUrl(f.server), QUrl(server))) {
+            updateFirewall();
+            push({{"push", "signin"}, {"flow", id}, {"error", tr("%1 named another address (%2) for your files, so Ferrix stopped there.").arg(QUrl(f.server).host(), QUrl(server).host())}});
+            return;
+        }
         Drive d;
         d.kind = QStringLiteral("nextcloud");
         d.server = server;

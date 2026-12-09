@@ -124,7 +124,7 @@ public:
     /** Screens as ~/.config/ferrix/displays.json has them: sizes, places, the main screen, mirroring. */
     void applyDisplays();
     /** A window made after start-up (another screen's wallpaper, the bar on a new main screen):
-        draw it in whole frames like the others (see fullframes.h). */
+        keep its frames complete like the others (see fullframes.h). */
     Q_INVOKABLE void prepareWindow(QObject *window);
     /** Size and lay out a hidden window's items now (Qt does it only as it shows it and
         draws a frame), so a panel about to be shown knows its real size first (Presence.qml). */
@@ -245,6 +245,9 @@ public:
 
 public slots:
     void toggleLauncher();
+    // iwd or BlueZ said something changed (system bus signals): look again at the next facts tick
+    void wifiMayHaveChanged() { m_wifiAt = 0; }
+    void bluetoothMayHaveChanged() { m_btAt = 0; }
     // Super+Space, Super+S: the launcher opens straight into search, or closes
     // when it's already searching (Launcher.qml decides, on searchRequested)
     void openSearch() { emit searchRequested(); }
@@ -356,6 +359,10 @@ private:
     QHash<uint, QString> m_offers;     // notification id → package
     bool m_offersHooked = false;
     QString m_wifiName;
+    // Wi-Fi's name and Bluetooth are looked up again when iwd or BlueZ says
+    // something changed, or after a minute (0: at the next facts tick)
+    QString m_wifiIface;
+    qint64 m_wifiAt = 0, m_btAt = 0;
     QVariantMap m_topBar;
     QVariantMap m_prefs;
     ActivityMonitor *m_activity = nullptr;

@@ -3,8 +3,22 @@
 // socket only the user can open (0600 in a 0700 folder). systemd's
 // ferrix-keyring.socket owns it from the moment the user's service manager
 // starts, so PAM's helper can connect before the daemon runs; connecting
-// starts it. The daemon also accepts only peers of its own uid
+// starts it. The daemon also accepts only peers of its own uid, and root
 // (SO_PEERCRED).
+//
+// Root's connections are PAM's: its module connects while it is still root
+// and hands the connection to the helper it runs as the user (pam/handoff.h).
+// The kernel keeps the credentials of connect() for the connection's life,
+// so none of the user's programs can open one like it, and only on those do
+// the hand-offs do what a login does: set up a keyring, take a changed login
+// password, change the keyring's password, open it with the finger broker's
+// keys. They carry nothing but 'U', 'C' and 'K'. On a connection of the
+// user's, 'U' only opens an existing keyring with its password (as
+// `ferrix-keyring --unlock` does), which anyone who knows the password could
+// do with the files anyway; 'C' and 'K' are refused.
+//
+// Test builds (testhooks.h) also listen on control-as-root next to it, whose
+// connections count as root's: tests can't be root.
 //
 // Not the session bus, because the login password travels here: the bus
 // can be watched by every program of the user, this socket can't. Programs
@@ -15,10 +29,10 @@
 // Frame: "FKR1", one byte op, one byte field count, then per field a 4-byte
 // big-endian length and the bytes; 16 KB at most in all. Replies: one byte
 // code, 4-byte length, text. One request per connection.
-//   'U' password            unlock (or set up) with the login password
-//   'C' old, new            the login password changed
+//   'U' password            unlock (or set up, from root) with the login password
+//   'C' old, new            the login password changed (root only)
 //   'K' keys                after a finger login: the login and passwords keys (64 bytes)
-//                           from the finger broker's sealed copy, through PAM
+//                           from the finger broker's sealed copy, through PAM (root only)
 //   'S'                     status as JSON (no secrets)
 //
 // A program's own secrets, in the login collection, by attributes (a JSON
@@ -63,6 +77,8 @@ class Broker;
 struct Caller;
 
 QString controlSocketPath(const QString &runtimeDir = QString());
+/** A test build's stand-in for root's connections, in the control socket's folder (see above). */
+constexpr char kTestRootSocket[] = "control-as-root";
 
 class ControlServer : public QObject
 {
@@ -87,8 +103,11 @@ class ControlServer : public QObject
         QByteArray buffer;
         qint64 since = 0;
         bool waiting = false;       // its request is being answered (a prompt may show)
+        bool root = false;          // opened by root: PAM's helper (see above)
     };
-    void onAccept();
+    /** A listening socket at `path` (0600), made here when systemd didn't pass one; -1 if it can't be. */
+    int bindSocket(const QString &path);
+    void onAccept(int listenFd, bool testRoot);
     void onReadable(int fd);
     void drop(int fd);
     void handle(Client &c, char op, std::vector<SecureBytes> &fields);
@@ -109,6 +128,8 @@ class ControlServer : public QObject
     bool m_ownSocket = false;
     QString m_path;
     QSocketNotifier *m_notifier = nullptr;
+    int m_testRootFd = -1;          // control-as-root, in test builds
+    QString m_testRootPath;
     QHash<int, Client> m_clients;
     quint64 m_nextId = 1;
     uid_t m_peerUid;
@@ -121,4 +142,6 @@ class ControlServer : public QObject
  */
 int controlRequest(const QString &path, char op, const QList<const SecureBytes *> &fields, int waitMs, int replyMs,
                    QByteArray *text = nullptr);
+/** The same on a connection made already (PAM's, opened as root); closes `fd`. */
+int controlRequestOn(int fd, char op, const QList<const SecureBytes *> &fields, int replyMs, QByteArray *text = nullptr);
 }

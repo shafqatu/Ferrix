@@ -14,7 +14,9 @@
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/un.h>
+#include <systemd/sd-login.h>
 #include <unistd.h>
 
 namespace FerrixCapture {
@@ -36,7 +38,23 @@ const char *const kCodeVariables[] = {
     "SPA_PLUGIN_DIR", "PIPEWIRE_MODULE_DIR",
     "GIO_EXTRA_MODULES", "GIO_MODULE_DIR", "GTK_PATH", "GTK_MODULES",
     "GST_PLUGIN_PATH", "GST_PLUGIN_PATH_1_0", "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_SYSTEM_PATH_1_0",
+    // libglvnd's EGL platforms (egl-wayland) are libraries named in these
+    "__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS", "__EGL_EXTERNAL_PLATFORM_CONFIG_FILENAMES",
+    // A PipeWire client's config can load modules, and a filter chain any audio plugin
+    "PIPEWIRE_CONFIG_DIR", "PIPEWIRE_CONFIG_NAME", "PIPEWIRE_CONFIG_PREFIX", "LADSPA_PATH", "LV2_PATH",
+    // Qt Quick's pipeline cache files
+    "QSG_RHI_PIPELINE_CACHE_LOAD", "QSG_RHI_PIPELINE_CACHE_SAVE",
+    // Buses: a system bus of someone's own could pose as polkit and have the
+    // shell ask for a password. The session bus is pinned below.
+    "DBUS_SYSTEM_BUS_ADDRESS", "DBUS_STARTER_ADDRESS", "DBUS_STARTER_BUS_TYPE",
 };
+
+// The kernel's own answer: in the shell and the lock screen, getresgid() is
+// keptgroup.cpp's, which leaves out the kept group
+int kernelResgid(gid_t *r, gid_t *e, gid_t *s)
+{
+    return int(syscall(SYS_getresgid, r, e, s));
+}
 
 std::string env(const char *name)
 {
@@ -126,17 +144,172 @@ std::string ipcPath(const std::string &runtime)
     return path;
 }
 
+// Qt's own command-line options (QGuiApplication reads them with one dash or
+// two), and whether the next word is their value
+struct ToolkitOption { const char *name; bool value; };
+const ToolkitOption kToolkitOptions[] = {
+    {"platformpluginpath", true}, {"platform", true}, {"platformtheme", true}, {"plugin", true},
+    {"qmljsdebugger", true}, {"qwindowgeometry", true}, {"geometry", true}, {"qwindowtitle", true},
+    {"title", true}, {"qwindowicon", true}, {"icon", true}, {"session", true}, {"display", true},
+    {"name", true}, {"style", true}, {"stylesheet", true}, {"reverse", false}, {"testability", false},
+    {"nograb", false}, {"dograb", false}, {"sync", false}, {"widgetcount", false},
+};
+
+void dropToolkitOptions(int &argc, char **argv)
+{
+    int out = 1;
+    for (int i = 1; i < argc; ++i) {
+        const char *a = argv[i];
+        bool drop = false, value = false;
+        if (a[0] == '-') {
+            std::string name = a + (a[1] == '-' ? 2 : 1);
+            const size_t eq = name.find('=');
+            const bool inlineValue = eq != std::string::npos;
+            if (inlineValue) name.resize(eq);
+            for (const ToolkitOption &o : kToolkitOptions)
+                if (name == o.name) { drop = true; value = o.value && !inlineValue; break; }
+        }
+        if (drop) {
+            std::fprintf(stderr, "ferrix-capture: left out %s\n", a);
+            if (value && i + 1 < argc) ++i;
+            continue;
+        }
+        argv[out++] = argv[i];
+    }
+    argv[out] = nullptr;
+    argc = out;
+}
+
+// Is the compositor at the other end of @fd the session's own: Wayfire, run
+// by this person in their active login session, started by the session
+// itself (the login manager's session process, or the one command it ran:
+// ferrix-session execs Wayfire), with nothing loaded into it? Anyone can
+// start a compositor of their own and point a program at it, and that
+// compositor could click the program's buttons. This process must also be
+// in that login session (not an SSH login's, not a background service's).
+// Reads the compositor's /proc as the person: call without the group.
+std::string sessionCompositor(int fd)
+{
+    ucred cred{};
+    socklen_t len = sizeof(cred);
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0 || cred.pid <= 0) return "the compositor can't be identified";
+    if (cred.uid != getuid()) return "the compositor runs as someone else";
+    const char *wayfire = "/usr/bin/wayfire";
+    if (!ferrix_trust::runs(cred.pid, wayfire)) return "the compositor isn't Wayfire";
+    const std::string why = ferrix_trust::distrust(cred.pid, wayfire);
+    if (!why.empty()) return "the compositor " + why;
+    char *session = nullptr, *mine = nullptr;
+    if (sd_pid_get_session(cred.pid, &session) < 0 || !session) return "the compositor isn't in a login session";
+    uid_t owner = uid_t(-1);
+    pid_t leader = 0;
+    const bool active = sd_session_is_active(session) > 0 && sd_session_get_uid(session, &owner) >= 0 && owner == getuid()
+        && sd_session_get_leader(session, &leader) >= 0 && leader > 1;
+    // This program runs in that same session: not one started from an SSH
+    // login or a background service of the person's. (Not "started by the
+    // compositor": Wayfire starts programs through a double fork, so their
+    // parent is a shell that init took over, which anyone can arrange.)
+    const bool same = sd_pid_get_session(0, &mine) >= 0 && mine && std::strcmp(mine, session) == 0;
+    free(session);
+    free(mine);
+    if (!active) return "the compositor's login session isn't this person's, or isn't the one in use";
+    const pid_t up = ferrix_trust::parent_of(cred.pid);
+    if (up != leader && (up <= 1 || ferrix_trust::parent_of(up) != leader)) return "the compositor wasn't started by the login session";
+    if (!same) return "this program isn't in the compositor's login session";
+    return {};
+}
+
+const char *programName(Protected which)
+{
+    return which == Protected::Shell ? "ferrix-shell" : "ferrix-lock";
+}
+
 } // namespace
 
-void startProgram()
+void cleanStart(int &argc, char **argv)
 {
     for (const char *name : kCodeVariables) unsetenv(name);
     // Caches of compiled code in the home folder, which any app can write:
-    // llvmpipe keeps machine code in Mesa's, and .qmlc files are compiled QML.
+    // llvmpipe keeps machine code in Mesa's, Qt keeps the GL driver's program
+    // binaries in its own, and .qmlc files are compiled QML.
     // The QML compiled into the program itself is still used.
     setenv("MESA_SHADER_CACHE_DISABLE", "true", 1);
+    setenv("QT_DISABLE_SHADER_DISK_CACHE", "1", 1);
     setenv("QML_DISK_CACHE", "aot", 1);
+    if (getgid() == getegid()) return;   // a build tree, or setgid didn't count (no new privileges)
 
+    // Qt's options are for whoever runs a program as themselves, not for
+    // whoever starts one that holds a group of its own
+    dropToolkitOptions(argc, argv);
+
+    // The session's own runtime folder, session bus and programs, whatever
+    // the program that started this one said
+    const std::string ours = "/run/user/" + std::to_string(getuid());
+    unsetenv("DBUS_SESSION_BUS_ADDRESS");
+    if (ownedDirectory(ours)) {
+        setenv("XDG_RUNTIME_DIR", ours.c_str(), 1);
+        struct stat st;
+        if (lstat((ours + "/bus").c_str(), &st) == 0 && S_ISSOCK(st.st_mode))
+            setenv("DBUS_SESSION_BUS_ADDRESS", ("unix:path=" + ours + "/bus").c_str(), 1);
+    }
+    setenv("PATH", "/usr/local/bin:/usr/bin:/bin", 1);
+}
+
+void giveUpGroup()
+{
+    const gid_t real = getgid();
+    gid_t r, e, s;
+    if (kernelResgid(&r, &e, &s) == 0 && e == real && s == real) return;
+    if (setresgid(real, real, real) != 0 || kernelResgid(&r, &e, &s) != 0 || e != real || s != real) {
+        std::fprintf(stderr, "ferrix: couldn't give up the program's group\n");
+        _exit(1);
+    }
+    prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+}
+
+bool connectProtected(Protected which)
+{
+    const gid_t real = getgid(), effective = getegid();
+    const std::string runtime = env("XDG_RUNTIME_DIR");
+    if (real == effective) {
+        // A build tree: the compositor and the services won't trust it.
+        // Still find the display the way the installed program does.
+        waylandPath(runtime);
+        ipcPath(runtime);
+        return false;
+    }
+    ipcPath(runtime);   // WAYFIRE_SOCKET, if the session didn't say
+
+    // A protected program shows itself on the session's compositor only
+    // (QT_QPA_PLATFORM=vnc would let anyone click it from afar)
+    setenv("QT_QPA_PLATFORM", "wayland", 1);
+    // Connected while the group is held: the kernel records it, and the
+    // compositor's gate knows the program by it
+    const int wayland = connectTo(waylandPath(runtime));
+    if (wayland >= 0) setenv("WAYLAND_SOCKET", std::to_string(wayland).c_str(), 1);
+    // From here the group is the saved group id only (services read it in
+    // /proc/<pid>/status), and the compositor's /proc is read as the person
+    if (setresgid(real, real, effective) != 0 || getegid() != real) {
+        std::fprintf(stderr, "%s: couldn't set its groups\n", programName(which));
+        _exit(1);
+    }
+
+    // The compositor's gate and Wayfire's IPC server (src/capture) know the
+    // program by that saved group whenever it connects, so the shell's other
+    // connections (typing, clipboard history, IPC) need nothing more here
+    const std::string why = wayland < 0 ? std::string("there is no compositor to reach") : sessionCompositor(wayland);
+    if (!why.empty()) {
+        std::fprintf(stderr, "%s: not trusted: %s\n", programName(which), why.c_str());
+        giveUpGroup();
+    }
+    // Not dumpable already (changed credentials at exec and here); this also
+    // holds if fs.suid_dumpable says otherwise
+    prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+    return why.empty();
+}
+
+void startProgram(int &argc, char **argv)
+{
+    cleanStart(argc, argv);
     const gid_t real = getgid(), effective = getegid();
     std::string runtime = env("XDG_RUNTIME_DIR");
     if (real == effective) {
@@ -147,18 +320,6 @@ void startProgram()
         ipcPath(runtime);
         return;
     }
-
-    // The session's own runtime folder, session bus and programs, whatever
-    // the program that started this one said
-    const std::string ours = "/run/user/" + std::to_string(getuid());
-    if (ownedDirectory(ours)) {
-        runtime = ours;
-        setenv("XDG_RUNTIME_DIR", ours.c_str(), 1);
-        struct stat st;
-        if (lstat((ours + "/bus").c_str(), &st) == 0 && S_ISSOCK(st.st_mode))
-            setenv("DBUS_SESSION_BUS_ADDRESS", ("unix:path=" + ours + "/bus").c_str(), 1);
-    }
-    setenv("PATH", "/usr/local/bin:/usr/bin:/bin", 1);
 
     // Connected while the group is held: the kernel records it on both
     const int wayland = connectTo(waylandPath(runtime));

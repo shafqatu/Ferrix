@@ -104,6 +104,7 @@ if(TARGET ferrix-capture-client)
     target_link_libraries(ferrix-screenshot PRIVATE ferrix-capture-client)
     # Who may have a picture at once (callers.h), and how this program is recognised
     include(GNUInstallDirs)
+    target_sources(ferrix-screenshot PRIVATE ${CMAKE_SOURCE_DIR}/common/protectedcaller.cpp ${CMAKE_SOURCE_DIR}/common/protectedcaller.h)
     target_compile_definitions(ferrix-screenshot PRIVATE FERRIX_HAVE_CAPTURE=1
         SCREENSHOT_EXE="${CMAKE_INSTALL_FULL_BINDIR}/ferrix-screenshot"
         SHELL_EXE="${CMAKE_INSTALL_FULL_BINDIR}/ferrix-shell")

@@ -57,7 +57,10 @@ Measured measure(const QString &path)
     AVPacket *pkt = nullptr;
     AVFrame *frame = nullptr;
     SwrContext *swr = nullptr;
+    AVChannelLayout inLayout{}, outLayout{};
     Defer cleanup{[&] {
+        av_channel_layout_uninit(&inLayout);
+        av_channel_layout_uninit(&outLayout);
         swr_free(&swr);
         av_frame_free(&frame);
         av_packet_free(&pkt);
@@ -95,38 +98,61 @@ Measured measure(const QString &path)
 
     // Decoded sound goes to the meter as floats, interleaved; DSD (decoded at
     // 352.8 kHz) and other very high rates are measured at 96 kHz
-    int channels = 0;
+    int channels = 0, outRate = 0, inFormat = -1, inRate = 0;
     std::vector<float> buf;
     bool broken = false;
-    auto feed = [&](const AVFrame *f) {
-        if (!swr) {
-            if (!f || f->ch_layout.nb_channels <= 0) return;
-            AVChannelLayout layout{};
-            if (f->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(&layout, f->ch_layout.nb_channels);
-            else av_channel_layout_copy(&layout, &f->ch_layout);
-            channels = layout.nb_channels;
-            const int outRate = f->sample_rate > 192000 ? 96000 : f->sample_rate;
-            if (swr_alloc_set_opts2(&swr, &layout, AV_SAMPLE_FMT_FLT, outRate, &layout, AVSampleFormat(f->format), f->sample_rate, 0, nullptr) < 0
-                || swr_init(swr) < 0) {
-                av_channel_layout_uninit(&layout);
-                broken = true;
-                return;
-            }
-            m.state = ebur128_init(unsigned(channels), unsigned(outRate), EBUR128_MODE_I | EBUR128_MODE_HISTOGRAM | EBUR128_MODE_SAMPLE_PEAK);
-            if (m.state) {
-                if (channels == 1) ebur128_set_channel(m.state, 0, EBUR128_DUAL_MONO);   // one speaker's sound, heard as on two
-                else
-                    for (int c = 0; c < channels; ++c) ebur128_set_channel(m.state, unsigned(c), ebuChannel(av_channel_layout_channel_from_index(&layout, unsigned(c))));
-            }
-            av_channel_layout_uninit(&layout);
-            if (!m.state) { broken = true; return; }
-        }
+    auto convert = [&](const AVFrame *f) {
         const int room = swr_get_out_samples(swr, f ? f->nb_samples : 0);
         if (room <= 0) return;
         buf.resize(size_t(room) * size_t(channels));
         uint8_t *out[1] = {reinterpret_cast<uint8_t *>(buf.data())};
         const int n = swr_convert(swr, out, room, f ? const_cast<const uint8_t **>(f->extended_data) : nullptr, f ? f->nb_samples : 0);
         if (n > 0) ebur128_add_frames_float(m.state, buf.data(), size_t(n));
+    };
+    auto feed = [&](const AVFrame *f) {
+        // A file can change its format, rate or channels mid-stream (a crafted one too): read
+        // with the first frame's set-up, a frame's planes and samples would be overrun, so it
+        // gets a new resampler, still giving the meter the first frame's channels and rate
+        if (swr && f && (f->format != inFormat || f->sample_rate != inRate || av_channel_layout_compare(&f->ch_layout, &inLayout) != 0)) {
+            convert(nullptr);   // what the old one still holds
+            swr_free(&swr);
+        }
+        if (!swr) {
+            if (!f || f->ch_layout.nb_channels <= 0 || f->sample_rate <= 0) return;
+            AVChannelLayout layout{};
+            if (f->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) av_channel_layout_default(&layout, f->ch_layout.nb_channels);
+            else av_channel_layout_copy(&layout, &f->ch_layout);
+            if (!m.state) {
+                av_channel_layout_copy(&outLayout, &layout);
+                channels = outLayout.nb_channels;
+                outRate = f->sample_rate > 192000 ? 96000 : f->sample_rate;
+                m.state = ebur128_init(unsigned(channels), unsigned(outRate), EBUR128_MODE_I | EBUR128_MODE_HISTOGRAM | EBUR128_MODE_SAMPLE_PEAK);
+                if (m.state) {
+                    if (channels == 1) ebur128_set_channel(m.state, 0, EBUR128_DUAL_MONO);   // one speaker's sound, heard as on two
+                    else
+                        for (int c = 0; c < channels; ++c) ebur128_set_channel(m.state, unsigned(c), ebuChannel(av_channel_layout_channel_from_index(&outLayout, unsigned(c))));
+                }
+                if (!m.state) {
+                    av_channel_layout_uninit(&layout);
+                    broken = true;
+                    return;
+                }
+            }
+            const int rc = swr_alloc_set_opts2(&swr, &outLayout, AV_SAMPLE_FMT_FLT, outRate, &layout, AVSampleFormat(f->format), f->sample_rate, 0, nullptr);
+            av_channel_layout_uninit(&layout);
+            if (rc < 0 || swr_init(swr) < 0) {
+                broken = true;
+                return;
+            }
+            inFormat = f->format;
+            inRate = f->sample_rate;
+            av_channel_layout_uninit(&inLayout);
+            if (av_channel_layout_copy(&inLayout, &f->ch_layout) < 0) {
+                broken = true;
+                return;
+            }
+        }
+        convert(f);
     };
     auto drain = [&] {
         while (!broken && avcodec_receive_frame(dec, frame) == 0) {

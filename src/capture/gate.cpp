@@ -1,5 +1,6 @@
 #include "gate.hpp"
 #include "trust.hpp"
+#include <utility>
 
 #include <wayfire/util/log.hpp>
 
@@ -213,7 +214,20 @@ bool started_as_needed(pid_t pid, const program_t& program)
     }
 
     const pid_t ppid = parent_of(pid);
-    if ((ppid <= 1) || !runs(ppid, program.parent))
+    if (ppid <= 1)
+    {
+        return false;
+    }
+
+    // The shell can't be looked at (not dumpable): its saved group says it's
+    // the protected shell (trust.hpp), and only its ancestors, Wayfire and
+    // the login session, could attach to what it starts
+    if (!strcmp(program.parent, shell.path))
+    {
+        return ferrix_trust::is_protected(ppid, -1, ferrix_trust::protected_program::shell, getuid());
+    }
+
+    if (!runs(ppid, program.parent))
     {
         return false;
     }
@@ -239,6 +253,47 @@ client_info inspect(const wl_client *client)
     ci.pid = pid;
     if (uid != getuid())
     {
+        return ci;
+    }
+
+    // The shell or the lock screen: installed setgid to a group of their own,
+    // which they keep as their saved group id only when they reached this
+    // compositor as the session's own (capture.h, "Starting a protected
+    // desktop program"). Not dumpable, so known by that group, never by their
+    // file. Asked when the client first looks at the globals, after it has
+    // made up its mind.
+    const int fd = wl_client_get_fd(const_cast<wl_client*>(client));
+    const std::pair<ferrix_trust::protected_program, const char*> protected_programs[] = {
+        {ferrix_trust::protected_program::shell, shell.path},
+        {ferrix_trust::protected_program::lock, "/usr/bin/ferrix-lock"},
+    };
+    for (const auto& [which, path] : protected_programs)
+    {
+        if (!ferrix_trust::peer_is_protected(fd, which))
+        {
+            continue;
+        }
+
+        ci.exe = path;
+        std::string names;
+        for (const auto& s : sensitive_globals())
+        {
+            for (const auto& program : s.programs)
+            {
+                if (!strcmp(program.path, path))
+                {
+                    ci.allowed.insert(s.interface);
+                    names += (names.empty() ? "" : ", ") + std::string(s.interface);
+                    break;
+                }
+            }
+        }
+
+        if (!names.empty())
+        {
+            LOGI("ferrix-capture: ", ci.exe, " (pid ", pid, ") may use ", names);
+        }
+
         return ci;
     }
 

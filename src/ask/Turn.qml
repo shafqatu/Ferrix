@@ -77,9 +77,12 @@ Column {
             Sparkle {
                 anchors.centerIn: parent
                 size: 15; color: Look.aiInk
-                // A slow pulse while it wakes or thinks (none with Reduce motion)
+                // A slow pulse while it wakes or thinks (none with Reduce motion).
+                // Only while shown: the live turn stays in the page, hidden, with
+                // nothing asked, and a running animation redraws the window 60
+                // times a second even out of sight
                 SequentialAnimation on opacity {
-                    running: (turn.status === "waking" || turn.status === "thinking") && !Theme.reduceMotion
+                    running: turn.visible && (turn.status === "waking" || turn.status === "thinking") && !Theme.reduceMotion
                     loops: Animation.Infinite
                     alwaysRunToEnd: true
                     NumberAnimation { from: 1; to: 0.35; duration: 700; easing.type: Easing.InOutSine }

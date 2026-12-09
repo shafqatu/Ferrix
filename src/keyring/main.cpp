@@ -1,9 +1,11 @@
 // ferrix-keyring: Ferrix's login keyring.
 //
 //   ferrix-keyring --daemon            the service (started by systemd; see data/)
-//   ferrix-keyring --pam-helper MODE   run by pam_ferrix_keyring.so as the user: the
+//   ferrix-keyring --pam-helper MODE [--socket-fd=3]
+//                                      run by pam_ferrix_keyring.so as the user: the
 //                                      password(s) come on stdin (unlock: the login
-//                                      password; change: old NUL new)
+//                                      password; change: old NUL new), and fd 3 is the
+//                                      connection the module opened as root, if it could
 //   ferrix-keyring --status | --lock | --unlock | --list | …   a small CLI (--help)
 //
 // The CLI never prints a secret unless asked with --show or --code, and those
@@ -17,10 +19,12 @@
 #include "prompter.h"
 #include "secretservice.h"
 #include "secure.h"
+#include "testhooks.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QDBusConnection>
+#include <QFileInfo>
 #include <QDBusConnectionInterface>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -28,7 +32,9 @@
 
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
 #include <sys/prctl.h>
+#include <sys/socket.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -51,24 +57,56 @@ SecureBytes readStdin()
     return buf;
 }
 
-int pamHelper(const char *mode)
+// Where a hand-off goes without PAM's connection: the control socket. Test
+// builds (testhooks.h) with FERRIX_KEYRING_TEST_AS_ROOT=1 go to the daemon's
+// stand-in for root's connections instead (control.h), for test scripts that
+// run this helper or --unlock by hand.
+QString handoffSocketPath()
+{
+    const QString path = controlSocketPath();
+    if (keyringTestMode() && qEnvironmentVariable("FERRIX_KEYRING_TEST_AS_ROOT") == QLatin1String("1"))
+        return QFileInfo(path).path() + "/" + QLatin1String(kTestRootSocket);
+    return path;
+}
+
+// The connection PAM's module opened as root and left as fd 3 (handoff.h), or
+// -1. The argument proves nothing (anyone may start this helper with any fd
+// 3): the daemon goes by the credentials the kernel kept for the connection.
+int inheritedConnection(const char *arg)
+{
+    if (!arg || std::strcmp(arg, "--socket-fd=3") != 0) return -1;
+    int type = 0, domain = 0;
+    socklen_t len = sizeof type;
+    if (::getsockopt(3, SOL_SOCKET, SO_TYPE, &type, &len) != 0 || type != SOCK_STREAM) return -1;
+    len = sizeof domain;
+    if (::getsockopt(3, SOL_SOCKET, SO_DOMAIN, &domain, &len) != 0 || domain != AF_UNIX) return -1;
+    ::fcntl(3, F_SETFD, FD_CLOEXEC);
+    return 3;
+}
+
+int pamHelper(const char *mode, const char *socketArg)
 {
     // Our parent dropped to the user before exec; exec made us dumpable again.
     ::prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
     hardenProcess();
+    const int root = inheritedConnection(socketArg);
     SecureBytes input = readStdin();
     ::close(0);
-    const QString path = controlSocketPath();
+    const QString path = handoffSocketPath();
     if (std::strcmp(mode, "unlock") == 0) {
-        // The user's service manager may still be starting: keep trying for
-        // half a minute. Nobody waits for us (PAM didn't).
-        const int code = controlRequest(path, 'U', {&input}, 30000, 60000);
+        // Without PAM's connection, as the user: the keyring then only opens
+        // if this password opens it. The user's service manager may still be
+        // starting: keep trying for half a minute. Nobody waits for us (PAM
+        // didn't).
+        const int code = root >= 0 ? controlRequestOn(root, 'U', {&input}, 60000) : controlRequest(path, 'U', {&input}, 30000, 60000);
         return code < 0 ? 1 : 0;
     }
     if (std::strcmp(mode, "unlock-keys") == 0) {
         // After a finger login (pam_ferrix_finger): the keyring's own keys,
-        // from the finger broker's sealed copy, never the password
-        const int code = controlRequest(path, 'K', {&input}, 30000, 60000);
+        // from the finger broker's sealed copy, never the password. Only
+        // PAM's connection takes them: without it they go nowhere.
+        if (root < 0) return 1;
+        const int code = controlRequestOn(root, 'K', {&input}, 60000);
         return code < 0 ? 1 : 0;
     }
     if (std::strcmp(mode, "change") == 0) {
@@ -78,7 +116,10 @@ int pamHelper(const char *mode)
         SecureBytes oldPw(input.data(), oldLen), newPw(nul + 1, input.size() - oldLen - 1);
         input.clear();
         // A running keyring changes its own files; otherwise change them here.
-        const int code = controlRequest(path, 'C', {&oldPw, &newPw}, 2000, 60000);
+        // (Without PAM's connection a running keyring says no: it then asks
+        // for the old password once, at the next login.)
+        const int code = root >= 0 ? controlRequestOn(root, 'C', {&oldPw, &newPw}, 60000)
+                                   : controlRequest(path, 'C', {&oldPw, &newPw}, 2000, 60000);
         if (code >= 0) return code == Broker::Opened ? 0 : 1;
         Keyring k(Keyring::defaultDir(qEnvironmentVariable("HOME")));
         k.load();
@@ -182,7 +223,7 @@ int runCli(QCoreApplication &app, const QCommandLineParser &p)
     if (p.isSet("unlock")) {
         QByteArray typed = readPasswordFromTerminal("Login password: ");
         SecureBytes pw = SecureBytes::take(typed);
-        const int code = controlRequest(controlSocketPath(), 'U', {&pw}, 2000, 30000);
+        const int code = controlRequest(handoffSocketPath(), 'U', {&pw}, 2000, 30000);
         const char *words[] = {"unlocked", "set up a new keyring", "that password doesn't open the keyring", "failed"};
         std::fprintf(stderr, "ferrix-keyring: %s\n", code < 0 ? "the keyring isn't running" : words[qBound(0, code, 3)]);
         return code == 0 || code == 1 ? 0 : 1;
@@ -288,7 +329,7 @@ int runCli(QCoreApplication &app, const QCommandLineParser &p)
 int main(int argc, char *argv[])
 {
     // The PAM helper runs before anything else, without Qt's application object.
-    if (argc == 3 && std::strcmp(argv[1], "--pam-helper") == 0) return pamHelper(argv[2]);
+    if ((argc == 3 || argc == 4) && std::strcmp(argv[1], "--pam-helper") == 0) return pamHelper(argv[2], argc == 4 ? argv[3] : nullptr);
 
     // The CLI stays an ordinary (dumpable) process: the daemon names the
     // programs that ask by /proc/PID/exe, which it can't read otherwise.

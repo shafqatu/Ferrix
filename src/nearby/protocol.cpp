@@ -1,6 +1,7 @@
 #include "protocol.h"
 
 #include <QJsonValue>
+#include <cmath>
 
 namespace localsend
 {
@@ -45,7 +46,11 @@ FileOffer FileOffer::fromJson(const QJsonObject &o)
     FileOffer f;
     f.id = o.value(QLatin1String("id")).toString().left(128);
     f.fileName = o.value(QLatin1String("fileName")).toString().left(1024);
-    f.size = qint64(o.value(QLatin1String("size")).toDouble(-1));
+    // A size as the other device says it: whole bytes, up to 1 PB. Anything
+    // else (1e300, NaN) would overflow qint64, and the sum of a session's sizes
+    // checked against the free space with it.
+    const double size = o.value(QLatin1String("size")).toDouble(-1);
+    f.size = std::isfinite(size) && size >= 0 && size <= 1e15 ? qint64(size) : -1;
     f.fileType = o.value(QLatin1String("fileType")).toString().left(128);
     f.sha256 = o.value(QLatin1String("sha256")).toString().left(128).toLower();
     f.preview = o.value(QLatin1String("preview")).toString().left(64 * 1024);

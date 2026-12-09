@@ -831,6 +831,9 @@ QByteArray Board::boardInPng(const QString &path)
             const QByteArray body = data.mid(at + 8, length);
             if (body.startsWith(keyword)) {
                 const QByteArray packed = QByteArray::fromBase64(body.mid(keyword.size()));
+                // qUncompress makes room for the size its first four bytes state, and those come
+                // from the file: a board can't be bigger than a board file may be
+                if (packed.size() <= 4 || qFromBigEndian<quint32>(packed.constData()) > kMaxBoardFile) return {};
                 const QByteArray json = qUncompress(packed);
                 if (!json.isEmpty()) return json;
             }

@@ -22,6 +22,7 @@
 #include <QStandardPaths>
 
 #include <cerrno>
+#include <climits>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
@@ -156,11 +157,14 @@ int main(int argc, char **argv)
     for (auto &s : store) cargs.push_back(s.data());
     cargs.push_back(nullptr);
 
+    // A stop, and the command's end (SIGCHLD), come through the signalfd, so
+    // the loop below sleeps until something happens
     sigset_t mask;
     sigemptyset(&mask);
     sigaddset(&mask, SIGTERM);
     sigaddset(&mask, SIGINT);
     sigaddset(&mask, SIGHUP);
+    sigaddset(&mask, SIGCHLD);
     sigprocmask(SIG_BLOCK, &mask, nullptr);
     const int sfd = signalfd(-1, &mask, SFD_CLOEXEC | SFD_NONBLOCK);
 
@@ -219,14 +223,20 @@ int main(int argc, char **argv)
         if (pipeOpen) { pf[n] = {fds[0], POLLIN, 0}; pipeIx = n++; }
         pf[n] = {sfd, POLLIN, 0};
         const int sigIx = n++;
-        int wait = 500;
-        if (deadline && !limited) wait = int(std::clamp<qint64>(deadline - nowMs(), 0, 500));
+        // Woken by its output, its end or a stop; by the clock only at the time
+        // limit, or when a command that was asked to stop is to be killed.
+        // (Until 9 Dec 2026 it woke every half second for the whole run.)
+        qint64 next = 0;
+        if (deadline && !limited && !stopped && !exited) next = deadline;
+        if (killAt && (!next || killAt < next)) next = killAt;
+        const int wait = next ? int(std::clamp<qint64>(next - nowMs(), 0, INT_MAX)) : -1;
         poll(pf, nfds_t(n), wait);
         if (pipeIx >= 0 && (pf[pipeIx].revents & (POLLIN | POLLHUP | POLLERR))) readPipe();
         if (pf[sigIx].revents & POLLIN) {
             signalfd_siginfo si{};
-            while (read(sfd, &si, sizeof si) == sizeof si) {}
-            if (!stopped && !exited) { stopped = true; stopAll(SIGTERM); killAt = nowMs() + 10000; }
+            bool stop = false;
+            while (read(sfd, &si, sizeof si) == sizeof si) stop |= si.ssi_signo != SIGCHLD;
+            if (stop && !stopped && !exited) { stopped = true; stopAll(SIGTERM); killAt = nowMs() + 10000; }
         }
         if (deadline && !limited && !stopped && !exited && nowMs() >= deadline) {
             limited = true;

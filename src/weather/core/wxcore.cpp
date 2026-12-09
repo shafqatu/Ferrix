@@ -1,5 +1,6 @@
 #include "wxcore.h"
 
+#include <algorithm>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -250,7 +251,11 @@ QString compassWords(double d)
     static const char *const names[] = {QT_TRANSLATE_NOOP("wx", "north"), QT_TRANSLATE_NOOP("wx", "north-east"), QT_TRANSLATE_NOOP("wx", "east"),
                                         QT_TRANSLATE_NOOP("wx", "south-east"), QT_TRANSLATE_NOOP("wx", "south"), QT_TRANSLATE_NOOP("wx", "south-west"),
                                         QT_TRANSLATE_NOOP("wx", "west"), QT_TRANSLATE_NOOP("wx", "north-west")};
-    const int i = int(std::floor(std::fmod(d + 22.5 + 360, 360) / 45)) % 8;
+    // fmod keeps the sign: a direction below -382.5° (a bad reply) would give a
+    // negative index, so bring it into 0…360 first
+    double a = std::fmod(d + 22.5, 360.0);
+    if (a < 0) a += 360.0;
+    const int i = std::clamp(int(a / 45), 0, 7);
     return QObject::tr(names[i]);
 }
 

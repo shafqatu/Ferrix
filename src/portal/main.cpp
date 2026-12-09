@@ -44,7 +44,7 @@ int main(int argc, char *argv[])
     // setgid ferrix-capture. It connects to the compositor (finding its socket
     // if D-Bus started us before the session told the service manager), then
     // gives the group up (src/capture/capture.h, "Starting a capture program").
-    FerrixCapture::startProgram();
+    FerrixCapture::startProgram(argc, argv);
 
     QString demo;
     for (int i = 1; i + 1 < argc; ++i)

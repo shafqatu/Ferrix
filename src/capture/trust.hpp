@@ -100,4 +100,43 @@ bool traced(pid_t pid);
  * attacker running as the same user, which only sandboxing other apps would.
  */
 std::string distrust(pid_t pid, const std::string& exe);
+
+// ---- Kernel-protected desktop programs -------------------------------------
+//
+// The shell and the lock screen are installed setgid to a group of their own
+// (ferrix-shell, ferrix-lock: mkosi.postinst.chroot) and keep that group as
+// their saved group id for life (src/capture/capture.h, startProgram with
+// Keep::SavedGroup). Executing a setgid file makes a process non-dumpable,
+// so no other process of the same person can attach to it, read or write its
+// memory, or load code into it; and no process can come to hold the group
+// other than by executing that file (a child gets its own group back at
+// exec). Each also gives the group up for good at start when the compositor
+// it reached isn't the session's own (startProgram), so a copy started
+// against a compositor of someone else's, who could click its buttons, is
+// never recognised. That's what a service checks before it takes an answer
+// to a security question (the shell) or a lock-screen unlock (the lock).
+
+enum class protected_program
+{
+    shell,   // /usr/bin/ferrix-shell, group ferrix-shell
+    lock,    // /usr/bin/ferrix-lock, group ferrix-lock
+};
+
+/** The program's group id; false when the group doesn't exist (a build tree, a test). */
+bool protected_group(protected_program program, gid_t* gid);
+
+/**
+ * @pid runs that program as @uid: every user id is @uid, it holds the
+ * program's group as its effective or saved group id, and its name is the
+ * program's. @pidfd, when >= 0, refers to the same process (D-Bus's
+ * ProcessFD, SO_PEERPIDFD) and is checked again after /proc was read, so a
+ * process that ended and whose pid was reused meanwhile doesn't pass;
+ * without one, a pidfd is opened here (which narrows the window to the time
+ * between the caller learning the pid and this call). /proc/<pid>/status is
+ * readable for every process, non-dumpable ones too.
+ */
+bool is_protected(pid_t pid, int pidfd, protected_program program, uid_t uid);
+
+/** The peer of a connected Unix socket is that program, run by the socket's own user (SO_PEERCRED, SO_PEERPIDFD). */
+bool peer_is_protected(int socket, protected_program program);
 }

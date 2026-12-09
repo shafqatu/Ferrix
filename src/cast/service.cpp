@@ -1,4 +1,5 @@
 #include "service.h"
+#include "../common/protectedcaller.h"
 
 #include "channel.h"
 #include "googlecast.h"
@@ -361,9 +362,9 @@ bool CastService::callerIsShell() const
     QDBusConnectionInterface *bus = QDBusConnection::sessionBus().interface();
     const QDBusReply<QString> owner = bus->serviceOwner(QStringLiteral("org.ferrix.Shell"));
     if (!owner.isValid() || owner.value() != message().service()) return false;
-    const QDBusReply<uint> pid = bus->servicePid(message().service());
-    if (!pid.isValid() || !ferrix_trust::runs(pid_t(pid.value()), "/usr/bin/ferrix-shell")) return false;
-    return ferrix_trust::distrust(pid_t(pid.value()), "/usr/bin/ferrix-shell").empty();
+    // The kernel-protected shell (src/capture/capture.h): not dumpable, so
+    // known by the group it keeps, never by its file
+    return ferrix::callerIsProtected(connection(), message(), ferrix_trust::protected_program::shell);
 #else
     return false;
 #endif

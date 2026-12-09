@@ -75,5 +75,6 @@ target_link_libraries(ferrix-passwords-tests PRIVATE Qt6::Core Qt6::Gui Qt6::Qml
 # Test switches only in test builds (see keyring/testhooks.h)
 if(FERRIX_KEYRING_TEST_HOOKS)
     target_compile_definitions(ferrix-passwords PRIVATE FERRIX_KEYRING_TEST_HOOKS)
+    target_compile_definitions(ferrix-passwords-tests PRIVATE FERRIX_KEYRING_TEST_HOOKS)
 endif()
 

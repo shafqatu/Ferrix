@@ -22,6 +22,7 @@
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QTimer>
+#include <QWindow>
 
 #include <cstdio>
 
@@ -90,6 +91,8 @@ int main(int argc, char *argv[])
     engine.loadFromModule("Ferrix.Jobs", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     QObject *win = engine.rootObjects().first();
+    // Its times move while it's on screen
+    JobsApp::instance()->watchWindow(qobject_cast<QWindow *>(win));
     if (!page.isEmpty()) QMetaObject::invokeMethod(win, "showPage", Q_ARG(QVariant, page));
     if (!jobKey.isEmpty()) QMetaObject::invokeMethod(win, "openJob", Q_ARG(QVariant, jobKey));
     if (const QString demo = parser.value("demo"); !demo.isEmpty() && JobsApp::instance()->sample())

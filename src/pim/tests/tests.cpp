@@ -41,6 +41,20 @@ int main(int argc, char *argv[])
     qputenv("TZ", "Europe/London");
     pim::ical::init();
 
+    // ---- hostile files: nesting deeper than any calendar (libical frees by recursion) ----
+    {
+        QByteArray deep = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n";
+        for (int i = 0; i < 200000; ++i) deep += "BEGIN:X\r\n";
+        deep += "END:VCALENDAR\r\n";
+        check(pim::ical::summarize(deep).isEmpty(), "200,000 nested components: refused, not a crash");
+        check(pim::ical::split(deep).isEmpty() || pim::ical::summarize(pim::ical::split(deep).value(0)).isEmpty(),
+              "the same, split from a feed");
+        QByteArray folded = "BEGIN:VCALENDAR\r\n";
+        for (int i = 0; i < 40; ++i) folded += "BEGIN:\r\n X\r\n";   // BEGIN folded over two lines still counts
+        folded += "END:VCALENDAR\r\n";
+        check(pim::ical::summarize(folded).isEmpty(), "folded BEGIN lines count too");
+    }
+
     // ---- repeating events, exceptions and moved times ----
     {
         const auto occ = pim::ical::expand(kWeekly, at("2026-11-30T00:00:00Z"), at("2026-12-07T00:00:00Z"));

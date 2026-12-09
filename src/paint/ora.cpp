@@ -46,6 +46,18 @@ QRect paintedBounds(const QImage &img)
 }
 
 bool sizeOk(QSize s) { return s.width() > 0 && s.height() > 0 && s.width() <= kMaxSide && s.height() <= kMaxSide && qint64(s.width()) * s.height() <= kMaxPixels; }
+
+// An entry's name as QZipReader lists it (leading dots and slashes, trailing slashes gone)
+QString zipName(QString n)
+{
+    while (n.startsWith(u'.') || n.startsWith(u'/')) n.remove(0, 1);
+    while (n.endsWith(u'/')) n.chop(1);
+    return n;
+}
+
+// Every layer is a whole picture in memory: past these a file is refused, not opened
+constexpr int kMaxLayers = 200;
+constexpr qint64 kMaxLayerPixels = 8 * kMaxPixels;   // all layers together (about 2 GB)
 }
 
 bool Ora::write(const QString &path, const Picture &picture, const QImage &merged, QString *error)
@@ -124,8 +136,18 @@ bool Ora::read(const QString &path, Picture *out, QString *error)
         if (error) *error = tr("This isn't a picture Paint can read.");
         return false;
     }
-    const QByteArray mime = zip.fileData(QStringLiteral("mimetype")).trimmed();
-    const QByteArray stack = zip.fileData(QStringLiteral("stack.xml"));
+    // QZipReader makes room for an entry's stated size before unpacking it, and that size
+    // comes from the file: an entry stating more than its part could need isn't read
+    const QList<QZipReader::FileInfo> entries = zip.fileInfoList();
+    auto entry = [&](const QString &name, qint64 cap) {
+        const QString want = zipName(name);
+        qint64 stated = -1;
+        for (const QZipReader::FileInfo &fi : entries)
+            if (fi.filePath == want) stated = std::max<qint64>(stated, fi.size);   // the biggest of same-named ones
+        return stated >= 0 && stated <= cap ? zip.fileData(name) : QByteArray();
+    };
+    const QByteArray mime = entry(QStringLiteral("mimetype"), 1024).trimmed();
+    const QByteArray stack = entry(QStringLiteral("stack.xml"), 16 * 1024 * 1024);
     if ((!mime.isEmpty() && mime != "image/openraster") || stack.isEmpty()) {
         if (error) *error = tr("This isn't an OpenRaster picture.");
         return false;
@@ -161,6 +183,11 @@ bool Ora::read(const QString &path, Picture *out, QString *error)
                     groups << g;
                     continue;
                 }
+                // The layer count comes from the file, and each layer is the whole picture's size
+                if (topFirst.size() >= kMaxLayers || qint64(topFirst.size() + 1) * size.width() * size.height() > kMaxLayerPixels) {
+                    if (error) *error = tr("This picture is too large to open.");
+                    return false;
+                }
                 Layer l;
                 l.name = a.value(QStringLiteral("name")).toString();
                 l.opacity = g.opacity;
@@ -170,9 +197,14 @@ bool Ora::read(const QString &path, Picture *out, QString *error)
                 if (a.value(QStringLiteral("selected")) == QLatin1String("true")) selected = topFirst.size();
                 QImage img(size, QImage::Format_ARGB32_Premultiplied);
                 img.fill(Qt::transparent);
-                const QByteArray data = zip.fileData(a.value(QStringLiteral("src")).toString());
+                // A layer's PNG: no bigger than Paint's largest picture could need, and its
+                // stated size checked before it's decoded
+                QByteArray data = entry(a.value(QStringLiteral("src")).toString(), 4 * kMaxPixels + 64 * 1024 * 1024);
+                QBuffer dataBuf(&data);
+                dataBuf.open(QIODevice::ReadOnly);
+                QImageReader partReader(&dataBuf);
                 QImage part;
-                if (!data.isEmpty() && part.loadFromData(data)) {
+                if (!data.isEmpty() && sizeOk(partReader.size()) && partReader.read(&part)) {
                     QPainter p(&img);
                     p.setCompositionMode(QPainter::CompositionMode_Source);
                     p.drawImage(g.x, g.y, part.convertToFormat(QImage::Format_ARGB32_Premultiplied));
@@ -192,7 +224,7 @@ bool Ora::read(const QString &path, Picture *out, QString *error)
     out->layers.clear();
     for (int i = topFirst.size() - 1; i >= 0; --i) out->layers << topFirst[i];
     out->current = selected >= 0 ? int(topFirst.size()) - 1 - selected : int(out->layers.size()) - 1;
-    out->extra = QJsonDocument::fromJson(zip.fileData(QStringLiteral("ferrix/paint.json"))).object().toVariantMap();
+    out->extra = QJsonDocument::fromJson(entry(QStringLiteral("ferrix/paint.json"), 256 * 1024)).object().toVariantMap();
     return true;
 }
 

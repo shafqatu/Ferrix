@@ -90,15 +90,20 @@ Row {
                 color: light.ink
             }
             PathIcon {
+                id: arrow
                 anchors.verticalCenter: parent.verticalCenter
                 size: 12; lineWidth: 2.2
                 path: light.needsYou ? "M12 6v8 M12 18h.01" : "M12 19V6 M6.5 11.5L12 6l5.5 5.5"
                 color: light.ink
+                // Pulses only while files really go up and the capsule is on screen:
+                // not while they wait ("N waiting": paused, metered, offline), which
+                // can last for hours, and an animation running keeps the bar redrawing
                 SequentialAnimation on opacity {
-                    running: !light.needsYou && light.shown && !Clouds.paused && !Theme.reduceMotion
+                    running: !light.needsYou && cap.visible && !Clouds.paused && !Clouds.metered && Clouds.online && !Theme.reduceMotion
                     loops: Animation.Infinite
                     NumberAnimation { from: 1; to: 0.35; duration: 800 }
                     NumberAnimation { from: 0.35; to: 1; duration: 800 }
+                    onRunningChanged: if (!running) arrow.opacity = 1
                 }
             }
             Text {

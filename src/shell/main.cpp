@@ -2,6 +2,7 @@
 // Runs once per session (started by Wayfire's autostart). A second invocation
 // with --toggle-launcher (or another action) talks to the running shell over
 // the session bus and exits.
+#include "../capture/capture.h"
 #include "cloudsclient.h"
 #include "a11ykeys.h"
 #include "chromiumflags.h"
@@ -270,6 +271,16 @@ static int sendAction(const QString &method, const QVariantList &args = {})
 
 int main(int argc, char *argv[])
 {
+    // Installed setgid ferrix-shell (src/capture/capture.h, "Starting a
+    // protected desktop program"): the code-loading variables go first, then
+    // the shell proper connects to the compositor and keeps its group only
+    // if that is the session's Wayfire and Wayfire started it. Services take
+    // answers to security questions only from a shell that kept it. Run with
+    // an action (--lock, --repaint…) it only passes it on: no group needed.
+    FerrixCapture::cleanStart(argc, argv);
+    if (argc > 1) FerrixCapture::giveUpGroup();
+    else FerrixCapture::connectProtected(FerrixCapture::Protected::Shell);
+
     // Must come before the application object: it switches Qt's Wayland
     // windows to the layer-shell protocol.
     LayerShellQt::Shell::useLayerShell();

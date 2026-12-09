@@ -21,6 +21,16 @@ QString answerWords(const QString &partstat)
     if (partstat == "DECLINED") return QObject::tr("No");
     return {};
 }
+
+// One address, nothing else: an ORGANIZER line can say anything (several
+// addresses, line breaks), and Mail sends the answer to what this gives it
+bool plainAddress(const QString &a)
+{
+    if (a.count(u'@') != 1 || a.startsWith(u'@') || a.endsWith(u'@')) return false;
+    for (const QChar c : a)
+        if (c.isSpace() || c.unicode() < 32 || c == u',' || c == u';' || c == u'<' || c == u'>' || c == u'"') return false;
+    return true;
+}
 }
 
 QString PimService::calendarForAddress(const QString &email) const
@@ -72,7 +82,11 @@ void PimService::invitation(const QJsonObject &req, Reply reply)
     }
     const int seq = inv.value("sequence").toInt();
     const int storedSeq = stored ? pim::ical::sequenceOf(stored->ics) : -1;
-    const bool sameOrganizer = stored && QString::fromUtf8(stored->ics).toLower().contains("mailto:" + organizer);
+    // The stored copy's own ORGANIZER, exactly: an invitation with none (which
+    // matched any "mailto:" in the copy) or a look-alike address (a prefix of
+    // the real one) mustn't change or cancel it
+    const QString storedOrganizer = stored ? pim::ical::details(stored->ics, 0).value("organizer").toObject().value("email").toString().toLower() : QString();
+    const bool sameOrganizer = stored && !organizer.isEmpty() && organizer == storedOrganizer;
     // Scheduling servers (Google, Microsoft, CalDAV with auto-schedule) apply updates themselves
     const QJsonObject acc = storedIn ? account(storedIn->account) : QJsonObject();
     const bool serverDoes = storedIn && (storedIn->source == "graph" || acc.value("kind").toString() == "google"
@@ -290,7 +304,14 @@ void PimService::answer(const QJsonObject &req, Reply reply)
             eventChanged(*c);
         }
     }
+    // The answer goes to the ORGANIZER only when that is one plain address: an
+    // invitation without one has nobody to tell (Mail used to be handed "")
     const QString organizer = inv.value("organizer").toObject().value("email").toString();
+    if (!plainAddress(organizer)) {
+        reply({{"ok", true}, {"sent", "nobody"}, {"calendar", c ? c->id : QString()},
+               {"words", tr("You said %1. The invitation names no organizer, so nobody was told.").arg(words)}});
+        return;
+    }
     const QString subject = (how == "ACCEPTED" ? tr("Accepted: %1") : how == "TENTATIVE" ? tr("Maybe: %1") : tr("Declined: %1")).arg(inv.value("summary").toString());
     reply({{"ok", true}, {"sent", "mail"}, {"calendar", c ? c->id : QString()},
            {"reply", QJsonObject{{"to", organizer}, {"from", me}, {"subject", subject},

@@ -10,7 +10,9 @@
 #include <QStandardPaths>
 #include <QtEndian>
 
+#include <sys/prctl.h>
 #include <cmath>
+#include <csignal>
 
 namespace {
 // The app's own name ("Control Panel"), for the streams it opens
@@ -52,12 +54,50 @@ void run(QObject *ctx, const QString &program, const QStringList &args, std::fun
     QObject::connect(p, &QProcess::finished, ctx, [p, then] { p->deleteLater(); if (then) then(); });
     p->start(program, args);
 }
+
+// The objects the lists are made from; pw-dump's others (clients, ports,
+// links…) come and go with every stream and change nothing here
+bool wanted(const QJsonObject &o)
+{
+    const QString type = o.value(QLatin1String("type")).toString();
+    return type == QLatin1String("PipeWire:Interface:Node") || type == QLatin1String("PipeWire:Interface:Device")
+        || type == QLatin1String("PipeWire:Interface:Metadata");
+}
+
+// pw-dump -m tells only a metadata object's keys that changed (a removed one
+// with a null value): laid over the ones it told before
+QJsonObject mergedMetadata(const QJsonObject &before, const QJsonObject &now)
+{
+    QJsonArray entries = before.value(QLatin1String("metadata")).toArray();
+    for (const QJsonValue &v : now.value(QLatin1String("metadata")).toArray()) {
+        const QJsonObject e = v.toObject();
+        for (qsizetype i = entries.size() - 1; i >= 0; --i) {
+            const QJsonObject old = entries.at(i).toObject();
+            if (old.value(QLatin1String("subject")) == e.value(QLatin1String("subject")) && old.value(QLatin1String("key")) == e.value(QLatin1String("key")))
+                entries.removeAt(i);
+        }
+        if (!e.value(QLatin1String("value")).isNull()) entries.append(e);
+    }
+    QJsonObject out = now;
+    out.insert(QLatin1String("metadata"), entries);
+    return out;
+}
+
+// A picture of a busy desktop is a few hundred KB; far past that without an
+// end, it isn't pw-dump any more
+constexpr qsizetype kMaxArray = 32 << 20;
 }   // namespace
 
 AudioControl::AudioControl(QObject *parent) : QObject(parent)
 {
-    m_watch.setInterval(1000);
-    connect(&m_watch, &QTimer::timeout, this, &AudioControl::refresh);
+    // Changes close together (a volume dragged) are read once
+    m_soon.setSingleShot(true);
+    m_soon.setInterval(100);
+    connect(&m_soon, &QTimer::timeout, this, [this] {
+        QJsonArray all;
+        for (const QJsonObject &o : std::as_const(m_objects)) all.append(o);
+        read(all);
+    });
     connect(&m_meter, &QProcess::readyReadStandardOutput, this, &AudioControl::readMeter);
     refresh();
 }
@@ -65,19 +105,126 @@ AudioControl::AudioControl(QObject *parent) : QObject(parent)
 AudioControl::~AudioControl()
 {
     stopMeter();
+    stopMonitor();
     if (!m_testFile.isEmpty()) QFile::remove(m_testFile);
 }
 
 void AudioControl::setWatching(bool on)
 {
-    if (on == m_watch.isActive()) return;
-    if (on) { m_watch.start(); refresh(); }
-    else m_watch.stop();
+    if (on == m_watching) return;
+    m_watching = on;
+    if (on) {
+        m_restarts = 0;
+        startMonitor();
+    } else {
+        stopMonitor();
+    }
     emit changed();
+}
+
+// ---- following PipeWire while watching ---------------------------------------
+// One `pw-dump -m -N` that stays running and prints what changes, in place of
+// a pw-dump every second: each of those was a PipeWire client coming and
+// going, which woke PipeWire and WirePlumber too.
+
+void AudioControl::startMonitor()
+{
+    if (m_monitor || !m_watching) return;
+    static const QString pwDump = QStandardPaths::findExecutable(QStringLiteral("pw-dump"));
+    if (pwDump.isEmpty()) return;   // no PipeWire tools: the lists as read at the start
+    m_monitorBuffer.clear();
+    m_monitorFirst = true;
+    m_monitor = new QProcess(this);
+    m_monitor->setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    // Goes when this app goes, even when it's killed
+    m_monitor->setChildProcessModifier([] { ::prctl(PR_SET_PDEATHSIG, SIGTERM); });
+    connect(m_monitor, &QProcess::readyReadStandardOutput, this, &AudioControl::readMonitor);
+    connect(m_monitor, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        // Never started (finished won't come): the lists as one-off reads make them
+        if (e != QProcess::FailedToStart || !m_monitor) return;
+        m_monitor->deleteLater();
+        m_monitor = nullptr;
+    });
+    connect(m_monitor, &QProcess::finished, this, [this] {
+        // PipeWire restarted (or isn't up yet): start again soon, then less often
+        m_monitor->deleteLater();
+        m_monitor = nullptr;
+        m_live = false;
+        if (!m_watching) return;
+        QTimer::singleShot(qMin(30000, 2000 * (1 << qMin(m_restarts++, 4))), this, &AudioControl::startMonitor);
+    });
+    m_monitor->start(pwDump, {QStringLiteral("-m"), QStringLiteral("-N")});
+}
+
+void AudioControl::stopMonitor()
+{
+    m_soon.stop();
+    m_live = false;
+    m_objects.clear();
+    if (!m_monitor) return;
+    m_monitor->disconnect(this);
+    m_monitor->kill();
+    m_monitor->waitForFinished(1000);
+    m_monitor->deleteLater();
+    m_monitor = nullptr;
+}
+
+void AudioControl::readMonitor()
+{
+    m_monitorBuffer += m_monitor->readAllStandardOutput();
+    // One array a change, its brackets alone on their lines at the start
+    // (everything inside is indented, and JSON strings hold no newlines)
+    qsizetype end;
+    while ((end = m_monitorBuffer.indexOf("\n]\n")) >= 0) {
+        const QByteArray array = m_monitorBuffer.left(end + 2);
+        m_monitorBuffer.remove(0, end + 3);
+        if (!takeMonitor(array, m_monitorFirst)) {
+            // Out of step with pw-dump: start again from a whole picture
+            m_monitorBuffer.clear();
+            m_monitor->kill();
+            return;
+        }
+        m_monitorFirst = false;
+    }
+    if (m_monitorBuffer.size() > kMaxArray) {
+        m_monitorBuffer.clear();
+        m_monitor->kill();
+    }
+}
+
+bool AudioControl::takeMonitor(const QByteArray &array, bool first)
+{
+    QJsonParseError error;
+    const QJsonDocument doc = QJsonDocument::fromJson(array, &error);
+    if (error.error != QJsonParseError::NoError || !doc.isArray()) return false;
+    bool mattered = first;
+    if (first) m_objects.clear();
+    for (const QJsonValue &v : doc.array()) {
+        const QJsonObject o = v.toObject();
+        const int id = o.value(QLatin1String("id")).toInt(-1);
+        if (id < 0) continue;
+        if (o.contains(QLatin1String("info")) && o.value(QLatin1String("info")).isNull()) {
+            // Gone
+            mattered = m_objects.remove(id) > 0 || mattered;
+            continue;
+        }
+        if (!wanted(o)) continue;
+        const auto it = m_objects.constFind(id);
+        const bool metadata = o.value(QLatin1String("type")).toString() == QLatin1String("PipeWire:Interface:Metadata");
+        m_objects.insert(id, metadata && !first && it != m_objects.cend() ? mergedMetadata(*it, o) : o);
+        mattered = true;
+    }
+    if (first) {
+        m_restarts = 0;
+        m_live = true;
+    }
+    if (mattered && !m_soon.isActive()) m_soon.start();
+    return true;
 }
 
 void AudioControl::refresh()
 {
+    if (m_live) return;   // the running pw-dump tells of every change
     if (m_dump) return;   // one at a time
     m_dump = new QProcess(this);
     connect(m_dump, &QProcess::finished, this, [this] {
@@ -91,7 +238,11 @@ void AudioControl::refresh()
 
 void AudioControl::read(const QByteArray &json)
 {
-    const QJsonArray all = QJsonDocument::fromJson(json).array();
+    read(QJsonDocument::fromJson(json).array());
+}
+
+void AudioControl::read(const QJsonArray &all)
+{
     for (const QJsonValue &v : all) {
         const QJsonObject o = v.toObject();
         if (o.value(QLatin1String("type")).toString() != QLatin1String("PipeWire:Interface:Metadata")) continue;

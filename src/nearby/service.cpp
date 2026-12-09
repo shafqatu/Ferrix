@@ -1,4 +1,5 @@
 #include "service.h"
+#include "../common/protectedcaller.h"
 
 #include "engine.h"
 #include "trust.hpp"
@@ -77,6 +78,8 @@ bool NearbyService::trusted()
     QDBusConnectionInterface *bus = connection().interface();
     const QDBusReply<uint> pid = bus ? bus->servicePid(message().service()) : QDBusReply<uint>();
     if (!pid.isValid() || pid.value() == 0) return false;
+    // The shell can't be looked at (not dumpable): the group it keeps says it
+    if (ferrix::callerIsProtected(connection(), message(), ferrix_trust::protected_program::shell)) return true;
     for (const char *program : kOwnPrograms) {
         if (!ferrix_trust::runs(pid_t(pid.value()), program)) continue;
         const std::string why = ferrix_trust::distrust(pid_t(pid.value()), program);
@@ -96,12 +99,11 @@ bool NearbyService::fromShell()
 #else
     QDBusConnectionInterface *bus = connection().interface();
     if (!bus) return false;
-    // The shell's own connection, running the shell's file, not steered
+    // The shell's own connection, and the kernel-protected shell
+    // (src/capture/capture.h: not dumpable, so known by the group it keeps)
     const QDBusReply<QString> owner = bus->serviceOwner(QStringLiteral("org.ferrix.Shell"));
-    const QDBusReply<uint> pid = bus->servicePid(message().service());
-    if (owner.isValid() && owner.value() == message().service() && pid.isValid()
-        && ferrix_trust::runs(pid_t(pid.value()), "/usr/bin/ferrix-shell")
-        && ferrix_trust::distrust(pid_t(pid.value()), "/usr/bin/ferrix-shell").empty())
+    if (owner.isValid() && owner.value() == message().service()
+        && ferrix::callerIsProtected(connection(), message(), ferrix_trust::protected_program::shell))
         return true;
     sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Only the desktop’s own card can answer."));
     return false;

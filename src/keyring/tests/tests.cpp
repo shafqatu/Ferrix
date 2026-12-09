@@ -5,9 +5,12 @@
 //   - the whole daemon on a private session bus: libsecret (DH and plain
 //     sessions, Mail's calls), app access, lock and unlock with a prompt, the
 //     passwords collection's re-ask and grace (2 s instead of 5 min), the
-//     Ferrix interface through the client library, the PAM hand-off pieces,
-//     and programs' own secrets over the control socket ('P', 'G', 'D': the
-//     caller named by the kernel, malformed and oversize requests, a stranger).
+//     Ferrix interface through the client library, the PAM hand-off pieces
+//     (what only root's connection may do: the test build's control-as-root
+//     stands in for it), programs' own secrets over the control socket ('P',
+//     'G', 'D': the caller named by the kernel, malformed and oversize
+//     requests, a stranger), and Store apps told apart (in bwrap sandboxes
+//     with their own /.flatpak-info, when bwrap can run).
 //
 //   ninja ferrix-keyring ferrix-keyring-ss-client ferrix-keyring-tests
 //   dbus-run-session -- ./keyring/ferrix-keyring-tests
@@ -23,6 +26,7 @@
 #include "generator.h"
 #include "keyring.h"
 #include "keyringclient.h"
+#include "callers.h"
 #include "pam/handoff.h"
 #include "passkey.h"
 #include "secure.h"
@@ -46,6 +50,7 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
@@ -658,6 +663,34 @@ static void testStore(const QString &tmp)
     crypto::overrideDefaultKdfForTests(nullptr);
 }
 
+// ==== Store apps' identities, in process ========================================================
+static void testStoreAppNames()
+{
+    using R = CallerResolver;
+    CHECK_EQ(R::flatpakInfoApp("[Application]\nname=org.example.Alpha\nruntime=runtime/org.freedesktop.Platform/aarch64/24.08\n\n"
+                               "[Instance]\ninstance-id=4242\n"),
+             QString("org.example.Alpha"));
+    CHECK_EQ(R::flatpakInfoApp("[Instance]\nname=org.example.Beta\n[Application]\nname = org.example.Alpha \n"), QString("org.example.Alpha"));
+    CHECK(R::flatpakInfoApp("[Runtime]\nname=org.freedesktop.Platform\n").isEmpty());   // a runtime's sandbox: no app
+    CHECK(R::flatpakInfoApp("[Application]\nname=../../usr/bin/firefox\n").isEmpty());
+    CHECK(R::flatpakInfoApp("[Application]\nname=Alpha\n").isEmpty());                 // not an app id
+    CHECK(R::flatpakInfoApp("[Application]\nnames=org.example.Alpha\n").isEmpty());
+    CHECK(R::flatpakInfoApp("").isEmpty());
+    CHECK_EQ(R::flatpakScopeApp("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-flatpak-org.example.Alpha-4242.scope\n"),
+             QString("org.example.Alpha"));
+    CHECK(R::flatpakScopeApp("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-ferrix-org.ferrix.Files-1.scope\n").isEmpty());
+    // This program isn't in a sandbox
+    QString app;
+    CHECK(R::flatpakAppOf(uint(::getpid()), &app) == R::Sandbox::None);
+    CHECK(app.isEmpty());
+    // Prompts' names for whoever saved an item
+    CallerResolver names{QDBusConnection(QString())};
+    CHECK_EQ(names.nameOf("flatpak:org.example.Alpha"), QString("org.example.Alpha"));
+    CHECK_EQ(names.nameOf("/usr/bin/xdg-dbus-proxy"), QString("a Ferrix Store app"));
+    CHECK_EQ(names.nameOf("/opt/example/bin/notes"), QString("notes"));
+    CHECK(names.nameOf(QString()).isEmpty());
+}
+
 // ==== the daemon on a private bus ==============================================================
 struct Env
 {
@@ -735,8 +768,12 @@ class Daemon
         p.waitForFinished(60000);
         return {p.exitCode(), QString::fromUtf8(p.readAllStandardOutput()).trimmed()};
     }
-    /** The PAM module's hand-off, as the current user. */
-    bool handoff(const char *mode, const char *password, const char *newPassword = nullptr, int waitMs = 0) const
+    /**
+     * The PAM module's hand-off, as the current user. `asRoot`: through the
+     * test build's stand-in for the connection PAM opens as root (control.h);
+     * otherwise as any program of the user could.
+     */
+    bool handoff(const char *mode, const char *password, const char *newPassword = nullptr, int waitMs = 0, bool asRoot = true) const
     {
         const QByteArray helper = QFile::encodeName(m_env.bin + "/ferrix-keyring");
         const QByteArray h = QFile::encodeName(home), r = QFile::encodeName(run), user = qgetenv("USER").isEmpty() ? "test" : qgetenv("USER");
@@ -756,7 +793,25 @@ class Daemon
         ho.secret2 = newPassword;
         ho.len2 = newPassword ? std::strlen(newPassword) : 0;
         ho.wait_ms = waitMs;
+        ho.socket_name = asRoot ? kTestRootSocket : nullptr;
         return ferrix_handoff_run(&ho) == 0;
+    }
+    /** The helper started by hand, without PAM's connection (as test scripts do); its exit code. */
+    int helper(const char *mode, const QByteArray &input, const QMap<QString, QString> &extra = {}) const
+    {
+        QProcess p;
+        QProcessEnvironment e;
+        e.insert("HOME", home);
+        e.insert("XDG_RUNTIME_DIR", run);
+        for (auto it = extra.cbegin(); it != extra.cend(); ++it) e.insert(it.key(), it.value());
+        p.setProcessEnvironment(e);
+        p.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        p.start(m_env.bin + "/ferrix-keyring", {"--pam-helper", mode});
+        if (!p.waitForStarted(5000)) return -1;
+        p.write(input);
+        p.closeWriteChannel();
+        p.waitForFinished(30000);
+        return p.exitCode();
     }
     QJsonObject controlStatus() const
     {
@@ -1321,6 +1376,9 @@ static void testPasskeys(const Env &env)
     fresh.stop();
 }
 
+static int rawRequest(const QString &socket, const QByteArray &bytes, bool closeWriting = false);
+static QByteArray frame(char op, const QList<QByteArray> &fields);
+
 static void testLoginFlows(const Env &env)
 {
     // Autologin: no password at login; the first app to keep a secret sets it up.
@@ -1366,6 +1424,169 @@ static void testLoginFlows(const Env &env)
         CHECK_EQ(d.client({"lookup", "c@example.com", "password"}).second, QString("kept"));
         d.stop();
     }
+    // Anything this user runs can reach the control socket and say it's PAM.
+    // Only root's connection (PAM's module connects before it becomes the
+    // user; here the test build's stand-in) sets a keyring up, takes a login
+    // password that doesn't open it as a changed one, changes the keyring's
+    // password or brings the finger broker's keys. The user's programs may
+    // only open it with its password.
+    {
+        Daemon d(env, "spoofed");
+        CHECK(d.start());
+        const QString socket = d.run + "/ferrix-keyring/control";
+        // No keyring yet: a program's hand-off doesn't set one up (nor the
+        // helper started by hand), PAM's does
+        CHECK(d.handoff("unlock", "made-up", nullptr, 10000, false));
+        CHECK_EQ(d.helper("unlock", "made-up"), 0);
+        CHECK(!d.controlStatus().value("exists").toBool());
+        CHECK(d.handoff("unlock", "login-pw"));
+        CHECK(d.waitUnlocked());
+        CHECK_EQ(d.client({"store", "s@example.com", "password", "safe"}).first, 0);
+        // A made-up password from a program: no "your login password
+        // changed", nothing locked
+        CHECK(d.handoff("unlock", "made-up", nullptr, 10000, false));
+        CHECK(!d.controlStatus().value("needsOldPassword").toBool());
+        CHECK(d.controlStatus().value("unlocked").toBool());
+        // passwd's change from a program: refused, the right old password too
+        CHECK(!d.handoff("change", "wrong-old", "made-up-new", 10000, false));
+        CHECK(!d.handoff("change", "login-pw", "login-pw-2", 10000, false));
+        CHECK(!d.controlStatus().value("needsOldPassword").toBool());
+        // Root's connection carries the hand-offs only
+        const QString rootSocket = d.run + "/ferrix-keyring/" + kTestRootSocket;
+        CHECK_EQ(rawRequest(rootSocket, frame('S', {})), -1);
+        CHECK_EQ(rawRequest(rootSocket, frame('G', {R"({"account":"s@example.com"})"})), -1);
+        d.stop();
+        // The keyring's real keys, as a finger login hands them over: not from
+        // a program (the helper started by hand doesn't even send them), from PAM
+        QByteArray keys;
+        {
+            Keyring k(Keyring::defaultDir(d.home));
+            k.load();
+            const SecureBytes login = k.loginKey(sb("login-pw")), passwords = k.passwordsKey(sb("login-pw"));
+            keys = login.toByteArray() + passwords.toByteArray();
+        }
+        CHECK_EQ(keys.size(), qsizetype(64));
+        CHECK(d.start());
+        CHECK_EQ(rawRequest(socket, frame('K', {keys})), 3);
+        CHECK_EQ(d.helper("unlock-keys", keys), 1);
+        CHECK(!d.controlStatus().value("unlocked").toBool());
+        CHECK_EQ(rawRequest(rootSocket, frame('K', {keys})), 0);
+        CHECK(d.waitUnlocked());
+        d.stop();
+        // Still the login password's: a program may open it with that (as --unlock does)
+        CHECK(d.start());
+        CHECK(d.handoff("unlock", "login-pw", nullptr, 10000, false));
+        CHECK(d.waitUnlocked());
+        // passwd through root's connection: the keyring follows
+        CHECK(d.handoff("change", "login-pw", "login-pw-2", 10000));
+        d.stop();
+        CHECK(d.start());
+        CHECK(d.handoff("unlock", "login-pw-2"));
+        CHECK(d.waitUnlocked());
+        CHECK_EQ(d.client({"lookup", "s@example.com", "password"}).second, QString("safe"));
+        d.stop();
+        // A login whose password doesn't open it: changed elsewhere, the old one is asked for
+        CHECK(d.start());
+        CHECK(d.handoff("unlock", "login-pw-3"));
+        for (int i = 0; i < 100 && !d.controlStatus().value("needsOldPassword").toBool(); ++i) QThread::msleep(50);
+        CHECK(d.controlStatus().value("needsOldPassword").toBool());
+        d.stop();
+        // Five wrong passwords from programs and theirs aren't heard until
+        // the next login, the right one neither; PAM's still is
+        CHECK(d.start());
+        for (int i = 0; i < 5; ++i) d.handoff("unlock", "guess", nullptr, 10000, false);
+        CHECK(d.handoff("unlock", "login-pw-2", nullptr, 10000, false));
+        CHECK(!d.controlStatus().value("unlocked").toBool());
+        CHECK(d.handoff("unlock", "login-pw-2"));
+        CHECK(d.waitUnlocked());
+        d.stop();
+    }
+    // Test scripts that start the helper by hand reach the stand-in for
+    // root's connection with FERRIX_KEYRING_TEST_AS_ROOT=1 (test builds only)
+    {
+        Daemon d(env, "as-root");
+        CHECK(d.start());
+        CHECK_EQ(d.helper("unlock", "login-pw", {{"FERRIX_KEYRING_TEST", "1"}, {"FERRIX_KEYRING_TEST_AS_ROOT", "1"}}), 0);
+        CHECK(d.waitUnlocked());
+        CHECK(d.controlStatus().value("exists").toBool());
+        d.stop();
+    }
+}
+
+// ==== Store apps, each its own program ============================================================
+// The libsecret client in bwrap sandboxes with a /.flatpak-info each, as
+// Flatpak runs Store apps: the same program file, three identities.
+static void testStoreApps(const Env &env)
+{
+    const QString bwrap = QStandardPaths::findExecutable("bwrap");
+    QStringList walls{"--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/bin", "/bin",
+                      "--symlink", "usr/sbin", "/sbin", "--ro-bind", "/etc", "/etc", "--bind", "/tmp", "/tmp",
+                      "--ro-bind", "/var/tmp", "/var/tmp", "--ro-bind", env.tmp, env.tmp, "--proc", "/proc", "--dev", "/dev"};
+    if (QFileInfo::exists("/lib64")) walls << "--symlink" << "usr/lib64" << "/lib64";
+    if (bwrap.isEmpty() || QProcess::execute(bwrap, walls + QStringList{"--", "/usr/bin/true"}) != 0) {
+        std::printf("skipping Store apps: bwrap can't make a sandbox here\n");
+        return;
+    }
+    Daemon d(env, "store");
+    // Alpha's entry as Flatpak exports it
+    const QString exports = d.home + "/.local/share/flatpak/exports/share/applications";
+    QDir().mkpath(exports);
+    writeAll(exports + "/org.example.Alpha.desktop",
+             "[Desktop Entry]\nType=Application\nName=Alpha Notes\n"
+             "Exec=/usr/bin/flatpak run --branch=stable --command=alpha org.example.Alpha\nX-Flatpak=org.example.Alpha\n");
+    CHECK(d.start());
+    CHECK(d.handoff("unlock", "login-pw"));
+    CHECK(d.waitUnlocked());
+    auto info = [&](const QString &name, const QByteArray &text) {
+        const QString path = env.tmp + "/store/" + name;
+        writeAll(path, text);
+        return path;
+    };
+    const QString alpha = info("alpha.info", "[Application]\nname=org.example.Alpha\n");
+    const QString beta = info("beta.info", "[Application]\nname=org.example.Beta\n");
+    const QString runtime = info("runtime.info", "[Runtime]\nname=org.freedesktop.Platform\n");
+    auto in = [&](const QString &infoFile, const QStringList &args) {
+        return d.client(walls + QStringList{"--ro-bind", infoFile, "/.flatpak-info", "--", env.bin + "/ferrix-keyring-ss-client"} + args, bwrap);
+    };
+    // Each app reads what it saved, without a prompt
+    CHECK_EQ(in(alpha, {"store", "alpha@example.com", "password", "alpha-pass"}).first, 0);
+    CHECK_EQ(in(alpha, {"lookup", "alpha@example.com", "password"}).second, QString("alpha-pass"));
+    CHECK_EQ(in(beta, {"store", "beta@example.com", "password", "beta-pass"}).first, 0);
+    CHECK_EQ(in(beta, {"lookup", "beta@example.com", "password"}).second, QString("beta-pass"));
+    CHECK(d.prompts().isEmpty());
+    // Another Store app is asked about, named by its id; the one that saved it by its entry
+    d.answer({"deny"});
+    CHECK_EQ(in(beta, {"lookup", "alpha@example.com", "password"}).second, QString("(none)"));
+    CHECK_EQ(d.prompts().size(), qsizetype(1));
+    const QJsonObject asked = d.prompts().value(0);
+    CHECK_EQ(asked.value("kind").toString(), QString("access"));
+    CHECK(asked.value("title").toString().contains("Beta"));
+    CHECK(asked.value("title").toString().contains("Alpha Notes"));
+    CHECK(asked.value("detail").toString().contains("org.example.Beta"));
+    // So is the same program outside any sandbox, and one in a sandbox that names no app (not offered "Always")
+    d.answer({"deny"});
+    CHECK_EQ(d.client({"lookup", "alpha@example.com", "password"}).second, QString("(none)"));
+    d.answer({"deny"});
+    CHECK_EQ(in(runtime, {"lookup", "alpha@example.com", "password"}).second, QString("(none)"));
+    CHECK_EQ(d.prompts().size(), qsizetype(3));
+    CHECK(d.prompts().value(2).value("detail").toString().contains("couldn’t identify"));
+    bool always = false;
+    for (const QJsonValue &c : d.prompts().value(2).value("choices").toArray()) always = always || c.toObject().value("action") == "always";
+    CHECK(!always);
+    // "Always" is kept for that app, by its id
+    d.answer({"always"});
+    CHECK_EQ(in(beta, {"lookup", "alpha@example.com", "password"}).second, QString("alpha-pass"));
+    const qsizetype before = d.prompts().size();
+    CHECK_EQ(in(beta, {"lookup", "alpha@example.com", "password"}).second, QString("alpha-pass"));
+    CHECK_EQ(d.prompts().size(), before);
+    // A D-Bus proxy outside any sandbox names nobody: what it saves, even it is asked about
+    const QString proxy = env.tmp + "/store/xdg-dbus-proxy";
+    QFile::copy(env.bin + "/ferrix-keyring-ss-client", proxy);
+    CHECK_EQ(d.client({"store", "proxied@example.com", "password", "proxied"}, proxy).first, 0);
+    d.answer({"deny"});
+    CHECK_EQ(d.client({"lookup", "proxied@example.com", "password"}, proxy).second, QString("(none)"));
+    CHECK_EQ(d.prompts().size(), before + 1);
+    d.stop();
 }
 
 // ==== programs' own secrets over the control socket ============================================
@@ -1381,7 +1602,7 @@ static QPair<int, QString> socketClient(const Env &env, const QString &socket, c
 }
 
 // A frame as written here, sent raw: the reply's code, or -1 when the daemon closed without one
-static int rawRequest(const QString &socket, const QByteArray &bytes, bool closeWriting = false)
+static int rawRequest(const QString &socket, const QByteArray &bytes, bool closeWriting)
 {
     const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     sockaddr_un addr{};
@@ -1609,6 +1830,7 @@ int main(int argc, char *argv[])
     testPasskeyCrypto();
     testPasskeyStore(tmp.path());
     testStore(tmp.path());
+    testStoreAppNames();
     std::printf("in process: %d checks, %d failed\n", checks, failures);
 
     // The daemon names programs by /proc/PID/exe, which it can't read for a
@@ -1628,6 +1850,7 @@ int main(int argc, char *argv[])
         testPasswords(env);
         testPasskeys(env);
         testLoginFlows(env);
+        testStoreApps(env);
         testControlSecrets(env);
         Daemon d(env, "xml");
         if (d.start()) testInterfaceFile();

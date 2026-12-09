@@ -45,6 +45,11 @@ constexpr qint64 kZipEntryCap = 24 * 1024 * 1024;      // one XML file inside a 
 constexpr qint64 kZipTotalCap = 64 * 1024 * 1024;
 constexpr int kPdfPageCap = 600;
 constexpr int kPartCap = 600;
+// A spreadsheet's shared strings kept: past these there is nothing more to index (strings come
+// in the order cells first use them), and millions of empty ones only cost memory
+constexpr qsizetype kSharedCap = 1000 * 1000;
+constexpr qsizetype kSharedTextCap = 2 * kTextCap;
+constexpr qsizetype kCellCap = 500;                    // one cell of the preview's table (shown elided)
 
 QJsonObject fail(const QString &why) { return {{"ok", false}, {"error", why}}; }
 
@@ -208,6 +213,7 @@ QJsonArray xlsxTable(const QByteArray &sheet, const QStringList &shared)
         for (const QChar ch : ref) {
             if (!ch.isLetter()) break;
             c = c * 26 + (ch.toUpper().unicode() - 'A' + 1);
+            if (c > 100000) return -1;   // far past the table's 12 columns (and before int overflows)
         }
         return c - 1;
     };
@@ -234,7 +240,8 @@ QJsonArray xlsxTable(const QByteArray &sheet, const QStringList &shared)
                     while (row.size() < col) row.append(QString());
                     QString shown = value;
                     if (cellType == QLatin1String("s")) shown = shared.value(value.toInt());
-                    row.append(shown);
+                    // Each cell is a copy: one huge shared string in every cell would be copied 480 times
+                    row.append(shown.left(kCellCap));
                 }
             } else if (r.name() == QLatin1String("row")) {
                 while (rows.size() + 1 < lastRow && rows.size() < 40) rows.append(QJsonArray());
@@ -264,14 +271,19 @@ QJsonObject readOffice(const QString &path)
         {
             QXmlStreamReader r(files.value(QStringLiteral("xl/sharedStrings.xml")));
             QString cur;
+            qsizetype kept = 0;
             bool in = false, inSi = false;
-            while (!r.atEnd()) {
+            while (!r.atEnd() && shared.size() < kSharedCap && kept < kSharedTextCap) {
                 const auto t = r.readNext();
                 if (t == QXmlStreamReader::StartElement && r.name() == QLatin1String("si")) { inSi = true; cur.clear(); }
                 else if (t == QXmlStreamReader::StartElement && r.name() == QLatin1String("t")) in = inSi;
-                else if (t == QXmlStreamReader::Characters && in) cur += r.text();
+                else if (t == QXmlStreamReader::Characters && in && cur.size() < kTextCap) cur += r.text();
                 else if (t == QXmlStreamReader::EndElement && r.name() == QLatin1String("t")) in = false;
-                else if (t == QXmlStreamReader::EndElement && r.name() == QLatin1String("si")) { shared << cur; inSi = false; }
+                else if (t == QXmlStreamReader::EndElement && r.name() == QLatin1String("si")) {
+                    shared << cur;
+                    kept += cur.size();
+                    inSi = false;
+                }
             }
         }
         QList<QPair<int, QString>> sheets;

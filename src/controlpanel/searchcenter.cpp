@@ -47,15 +47,28 @@ SearchCenter::SearchCenter(QObject *parent) : QObject(parent)
     buildTree();
     refresh();
     // The work chart and "last change" move on while the page is open
-    auto *t = new QTimer(this);
-    t->setInterval(20000);
-    connect(t, &QTimer::timeout, this, &SearchCenter::refresh);
-    t->start();
+    // (watching), and only then: each look asks ferrix-search
+    m_tick.setInterval(20000);
+    connect(&m_tick, &QTimer::timeout, this, &SearchCenter::refresh);
     // Apps and Lockers' boxes change seldom: a look every two minutes
-    auto *apps = new QTimer(this);
-    apps->setInterval(120000);
-    connect(apps, &QTimer::timeout, this, [this] { readBoxes(); emit changed(); });
-    apps->start();
+    m_appsTick.setInterval(120000);
+    connect(&m_appsTick, &QTimer::timeout, this, [this] { readBoxes(); emit changed(); });
+}
+
+void SearchCenter::setWatching(bool on)
+{
+    if (on == m_tick.isActive()) return;
+    if (on) {
+        // Back on the page after a while: the apps as they are now
+        if (m_appsStale) { readBoxes(); emit changed(); }
+        m_tick.start();
+        m_appsTick.start();
+    } else {
+        m_tick.stop();
+        m_appsTick.stop();
+        m_appsStale = true;
+    }
+    emit watchingChanged();
 }
 
 void SearchCenter::onChanged() { refresh(); }

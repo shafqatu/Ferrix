@@ -10,7 +10,13 @@
 #include <QJsonObject>
 #include <QNetworkInterface>
 #include <QProcess>
+#include <QSocketNotifier>
 #include <QStandardPaths>
+
+#include <linux/netlink.h>
+#include <linux/rtnetlink.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 namespace {
 const QString kIwd = QStringLiteral("net.connman.iwd");
@@ -66,15 +72,43 @@ NetControl::NetControl(QObject *parent) : QObject(parent)
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(250);
     connect(&m_debounce, &QTimer::timeout, this, &NetControl::refresh);
-    // iwd tells what changes; wired links are read every few seconds
+    // iwd tells what changes; so does the kernel for wired links (below)
     QDBusConnection bus = QDBusConnection::systemBus();
     bus.connect(kIwd, QString(), QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"), this, SLOT(propertiesChanged()));
     bus.connect(kIwd, QStringLiteral("/"), QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("InterfacesAdded"), this, SLOT(propertiesChanged()));
     bus.connect(kIwd, QStringLiteral("/"), QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("InterfacesRemoved"), this, SLOT(propertiesChanged()));
     m_poll.setInterval(5000);
     connect(&m_poll, &QTimer::timeout, this, [this] { readWired(); });
-    m_poll.start();
+    // Wired links: the kernel tells when a cable, a link or an address comes
+    // or goes (rtnetlink), so they're read then, not every few seconds; the
+    // clock only if that can't be listened to
+    m_wiredSoon.setSingleShot(true);
+    m_wiredSoon.setInterval(250);
+    connect(&m_wiredSoon, &QTimer::timeout, this, [this] { readWired(); });
+    m_linkFd = ::socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, NETLINK_ROUTE);
+    sockaddr_nl groups{};
+    groups.nl_family = AF_NETLINK;
+    groups.nl_groups = RTMGRP_LINK | RTMGRP_IPV4_IFADDR;
+    if (m_linkFd >= 0 && ::bind(m_linkFd, reinterpret_cast<sockaddr *>(&groups), sizeof groups) == 0) {
+        m_linkNotifier = new QSocketNotifier(m_linkFd, QSocketNotifier::Read, this);
+        connect(m_linkNotifier, &QSocketNotifier::activated, this, [this] {
+            // What changed doesn't matter: emptied, then everything read once
+            char buf[8192];
+            while (::recv(m_linkFd, buf, sizeof buf, 0) > 0) {}
+            if (!m_wiredSoon.isActive()) m_wiredSoon.start();
+        });
+    } else {
+        if (m_linkFd >= 0) ::close(m_linkFd);
+        m_linkFd = -1;
+        m_poll.start();
+    }
     refresh();
+}
+
+NetControl::~NetControl()
+{
+    delete m_linkNotifier;
+    if (m_linkFd >= 0) ::close(m_linkFd);
 }
 
 void NetControl::propertiesChanged() { m_debounce.start(); }

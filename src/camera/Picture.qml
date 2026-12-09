@@ -321,11 +321,13 @@ Item {
         Repeater {
             model: 3
             Rectangle {
+                id: dot
                 required property int index
                 width: 10; height: 10; radius: 5; color: Tokens.offInk
+                // Only while shown: a running animation redraws the window every frame
                 SequentialAnimation on opacity {
-                    running: !Theme.reduceMotion; loops: Animation.Infinite
-                    PauseAnimation { duration: index * 200 }
+                    running: dot.visible && !Theme.reduceMotion; loops: Animation.Infinite
+                    PauseAnimation { duration: dot.index * 200 }
                     NumberAnimation { to: 0.2; duration: 400 } NumberAnimation { to: 1; duration: 400 }
                 }
             }

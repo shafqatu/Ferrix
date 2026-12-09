@@ -105,7 +105,10 @@ install(FILES ferrix-vm@.service DESTINATION lib/systemd/user)
 # device after polkit says the person at the computer asked (vmusb.cpp). It
 # also turns hardware access for Linux boxes on or off for the computer
 # (/etc/ferrix/devboards; its path unit applies it to devices plugged in now)
-add_executable(ferrix-vm-usb vmusb.cpp)
+# The person's answer comes only from the kernel-protected shell (src/capture/capture.h)
+add_executable(ferrix-vm-usb vmusb.cpp
+    ${CMAKE_SOURCE_DIR}/capture/trust.cpp ${CMAKE_SOURCE_DIR}/capture/trust.hpp
+    ${CMAKE_SOURCE_DIR}/common/protectedcaller.cpp ${CMAKE_SOURCE_DIR}/common/protectedcaller.h)
 target_link_libraries(ferrix-vm-usb PRIVATE Qt6::Core Qt6::DBus)
 install(TARGETS ferrix-vm-usb RUNTIME DESTINATION libexec/ferrix)
 install(FILES ferrix-vm-usb.service ferrix-devboards.path ferrix-devboards-apply.service DESTINATION lib/systemd/system)

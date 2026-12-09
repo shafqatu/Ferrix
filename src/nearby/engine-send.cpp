@@ -65,21 +65,40 @@ static QString reachWords(QNetworkReply *reply, const QString &who)
     }
 }
 
+namespace {
+// A device's answer to /register or /info is its name card, a few hundred
+// bytes: one that keeps going is cut off (its body would otherwise sit in
+// memory, however long, and any device on the network can be asked)
+void capReply(QNetworkReply *reply, qint64 most)
+{
+    QObject::connect(reply, &QNetworkReply::downloadProgress, reply, [reply, most](qint64 received, qint64) {
+        if (received > most) reply->abort();
+    });
+}
+}
+
 void Engine::registerWith(const QHostAddress &address, quint16 port, const QString &expect, bool byAddress)
 {
+    // One at a time to each device, and a few at once in all: each announce
+    // heard on the network (anyone can send one) asks again
+    const QString key = address.toString() + u'|' + QString::number(port);
+    if (m_registering.contains(key) || m_registering.size() >= 32) return;
+    m_registering.insert(key);
     QNetworkRequest req(apiUrl(address, port, QStringLiteral("register")));
     req.setSslConfiguration(m_id.clientConfig());
     req.setHeader(QNetworkRequest::ContentTypeHeader, QByteArrayLiteral("application/json"));
     req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
     req.setTransferTimeout(byAddress ? 4000 : 6000);
     QNetworkReply *reply = m_net.post(req, QJsonDocument(me().toJson(false)).toJson(QJsonDocument::Compact));
+    capReply(reply, 64 * 1024);
     auto shown = std::make_shared<QString>();
     connect(reply, &QNetworkReply::encrypted, this, [reply, shown, expect] {
         *shown = Identity::fingerprintOf(reply->sslConfiguration().peerCertificate());
         if (!expect.isEmpty() && shown->compare(expect, Qt::CaseInsensitive) != 0) reply->abort();   // not the device it says it is
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, shown, address, port, byAddress] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, shown, address, port, byAddress, key] {
         reply->deleteLater();
+        m_registering.remove(key);
         if (reply->error() != QNetworkReply::NoError || shown->isEmpty()) {
             if (qEnvironmentVariableIsSet("FERRIX_NEARBY_DEBUG"))
                 qWarning("ferrix-nearby: register with %s:%d: %s (key shown: %s)", qPrintable(address.toString()), port,
@@ -91,6 +110,7 @@ void Engine::registerWith(const QHostAddress &address, quint16 port, const QStri
                 QNetworkRequest info(QUrl(QStringLiteral("http://%1:%2/api/localsend/v2/info").arg(address.toString()).arg(port)));
                 info.setTransferTimeout(3000);
                 QNetworkReply *r = m_net.get(info);
+                capReply(r, 16 * 1024);
                 connect(r, &QNetworkReply::finished, this, [this, r, address, port, why] {
                     r->deleteLater();
                     const QString alias = QJsonDocument::fromJson(r->read(16 * 1024)).object().value(QLatin1String("alias")).toString().left(64);

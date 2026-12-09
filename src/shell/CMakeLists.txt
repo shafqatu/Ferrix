@@ -10,6 +10,7 @@ qt_add_executable(ferrix-shell
     polkitagent.cpp polkitagent.h
     uninstall.cpp uninstall.h
     status.cpp status.h
+    pwwatch.cpp pwwatch.h
     security.cpp security.h
     remotedesktop.cpp remotedesktop.h
     capture.cpp capture.h
@@ -24,6 +25,8 @@ qt_add_executable(ferrix-shell
     cast.cpp cast.h
     media.cpp media.h
     ${CMAKE_SOURCE_DIR}/capture/trust.cpp ${CMAKE_SOURCE_DIR}/capture/trust.hpp
+    ${CMAKE_SOURCE_DIR}/capture/program.cpp ${CMAKE_SOURCE_DIR}/capture/capture.h
+    ${CMAKE_SOURCE_DIR}/capture/keptgroup.cpp
     ${CMAKE_SOURCE_DIR}/common/shortcuts.h ${CMAKE_SOURCE_DIR}/common/wayfireini.h
     ${CMAKE_SOURCE_DIR}/common/netcontrol.cpp ${CMAKE_SOURCE_DIR}/common/netcontrol.h
     ${CMAKE_SOURCE_DIR}/common/netextras.cpp ${CMAKE_SOURCE_DIR}/common/netextras.h
@@ -176,6 +179,10 @@ target_include_directories(ferrix-shell PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMA
 find_package(Qt6 REQUIRED COMPONENTS Network)   # remote desktop's door
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(POLKIT_AGENT REQUIRED IMPORTED_TARGET polkit-agent-1)
+# Starting protected (src/capture/program.cpp asks logind about the compositor)
+pkg_check_modules(SHELL_SYSTEMD REQUIRED IMPORTED_TARGET libsystemd)
+# libdbus calls the program's own getresgid() (capture/keptgroup.cpp): exported for it
+target_link_options(ferrix-shell PRIVATE -Wl,--export-dynamic-symbol=getresgid)
 # The printing card (printjobs.h) asks CUPS how a job is going
 pkg_check_modules(SHELL_CUPS REQUIRED IMPORTED_TARGET cups)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)   # AiHistory (the panel reads its counts)
@@ -202,6 +209,7 @@ endforeach()
 target_include_directories(ferrix-shell PRIVATE ${SHELL_WL_GEN})
 qt_add_resources(ferrix-shell "ferrix-emoji" PREFIX "/ferrix" FILES emoji/emoji.json)
 target_link_libraries(ferrix-shell PRIVATE
+    PkgConfig::SHELL_SYSTEMD
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Svg Qt6::Concurrent Qt6::Network
     PkgConfig::POLKIT_AGENT PkgConfig::SHELL_CUPS
     OpenSSL::Crypto

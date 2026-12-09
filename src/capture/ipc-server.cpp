@@ -3,6 +3,7 @@
 // server around them is Ferrix's own.
 #include "ipc-server.hpp"
 #include "gate.hpp"
+#include "trust.hpp"
 
 #include <wayfire/core.hpp>
 #include <wayfire/util/log.hpp>
@@ -47,7 +48,9 @@ const std::vector<ipc_program_t>& ipc_programs()
         // workspaces, the theme and effects (set-config-options), the
         // person's shortcuts (command/register-binding), the red light
         // (ferrix-capture/sessions) and protecting its own overlay
-        {"/usr/bin/ferrix-shell", {}},
+        // Known by its saved group only (it isn't dumpable: capture.h,
+        // "Starting a protected desktop program")
+        {"/usr/bin/ferrix-shell", {}, true},
         // Picking a window or the screen to capture, and Scroll for me
         {"/usr/bin/ferrix-screenshot", {"window-rules/list-views", "window-rules/get-focused-view",
             "window-rules/get-focused-output", "ferrix-capture/scroll"}, true},
@@ -396,6 +399,18 @@ void ipc_server_t::admit(int cfd)
     } else if (cred.uid != getuid())
     {
         why = "runs as another user";
+    } else if (ferrix_trust::peer_is_protected(cfd, ferrix_trust::protected_program::shell))
+    {
+        // The shell, kernel-protected (trust.hpp): its saved group says so
+        exe = "/usr/bin/ferrix-shell";
+        for (const auto& p : ipc_programs())
+        {
+            if (exe == p.path)
+            {
+                program = &p;
+                break;
+            }
+        }
     } else if ((capture_gid() != static_cast<gid_t>(-1)) && (cred.gid == capture_gid()))
     {
         // Screenshot or the portal: installed setgid ferrix-capture, so the

@@ -30,10 +30,30 @@ PowerSettings::PowerSettings(QObject *parent) : QObject(parent)
 {
     m_hasLid = !QDir(sys(QStringLiteral("/proc/acpi/button/lid"))).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty();
     refresh();
-    // The charge moves while the page is open
+    // The charge moves while the page is open (watching): read every 10 s
+    // then, not for as long as Control Panel runs (on many laptops each read
+    // wakes the battery's controller)
     m_tick.setInterval(10000);
-    connect(&m_tick, &QTimer::timeout, this, [this] { readBattery(); emit changed(); });
-    m_tick.start();
+    connect(&m_tick, &QTimer::timeout, this, &PowerSettings::batteryTick);
+}
+
+void PowerSettings::setWatching(bool on)
+{
+    if (on == m_tick.isActive()) return;
+    if (on) {
+        batteryTick();   // as it is now, after a time away from the page
+        m_tick.start();
+    } else {
+        m_tick.stop();
+    }
+    emit watchingChanged();
+}
+
+void PowerSettings::batteryTick()
+{
+    const QVariantMap before = m_battery;
+    readBattery();
+    if (m_battery != before) emit changed();
 }
 
 QString PowerSettings::sys(const QString &path) const

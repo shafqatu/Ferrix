@@ -198,9 +198,13 @@ void Engine::followNetwork()
             for (const QNetworkAddressEntry &e : QNetworkInterface::interfaceFromName(id.section(u'/', 0, 0)).addressEntries())
                 if (e.ip().protocol() == QAbstractSocket::IPv4Protocol && !e.ip().isLoopback()) { address = e.ip(); break; }
         }
+        const QString netId = id == QLatin1String("none") ? QString() : id, netName = net.value(QLatin1String("name")).toString();
+        const bool trusted = net.value(QLatin1String("trusted")).toBool();
+        // Asked every 5 s: the same answer changes nothing (and isn't news for
+        // the shell, which reads the status again at each "changed")
+        if (m_why.isEmpty() && netId == m_netId && netName == m_netName && trusted == m_trusted && address == m_address) return;
         m_why.clear();
-        applyNetwork(id == QLatin1String("none") ? QString() : id, net.value(QLatin1String("name")).toString(),
-                     net.value(QLatin1String("trusted")).toBool(), address);
+        applyNetwork(netId, netName, trusted, address);
     });
 }
 

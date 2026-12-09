@@ -141,7 +141,7 @@ Glass {
                             Text {
                                 width: parent.width; elide: Text.ElideRight
                                 text: dev.mine ? qsTr("Given to %1").arg(panel.v.name) : dev.modelData.givenTo ? qsTr("Given to %1").arg(dev.modelData.givenTo)
-                                      : dev.modelData.busy ? qsTr("In use by Files: eject it first") : dev.hid ? qsTr("Asks twice: you could lose your keyboard") : qsTr("USB · %1").arg(dev.modelData.maker || dev.modelData.id)
+                                      : dev.modelData.busy ? qsTr("In use by Files: eject it first") : dev.hid ? qsTr("Asks for your password: you could lose your keyboard") : qsTr("USB · %1").arg(dev.modelData.maker || dev.modelData.id)
                                 color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(10.5)
                             }
                         }
@@ -152,11 +152,10 @@ Glass {
                             enabled: !!panel.v.running && !dev.modelData.busy && (!dev.modelData.givenTo || dev.mine)
                             primary: !dev.mine && !dev.hid && !dev.modelData.busy
                             text: dev.mine ? qsTr("Take back") : dev.hid ? qsTr("Give…") : qsTr("Give to %1").arg(panel.v.name)
+                            // Giving asks on the desktop's own card (and a keyboard or
+                            // mouse takes the password too): src/lockers/vmusb.cpp
                             onClicked: {
                                 if (dev.mine) Machines.takeUsb(panel.v.name, dev.modelData.path)
-                                else if (dev.hid) confirm.ask(qsTr("Give %1 to %2?").arg(dev.modelData.name).arg(panel.v.name),
-                                                              qsTr("While %1 has it, Ferrix can’t use it. If it’s your only keyboard or mouse, you may not be able to take it back until %1 stops.").arg(panel.v.name),
-                                                              qsTr("Give it"), () => Machines.giveUsb(panel.v.name, dev.modelData.path))
                                 else Machines.giveUsb(panel.v.name, dev.modelData.path)
                             }
                         }
@@ -169,7 +168,7 @@ Glass {
                 }
                 Text {
                     width: parent.width; wrapMode: Text.Wrap
-                    text: qsTr("A device you give leaves this computer until %1 lets go or stops. USB control still asks first about new devices.").arg(panel.v.name || "")
+                    text: qsTr("A device you give leaves this computer until %1 lets go or stops. Ferrix asks you first on its own card. USB control still asks first about new devices.").arg(panel.v.name || "")
                     color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11)
                 }
             }
@@ -210,5 +209,4 @@ Glass {
             PushButton { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Done"); primary: true; onClicked: panel.closed() }
         }
     }
-    ConfirmDialog { id: confirm; z: 80; parent: panel.parent }
 }

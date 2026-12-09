@@ -228,13 +228,24 @@ void Agent::saveWorld() { writeJson(dir() + "/world.json", {{"places", m_world}}
 
 void Agent::saveState()
 {
-    m_lastSeen = std::max(m_lastSeen, nowMs());
+    const qint64 now = nowMs();
+    m_lastSeen = std::max(m_lastSeen, now);
     QJsonArray ringing, snoozed;
     for (const Ring &r : m_ringing) ringing << r.toJson();
     for (const Ring &r : m_snoozed) snoozed << r.toJson();
     QJsonObject rang;
     for (auto it = m_rang.cbegin(); it != m_rang.cend(); ++it) rang.insert(it.key(), double(it.value()));
-    writeJson(dir() + "/state.json", {{"lastSeen", double(m_lastSeen)}, {"missed", m_missed}, {"ringing", ringing}, {"snoozed", snoozed}, {"rang", rang}});
+    QJsonObject state{{"missed", m_missed}, {"ringing", ringing}, {"snoozed", snoozed}, {"rang", rang}};
+    // Each save is a flush to the disk: the minute's look writes only when
+    // something changed, or once an hour to move lastSeen on (each alarm's
+    // last ring is in "rang" already, so an older lastSeen rings nothing twice)
+    if (state == m_savedState && now - m_savedAt < 3600 * 1000) return;
+    const QJsonObject unchanged = state;
+    state.insert("lastSeen", double(m_lastSeen));
+    if (writeJson(dir() + "/state.json", state)) {
+        m_savedState = unchanged;
+        m_savedAt = now;
+    }
 }
 
 // ---- the socket ------------------------------------------------------------
@@ -507,6 +518,11 @@ void Agent::catchUp()
     // now if it's still within its ringing time, otherwise it's one note
     for (const clocks::Alarm &a : std::as_const(m_alarms))
         if (!m_rang.contains(a.id)) m_rang.insert(a.id, m_lastSeen > 0 ? m_lastSeen : now);
+    // The first look goes back to when the agent last ran: starting from now
+    // (as until 9 December 2026) skipped everything due while it was off,
+    // with no ring and no note. Each alarm's own last ring ("rang") still
+    // keeps anything from ringing twice.
+    if (m_lastCheck <= 0) m_lastCheck = m_lastSeen > 0 ? std::min(m_lastSeen, now) : now;
     onTime();
     // Rings that were going when the agent stopped go on (or end now)
     changed();
@@ -524,7 +540,9 @@ void Agent::onTime()
         clocks::Alarm &a = m_alarms[i];
         if (!a.on) continue;
         qint64 after = std::max(m_rang.value(a.id, 0), from);
-        for (int guard = 0; guard < 16; ++guard) {
+        qint64 missedAt = 0;   // only the latest miss is noted: one note per alarm
+        // Off for years at most: an alarm rings once a day at most
+        for (int guard = 0; guard < 2000; ++guard) {
             const QDateTime at = nextRing(a, QDateTime::fromMSecsSinceEpoch(after));
             if (!at.isValid() || at.toMSecsSinceEpoch() > horizon) break;
             const qint64 due = at.toMSecsSinceEpoch();
@@ -540,9 +558,10 @@ void Agent::onTime()
                 r.kind = "alarm"; r.id = a.id; r.name = a.name; r.sound = a.sound; r.at = due; r.since = now;
                 r.loud = a.loud; r.rampSec = a.rampSec; r.ringSec = a.ringMin * 60; r.snoozeMin = a.snoozeMin;
                 startRing(r);
-            } else noteMissed("alarm", a.id, a.name, due);
+            } else missedAt = due;
             if (a.once()) { a.on = false; break; }
         }
+        if (missedAt > 0) noteMissed("alarm", a.id, a.name, missedAt);
     }
     if (any) saveAlarms();
     // Snoozes

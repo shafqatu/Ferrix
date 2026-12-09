@@ -71,6 +71,13 @@ SecurityAgent::SecurityAgent(QObject *parent) : QObject(parent)
     bus.connect(kService, kPath, kInterface, QStringLiteral("Ask"), this, SLOT(onAsk(QString,QString)));
     bus.connect(kService, kPath, kInterface, QStringLiteral("AskDone"), this, SLOT(onAskDone(QString)));
     bus.connect(kService, kPath, kInterface, QStringLiteral("Changed"), this, SLOT(onChanged()));
+    // Giving a USB device to a virtual machine asks here first (src/lockers/
+    // vmusb.cpp). Only from the helper's own bus name, which only root may own;
+    // the helper takes the answer only from this shell (kernel-protected)
+    bus.connect(QStringLiteral("org.ferrix.VmUsb"), QStringLiteral("/org/ferrix/VmUsb"), QStringLiteral("org.ferrix.VmUsb1"),
+                QStringLiteral("Asked"), this, SLOT(onGiveAsked(QString,uint)));
+    bus.connect(QStringLiteral("org.ferrix.VmUsb"), QStringLiteral("/org/ferrix/VmUsb"), QStringLiteral("org.ferrix.VmUsb1"),
+                QStringLiteral("Closed"), this, SLOT(onGiveClosed(QString)));
     bus.connect(QStringLiteral("org.usbguard1"), QStringLiteral("/org/usbguard1/Devices"), QStringLiteral("org.usbguard.Devices1"),
                 QStringLiteral("DevicePresenceChanged"), this, SLOT(onUsbPresence(uint,uint,uint,QString,QMap<QString,QString>)));
 
@@ -114,6 +121,31 @@ SecurityAgent::SecurityAgent(QObject *parent) : QObject(parent)
 }
 
 SecurityAgent *SecurityAgent::instance() { return s_instance; }
+
+void SecurityAgent::onGiveAsked(const QString &id, uint uid)
+{
+    // Every session hears the helper; each shows only its own person's
+    if (uid != uint(::getuid()) || id.isEmpty() || id.size() > 64) return;
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.VmUsb"), QStringLiteral("/org/ferrix/VmUsb"),
+                                                    QStringLiteral("org.ferrix.VmUsb1"), QStringLiteral("Details"));
+    m << id;
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, id](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        const QDBusMessage r = w->reply();
+        if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) return;
+        QVariantMap q = qdbus_cast<QVariantMap>(r.arguments().first());
+        q.insert(QStringLiteral("id"), QStringLiteral("give-") + id);
+        q.insert(QStringLiteral("source"), QStringLiteral("give"));
+        q.insert(QStringLiteral("deadline"), QDateTime::currentSecsSinceEpoch() + qBound(5, q.value(QStringLiteral("seconds")).toInt(), 300));
+        addQuestion(q);
+    });
+}
+
+void SecurityAgent::onGiveClosed(const QString &id)
+{
+    removeQuestion(QStringLiteral("give-") + id);
+}
 
 void SecurityAgent::refreshStatus()
 {
@@ -202,13 +234,18 @@ bool SecurityAgent::standard() const
     return m_status.value(QStringLiteral("level")).toString() != QLatin1String("strict");
 }
 
-void SecurityAgent::allowUsb(uint id)
+// USB answers go through the security service, which takes them only from
+// this (kernel-protected) shell and passes them to USBGuard as root: USBGuard
+// itself asks other callers for an administrator's password
+// (50-ferrix-security.rules), so no app can let a device in on its own.
+void SecurityAgent::answerUsb(uint id, bool allow, bool remember)
 {
-    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.usbguard1"), QStringLiteral("/org/usbguard1/Devices"),
-                                                    QStringLiteral("org.usbguard.Devices1"), QStringLiteral("applyDevicePolicy"));
-    m << id << uint(0) << false;
+    QDBusMessage m = method(QStringLiteral("AnswerUsb"));
+    m << id << allow << remember;
     QDBusConnection::systemBus().asyncCall(m);
 }
+
+void SecurityAgent::allowUsb(uint id) { answerUsb(id, true, false); }
 
 void SecurityAgent::askOrLetIn(const Usb &d)
 {
@@ -259,15 +296,20 @@ void SecurityAgent::answer(const QString &id, const QVariantMap &a)
 {
     const bool allow = a.value(QStringLiteral("verdict")).toString() == QLatin1String("allow");
     QDBusConnection bus = QDBusConnection::systemBus();
+    if (id.startsWith(QLatin1String("give-"))) {
+        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.VmUsb"), QStringLiteral("/org/ferrix/VmUsb"),
+                                                        QStringLiteral("org.ferrix.VmUsb1"), QStringLiteral("Answer"));
+        m << id.mid(5) << allow;
+        bus.asyncCall(m);
+        removeQuestion(id);
+        return;
+    }
     if (id.startsWith(QLatin1String("screen-"))) {
         if (RemoteDesktop *rd = RemoteDesktop::instance()) rd->answer(id, allow, a.value(QStringLiteral("can")).toString());
         return;   // the door removes the question
     }
     if (id.startsWith(QLatin1String("usb-"))) {
-        QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.usbguard1"), QStringLiteral("/org/usbguard1/Devices"),
-                                                        QStringLiteral("org.usbguard.Devices1"), QStringLiteral("applyDevicePolicy"));
-        m << id.mid(4).toUInt() << uint(allow ? 0 : 1) << a.value(QStringLiteral("remember")).toBool();
-        bus.asyncCall(m);
+        answerUsb(id.mid(4).toUInt(), allow, a.value(QStringLiteral("remember")).toBool());
     } else {
         QDBusMessage m = method(QStringLiteral("Answer"));
         m << id << QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(a)).toJson(QJsonDocument::Compact));
@@ -278,7 +320,7 @@ void SecurityAgent::answer(const QString &id, const QVariantMap &a)
 
 void SecurityAgent::hold(const QString &id)
 {
-    if (id.startsWith(QLatin1String("usb-")) || id.startsWith(QLatin1String("screen-"))) return;
+    if (id.startsWith(QLatin1String("usb-")) || id.startsWith(QLatin1String("screen-")) || id.startsWith(QLatin1String("give-"))) return;
     auto markHeld = [this, id] {
         for (int i = 0; i < m_questions.size(); ++i) {
             QVariantMap q = m_questions.at(i).toMap();

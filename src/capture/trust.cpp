@@ -6,9 +6,12 @@
 #include <cstring>
 #include <fcntl.h>
 #include <fstream>
+#include <grp.h>
 #include <map>
 #include <sstream>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/sysmacros.h>
 #include <unistd.h>
 
@@ -349,5 +352,134 @@ std::string distrust(pid_t pid, const std::string& exe)
     }
 
     return "";
+}
+
+namespace
+{
+// "Uid:\t1000\t1000\t1000\t1000" → its four numbers
+bool status_ids(const std::string& status, const char* key, long out[4])
+{
+    const std::string want = std::string("\n") + key + ":";
+    const size_t at = status.find(want);
+    if (at == std::string::npos)
+    {
+        return false;
+    }
+
+    std::istringstream fields(status.substr(at + want.size(), 64));
+    for (int i = 0; i < 4; ++i)
+    {
+        if (!(fields >> out[i]))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// The pid a pidfd refers to now (its fdinfo's "Pid:"), -1 once it ended
+long pidfd_pid(int pidfd)
+{
+    const std::string info = read_file("/proc/self/fdinfo/" + std::to_string(pidfd), 4096);
+    const size_t at = info.find("\nPid:");
+    if (at == std::string::npos)
+    {
+        return -1;
+    }
+
+    return std::strtol(info.c_str() + at + 5, nullptr, 10);
+}
+
+const char* program_name(protected_program program)
+{
+    return program == protected_program::shell ? "ferrix-shell" : "ferrix-lock";
+}
+}
+
+bool protected_group(protected_program program, gid_t* gid)
+{
+    // getgrnam_r: the gate runs inside the compositor, other threads may look groups up too
+    struct group entry, *found = nullptr;
+    char buffer[4096];
+    if ((getgrnam_r(program_name(program), &entry, buffer, sizeof(buffer), &found) != 0) || !found)
+    {
+        return false;
+    }
+
+    *gid = found->gr_gid;
+    return true;
+}
+
+bool is_protected(pid_t pid, int pidfd, protected_program program, uid_t uid)
+{
+    gid_t group;
+    if ((pid <= 0) || !protected_group(program, &group))
+    {
+        return false;
+    }
+
+    int own = -1;
+    if (pidfd < 0)
+    {
+        own = static_cast<int>(syscall(SYS_pidfd_open, pid, 0));
+        if (own < 0)
+        {
+            return false;
+        }
+
+        pidfd = own;
+    }
+
+    bool ok = pidfd_pid(pidfd) == pid;
+    if (ok)
+    {
+        const std::string status = "\n" + read_file(proc(pid) + "/status", 16384);
+        long uids[4], gids[4];
+        const std::string name_line = std::string("\nName:\t") + program_name(program) + "\n";
+        ok = status_ids(status, "Uid", uids) && status_ids(status, "Gid", gids)
+            && (status.find(name_line) != std::string::npos);
+        // real, effective, saved: all the person's; the group effective or saved
+        ok = ok && (uids[0] == static_cast<long>(uid)) && (uids[1] == static_cast<long>(uid))
+            && (uids[2] == static_cast<long>(uid))
+            && ((gids[1] == static_cast<long>(group)) || (gids[2] == static_cast<long>(group)));
+        // Still the same process once that was read
+        ok = ok && (pidfd_pid(pidfd) == pid);
+    }
+
+    if (own >= 0)
+    {
+        close(own);
+    }
+
+    return ok;
+}
+
+bool peer_is_protected(int socket, protected_program program)
+{
+    struct ucred cred{};
+    socklen_t len = sizeof(cred);
+    if (getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0)
+    {
+        return false;
+    }
+
+#ifndef SO_PEERPIDFD
+#define SO_PEERPIDFD 77
+#endif
+    int pidfd = -1;
+    len = sizeof(pidfd);
+    if (getsockopt(socket, SOL_SOCKET, SO_PEERPIDFD, &pidfd, &len) != 0)
+    {
+        pidfd = -1;
+    }
+
+    const bool ok = is_protected(cred.pid, pidfd, program, cred.uid);
+    if (pidfd >= 0)
+    {
+        close(pidfd);
+    }
+
+    return ok;
 }
 }

@@ -27,6 +27,45 @@ class InertDocument : public QTextDocument
     QVariant loadResource(int, const QUrl &) override { return {}; }
 };
 
+// The text without its <name …>…</name> blocks (any case), as the expression
+// <(names)\b[^>]*>.*?</\1\s*> takes them out, but in one pass: that expression
+// read the rest of the message again for every opening tag that has no
+// closing one, so mail of nothing but "<style>" kept the reader busy for hours.
+// What isn't found once (a '>', a closing tag) isn't looked for again.
+QString withoutBlocks(const QString &s, const QStringList &names)
+{
+    auto wordChar = [](QChar c) { return c.isLetterOrNumber() || c == u'_'; };
+    QString out;
+    out.reserve(s.size());
+    QList<bool> unclosed(names.size(), false);   // no "</name>" after where it was last looked for
+    qsizetype gt = -1;                           // the next '>' (-2: there's none further on)
+    qsizetype kept = 0, at = 0;
+    while ((at = s.indexOf(u'<', at)) >= 0) {
+        qsizetype end = -1;
+        for (qsizetype n = 0; n < names.size() && end < 0 && gt != -2; ++n) {
+            const QString &name = names.at(n);
+            const qsizetype after = at + 1 + name.size();
+            if (unclosed.at(n) || after >= s.size() || wordChar(s.at(after))
+                || QStringView(s).mid(at + 1, name.size()).compare(QStringView(name), Qt::CaseInsensitive) != 0)
+                continue;
+            if (gt < after) gt = s.indexOf(u'>', after);
+            if (gt < 0) { gt = -2; break; }
+            const QString close = QStringLiteral("</") + name;
+            for (qsizetype c = gt + 1; (c = s.indexOf(close, c, Qt::CaseInsensitive)) >= 0; c += close.size()) {
+                qsizetype e = c + close.size();
+                while (e < s.size() && s.at(e).isSpace()) ++e;
+                if (e < s.size() && s.at(e) == u'>') { end = e + 1; break; }
+            }
+            if (end < 0) unclosed[n] = true;
+        }
+        if (end < 0) { ++at; continue; }
+        out += QStringView(s).mid(kept, at - kept);
+        kept = at = end;
+    }
+    out += QStringView(s).mid(kept);
+    return out;
+}
+
 // Bytes that aren't UTF-8 are read as Windows-1252, as browsers do with "Latin-1".
 QString fromWindows1252(const std::string &raw)
 {
@@ -426,6 +465,17 @@ Envelope envelopeOf(const QByteArray &message)
 Body parseBody(const QByteArray &entity)
 {
     Body b;
+    // vmime reads each multipart inside another by recursion, as deep as the
+    // mail goes; walk() stops at 24 levels, but only after vmime has read them
+    // all. A message with more parts-in-parts than any mail program makes
+    // (thousands in a few hundred KB) is shown as its plain text instead.
+    {
+        const QByteArray lower = entity.toLower();
+        if (lower.count("multipart/") + lower.count("message/rfc822") > 200) {
+            b.plain = QString::fromUtf8(entity);
+            return b;
+        }
+    }
     try {
         vmime::message msg;
         msg.parse(entity.toStdString());
@@ -438,10 +488,8 @@ Body parseBody(const QByteArray &entity)
 
 QString htmlToPlain(const QString &html)
 {
-    static const QRegularExpression blocks(R"(<(script|style|head|title)\b[^>]*>.*?</\1\s*>)",
-                                           QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
-    QString s = html.left(2 * 1024 * 1024);
-    s.remove(blocks);
+    static const QStringList blocks{"script", "style", "head", "title"};
+    const QString s = withoutBlocks(html.left(2 * 1024 * 1024), blocks);
     InertDocument doc;
     doc.setHtml(s);
     return doc.toPlainText();
@@ -518,15 +566,19 @@ Html sanitizeHtml(const QString &input, bool allowRemote, const std::function<QS
     Html out;
     QString s = input.left(4 * 1024 * 1024);
     // Elements whose content must go too
-    static const QRegularExpression dropBlocks(
-        R"(<(script|iframe|frame|frameset|object|embed|applet|noscript|template|svg|math|select|textarea|button|audio|video|canvas)\b[^>]*>.*?</\1\s*>)",
-        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
-    s.remove(dropBlocks);
-    // Tags that go, keeping what's between them
+    static const QStringList dropBlocks{"script", "iframe", "frame", "frameset", "object", "embed", "applet", "noscript", "template",
+                                        "svg", "math", "select", "textarea", "button", "audio", "video", "canvas"};
+    s = withoutBlocks(s, dropBlocks);
+    // Tags that go, keeping what's between them. Only up to the last '>': past
+    // it no tag can end, and each opening there sent the expression to the end
+    // of the text again (slow on a message of nothing but "<form ")
     static const QRegularExpression dropTags(
         R"(</?(script|iframe|frame|frameset|object|embed|applet|form|input|link|meta|base|param|source|track|picture|isindex|keygen)\b[^>]*>)",
         QRegularExpression::CaseInsensitiveOption);
-    s.remove(dropTags);
+    {
+        const qsizetype lastGt = s.lastIndexOf(u'>');
+        s = s.left(lastGt + 1).remove(dropTags) + s.mid(lastGt + 1);
+    }
     // Style that would load things: @import and url(...), and background="..."
     static const QRegularExpression imports(R"(@import[^;]*;?)", QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression urls(R"(url\s*\()", QRegularExpression::CaseInsensitiveOption);

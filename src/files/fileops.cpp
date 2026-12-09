@@ -2,6 +2,7 @@
 
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusServiceWatcher>
 #include "opener.h"
 #include "folder.h"
 #include "packagekind.h"
@@ -105,20 +106,31 @@ FileOps::FileOps(QObject *parent) : QObject(parent)
     });
     m_jobTimer.setInterval(250);
     connect(&m_jobTimer, &QTimer::timeout, this, &FileOps::updateJob);
-    // Drives come and go under /media/NAME (udisks2), and free space
-    // changes: look again every few seconds, as the desktop does
+    // Free space changes, and drives come and go under /media/NAME: the
+    // mounts looked at again every few seconds, as the desktop does (this
+    // asks nobody; udisks2 is only asked when it says something changed)
     watchPins();
     m_drivePoll.setInterval(3000);
-    connect(&m_drivePoll, &QTimer::timeout, this, &FileOps::pollDrives);
+    connect(&m_drivePoll, &QTimer::timeout, this, &FileOps::rebuildDrives);
     m_drivePoll.start();
     // ...and hear at once from udisks2 when a drive or a file system comes
     // or goes (drives that aren't open, fileops-drives.cpp)
     m_udSoon.setSingleShot(true);
     m_udSoon.setInterval(300);
     connect(&m_udSoon, &QTimer::timeout, this, &FileOps::refreshUdisks);
+    QDBusConnection bus = QDBusConnection::systemBus();
     for (const char *signal : {"InterfacesAdded", "InterfacesRemoved"})
-        QDBusConnection::systemBus().connect("org.freedesktop.UDisks2", "/org/freedesktop/UDisks2", "org.freedesktop.DBus.ObjectManager",
-                                             signal, this, SLOT(udisksChanged()));
+        bus.connect("org.freedesktop.UDisks2", "/org/freedesktop/UDisks2", "org.freedesktop.DBus.ObjectManager",
+                    signal, this, SLOT(udisksChanged()));
+    // ...or when one is opened, closed, unlocked, relabelled or its media
+    // changes (its properties; not jobs' progress or SMART readings)
+    for (const char *iface : {"org.freedesktop.UDisks2.Filesystem", "org.freedesktop.UDisks2.Block",
+                              "org.freedesktop.UDisks2.Encrypted", "org.freedesktop.UDisks2.Drive"})
+        bus.connect("org.freedesktop.UDisks2", QString(), "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                    QStringList{QString::fromLatin1(iface)}, QString(), this, SLOT(udisksChanged()));
+    // ...and everything again when udisks2 (re)starts
+    auto *udisks = new QDBusServiceWatcher("org.freedesktop.UDisks2", bus, QDBusServiceWatcher::WatchForRegistration, this);
+    connect(udisks, &QDBusServiceWatcher::serviceRegistered, this, &FileOps::udisksChanged);
     pollDrives();
 }
 

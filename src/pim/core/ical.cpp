@@ -85,10 +85,31 @@ int countAll(icalcomponent *c, int depth = 0)
     return n;
 }
 
+// Calendars nest a few levels (VCALENDAR › VEVENT › VALARM). libical reads
+// any depth but frees what it read by recursion, so a feed or invitation of
+// a million BEGIN:s in a row would crash the service as it lets go: counted
+// on the raw text first (unfolded, as libical reads it), and refused.
+bool tooDeep(const QByteArray &ics, int most = 16)
+{
+    QByteArray text = ics;
+    text.replace("\r\n ", "").replace("\r\n\t", "").replace("\n ", "").replace("\n\t", "");
+    int depth = 0;
+    qsizetype at = 0;
+    while (at < text.size()) {
+        qsizetype eol = text.indexOf('\n', at);
+        if (eol < 0) eol = text.size();
+        const QByteArray line = text.mid(at, std::min<qsizetype>(eol - at, 6)).toUpper();
+        if (line.startsWith("BEGIN:")) { if (++depth > most) return true; }
+        else if (line.startsWith("END:")) --depth;
+        at = eol + 1;
+    }
+    return false;
+}
+
 // The text as a VCALENDAR (a bare VEVENT is wrapped; a file of several takes the first)
 icalcomponent *parse(const QByteArray &ics)
 {
-    if (ics.isEmpty() || ics.size() > kMaxText) return nullptr;
+    if (ics.isEmpty() || ics.size() > kMaxText || tooDeep(ics)) return nullptr;
     icalcomponent *c = icalparser_parse_string(ics.constData());
     if (!c) return nullptr;
     if (countAll(c) > kMaxComponents) {
@@ -519,7 +540,13 @@ QList<qint64> starts(icalcomponent *ev, const Span &s, qint64 from, qint64 to, i
         return out;
     }
     if (keep(s.start)) { out << s.start; seen.insert(s.start); }
+    // One budget of steps for all the rules together: an event can carry any
+    // number of RRULE lines, and a fresh kMaxSteps for each let one invitation
+    // of 100 000 of them keep the service busy for hours
+    int budget = kMaxSteps;
     for (icalproperty *rp : rules) {
+        if (budget <= 0 || out.size() >= limit) break;
+        --budget;   // (each rule costs a step, even one that ends at once)
         struct icalrecurrencetype r = icalproperty_get_rrule(rp);
         if (r.freq == ICAL_NO_RECURRENCE) continue;
         qint64 untilEpoch = std::numeric_limits<qint64>::max();
@@ -539,7 +566,7 @@ QList<qint64> starts(icalcomponent *ev, const Span &s, qint64 from, qint64 to, i
             if (!dt.is_date && s.dtstart.zone) j.zone = s.dtstart.zone;
             icalrecur_iterator_set_start(it, j);
         }
-        for (int step = 0; step < kMaxSteps; ++step) {
+        for (; budget > 0; --budget) {
             const icaltimetype t = icalrecur_iterator_next(it);
             if (icaltime_is_null_time(t)) break;
             const qint64 e = epochOf(t, dt.is_date || icaltime_is_utc(dt) ? nullptr : s.dtstart.zone);
@@ -1124,10 +1151,11 @@ QByteArray applyEdit(const QByteArray &ics, const QJsonObject &fields, const QSt
                         if (p && str(icalproperty_get_tzid(p)) == tzid) icalcomponent_add_component(next.c, icalcomponent_new_clone(vt));
                     }
             }
+        int before = -1;   // the old series' times before this one: counted once, not again for every rule
         for (icalproperty *rp : props(ev, ICAL_RRULE_PROPERTY)) {
             struct icalrecurrencetype r = icalproperty_get_rrule(rp);
             if (r.count > 0) {
-                const int before = int(starts(g.master, ms, ms.start, recurrenceId).size());
+                if (before < 0) before = int(starts(g.master, ms, ms.start, recurrenceId).size());
                 r.count = qMax(1, r.count - before);
                 icalproperty_set_rrule(rp, r);
             }
@@ -1311,7 +1339,7 @@ QList<QByteArray> split(const QByteArray &ics, QString *calendarName)
     }
     for (const QByteArray &one : calendars) {
         // A large calendar: libical can read it (only the per-object limit applies below)
-        if (one.size() > 24 * 1024 * 1024) continue;
+        if (one.size() > 24 * 1024 * 1024 || tooDeep(one)) continue;
         icalcomponent *raw = icalparser_parse_string(one.constData());
         if (!raw) continue;
         Comp cal(raw);

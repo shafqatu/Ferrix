@@ -325,6 +325,9 @@ DecodeResult decode(const QString &path, const Sink &sink, int channels, double 
 
     SwrContext *swr = nullptr;
     std::unique_ptr<SwrContext *, void (*)(SwrContext **)> swrGuard(&swr, [](SwrContext **s) { swr_free(s); });
+    // What the resampler was set up for: it reads every frame as these say
+    AVChannelLayout inLayout{};
+    int inFormat = -1, inRate = 0;
     std::vector<float> buf;
     AVFrame *frame = av_frame_alloc();
     AVPacket *pkt = av_packet_alloc();
@@ -341,10 +344,40 @@ DecodeResult decode(const QString &path, const Sink &sink, int channels, double 
         r.frames += b - a;
         if (end >= toSample) stop = true;
     };
+    // What the resampler still holds (only when the rate changes)
+    auto drain = [&] {
+        for (;;) {
+            const int room = swr_get_out_samples(swr, 0);
+            if (room <= 0) break;
+            buf.resize(size_t(room) * outCh);
+            uint8_t *outPtr = reinterpret_cast<uint8_t *>(buf.data());
+            const int n = swr_convert(swr, &outPtr, room, nullptr, 0);
+            if (n <= 0) break;
+            deliver(buf.data(), n);
+            if (stop) break;
+        }
+    };
     auto convert = [&](AVFrame *f) {
+        if (f->ch_layout.nb_channels <= 0 || f->sample_rate <= 0) return;   // a damaged frame
+        // A file can change its format, rate or channels mid-stream (a crafted one too): read
+        // with the old set-up, the frame's planes and samples would be overrun, so it gets a new one
+        if (swr && (f->format != inFormat || f->sample_rate != inRate || av_channel_layout_compare(&f->ch_layout, &inLayout) != 0)) {
+            drain();
+            swr_free(&swr);
+            if (stop) return;
+        }
         if (!swr) {
             if (swr_alloc_set_opts2(&swr, &outLayout, AV_SAMPLE_FMT_FLT, kRate, &f->ch_layout, AVSampleFormat(f->format), f->sample_rate, 0, nullptr) < 0
                 || swr_init(swr) < 0) {
+                r.error = QObject::tr("The sound couldn't be converted.");
+                ok = false;
+                stop = true;
+                return;
+            }
+            inFormat = f->format;
+            inRate = f->sample_rate;
+            av_channel_layout_uninit(&inLayout);
+            if (av_channel_layout_copy(&inLayout, &f->ch_layout) < 0) {
                 r.error = QObject::tr("The sound couldn't be converted.");
                 ok = false;
                 stop = true;
@@ -383,22 +416,11 @@ DecodeResult decode(const QString &path, const Sink &sink, int channels, double 
         avcodec_send_packet(dec, nullptr);
         receive();
     }
-    if (!stop && swr) {
-        // What the resampler still holds (only when the rate changes)
-        for (;;) {
-            const int room = swr_get_out_samples(swr, 0);
-            if (room <= 0) break;
-            buf.resize(size_t(room) * outCh);
-            uint8_t *outPtr = reinterpret_cast<uint8_t *>(buf.data());
-            const int n = swr_convert(swr, &outPtr, room, nullptr, 0);
-            if (n <= 0) break;
-            deliver(buf.data(), n);
-            if (stop) break;
-        }
-    }
+    if (!stop && swr) drain();
     av_frame_free(&frame);
     av_packet_free(&pkt);
     av_channel_layout_uninit(&outLayout);
+    av_channel_layout_uninit(&inLayout);
     r.ok = ok;
     return r;
 }

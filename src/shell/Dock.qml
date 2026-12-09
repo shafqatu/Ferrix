@@ -42,13 +42,14 @@ Window {
     // up to 14 each). The window keeps this size while the pointer moves
     // over it: a resize rebuilds the content (remount()), which would cancel
     // a press, so a click or a drag starting as the tiles grow would be lost.
-    readonly property int restLength: items.length * cell + 9 + cell + (items.length + 1) * 2
+    readonly property int restLength: shownItems.length * cell + 9 + cell + (shownItems.length + 1) * 2
     readonly property int plateLength: restLength + Math.round(24 * tile / 46)
     width: vertical ? depth : Math.max(120, plateLength + 32)
     height: vertical ? Math.max(120, plateLength + 32) : depth
 
     function anchorsFor(e) { return e === "left" ? Layer.AnchorLeft : (e === "right" ? Layer.AnchorRight : Layer.AnchorBottom) }
     Component.onCompleted: {
+        syncItems()
         Layer.setup(win, Layer.Top, anchorsFor(edge), 0, Layer.KeyboardNone, "ferrix-dock")
         updateInput()
         visible = true
@@ -91,6 +92,21 @@ Window {
         }
         return out
     }
+    // What the tiles are made from. Shell.windows changes with every window's
+    // move, resize and title, which the dock doesn't show; a new list would
+    // rebuild every tile. So the tiles get a new list only when what they use
+    // changed: the apps, their names and icons, and each window's id and focus
+    // (DockItem's click). The windows' other fields here may be out of date.
+    property var shownItems: []
+    property string shownKey: ""
+    function syncItems() {
+        const key = JSON.stringify(items.map(a => [a.id, a.name, a.icon, a.pinned, a.boxLetter || "", a.boxHue || "",
+                                                    a.windows.map(w => [w.id, w.focused])]))
+        if (key === shownKey) return
+        shownKey = key
+        shownItems = items
+    }
+    onItemsChanged: syncItems()
 
     // Hide when a window covers the dock's box (or always, or never: Control
     // Panel › Desktop & Dock), unless the pointer is on it.
@@ -185,7 +201,7 @@ Window {
                 x: win.edge === "left" ? 14 : (win.edge === "right" ? parent.width - win.band - 6 : (parent.width - width) / 2)
                 y: win.vertical ? (parent.height - height) / 2 : parent.height - 14 - win.plateSize
                 Repeater {
-                    model: win.items
+                    model: win.shownItems
                     delegate: DockItem {
                         required property var modelData
                         app: modelData
@@ -231,7 +247,7 @@ Window {
                         color: trashDrawing.available ? "transparent" : (win.t.iconMono ? "#FFFFFF" : (win.t.dark ? Qt.rgba(1, 1, 1, 0.14) : "#E5E7EB"))
                         border.width: trashDrawing.available ? 0 : 1; border.color: win.t.tileBorder
                         Behavior on width { NumberAnimation { duration: Theme.durFast } }
-                        FxIcon { id: trashDrawing; anchors.fill: parent; size: parent.width; iconId: "trash" }
+                        FxIcon { id: trashDrawing; anchors.fill: parent; size: parent.width; maxSize: win.tile + win.grow; iconId: "trash" }
                         Image { visible: !trashDrawing.available; anchors.centerIn: parent; width: parent.width * 0.6; height: width; source: "image://icon/user-trash"; sourceSize: Qt.size(96, 96); smooth: true }
                         Rectangle {
                             visible: win.dropping

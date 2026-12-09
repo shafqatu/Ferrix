@@ -132,17 +132,29 @@ QList<QByteArray> unfold(const QByteArray &in)
     s.replace("\r\n", "\n");
     s.replace('\r', '\n');
     QList<QByteArray> lines;
+    // Whether the last line says QUOTED-PRINTABLE, kept up to date by looking
+    // only at what was just added (and the 15 bytes before it, for the word
+    // cut by a join): upper-casing the whole growing line for every soft break
+    // took minutes on a crafted card of "=" lines
+    bool qp = false;
+    auto added = [&](qsizetype n) {
+        if (!qp) qp = lines.last().right(n + 15).toUpper().contains("QUOTED-PRINTABLE");
+    };
     for (const QByteArray &raw : s.split('\n')) {
         if ((raw.startsWith(' ') || raw.startsWith('\t')) && !lines.isEmpty()) {
             lines.last() += raw.mid(1);
+            added(raw.size() - 1);
             continue;
         }
-        if (!lines.isEmpty() && lines.last().endsWith('=') && lines.last().toUpper().contains("QUOTED-PRINTABLE")) {
+        if (!lines.isEmpty() && qp && lines.last().endsWith('=')) {
             lines.last().chop(1);
             lines.last() += raw;
+            added(raw.size());
             continue;
         }
         lines << raw;
+        qp = false;
+        added(raw.size());
     }
     return lines;
 }

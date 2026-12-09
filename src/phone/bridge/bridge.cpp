@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include "../../common/protectedcaller.h"
 #include "bluez.h"
 #include "frames.h"
 #include "obex.h"
@@ -295,11 +296,13 @@ QString Bridge::who()
     const QDBusReply<uint> pid = bus ? bus->servicePid(message().service()) : QDBusReply<uint>();
     if (!pid.isValid() || pid.value() == 0) return {};
     const pid_t p = pid_t(pid.value());
-    // The shell: its own connection (the owner of org.ferrix.Shell), its file, unsteered
+    // The shell: its own connection (the owner of org.ferrix.Shell), and the
+    // kernel-protected shell (src/capture/capture.h: not dumpable, so known
+    // by the group it keeps, never by its file)
     const QDBusReply<QString> owner = bus->serviceOwner(QStringLiteral("org.ferrix.Shell"));
-    if (owner.isValid() && owner.value() == message().service() && ferrix_trust::runs(p, "/usr/bin/ferrix-shell")
-        && ferrix_trust::distrust(p, "/usr/bin/ferrix-shell").empty())
-        return QStringLiteral("shell");
+    const bool protectedShell = ferrix::callerIsProtected(connection(), message(), ferrix_trust::protected_program::shell);
+    if (owner.isValid() && owner.value() == message().service() && protectedShell) return QStringLiteral("shell");
+    if (protectedShell) return QStringLiteral("own");
     for (const char *program : kOwnPrograms) {
         if (!ferrix_trust::runs(p, program)) continue;
         const std::string why = ferrix_trust::distrust(p, program);
@@ -307,8 +310,8 @@ QString Bridge::who()
         qWarning("ferrix-phone-bridge: not trusting %s (pid %d): it %s", program, int(p), why.c_str());
         return {};
     }
-    // The lock screen (src/lock, ferrix-lock): counts only
-    if (ferrix_trust::runs(p, "/usr/bin/ferrix-lock") && ferrix_trust::distrust(p, "/usr/bin/ferrix-lock").empty()) return QStringLiteral("lock");
+    // The lock screen (src/lock, ferrix-lock, kernel-protected like the shell): counts only
+    if (ferrix::callerIsProtected(connection(), message(), ferrix_trust::protected_program::lock)) return QStringLiteral("lock");
     return {};
 #endif
 }

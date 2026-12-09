@@ -26,6 +26,11 @@ namespace
 const int kPreviewSide = 8192;                 // huge pictures are shown at most this big at first
 const qint64 kHugePixels = 100LL * 1000 * 1000;
 const int kMaxFrames = 3000;                   // a moving picture this long is cut short
+// ... and one whose decoded frames pass this: frame count and size come from the file,
+// so a few kilobytes could otherwise ask for thousands of full-size pictures
+const qint64 kMaxFrameBytes = 512LL * 1024 * 1024;
+// Past the biggest sensors made (~400 MP): a raw file's size comes from the file
+const qint64 kMaxRawPixels = 600LL * 1000 * 1000;
 
 const QSet<QString> &rawSuffixes()
 {
@@ -125,7 +130,10 @@ Loaded loadRaw(const QString &path, int maxSide, bool full)
         raw.imgdata.params.output_bps = 8;
         raw.imgdata.params.half_size = full ? 0 : 1;
         raw.imgdata.params.user_qual = full ? 3 : 0;   // AHD when developing all of it
-        if (raw.unpack() != LIBRAW_SUCCESS || raw.dcraw_process() != LIBRAW_SUCCESS) {
+        // Developing allocates by the sizes the file gives: absurd ones aren't developed
+        const qint64 rawPixels = qint64(raw.imgdata.sizes.raw_width) * raw.imgdata.sizes.raw_height;
+        const bool sane = w > 0 && h > 0 && rawPixels > 0 && rawPixels <= kMaxRawPixels && qint64(w) * h <= kMaxRawPixels;
+        if (!sane || raw.unpack() != LIBRAW_SUCCESS || raw.dcraw_process() != LIBRAW_SUCCESS) {
             l.error = QObject::tr("This raw file couldn't be developed.");
             return l;
         }
@@ -306,8 +314,10 @@ Loaded loadApng(const QByteArray &png, int maxSide)
     l.loops = plays == 0 ? -1 : int(plays);
     QImage canvas(l.size, QImage::Format_ARGB32_Premultiplied);
     canvas.fill(Qt::transparent);
+    qint64 kept = 0;
     for (const ApngFrame &f : frames) {
-        if (f.data.isEmpty() || f.w == 0 || f.h == 0 || f.x + f.w > W || f.y + f.h > H) continue;
+        // (in 64 bits: x + w from the file could wrap round in 32)
+        if (f.data.isEmpty() || f.w == 0 || f.h == 0 || qint64(f.x) + f.w > W || qint64(f.y) + f.h > H) continue;
         QByteArray hdr = ihdr;
         qToBigEndian<quint32>(f.w, hdr.data());
         qToBigEndian<quint32>(f.h, hdr.data() + 4);
@@ -320,7 +330,10 @@ Loaded loadApng(const QByteArray &png, int maxSide)
             p.setCompositionMode(f.blend == 0 ? QPainter::CompositionMode_Source : QPainter::CompositionMode_SourceOver);
             p.drawImage(QPoint(int(f.x), int(f.y)), part);
         }
-        l.frames.append({capped(canvas, maxSide), f.delay});
+        const QImage shown = capped(canvas, maxSide);
+        if (!l.frames.isEmpty() && kept + shown.sizeInBytes() > kMaxFrameBytes) break;   // cut short, as past kMaxFrames
+        kept += shown.sizeInBytes();
+        l.frames.append({shown, f.delay});
         if (f.dispose == 1) {
             QPainter p(&canvas);
             p.setCompositionMode(QPainter::CompositionMode_Source);
@@ -462,11 +475,16 @@ Loaded load(const QString &path, int page, int maxSide)
     }
     if (l.animated) {
         l.loops = reader.loopCount();
+        qint64 kept = 0;
         while (l.frames.size() < kMaxFrames) {
             QImage img = reader.read();
             if (img.isNull()) break;
             const int delay = reader.nextImageDelay();
-            l.frames.append({forScreen(capped(img, cap)), delay > 0 ? delay : 100});
+            const QImage shown = forScreen(capped(img, cap));
+            // Cut short past the budget too: frame count and size come from the file
+            if (!l.frames.isEmpty() && kept + shown.sizeInBytes() > kMaxFrameBytes) break;
+            kept += shown.sizeInBytes();
+            l.frames.append({shown, delay > 0 ? delay : 100});
             if (!reader.canRead()) break;
         }
         l.animated = l.frames.size() > 1;

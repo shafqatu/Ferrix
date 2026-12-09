@@ -45,6 +45,8 @@ add_library(ferrix-keyring-core STATIC
     generator.cpp generator.h
     csvimport.cpp csvimport.h
     callers.cpp callers.h
+    # The shell and the lock screen, told by their group (they can't be read in /proc)
+    ${CMAKE_SOURCE_DIR}/capture/trust.cpp ${CMAKE_SOURCE_DIR}/capture/trust.hpp
     prompter.cpp prompter.h
     broker.cpp broker.h
     # Fingerprint login: the finger broker's socket (src/securityd/fingerbroker.h)

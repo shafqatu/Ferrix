@@ -22,7 +22,7 @@ env HOME="$W/home" XDG_RUNTIME_DIR="$W/run" FERRIX_KEYRING_TEST=1 FERRIX_KEYRING
 DAEMON=$!
 trap 'kill $DAEMON 2>/dev/null; rm -rf "$W"' EXIT
 for i in $(seq 100); do busctl --address="$DBUS_SESSION_BUS_ADDRESS" status org.ferrix.Keyring >/dev/null 2>&1 && break; sleep 0.05; done
-printf 'login-pw' | env -i HOME="$W/home" XDG_RUNTIME_DIR="$W/run" "$B/keyring/ferrix-keyring" --pam-helper unlock
+printf 'login-pw' | env -i HOME="$W/home" XDG_RUNTIME_DIR="$W/run" FERRIX_KEYRING_TEST=1 FERRIX_KEYRING_TEST_AS_ROOT=1 "$B/keyring/ferrix-keyring" --pam-helper unlock
 # One answer for each passkey's Save sheet (FERRIX_SEED_PASSKEYS: the board's three made-up passkeys)
 printf 'password login-pw\n%.0s' 1 2 3 4 5 6 > "$W/answers"
 FERRIX_SEED_PASSKEYS=1 "$B/passwords/ferrix-passwords-tests" --seed

@@ -1061,11 +1061,14 @@ void Machines::giveUsb(const QString &name, const QString &path)
     static const QRegularExpression re(QStringLiteral("^/dev/bus/usb/[0-9]{3}/[0-9]{3}$"));
     Live &l = m_live[name];
     if (!re.match(path).hasMatch() || !l.qmp || !l.qmp->isReady()) return;
-    // The device is opened by Lockers' small system helper (it checks with
-    // polkit that the person at this computer asked), and handed to QEMU
-    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.VmUsb"), QStringLiteral("/org/ferrix/VmUsb"), QStringLiteral("org.ferrix.VmUsb1"), QStringLiteral("Open"));
-    m.setArguments({path});
-    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 120000), this);
+    // The device is opened by Lockers' small system helper (the person at this
+    // computer, on the shell's card: vmusb.cpp), and handed to QEMU
+    // The person says Give on the shell's card (a minute), and types their
+    // password for a keyboard, mouse or security key: up to five minutes
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.VmUsb"), QStringLiteral("/org/ferrix/VmUsb"), QStringLiteral("org.ferrix.VmUsb1"), QStringLiteral("OpenFor"));
+    m.setArguments({path, name});
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 5 * 60 * 1000), this);
+    emit done(QStringLiteral("usb-ask"), true, tr("Answer Ferrix’s question to give it."));
     connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, name, path] {
         w->deleteLater();
         QDBusPendingReply<QDBusUnixFileDescriptor> r = *w;

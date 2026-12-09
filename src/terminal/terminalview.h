@@ -206,6 +206,7 @@ class TerminalView : public QQuickPaintedItem
     bool m_cursorVisible = true;
     bool m_cursorBlinkWanted = true;
     bool m_blinkOn = true;
+    int m_blinkTicks = 0;       // half-blinks since the last typing or output (it stops after 10 s)
     int m_appCursorShape = 0;   // what the program asked for (0 = the theme's)
     int m_mouseMode = VTERM_PROP_MOUSE_NONE;
     bool m_altScreen = false;

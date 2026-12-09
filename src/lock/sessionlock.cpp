@@ -9,6 +9,7 @@
 #include <QtWaylandClient/private/qwaylandshmbackingstore_p.h>
 #include <QtWaylandClient/private/qwaylandwindow_p.h>
 
+#include <QScreen>
 #include <QWindow>
 #include <QtMath>
 
@@ -103,7 +104,11 @@ class LockIntegration : public QtWaylandClient::QWaylandShellIntegrationTemplate
     }
     QtWaylandClient::QWaylandShellSurface *createShellSurface(QtWaylandClient::QWaylandWindow *window) override
     {
-        return m_lock ? new LockSurface(m_lock, window) : nullptr;
+        // Never a lock surface without an output: libwayland can't send that
+        // request and drops the connection, and the lock with it
+        QtWaylandClient::QWaylandScreen *screen = window->waylandScreen();
+        if (!m_lock || !screen || !screen->output()) return nullptr;
+        return new LockSurface(m_lock, window);
     }
     LockObject *m_lock = nullptr;
 };
@@ -131,6 +136,13 @@ bool SessionLock::lock(QWindow *first)
     m_display = ww->display();
     m_integration->m_lock = new LockObject(m_integration->QtWayland::ext_session_lock_manager_v1::lock(), this);
     return true;
+}
+
+bool SessionLock::canCover(QScreen *screen)
+{
+    // Qt's placeholder screen (while there are no outputs) isn't a QWaylandScreen
+    auto *ws = screen ? dynamic_cast<QtWaylandClient::QWaylandScreen *>(screen->handle()) : nullptr;
+    return ws && ws->output();
 }
 
 bool SessionLock::attach(QWindow *window)

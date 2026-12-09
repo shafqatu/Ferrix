@@ -73,7 +73,7 @@ Window {
     onSourceChanged: if (ready) { savedPath = ""; load() }
     property bool ready: false
     Component.onCompleted: {
-        // Whole frames with the software renderer (see src/common/fullframes.h)
+        // Complete frames with the software renderer (see src/common/fullframes.h)
         if (!standalone) ScreenshotApp.paintWhole(editor)
         if (mono) canvas.color = "#000000"
         load()

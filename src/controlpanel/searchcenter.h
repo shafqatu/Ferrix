@@ -17,6 +17,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QObject>
 #include <QQmlEngine>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -36,6 +37,8 @@ class SearchCenter : public QObject
     Q_PROPERTY(QVariantList boxes READ boxes NOTIFY changed)
     Q_PROPERTY(int appCount READ appCount NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
+    // The page is open: the status is asked again every 20 s, the apps every 2 min
+    Q_PROPERTY(bool watching READ watching WRITE setWatching NOTIFY watchingChanged)
 
   public:
     explicit SearchCenter(QObject *parent = nullptr);
@@ -48,6 +51,8 @@ class SearchCenter : public QObject
     QVariantList boxes() const { return m_boxes; }
     int appCount() const { return m_appCount; }
     QString error() const { return m_error; }
+    bool watching() const { return m_tick.isActive(); }
+    void setWatching(bool on);
 
     Q_INVOKABLE void refresh();
     /** One setting ("find.inside", "kinds.ocr", "recentDays", "battery", …); the value as JSON would have it */
@@ -65,6 +70,7 @@ class SearchCenter : public QObject
   signals:
     void changed();
     void sampleChanged();
+    void watchingChanged();
 
   private slots:
     void onChanged();
@@ -79,4 +85,6 @@ class SearchCenter : public QObject
     int m_appCount = 0;
     QString m_error;
     quint64 m_sampleSerial = 0;
+    QTimer m_tick, m_appsTick;
+    bool m_appsStale = false;   // not looked at since the page was last open
 };

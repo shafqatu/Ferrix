@@ -33,9 +33,11 @@ Window {
     Binding { target: Theme; property: "uiFont"; value: Appearance.uiFont }
     Binding { target: Theme; property: "monoFont"; value: Appearance.monoFont }
     Binding { target: Theme; property: "textScale"; value: Theme.scaleFor(Appearance.textSize) }
-    // Live numbers only while the window can be seen
-    Binding { target: Lockers; property: "watching"; value: win.visibility !== Window.Minimized && win.visibility !== Window.Hidden }
-    Binding { target: Machines; property: "watching"; value: win.visibility !== Window.Minimized && win.visibility !== Window.Hidden }
+    // Live numbers only while the window is shown. Only a hidden window can
+    // be told: on Wayland Qt never reports Window.Minimized (xdg-shell has no
+    // such state), so a minimised window goes on reading
+    Binding { target: Lockers; property: "watching"; value: win.visible }
+    Binding { target: Machines; property: "watching"; value: win.visible }
 
     readonly property var t: Theme.t
     readonly property var c: Theme.c

@@ -18,6 +18,7 @@ Item {
         text = withText || ""
         rows = Jobs.importText(text)
         visible = true
+        Jobs.refreshBoxes()
         paste.forceActiveFocus()
     }
     function close() { visible = false }

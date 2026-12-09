@@ -94,6 +94,21 @@ QString entryName(archive_entry *e)
     const char *raw = archive_entry_pathname(e);
     return raw ? QFile::decodeName(raw) : QString();
 }
+
+// A path inside the archive as one under the folder it unpacks into: a
+// leading '/' is dropped (an archive made with absolute paths unpacks under
+// the folder, as tar does), "." parts too; one with ".." in it gives ""
+// (left out: it could point anywhere)
+QString insidePath(const QString &name)
+{
+    QStringList kept;
+    for (const QString &part : name.split(u'/', Qt::SkipEmptyParts)) {
+        if (part == QLatin1String(".")) continue;
+        if (part == QLatin1String("..")) return {};
+        kept << part;
+    }
+    return kept.join(u'/');
+}
 }
 #endif
 
@@ -165,6 +180,10 @@ JobResult extract(const QString &archivePath, JobState *s)
     // Unpacked into a hidden folder first; it gets its real name at the end
     const QString work = dir + "/" + jobs::uniqueIn(dir, "." + base + ".unpacking");
     if (!QDir().mkdir(work)) { result.message = tr("Nothing can be put in “%1”.").arg(QFileInfo(dir).fileName()); return result; }
+    // The folder by its real path: libarchive checks every folder on the way
+    // for links (SECURE_SYMLINKS), so a linked ~/Downloads would refuse all
+    const QString root = QFileInfo(work).canonicalFilePath();
+    if (root.isEmpty()) { QDir().rmdir(work); result.message = tr("Nothing can be put in “%1”.").arg(QFileInfo(dir).fileName()); return result; }
     const qint64 room = QStorageInfo(dir).bytesAvailable();
     s->total = info.size();
     s->itemsTotal = 1;
@@ -172,8 +191,11 @@ JobResult extract(const QString &archivePath, JobState *s)
 
     Reader in;
     DiskWriter out;
+    // Every path is made absolute under `root` below, after its own '/' and
+    // ".." were dealt with (insidePath), so not SECURE_NOABSOLUTEPATHS: it
+    // refused every entry, and nothing was unpacked
     archive_write_disk_set_options(out.a, ARCHIVE_EXTRACT_TIME | ARCHIVE_EXTRACT_SECURE_SYMLINKS | ARCHIVE_EXTRACT_SECURE_NODOTDOT
-                                              | ARCHIVE_EXTRACT_SECURE_NOABSOLUTEPATHS | ARCHIVE_EXTRACT_NO_OVERWRITE);
+                                              | ARCHIVE_EXTRACT_NO_OVERWRITE);
     QString failure;
     qint64 written = 0;
     if (!openReader(in.a, archivePath)) failure = tr("“%1” can’t be opened: it may be damaged, or not what its name says.").arg(info.fileName());
@@ -187,11 +209,16 @@ JobResult extract(const QString &archivePath, JobState *s)
         // Only files, folders and links; no devices, pipes or setuid bits
         const mode_t type = archive_entry_filetype(entry);
         if (type != AE_IFREG && type != AE_IFDIR && type != AE_IFLNK) continue;
-        const QString name = entryName(entry);
+        const QString name = insidePath(entryName(entry));
+        if (name.isEmpty()) continue;   // the folder itself, or a path with ".."
         s->setCurrent(QFileInfo(name).fileName());
-        archive_entry_set_pathname_utf8(entry, (work + "/" + name).toUtf8().constData());
-        if (const char *link = archive_entry_hardlink_utf8(entry))
-            archive_entry_set_hardlink_utf8(entry, (work + "/" + QString::fromUtf8(link)).toUtf8().constData());
+        archive_entry_set_pathname_utf8(entry, (root + "/" + name).toUtf8().constData());
+        // A hard link only to another file unpacked here
+        if (const char *link = archive_entry_hardlink_utf8(entry)) {
+            const QString target = insidePath(QString::fromUtf8(link));
+            if (target.isEmpty()) continue;
+            archive_entry_set_hardlink_utf8(entry, (root + "/" + target).toUtf8().constData());
+        }
         archive_entry_set_perm(entry, archive_entry_perm(entry) & 0777);
         if (archive_write_header(out.a, entry) < ARCHIVE_WARN) continue;   // (refused: e.g. a path pointing out)
         const void *block;
@@ -216,6 +243,23 @@ JobResult extract(const QString &archivePath, JobState *s)
         result.stopped = s->cancel;
         result.message = s->cancel ? tr("Stopped. Nothing was unpacked.") : failure;
         return result;
+    }
+    // Symbolic links that lead out of what was unpacked go (by their text, and
+    // where they really end up, through other links): opened later, they'd
+    // show, and take anything dropped on them, somewhere else. With one item
+    // inside, that item is what comes out, so links must stay within it.
+    {
+        const QDir::Filters all = QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System;
+        const QFileInfoList first = QDir(root).entryInfoList(all);
+        const QString keep = first.size() == 1 ? root + "/" + first.first().fileName() : root;
+        auto inside = [&keep](const QString &p) { return p == keep || p.startsWith(keep + "/"); };
+        QDirIterator it(root, all, QDirIterator::Subdirectories);   // (links to folders aren't gone into)
+        while (it.hasNext()) {
+            const QFileInfo fi(it.next());
+            if (!fi.isSymLink()) continue;
+            const QString real = fi.canonicalFilePath();   // "" when it leads nowhere
+            if (!inside(QDir::cleanPath(fi.symLinkTarget())) || (!real.isEmpty() && !inside(real))) QFile::remove(fi.filePath());
+        }
     }
     // One folder (or file) inside: that comes out as it is; else the folder
     // is named after the archive
@@ -320,7 +364,7 @@ QVariantMap list(const QString &archivePath, int max)
     QVariantList entries;
     int count = 0;
     qint64 size = 0;
-    bool encrypted = false;
+    bool encrypted = false, cut = false;
 #ifdef FERRIX_HAVE_ARCHIVE
     if (isSingle(archivePath)) {
         const QFileInfo info(archivePath);
@@ -330,7 +374,9 @@ QVariantMap list(const QString &archivePath, int max)
     Reader in;
     if (openReader(in.a, archivePath)) {
         archive_entry *e = nullptr;
-        // (a big tar.gz is read to its end to count it; at most 20 000 entries)
+        // (a big tar.gz is read to its end to count it; at most 20 000 entries,
+        // and 1 GB unpacked: a small tar.xz can hold a huge file, and this runs
+        // while Files waits, so the count then says "and more")
         while (count < 20000 && archive_read_next_header(in.a, &e) == ARCHIVE_OK) {
             ++count;
             size += archive_entry_size(e);
@@ -339,11 +385,12 @@ QVariantMap list(const QString &archivePath, int max)
                 entries << QVariantMap{{"name", entryName(e)}, {"size", double(archive_entry_size(e))},
                                        {"dir", archive_entry_filetype(e) == AE_IFDIR}};
             archive_read_data_skip(in.a);
+            if (archive_filter_bytes(in.a, 0) > (la_int64_t(1) << 30)) { cut = true; break; }
         }
     }
 #else
     Q_UNUSED(archivePath) Q_UNUSED(max)
 #endif
-    return {{"entries", entries}, {"count", count}, {"size", double(size)}, {"encrypted", encrypted}, {"more", count > entries.size()}};
+    return {{"entries", entries}, {"count", count}, {"size", double(size)}, {"encrypted", encrypted}, {"more", cut || count > entries.size()}};
 }
 }

@@ -136,6 +136,35 @@ bool loopback(const QUrl &u)
     return a.setAddress(h) && a.isLoopback();
 }
 
+// Scheme, host and port, with the port filled in when the URL leaves it out
+QString originOf(const QUrl &u)
+{
+    return u.scheme().toLower() + "://" + u.host().toLower() + ":" + QString::number(u.port(u.scheme() == "https" ? 443 : 80));
+}
+
+// Whether the account's name and password (or token) may go to `u`: only to
+// the account's own server (scheme, host and port), or a name under it over
+// HTTPS (example.com sending discovery to dav.example.com), never to a host
+// only a server's answer named (an href, a redirect, a home set). iCloud and
+// Fastmail keep people on their own numbered hosts, so theirs count as one.
+bool ownServer(const DavConfig &c, const QUrl &u)
+{
+    if (!u.isValid() || u.host().isEmpty()) return false;
+    const QString host = u.host().toLower();
+    for (const QUrl &own : {c.calendars, c.contacts}) {
+        if (!own.isValid() || own.host().isEmpty()) continue;
+        if (originOf(u) == originOf(own)) return true;
+        if (u.scheme() != "https" || own.scheme() != "https" || u.port(443) != own.port(443)) continue;
+        const QString mine = own.host().toLower();
+        if (QHostAddress(mine).isNull() && host.endsWith("." + mine)) return true;
+        for (const char *family : {"icloud.com", "fastmail.com"}) {
+            const QString f = QString::fromLatin1(family);
+            if ((mine == f || mine.endsWith("." + f)) && (host == f || host.endsWith("." + f))) return true;
+        }
+    }
+    return false;
+}
+
 QString samePath(const QString &href)
 {
     QString p = QUrl::fromPercentEncoding(href.toUtf8());
@@ -215,6 +244,14 @@ void Dav::send(const QByteArray &verb, const QUrl &url, const QByteArray &body, 
         done(r);
         return;
     }
+    // Every request carries the account's secret, so each one (hrefs, home
+    // sets and redirects the server named included) goes to its own server only
+    if ((!m_config.bearer.isEmpty() || !m_config.username.isEmpty()) && !ownServer(m_config, url)) {
+        Reply r;
+        r.error = tr("The server sent Ferrix to another site (%1), so it stopped there.").arg(url.host());
+        done(r);
+        return;
+    }
     QNetworkRequest req(url);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     req.setTransferTimeout(60 * 1000);
@@ -266,16 +303,7 @@ void Dav::send(const QByteArray &verb, const QUrl &url, const QByteArray &body, 
                 done(r);
                 return;
             }
-            // Credentials go only to the same host they were meant for
-            if (next.host() != url.host() && !m_config.username.isEmpty() && m_config.bearer.isEmpty()) {
-                // iCloud and Fastmail send discovery to their own other hosts; keep the name and password for the same domain only
-                const QString a = url.host().section('.', -2), b = next.host().section('.', -2);
-                if (a != b) {
-                    r.error = tr("The server sent Ferrix to another site (%1), so it stopped there.").arg(next.host());
-                    done(r);
-                    return;
-                }
-            }
+            // Credentials go only to the account's own server: send() checks `next` (tokens too)
             send(r.status == 303 ? QByteArray("GET") : verb, next, r.status == 303 ? QByteArray() : body, headers, done, hops + 1);
             return;
         }

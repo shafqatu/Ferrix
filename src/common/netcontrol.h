@@ -12,6 +12,8 @@
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
+class QSocketNotifier;
+
 class NetControl : public QObject
 {
     Q_OBJECT
@@ -36,6 +38,7 @@ class NetControl : public QObject
 
 public:
     explicit NetControl(QObject *parent = nullptr);
+    ~NetControl() override;
 
     bool wifiPresent() const { return !m_station.isEmpty(); }
     bool powered() const { return m_powered; }
@@ -75,6 +78,9 @@ private:
     QString knownPath(const QString &name) const;
 
     QTimer m_debounce, m_poll;
+    QTimer m_wiredSoon;                    // after the kernel says a link or an address changed
+    int m_linkFd = -1;                     // rtnetlink, for those changes
+    QSocketNotifier *m_linkNotifier = nullptr;
     QString m_device, m_station;          // object paths (the same object in iwd)
     QString m_iface, m_connectedPath, m_state = QStringLiteral("off");
     bool m_powered = false, m_scanning = false;

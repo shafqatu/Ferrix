@@ -392,10 +392,16 @@ void SecurityStatus::setAppRule(const QString &key, const QString &verdict) { ca
 
 void SecurityStatus::setDevice(uint id, bool allow)
 {
+    // USBGuard asks for an administrator's password here (only the shell's
+    // cards answer without one: 50-ferrix-security.rules), so wait for it
     QDBusMessage m = QDBusMessage::createMethodCall(kUsb, kUsbDevices, QStringLiteral("org.usbguard.Devices1"), QStringLiteral("applyDevicePolicy"));
     m << id << uint(allow ? 0 : 1) << true;
-    QDBusConnection::systemBus().call(m, QDBus::Block, 5000);
-    refresh();
+    m.setInteractiveAuthorizationAllowed(true);
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, FerrixPassword::kCallerWaitMs), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        refresh();
+    });
 }
 
 void SecurityStatus::forgetDevice(uint ruleId)

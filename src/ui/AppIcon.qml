@@ -15,6 +15,9 @@ Item {
     property string appId: ""
     property string icon: ""
     property int size: 48
+    // The largest size it will be drawn at (the dock's tiles grow under the
+    // pointer): pictures are decoded once at that size, not at every step
+    property int maxSize: size
     property int radius: Theme.t.tileRadius
     // An app from a Linux box (Lockers): the box's letter and colour in the corner
     property string badge: ""
@@ -40,6 +43,7 @@ Item {
         id: fx
         anchors.fill: parent
         size: tile.size
+        maxSize: tile.maxSize
         iconId: tile.drawing
     }
 
@@ -79,7 +83,12 @@ Item {
             anchors.centerIn: parent
             width: tile.site ? tile.size : Math.round(tile.size * 0.62); height: width
             source: tile.icon !== "" ? "image://themeicon/" + tile.icon : ""   // every Ferrix program registers this provider
-            sourceSize: Qt.size(width * Math.max(2, Screen.devicePixelRatio), height * Math.max(2, Screen.devicePixelRatio))   // sharp at 300% too
+            // Sharp at 300% too, at the largest size it's drawn
+            sourceSize: {
+                const most = Math.max(tile.size, tile.maxSize)
+                const px = (tile.site ? most : Math.round(most * 0.62)) * Math.max(2, Screen.devicePixelRatio)
+                return Qt.size(px, px)
+            }
             smooth: true
             asynchronous: true
             readonly property bool toned: (tile.t.style === "mono" || tile.t.style === "unix") && (!tile.site || tile.siteLetter)

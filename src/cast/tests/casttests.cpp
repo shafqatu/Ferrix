@@ -37,6 +37,7 @@ int auth(const QString &dir)
     const QByteArray peer = read(dir + QStringLiteral("/last-peer.der"));
     const QByteArray testRoot = read(dir + QStringLiteral("/test-root.pem"));
     check(!reply.isEmpty() && nonce.size() == 16 && !peer.isEmpty() && !testRoot.isEmpty(), "fakecast left an exchange to check");
+    if (failures) return 1;   // the rest changes bytes inside these (found by AddressSanitizer with an empty folder)
     const qint64 now = QDateTime::currentSecsSinceEpoch();
 
     const auto google = deviceauth::verify(reply, nonce, peer, now);

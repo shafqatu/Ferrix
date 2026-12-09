@@ -6,22 +6,40 @@
  *
  * The PAM module runs as root inside the login manager (greetd). It forks; the
  * child forks again and exits, so the grandchild belongs to nobody and the
- * login never waits for it. The grandchild drops to the user (groups, gid,
- * uid: all three ids, no way back), makes itself non-dumpable, writes the
- * password into a pipe and execs the keyring's helper with that pipe as
- * stdin and a fixed, minimal environment. The helper connects to the
- * keyring's control socket in /run/user/UID (retrying while the user's
- * service manager starts) and passes the password on.
+ * login never waits for it. While it is still root, the grandchild connects to
+ * the keyring's control socket, $XDG_RUNTIME_DIR/ferrix-keyring/control
+ * (waiting up to 30 s, 2 s for passwd, for the user's service manager to make
+ * it). Then it drops to the user (groups, gid, uid: all three ids, no way
+ * back), makes itself non-dumpable, writes the password into a pipe and execs
+ * the keyring's helper with that pipe as stdin, the connected socket as fd 3
+ * ("--socket-fd=3") and a fixed, minimal environment. The helper sends the
+ * password over that connection.
+ *
+ * Why connect as root: the socket is the user's, so every program the user
+ * runs can reach it and say it's PAM. The kernel keeps the credentials of
+ * connect() for the connection's life (SO_PEERCRED), so the daemon sees uid 0
+ * on this one and on no connection a program of the user opens: only on such
+ * a connection does it set up a keyring, take a changed login password or the
+ * finger broker's keys (control.h). Without one (no socket in time, no /proc)
+ * the helper connects itself, as the user, and the keyring only opens if the
+ * password does.
  *
  * Why this is safe:
  *   - The password is never on disk: it goes PAM → pipe → helper → Unix
  *     socket → daemon, all in memory, all between processes of this user.
- *   - Nothing runs as root with the user's files: the drop happens before the
- *     socket is touched, so a symlink or a planted socket in the user's
- *     runtime folder gets nothing root could do.
+ *   - Root does nothing with the user's files but find the socket: each step
+ *     (the runtime folder, ferrix-keyring/, the socket) is opened O_PATH and
+ *     O_NOFOLLOW and must be the user's own, the folders writable by nobody
+ *     else; connect() then goes through /proc/self/fd to exactly that inode,
+ *     and the listener must run as the user (their service manager or the
+ *     daemon). A symlink or a planted socket can't point root's connection at
+ *     a root service. Nothing is written until the drop.
  *   - The helper and the daemon aren't dumpable, so the user's other
- *     programs can't read them through ptrace or /proc/PID/mem; the control
- *     socket is 0600 in a 0700 folder, and the daemon checks the peer's uid.
+ *     programs can't read them through ptrace or /proc/PID/mem, nor take the
+ *     inherited connection from the helper (Yama's ptrace_scope 1 keeps them
+ *     off it in the moment before the helper makes itself non-dumpable); the
+ *     control socket is 0600 in a 0700 folder, and the daemon checks the
+ *     peer's uid.
  *   - A program of the same user that had replaced the socket could receive
  *     the password; that program could equally watch the user type it, so
  *     this adds no new exposure (see FORMAT.md, "Limits").
@@ -36,7 +54,7 @@ extern "C" {
 
 struct ferrix_handoff {
     const char *helper;        /* /usr/libexec/ferrix/ferrix-keyring */
-    const char *mode;          /* "unlock" or "change" */
+    const char *mode;          /* "unlock", "unlock-keys" or "change" */
     uid_t uid;
     gid_t gid;
     const gid_t *groups;       /* supplementary groups, from getgrouplist() */
@@ -47,6 +65,7 @@ struct ferrix_handoff {
     const char *secret2;       /* the new password (change), or NULL */
     size_t len2;
     int wait_ms;               /* 0: don't wait for the helper; otherwise up to this long */
+    const char *socket_name;   /* in runtime_dir/ferrix-keyring/: NULL for "control" (tests name their own) */
 };
 
 /*

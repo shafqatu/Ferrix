@@ -11,6 +11,7 @@
 #include <QVariantMap>
 
 class QFileSystemWatcher;
+class QTimer;
 
 class DiskHealthInfo : public QObject
 {
@@ -44,10 +45,12 @@ private:
     QVariantMap byKey(const QString &key) const;
     void call(const QString &key, const QString &method, const QVariantList &args);
     void pollTests();
+    void followTests();   // the self-tests' clock on while one is under way, off otherwise
     QSet<QString> m_asked;   // self-tests started here, until udisks2 says they're over
 
     QVariantList m_drives;
     qlonglong m_checked = 0;
     QString m_testError;
     QFileSystemWatcher *m_watch = nullptr;
+    QTimer *m_testPoll = nullptr;
 };

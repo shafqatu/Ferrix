@@ -11,6 +11,7 @@
 #include <QObject>
 #include <QSize>
 
+class QScreen;
 class QWindow;
 namespace QtWaylandClient { class QWaylandDisplay; }
 
@@ -29,6 +30,8 @@ class SessionLock : public QObject
     bool lock(QWindow *first);
     /** Make this window (not shown yet) a lock surface on its screen. */
     bool attach(QWindow *window);
+    /** A real output: not Qt's stand-in while the compositor has none (a lock surface needs one). */
+    static bool canCover(QScreen *screen);
     /** Unlock and let go: only after the person proved who they are. */
     void unlock();
     bool isLocked() const { return m_locked; }

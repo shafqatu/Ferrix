@@ -28,6 +28,19 @@
 namespace {
 ClipboardHistory *s_instance = nullptr;
 constexpr int kKeep = 25;
+// The copies as they came, at most this much in all (big screenshots): past
+// it, older copies go first; the newest and pins always stay
+constexpr qsizetype kBytes = 64 * 1024 * 1024;
+
+// The panel shows a picture copy in a 34-px square: it keeps a small copy for
+// that, not the whole picture (a screenshot decoded is tens of MB). Pasting
+// puts back the PNG as it came, so nothing pasted changes.
+constexpr int kThumb = 256;
+QImage thumbnail(const QImage &img)
+{
+    if (img.width() <= kThumb && img.height() <= kThumb) return img;
+    return img.scaled(kThumb, kThumb, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+}
 
 // ---- The login keyring (Ferrix's Secret Service), for pins ---------------------
 struct SecretValue
@@ -204,7 +217,8 @@ ClipboardHistory::ClipboardHistory(QObject *parent) : QObject(parent)
                 g.setColorAt(1, QColor("#A78BFA"));
                 p.fillRect(img.rect(), g);
                 p.end();
-                it.picture = img;
+                it.size = img.size();
+                it.picture = thumbnail(img);
             }
             m_items.append(it);
         };
@@ -273,8 +287,10 @@ void ClipboardHistory::onCopied(const QHash<QString, QByteArray> &data, bool sec
     const QByteArray uris = data.value(QStringLiteral("text/uri-list"));
     if (data.contains(QStringLiteral("image/png"))) {
         item.kind = QStringLiteral("picture");
-        item.picture = QImage::fromData(data.value(QStringLiteral("image/png")), "PNG");
-        if (item.picture.isNull()) return;
+        const QImage full = QImage::fromData(data.value(QStringLiteral("image/png")), "PNG");
+        if (full.isNull()) return;
+        item.size = full.size();
+        item.picture = thumbnail(full);
         item.data.insert(QStringLiteral("image/png"), data.value(QStringLiteral("image/png")));
     } else if (!uris.isEmpty() && uris.trimmed().startsWith("file://")) {
         item.kind = QStringLiteral("files");
@@ -325,6 +341,16 @@ void ClipboardHistory::add(Item item)
         if (m_items.at(i).pinned) continue;
         if (++unpinned > kKeep) { m_items.removeAt(i); --i; }
     }
+    // …and within kBytes, newest first (the new copy, at 0, always stays)
+    qsizetype bytes = 0;
+    for (int i = 0; i < m_items.size(); ++i) {
+        const Item &o = m_items.at(i);
+        if (o.pinned) continue;
+        qsizetype size = o.text.size() * qsizetype(sizeof(QChar));
+        for (const QByteArray &d : o.data) size += d.size();
+        if (i > 0 && bytes + size > kBytes) { m_items.removeAt(i); --i; continue; }
+        bytes += size;
+    }
     const QTime now = item.time.time();
     m_today.append({now.hour() * 60 + now.minute(), false});
     if (pref("clip.forget", QStringLiteral("logout")) == QLatin1String("never")) savePins();
@@ -355,7 +381,7 @@ void ClipboardHistory::forgetOld()
 QVariantMap ClipboardHistory::toMap(const Item &item) const
 {
     QString detail;
-    if (item.kind == QLatin1String("picture")) detail = tr("%1 × %2").arg(item.picture.width()).arg(item.picture.height());
+    if (item.kind == QLatin1String("picture")) detail = tr("%1 × %2").arg(item.size.width()).arg(item.size.height());
     else if (item.kind == QLatin1String("files")) {
         const QStringList files = item.text.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
         detail = files.size() == 1 ? QFileInfo(files.first()).fileName() : tr("%n files", nullptr, int(files.size()));
@@ -560,9 +586,11 @@ void ClipboardHistory::loadPins()
             item.pinned = o.value(QStringLiteral("pinned")).toBool();
             if (item.kind == QLatin1String("picture")) {
                 const QByteArray png = QByteArray::fromBase64(o.value(QStringLiteral("png")).toString().toLatin1());
-                item.picture = QImage::fromData(png, "PNG");
+                const QImage full = QImage::fromData(png, "PNG");
+                if (full.isNull()) continue;
+                item.size = full.size();
+                item.picture = thumbnail(full);
                 item.data.insert(QStringLiteral("image/png"), png);
-                if (item.picture.isNull()) continue;
             } else if (item.kind == QLatin1String("files")) {
                 item.data.insert(QStringLiteral("text/uri-list"), o.value(QStringLiteral("uris")).toString().toUtf8());
             } else {
