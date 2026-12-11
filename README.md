@@ -8,6 +8,22 @@ Ferrix is a Debian-based Linux distribution for people who care about privacy an
 
 Images are built inside a small Debian 13 virtual machine managed by [Lima](https://lima-vm.io), and booted on the Mac with QEMU.
 
+Every command below also has a short `make` name, and `make` on its own lists them all with what each does (the `Makefile` at the top; each runs a script in `scripts/` and prints it). The everyday ones:
+
+```bash
+make compile APP=notes
+```
+
+```bash
+make image
+```
+
+```bash
+make run
+```
+
+`make compile` checks a change in a minute or two without making an image; `make push APP=notes` then puts that app into the machine `make run` started, in seconds (development arm64 images: it swaps in only the files that changed, keeps each one's owner, mode and capabilities, and an app that's open keeps its old copy until reopened; `scripts/push.py`); `make image` builds one only when something changed since the last; `make status` says which images in `out/` are out of date and what is running; `make doctor` checks that the Mac and the build VM are ready.
+
 ### One-time setup
 
 ```bash
@@ -98,19 +114,13 @@ Keys: **Super** opens the launcher; **Super+Tab** the overview of desktops; **Su
 
 The look follows six themes (Frosted, Glass, Gel, Unix Classic, Gray Classic, Mono) and an effects level (Auto, Full, Balanced, Basic) from the quick settings panel. Auto follows the graphics driver: machines without a real GPU get the Basic look. Settings are saved in `~/.config/ferrix/shell.json`.
 
-The shell and greeter live in `src/` and are compiled into the image by `mkosi.build.chroot`. To iterate without a full image build, compile them in the build VM:
+The shell, the greeter and the apps live in `src/` and are compiled into the image by `mkosi.build.chroot`. To iterate without a full image build, compile them in the build VM (all of them, or the folders of `src/` named in `APP=`; `make apps` lists them):
 
 ```bash
-scripts/vm.sh shell
+make compile APP="shell notes"
 ```
 
-then inside the VM `cmake -G Ninja -S src -B /tmp/build && ninja -C /tmp/build` (the build tools are listed under `BuildPackages=` in `mkosi/mkosi.conf`).
-
-To check the QML with `qmllint` before a build (it needs one arm64 build first, for the module paths):
-
-```bash
-scripts/lint.sh
-```
+It builds in the VM's `/var/tmp/ferrix-dev` with the image's settings but no debugging information, two jobs at a time (`JOBS=`), and never alongside an image build: while one runs it says so and stops, as the VM's memory isn't enough for both (`scripts/dev.sh`). `make tests` builds and runs the test programs offscreen (`APP=clocks` for one), and `make check` runs those, the compile and the QML check (`qmllint`, `scripts/lint.sh`) together.
 
 Inside a running image, the shell's messages are in the user's journal, and Wayfire's in the login's runtime folder:
 

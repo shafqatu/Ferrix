@@ -8,6 +8,8 @@
 #   arm64 images run natively with Apple's hypervisor (fast)
 #   x86-64 images run in an emulated PC (slower, but it works)
 # Text console: press Ctrl-A then X to quit.
+# make push (scripts/push.py) puts programs compiled with make compile into a
+# running development machine, through a second console (push.sock, below).
 set -euo pipefail
 
 TARGET="${1:-arm64}"
@@ -71,6 +73,14 @@ COMMON=(-smp 4 -m 4G
   -netdev user,id=net0
   -device virtio-net-pci,netdev=net0,romfile=
   -device usb-kbd,bus=xhci.0 -device usb-tablet,bus=xhci.0)
+# A second console for "make push" (scripts/push.py), which puts newly compiled
+# programs into this machine: /dev/hvc0 inside, a socket in out/<target>/ here.
+# Development images log root in on it as on the serial console; others ask.
+PUSH_SOCK="$ROOT/out/$TARGET/push.sock"
+rm -f "$PUSH_SOCK"
+COMMON+=(-device virtio-serial-pci,id=vser
+  -chardev "socket,id=push,path=$PUSH_SOCK,server=on,wait=off"
+  -device virtconsole,chardev=push,bus=vser.0)
 
 case "$ARCH" in
   arm64)
