@@ -3,7 +3,7 @@ import QtQuick.Window
 import Ferrix.Ui
 import Ferrix.Lock
 
-// The lock screen, drawn like the login screen (steel and gold, the same in
+// The lock screen, drawn like the login screen (Morning steel, the same in
 // every theme): the clock with "Locked", the person's picture in its ring, a
 // field that takes the password or a touch of the reader, and the count of
 // notifications (never what they say). One window per screen; the card is on
@@ -12,7 +12,7 @@ Window {
     id: win
     property bool primary: true
     visible: false
-    color: "#0E0F12"
+    color: "#EEF2F7"
     title: qsTr("Locked")
     readonly property var t: Theme.t
     property bool largeText: false
@@ -20,20 +20,22 @@ Window {
     property string menu: ""              // "", "restart", "power", "a11y"
     readonly property real textScale: largeText ? 1.12 : 1
 
-    readonly property color silver: "#F3F4F6"
-    readonly property color silverMuted: highContrast ? "#E6E9EE" : "#AEB4BE"
-    readonly property color steelLine: Qt.rgba(1, 1, 1, 0.14)
-    readonly property color steelFill: Qt.rgba(1, 1, 1, 0.06)
-    readonly property color gold: "#DDAE48"
-    readonly property color goldLight: "#FBE6A0"
-    readonly property color goldDark: "#865A10"
-    readonly property color goldInk: "#2A1C05"
-    readonly property color amber: "#FBBF24"
+    // Morning steel (10 Dec 2026, the person's pick of four light looks):
+    // white light on brushed steel, dark steel ink, a steel-blue accent
+    readonly property color ink: "#1B2633"
+    readonly property color inkMuted: highContrast ? "#1B2633" : "#5A6880"
+    readonly property color rule: "#D3DCE8"
+    readonly property color chip: Qt.rgba(1, 1, 1, 0.72)
+    readonly property color accent: "#2B5A8A"
+    readonly property color accentLight: "#3E73A8"
+    readonly property color accentDark: "#1E4266"
+    readonly property color accentInk: "#FFFFFF"
+    readonly property color warn: "#B45309"
     readonly property string displayFont: "Sora"
 
     // Fingers: the finger broker's word, through PAM's step
     readonly property bool fingerOn: Lock.finger !== "" && Lock.finger !== "password"
-    readonly property color fingerInk: Lock.finger === "missed" || Lock.finger === "retry" ? amber : (Lock.finger === "matched" ? "#4ADE80" : gold)
+    readonly property color fingerInk: Lock.finger === "missed" || Lock.finger === "retry" ? warn : (Lock.finger === "matched" ? "#15803D" : accent)
     readonly property string fingerPath: "M12 10.8v4.2 M9.2 9.6a2.9 2.9 0 0 1 5.6 0v6.2 M14.8 18.6a6.6 6.6 0 0 1-.7 1.7 M6.6 15.2V9.8a5.4 5.4 0 0 1 10.8 0v2.4 M9.2 13.4v2.8a5 5 0 0 0 1.4 3.4 M4 12.4V9.8a8 8 0 0 1 16 0v3 M5.8 4.6a10.2 10.2 0 0 1 12.4 0"
     readonly property string lockPath: "M7 11h10v8H7z M9 11V8a3 3 0 0 1 6 0v3"
     readonly property string fingerLine: {
@@ -65,12 +67,12 @@ Window {
         anchors.fill: parent
         z: -1
         gradient: Gradient {
-            GradientStop { position: 0; color: "#25272C" }
-            GradientStop { position: 0.6; color: "#17181C" }
-            GradientStop { position: 1; color: "#111215" }
+            GradientStop { position: 0; color: "#F8FAFC" }
+            GradientStop { position: 0.6; color: "#E9EEF5" }
+            GradientStop { position: 1; color: "#DFE7F1" }
         }
     }
-    Rectangle { anchors.fill: parent; visible: win.highContrast; color: Qt.rgba(0, 0, 0, 0.45) }
+    Rectangle { anchors.fill: parent; visible: win.highContrast; color: Qt.rgba(1, 1, 1, 0.6) }
     MouseArea { anchors.fill: parent; onClicked: win.menu = "" }
 
     // ---- top: "Locked", the clock and the date ------------------------------------------
@@ -82,27 +84,27 @@ Window {
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             width: lockedRow.implicitWidth + 22; height: 26; radius: 13
-            color: win.steelFill; border.width: 1; border.color: win.steelLine
+            color: win.chip; border.width: 1; border.color: win.rule
             Row {
                 id: lockedRow
                 anchors.centerIn: parent; spacing: 6
-                PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 13; lineWidth: 2; path: win.lockPath; color: win.silverMuted }
-                Text { text: qsTr("Locked"); color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(12) }
+                PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 13; lineWidth: 2; path: win.lockPath; color: win.inkMuted }
+                Text { text: qsTr("Locked"); color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(12) }
             }
         }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Lock.timeText; color: win.silver; font.family: win.displayFont; font.pixelSize: Theme.fs(76); font.weight: Font.Medium; font.letterSpacing: -1 }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Lock.dateText; color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(18) }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Lock.timeText; color: win.ink; font.family: win.displayFont; font.pixelSize: Theme.fs(76); font.weight: Font.Medium; font.letterSpacing: -1 }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Lock.dateText; color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(18) }
         // How many notifications came while locked: a count only
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: Lock.notifications > 0
             width: noteText.implicitWidth + 22; height: 24; radius: 12
-            color: win.steelFill; border.width: 1; border.color: win.steelLine
+            color: win.chip; border.width: 1; border.color: win.rule
             Text {
                 id: noteText
                 anchors.centerIn: parent
                 text: Lock.notifications === 1 ? qsTr("1 notification") : qsTr("%1 notifications").arg(Lock.notifications)
-                color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
             }
         }
         // From phones (Ferrix Phone): a count per phone, the text hidden
@@ -112,12 +114,12 @@ Window {
                 required property var modelData
                 anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
                 width: phoneText.implicitWidth + 22; height: 24; radius: 12
-                color: win.steelFill; border.width: 1; border.color: win.steelLine
+                color: win.chip; border.width: 1; border.color: win.rule
                 Text {
                     id: phoneText
                     anchors.centerIn: parent
                     text: qsTr("%1 from %2 · text hidden").arg(modelData.count).arg(modelData.phone)
-                    color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                    color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
                 }
             }
         }
@@ -127,9 +129,9 @@ Window {
     Row {
         anchors { right: parent.right; rightMargin: 40; top: parent.top; topMargin: 40 }
         spacing: 12
-        Text { visible: Lock.battery.present === true; text: (Lock.battery.percent || 0) + "%"; color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(13) }
-        Text { text: Lock.network.up ? qsTr("Online") : qsTr("Offline"); color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(13) }
-        Text { text: Lock.keyboardLayout; color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+        Text { visible: Lock.battery.present === true; text: (Lock.battery.percent || 0) + "%"; color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(13) }
+        Text { text: Lock.network.up ? qsTr("Online") : qsTr("Offline"); color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(13) }
+        Text { text: Lock.keyboardLayout; color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
     }
 
     // ---- an alarm or timer ringing (Ferrix Clocks): Snooze and Stop, no password ----------
@@ -142,8 +144,8 @@ Window {
         anchors.top: topInfo.bottom; anchors.topMargin: 18
         width: 400 * win.textScale; height: alarmCol.implicitHeight + 32
         radius: 16
-        color: Qt.rgba(0.95, 0.96, 0.97, 0.97)
-        border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.6)
+        color: Qt.rgba(1, 1, 1, 0.97)
+        border.width: 1; border.color: win.rule
         Accessible.role: Accessible.AlertMessage
         Accessible.name: (r.name || qsTr("Alarm")) + " " + Qt.formatTime(new Date(r.at || 0), "HH:mm")
         Column {
@@ -228,11 +230,11 @@ Window {
         height: cardColumn.implicitHeight + 48
         radius: 16
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0.08) }
-            GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0.03) }
+            GradientStop { position: 0; color: "#FFFFFF" }
+            GradientStop { position: 1; color: "#FBFCFE" }
         }
-        border.width: 1; border.color: win.steelLine
-        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 15; color: "transparent"; border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.05) }
+        border.width: 1; border.color: win.rule
+        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 15; color: "transparent"; border.width: 1; border.color: Qt.rgba(1, 1, 1, 0) }
         MouseArea { anchors.fill: parent }
 
         Column {
@@ -262,22 +264,22 @@ Window {
                     anchors.centerIn: parent
                     width: 84; height: 84; radius: 42
                     gradient: Gradient {
-                        GradientStop { position: 0; color: win.goldLight }
-                        GradientStop { position: 0.55; color: "#C7932A" }
-                        GradientStop { position: 1; color: win.goldDark }
+                        GradientStop { position: 0; color: win.accentLight }
+                        GradientStop { position: 0.55; color: "#285484" }
+                        GradientStop { position: 1; color: win.accentDark }
                     }
                     Rectangle {
                         anchors.centerIn: parent
                         width: 76; height: 76; radius: 38
                         gradient: Gradient {
-                            GradientStop { position: 0; color: "#4B5260" }
-                            GradientStop { position: 1; color: "#23272E" }
+                            GradientStop { position: 0; color: "#EEF2F7" }
+                            GradientStop { position: 1; color: "#D7E0EB" }
                         }
                         Text {
                             anchors.centerIn: parent
                             visible: !Lock.picture
                             text: (Lock.fullName || "?").split(" ").filter(w => w).slice(0, 2).map(w => w[0].toUpperCase()).join("")
-                            color: win.silver; font.family: win.t.font; font.pixelSize: Theme.fs(28); font.weight: Font.DemiBold
+                            color: win.ink; font.family: win.t.font; font.pixelSize: Theme.fs(28); font.weight: Font.DemiBold
                         }
                         Image { anchors.fill: parent; visible: !!Lock.picture; source: Lock.picture || ""; sourceSize: Qt.size(152, 152); smooth: true }
                     }
@@ -286,28 +288,28 @@ Window {
                     visible: win.fingerOn || Lock.fingerNote !== ""
                     x: 72; y: 72
                     width: 28; height: 28; radius: 14
-                    color: win.fingerOn ? win.fingerInk : "#3A3D44"
-                    border.width: 2; border.color: "#17181C"
+                    color: win.fingerOn ? win.fingerInk : "#E6ECF3"
+                    border.width: 2; border.color: "#FFFFFF"
                     PathIcon {
                         anchors.centerIn: parent; size: 16; lineWidth: 2
                         path: win.fingerOn ? win.fingerPath : win.lockPath
-                        color: win.fingerOn ? win.goldInk : win.silverMuted
+                        color: win.fingerOn ? win.accentInk : win.inkMuted
                     }
                 }
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: Lock.fullName
-                color: win.silver; font.family: win.t.font; font.pixelSize: Theme.fs(18); font.weight: Font.DemiBold
+                color: win.ink; font.family: win.t.font; font.pixelSize: Theme.fs(18); font.weight: Font.DemiBold
             }
 
             Rectangle {
                 id: field
                 width: parent.width; height: 42
                 radius: 9
-                color: Qt.rgba(0, 0, 0, 0.32)
-                border.width: 1; border.color: win.gold
-                Rectangle { anchors.fill: parent; anchors.margins: -4; radius: 13; color: "transparent"; border.width: 3; border.color: Qt.rgba(221 / 255, 174 / 255, 72 / 255, password.activeFocus ? 0.22 : 0) }
+                color: "#FFFFFF"
+                border.width: 1; border.color: win.accent
+                Rectangle { anchors.fill: parent; anchors.margins: -4; radius: 13; color: "transparent"; border.width: 3; border.color: Qt.rgba(43 / 255, 90 / 255, 138 / 255, password.activeFocus ? 0.22 : 0) }
                 SequentialAnimation on x {
                     id: shake
                     running: false
@@ -319,7 +321,7 @@ Window {
                     verticalAlignment: TextInput.AlignVCenter
                     echoMode: TextInput.Password
                     passwordCharacter: "•"
-                    color: win.silver; selectionColor: win.gold; selectedTextColor: win.goldInk
+                    color: win.ink; selectionColor: win.accent; selectedTextColor: win.accentInk
                     font.family: win.t.font; font.pixelSize: Theme.fs(15)
                     focus: win.primary
                     enabled: Lock.state !== "busy" && Lock.state !== "unlocking"
@@ -330,7 +332,7 @@ Window {
                         visible: password.text === ""
                         anchors.verticalCenter: parent.verticalCenter
                         text: win.fingerOn ? qsTr("Password, or touch the reader") : qsTr("Password")
-                        color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(15)
+                        color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(15)
                     }
                 }
             }
@@ -338,19 +340,19 @@ Window {
             Rectangle {
                 width: parent.width; height: 42
                 radius: 9
-                border.width: 1; border.color: win.goldDark
+                border.width: 1; border.color: win.accentDark
                 opacity: password.enabled ? 1 : 0.6
                 gradient: Gradient {
-                    GradientStop { position: 0; color: unlockMouse.pressed ? "#E3B64D" : win.goldLight }
-                    GradientStop { position: 0.48; color: "#E3B64D" }
-                    GradientStop { position: 0.52; color: "#C7932A" }
-                    GradientStop { position: 1; color: unlockMouse.containsMouse ? "#E8BC55" : win.gold }
+                    GradientStop { position: 0; color: unlockMouse.pressed ? "#2F6296" : win.accentLight }
+                    GradientStop { position: 0.48; color: "#2F6296" }
+                    GradientStop { position: 0.52; color: "#285484" }
+                    GradientStop { position: 1; color: unlockMouse.containsMouse ? "#33689E" : win.accent }
                 }
-                Rectangle { x: 1; y: 1; width: parent.width - 2; height: 1; color: Qt.rgba(1, 1, 1, 0.6) }
+                Rectangle { x: 1; y: 1; width: parent.width - 2; height: 1; color: Qt.rgba(1, 1, 1, 0.16) }
                 Text {
                     anchors.centerIn: parent
                     text: Lock.state === "busy" ? qsTr("Checking…") : (Lock.state === "unlocking" ? qsTr("Unlocking…") : qsTr("Unlock"))
-                    color: win.goldInk; font.family: win.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold
+                    color: win.accentInk; font.family: win.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold
                 }
                 MouseArea { id: unlockMouse; anchors.fill: parent; hoverEnabled: true; onClicked: win.submit() }
                 Accessible.role: Accessible.Button
@@ -368,7 +370,7 @@ Window {
                     size: 16; lineWidth: 2
                     path: Lock.finger === "missed" || Lock.finger === "retry" ? "M12 4l9 16H3z M12 10v4 M12 17h.01"
                         : win.fingerOn ? win.fingerPath : "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 8h.01 M11 12h1v5h1"
-                    color: Lock.finger === "missed" || Lock.finger === "retry" ? win.amber : (win.fingerOn ? win.silver : win.goldLight)
+                    color: Lock.finger === "missed" || Lock.finger === "retry" ? win.warn : (win.fingerOn ? win.ink : win.warn)
                 }
                 Text {
                     width: Math.min(implicitWidth, cardColumn.width - (statusIcon.visible ? 24 : 0))
@@ -376,7 +378,7 @@ Window {
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
                     text: Lock.state === "error" ? Lock.message : (win.fingerLine !== "" ? win.fingerLine : qsTr("Type your password to unlock"))
-                    color: Lock.state === "error" ? win.goldLight : (Lock.finger === "missed" ? win.amber : (win.fingerOn ? win.silver : (Lock.fingerNote !== "" ? win.goldLight : win.silverMuted)))
+                    color: Lock.state === "error" ? win.warn : (Lock.finger === "missed" ? win.warn : (win.fingerOn ? win.ink : (Lock.fingerNote !== "" ? win.warn : win.inkMuted)))
                     font.family: win.t.font; font.pixelSize: Theme.fs(12)
                 }
             }
@@ -390,12 +392,12 @@ Window {
                         required property int index
                         anchors.verticalCenter: parent.verticalCenter
                         width: 10; height: 10; radius: 5
-                        color: index < Lock.fingerTries ? win.amber : "transparent"
+                        color: index < Lock.fingerTries ? win.warn : "transparent"
                         border.width: index < Lock.fingerTries ? 0 : 1.5
-                        border.color: Qt.rgba(1, 1, 1, 0.4)
+                        border.color: "#94A3B8"
                     }
                 }
-                Text { text: qsTr("tries on this screen"); color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(11) }
+                Text { text: qsTr("tries on this screen"); color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(11) }
             }
         }
     }
@@ -405,12 +407,12 @@ Window {
         visible: win.primary
         anchors { left: parent.left; leftMargin: 40; bottom: parent.bottom; bottomMargin: 32 }
         width: buildRow.implicitWidth + 28; height: 30; radius: 15
-        color: win.steelFill; border.width: 1; border.color: win.steelLine
+        color: win.chip; border.width: 1; border.color: win.rule
         Row {
             id: buildRow
             anchors.centerIn: parent; spacing: 8
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: "#4ADE80" }
-            Text { text: Lock.version; color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(12) }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4; color: "#15803D" }
+            Text { text: Lock.version; color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(12) }
         }
     }
 
@@ -422,9 +424,9 @@ Window {
         property bool on: false
         signal clicked()
         width: 40; height: 40; radius: 20
-        color: on ? Qt.rgba(221 / 255, 174 / 255, 72 / 255, 0.22) : (rbMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : win.steelFill)
-        border.width: 1; border.color: on ? win.gold : win.steelLine
-        PathIcon { anchors.centerIn: parent; size: 18; lineWidth: 2; path: rb.icon; color: win.silver }
+        color: on ? Qt.rgba(43 / 255, 90 / 255, 138 / 255, 0.22) : (rbMouse.containsMouse ? "#FFFFFF" : win.chip)
+        border.width: 1; border.color: on ? win.accent : win.rule
+        PathIcon { anchors.centerIn: parent; size: 18; lineWidth: 2; path: rb.icon; color: win.ink }
         MouseArea { id: rbMouse; anchors.fill: parent; hoverEnabled: true; onClicked: rb.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: label
@@ -460,8 +462,8 @@ Window {
 
     component SteelPanel: Rectangle {
         radius: 12
-        color: "#1C1E23"
-        border.width: 1; border.color: win.steelLine
+        color: "#FFFFFF"
+        border.width: 1; border.color: win.rule
         MouseArea { anchors.fill: parent }
     }
     // Restarting or shutting down from here asks once: open apps lose unsaved work
@@ -476,7 +478,7 @@ Window {
             Text {
                 width: parent.width; wrapMode: Text.Wrap
                 text: win.menu === "restart" ? qsTr("Restart now? Apps that are open lose what isn’t saved.") : qsTr("Shut down now? Apps that are open lose what isn’t saved.")
-                color: win.silver; font.family: win.t.font; font.pixelSize: Theme.fs(13)
+                color: win.ink; font.family: win.t.font; font.pixelSize: Theme.fs(13)
             }
             Row {
                 anchors.right: parent.right
@@ -486,9 +488,9 @@ Window {
                     delegate: Rectangle {
                         required property var modelData
                         width: actText.implicitWidth + 24; height: 32; radius: 8
-                        color: modelData.act === "go" ? win.gold : (am.containsMouse ? Qt.rgba(1, 1, 1, 0.12) : win.steelFill)
-                        border.width: 1; border.color: modelData.act === "go" ? win.goldDark : win.steelLine
-                        Text { id: actText; anchors.centerIn: parent; text: modelData.label; color: modelData.act === "go" ? win.goldInk : win.silver; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                        color: modelData.act === "go" ? win.accent : (am.containsMouse ? Qt.rgba(43 / 255, 90 / 255, 138 / 255, 0.1) : win.chip)
+                        border.width: 1; border.color: modelData.act === "go" ? win.accentDark : win.rule
+                        Text { id: actText; anchors.centerIn: parent; text: modelData.label; color: modelData.act === "go" ? win.accentInk : win.ink; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
                         MouseArea {
                             id: am; anchors.fill: parent; hoverEnabled: true
                             onClicked: {
@@ -519,14 +521,14 @@ Window {
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - 52
-                        Text { text: a11yRow.modelData.label; color: win.silver; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
-                        Text { text: a11yRow.modelData.hint; color: win.silverMuted; font.family: win.t.font; font.pixelSize: Theme.fs(11) }
+                        Text { text: a11yRow.modelData.label; color: win.ink; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                        Text { text: a11yRow.modelData.hint; color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(11) }
                     }
                     Rectangle {
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                         width: 40; height: 22; radius: 11
-                        color: a11yRow.on ? win.gold : Qt.rgba(1, 1, 1, 0.14)
-                        Rectangle { width: 16; height: 16; radius: 8; y: 3; x: a11yRow.on ? 21 : 3; color: a11yRow.on ? win.goldInk : win.silver }
+                        color: a11yRow.on ? win.accent : "#CBD5E1"
+                        Rectangle { width: 16; height: 16; radius: 8; y: 3; x: a11yRow.on ? 21 : 3; color: a11yRow.on ? win.accentInk : win.ink }
                         MouseArea { anchors.fill: parent; onClicked: { if (a11yRow.modelData.key === "large") win.largeText = !win.largeText; else win.highContrast = !win.highContrast } }
                         Accessible.role: Accessible.CheckBox
                         Accessible.name: a11yRow.modelData.label

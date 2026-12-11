@@ -60,6 +60,11 @@ class TextDocument : public QObject
     Q_INVOKABLE QPoint lineColumn(QQuickTextDocument *doc, int position) const;
     Q_INVOKABLE int lineCount(QQuickTextDocument *doc) const;
     Q_INVOKABLE int positionOfLine(QQuickTextDocument *doc, int line) const;
+    /** Side by side: the line (from 0, fractional) at a height of the laid-out text, and back. */
+    Q_INVOKABLE qreal lineAtY(QQuickTextDocument *doc, qreal y) const;
+    Q_INVOKABLE qreal yOfLine(QQuickTextDocument *doc, qreal line) const;
+    /** The index-th Markdown checkbox ("[ ]" or "[x]") in a text: { start, end, checked }, start -1 if none. */
+    Q_INVOKABLE QVariantMap taskBox(const QString &text, int index) const;
     Q_INVOKABLE QVariantMap find(QQuickTextDocument *doc, const QString &needle, int from, bool backward, bool matchCase) const;
     Q_INVOKABLE QVariantMap matchInfo(QQuickTextDocument *doc, const QString &needle, int selectionStart, bool matchCase) const;
     Q_INVOKABLE int replaceAll(QQuickTextDocument *doc, const QString &needle, const QString &replacement, bool matchCase);

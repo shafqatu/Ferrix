@@ -224,7 +224,7 @@ Window {
     id: all
     anchors.fill: parent
     opacity: win.open && win.sized ? 1 : 0   // not "visible": see Popup.qml
-    Glass { kind: "pop"; x: win.cardX; y: 0; width: win.cardW; height: Math.min(parent.height, win.contentH) }
+    Glass { kind: "pop"; see: Theme.gridSee; x: win.cardX; y: 0; width: win.cardW; height: Math.min(parent.height, win.contentH) }
     Repainter { id: repaint }
     Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
 

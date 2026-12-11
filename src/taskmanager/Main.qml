@@ -185,6 +185,8 @@ Window {
                 boundsBehavior: Flickable.StopAtBounds
                 interactive: false
                 WheelHandler {
+                    // Qt on Wayland reports every wheel as a touchpad's
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                     onWheel: (e) => {
                         const dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 120 * 60
                         sideFlick.contentY = Math.max(0, Math.min(sideFlick.contentHeight - sideFlick.height, sideFlick.contentY - dy))

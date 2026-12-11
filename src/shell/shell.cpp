@@ -15,6 +15,9 @@
 #include "screens.h"
 #include "sunclock.h"
 #include "fullframes.h"
+#include "emoji.h"
+#include "clipboard.h"
+#include "lookup.h"
 #include <QScreen>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -125,6 +128,9 @@ const QList<PrefSpec> &prefSpecs()
         {"clock.24h", true, {}},
         {"clock.week", true, {}},                                // the ISO week number ("W49") beside the date
         {"bar.weather", true, {}},                               // Ferrix Weather's picture and temperature beside the clock, once a place is picked
+        // How see-through the top bar, the dock and the All apps grid are:
+        // 0 solid to 100 clear, -1 the theme's own (Desktop & Dock › See-through)
+        {"look.bar", -1, {}}, {"look.dock", -1, {}}, {"look.grid", -1, {}},
         {"region.languages", QString(), {}},                     // "en_GB:de_DE", in order; "" is the computer's
         {"region.formats", QString(), {}},                       // "en_GB.UTF-8"; "" is the computer's
         {"privacy.recent", true, {}},                            // remember files you open
@@ -152,7 +158,7 @@ QVariant coercePref(const PrefSpec &p, const QVariant &v)
     if (p.def.typeId() == QMetaType::Int) {
         bool ok = false;
         const int n = v.toString().toInt(&ok);
-        return ok ? QVariant(qBound(0, n, 100)) : QVariant();
+        return ok ? QVariant(qBound(p.def.toInt() < 0 ? -1 : 0, n, 100)) : QVariant();
     }
     const QString w = v.toString();
     if (!p.choices.isEmpty()) return p.choices.contains(w) ? QVariant(w) : QVariant();
@@ -389,9 +395,14 @@ void ShellController::loadSettings()
             if (!m_pinned.contains(id)) m_pinned << id;
         }
     } else {
-        // First run: pin the apps that exist, in the order the design shows them.
-        for (const QString &id : {"org.ferrix.Files", "firefox-esr", "org.ferrix.Notes", "org.ferrix.Terminal", "org.ferrix.ControlPanel"})
-            if (m_apps->byId(id)) m_pinned << id;
+        // First run: about ten favourites (the person's pick, 10 Dec 2026, of
+        // four ways to keep every app close); the dock's All apps tile opens
+        // the rest. Those not on this computer are skipped.
+        static const char *const firstDock[] = {
+            "org.ferrix.Files", "firefox-esr", "org.ferrix.Mail", "org.ferrix.Calendar", "org.ferrix.Notes",
+            "org.ferrix.Office", "org.ferrix.Pictures", "org.ferrix.Store", "org.ferrix.ControlPanel"};
+        for (const char *id : firstDock)
+            if (m_apps->byId(QString::fromLatin1(id))) m_pinned << QString::fromLatin1(id);
     }
     emit settingsChanged();
 }
@@ -724,6 +735,14 @@ bool ShellController::launch(const QString &appId)
         if (m_launching.remove(id)) emit launchingChanged();
     });
     return true;
+}
+
+bool ShellController::launchArgs(const QString &appId, const QStringList &args)
+{
+    const AppEntry *e = m_apps->byId(appId);
+    if (!e) return false;
+    // (an app that is open already takes the arguments from its new copy, and comes forward)
+    return m_apps->launch(*e, args);
 }
 
 void ShellController::launchOrFocus(const QString &appId)
@@ -1186,7 +1205,14 @@ void ShellController::polishNow(QObject *window)
 void ShellController::setOpenPanel(const QString &p)
 {
     if (m_openPanel == p) return;
+    if (!p.isEmpty()) closeCards();
     m_openPanel = p; emit openPanelChanged();
+}
+void ShellController::closeCards()
+{
+    if (EmojiPicker *e = EmojiPicker::instance()) e->close();
+    if (ClipboardHistory *c = ClipboardHistory::instance()) c->close();
+    if (LookUpCard *l = LookUpCard::existing()) l->close();
 }
 void ShellController::togglePanel(const QString &name) { setOpenPanel(m_openPanel == name ? QString() : name); }
 void ShellController::closePanels() { setOpenPanel({}); }

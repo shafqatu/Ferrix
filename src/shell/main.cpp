@@ -8,6 +8,7 @@
 #include "chromiumflags.h"
 #include "clipboard.h"
 #include "emoji.h"
+#include "lookup.h"
 #include "typing.h"
 #include "activation.h"
 #include "drives.h"
@@ -80,6 +81,8 @@ public slots:
     // Super+V and Super+.: clipboard history and the emoji picker
     void OpenClipboard() { m_c->openClipboard(); }
     void OpenEmoji() { m_c->openEmoji(); }
+    // Super+Shift+D: Ferrix Dictionary's Look up card, for a word or ("") the selected one
+    void LookUp(const QString &word) { m_c->closePanels(); LookUpCard::instance()->show(word.left(80)); }
     void ToggleOverview() { m_c->toggleOverview(); }
     void ToggleWindows() { m_c->toggleWindowsOverview(); }
     void ClosePanels() { m_c->closePanels(); }
@@ -299,6 +302,7 @@ int main(int argc, char *argv[])
     QCommandLineOption searchOpt("search", "Open the running shell's launcher in search, or close it");
     QCommandLineOption clipboardOpt("clipboard", "Open or close clipboard history (Super+V)");
     QCommandLineOption emojiOpt("emoji", "Open or close the emoji picker (Super+.)");
+    QCommandLineOption lookUpOpt("look-up", "Look up the selected word, or the word after it, in the dictionary (Super+Shift+D)");
     QCommandLineOption overviewOpt("toggle-overview", "Open or close the overview of the running shell");
     QCommandLineOption windowsOpt("toggle-windows", "Show all windows of this desktop");
     QCommandLineOption lockOpt("lock", "Lock the screen");
@@ -311,13 +315,15 @@ int main(int argc, char *argv[])
     QCommandLineOption invertOpt("invert", "Invert the screen's colours, or put them back");
     QCommandLineOption pinOpt("pin-on-top", "Pin the window in front on top of the others, or unpin it");
     QCommandLineOption inputOpt("input-action", "What a Mac keyboard's key or a touchpad gesture asked for (src/input-plugin)", "name");
-    parser.addOptions({clipboardOpt, emojiOpt, inputOpt});
+    parser.addOptions({clipboardOpt, emojiOpt, lookUpOpt, inputOpt});
     parser.addOptions({pinOpt, launcherOpt, searchOpt, overviewOpt, windowsOpt, lockOpt, dumpOpt, repaintOpt, themeOpt, dockOpt, powerOpt, cornerOpt, invertOpt});
     parser.process(app);
     if (parser.isSet(launcherOpt)) return sendAction("ToggleLauncher");
     if (parser.isSet(searchOpt)) return sendAction("OpenSearch");
     if (parser.isSet(clipboardOpt)) return sendAction("OpenClipboard");
     if (parser.isSet(emojiOpt)) return sendAction("OpenEmoji");
+    // (with a word after it: that word, from an app's right-click Look Up)
+    if (parser.isSet(lookUpOpt)) return sendAction("LookUp", {parser.positionalArguments().join(QLatin1Char(' ')).left(80)});
     if (parser.isSet(overviewOpt)) return sendAction("ToggleOverview");
     if (parser.isSet(windowsOpt)) return sendAction("ToggleWindows");
     if (parser.isSet(lockOpt)) return sendAction("Lock");

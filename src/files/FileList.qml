@@ -151,6 +151,8 @@ Item {
         Keys.onPressed: (e) => root.host.viewKey(e)
 
         WheelHandler {
+            // Qt on Wayland reports every wheel as a touchpad's
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: (e) => {
                 const dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 120 * 66
                 list.contentY = Math.max(list.originY - list.topMargin, Math.min(list.originY + list.contentHeight - list.height + list.bottomMargin, list.contentY - dy))

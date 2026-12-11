@@ -108,6 +108,8 @@ Item {
             color: mdp.t.cMuted; font.family: mdp.t.font; font.pixelSize: Theme.fs(14)
         }
         WheelHandler {
+            // Qt on Wayland reports every wheel as a touchpad's
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             target: null
             onWheel: (e) => {
                 if (e.modifiers & Qt.ControlModifier) {

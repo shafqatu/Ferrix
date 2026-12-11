@@ -22,6 +22,16 @@
 //
 // Only used with the software renderer (machines without a usable GPU); with
 // a GPU, Qt renders every frame in full anyway.
+//
+// Shapes (10 Dec 2026). Qt 6.8's software renderer draws a QSGRenderNode -
+// every Shape, so every PathIcon - when it is new or has moved, even when it
+// lies wholly outside its clip: it then hands the node an empty clip
+// (qsgsoftwarerenderablenode.cpp, renderNode), which QQuickShape reads as no
+// clip at all (qquickshapesoftwarerenderer.cpp), so the shape is painted at
+// its place over whatever is there, and nothing notes that it was. Cards
+// scrolled out of the Store's lists left their badges and stars above and
+// below the list. When every frame was whole the next frame wiped them; now
+// a frame in which that happened is followed by one painted whole.
 
 #include <QBackingStore>
 #include <QGuiApplication>
@@ -30,7 +40,12 @@
 #include <QQuickWindow>
 #include <memory>
 #include <QtQuick/private/qquickwindow_p.h>
+#include <QHash>
+#include <QSGRenderNode>
+#include <QTimer>
+#include <QTransform>
 #include <QtQuick/private/qsgabstractsoftwarerenderer_p.h>
+#include <QtQuick/private/qsgsoftwarerenderablenode_p.h>
 #include <QtQuick/private/qsgsoftwarerenderloop_p.h>
 
 namespace ferrix {
@@ -56,6 +71,35 @@ inline quint64 nextFrameBuffer(QQuickWindow *window)
     return quint64(static_cast<QImage *>(device)->cacheKey()) >> 32;
 }
 
+// The renderer's list of what it draws (protected; read through a member pointer)
+struct RenderListAccess : QSGAbstractSoftwareRenderer
+{
+    using QSGAbstractSoftwareRenderer::renderableNodes;
+};
+
+/** Whether the frame just drawn painted a Shape (any render node) that lies
+    wholly outside its clip: one new since the last frame, or moved. `seen`
+    keeps where each was, for the next frame. */
+inline bool drewOutsideClip(QSGAbstractSoftwareRenderer *renderer, QHash<const void *, QTransform> *seen)
+{
+    const QVector<QSGSoftwareRenderableNode *> &nodes = (renderer->*(&RenderListAccess::renderableNodes))();
+    QHash<const void *, QTransform> now;
+    bool drew = false;
+    for (const QSGSoftwareRenderableNode *n : nodes) {
+        if (n->type() != QSGSoftwareRenderableNode::RenderNode) continue;
+        now.insert(n, n->transform());
+        // Clipped away entirely (its bounds meet nothing of its clip), yet
+        // something to paint and seen at all
+        if (!n->boundingRectMax().isEmpty() || qFuzzyIsNull(n->opacity())) continue;
+        const auto *node = static_cast<const QSGRenderNode *>(n->handle());
+        if ((node->flags() & QSGRenderNode::BoundedRectRendering) && node->rect().isEmpty()) continue;
+        const auto was = seen->constFind(n);
+        if (was == seen->cend() || *was != n->transform()) drew = true;
+    }
+    seen->swap(now);
+    return drew;
+}
+
 inline void paintWholeFrames(QQuickWindow *window)
 {
     if (!window || QQuickWindow::sceneGraphBackend() != QLatin1String("software"))
@@ -65,16 +109,29 @@ inline void paintWholeFrames(QQuickWindow *window)
     window->setProperty("ferrixWholeFrames", true);
     // The buffers already drawn into (Qt keeps at most five a window)
     auto known = std::make_shared<QList<quint64>>();
-    QObject::connect(window, &QQuickWindow::beforeRendering, window, [window, known] {
+    // Shapes painted outside their clip in the last frame: this one is whole
+    auto wipe = std::make_shared<bool>(false);
+    auto shapes = std::make_shared<QHash<const void *, QTransform>>();
+    QObject::connect(window, &QQuickWindow::beforeRendering, window, [window, known, wipe] {
         // The software render loop renders on the GUI thread, right after this signal.
         auto *renderer = dynamic_cast<QSGAbstractSoftwareRenderer *>(QQuickWindowPrivate::get(window)->renderer);
         if (!renderer) return;
         const quint64 buffer = nextFrameBuffer(window);
-        if (buffer != 0 && known->contains(buffer)) return;
+        const bool newBuffer = buffer == 0 || !known->contains(buffer);
+        if (!newBuffer && !*wipe) return;
+        *wipe = false;
         renderer->markDirty();
-        if (buffer == 0) return;
+        if (!newBuffer || buffer == 0) return;
         known->append(buffer);
         if (known->size() > 8) known->removeFirst();
+    }, Qt::DirectConnection);
+    QObject::connect(window, &QQuickWindow::afterRendering, window, [window, wipe, shapes] {
+        auto *renderer = dynamic_cast<QSGAbstractSoftwareRenderer *>(QQuickWindowPrivate::get(window)->renderer);
+        if (!renderer || !drewOutsideClip(renderer, shapes.get()) || *wipe) return;
+        // One more frame, painted whole, once this one is out (it changes
+        // nothing that moves, so it asks for no further one)
+        *wipe = true;
+        QTimer::singleShot(0, window, [window] { window->update(); });
     }, Qt::DirectConnection);
 }
 

@@ -4,6 +4,7 @@
   "category": "work",
   "order": 10,
   "start": "https://docs.google.com/",
+  "icon": "https://ssl.gstatic.com/docs/documents/images/kix-favicon-2023q4.ico",
   "stays": [
     "docs.google.com",
     "drive.google.com"

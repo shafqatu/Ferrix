@@ -96,12 +96,14 @@ Glass {
                 color: pop.t.style === "glass" ? pop.t.accent : Look.link
                 onActivated: pop.rule("*", "deny")
             }
+            // Blocked for every app (the block comes before any app's own answer):
+            // allowing it again lifts that block, for every app
             LinkText {
                 id: allowApp
                 visible: pop.canAllow
-                text: qsTr("Allow for %1").arg(pop.appName)
+                text: pop.site.everyApp ? qsTr("Allow again for every app") : qsTr("Allow for %1").arg(pop.appName)
                 color: pop.t.style === "glass" ? pop.t.accent : Look.link
-                onActivated: pop.rule(pop.app.key, "allow")
+                onActivated: pop.rule(pop.site.everyApp ? "*" : pop.app.key, "allow")
             }
         }
     }

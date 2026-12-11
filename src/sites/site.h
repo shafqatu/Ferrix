@@ -10,6 +10,7 @@
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 
 namespace ferrix::sites
 {
@@ -20,6 +21,7 @@ struct Site
     int order = 1000;
     bool own = false;
     QString file;   // the JSON it was read from
+    QUrl iconHint;  // where the site keeps its icon besides its page (catalog "icon"; icon.h)
 
     bool valid() const { return !id.isEmpty() && !name.isEmpty() && start.startsWith(QLatin1String("https://")); }
     bool needsProtectedVideo() const { return needs.contains(QLatin1String("protectedVideo")); }

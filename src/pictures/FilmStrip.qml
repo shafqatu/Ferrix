@@ -101,6 +101,8 @@ Item {
             Accessible.name: cell.path.substring(cell.path.lastIndexOf("/") + 1)
         }
         WheelHandler {
+            // Qt on Wayland reports every wheel as a touchpad's
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: (e) => list.flick((e.angleDelta.y + e.angleDelta.x) * 8, 0)
         }
     }

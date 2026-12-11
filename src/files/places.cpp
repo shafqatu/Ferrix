@@ -114,6 +114,23 @@ QString FileOps::openInTerminal(const QString &dir)
     return tr("Terminal didn’t start.");
 }
 
+bool FileOps::hasMarkdown(const QString &dir) const
+{
+    if (!QFileInfo(dir).isDir()) return false;
+    static const QStringList kinds{"*.md", "*.markdown"};
+    return !QDir(dir).entryList(kinds, QDir::Files | QDir::Readable).isEmpty()
+        || !QDir(dir + "/src").entryList({"SUMMARY.md"}, QDir::Files | QDir::Readable).isEmpty();
+}
+
+QString FileOps::readInNotes(const QString &dir)
+{
+    if (!QFileInfo(dir).isDir()) return tr("That isn’t a folder.");
+    if (ferrix::launchApp("org.ferrix.Notes", {dir})) return {};
+    const QString notes = QStandardPaths::findExecutable("ferrix-notes");
+    if (!notes.isEmpty() && ferrix::launchDetached({notes, dir}, "org.ferrix.Notes")) return {};
+    return tr("Notes didn’t start.");
+}
+
 QVariantMap FileOps::appsFor(const QString &path) const
 {
     static QMimeDatabase mimes;

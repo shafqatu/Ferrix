@@ -1658,6 +1658,21 @@ QString Service::Monitor(const QString &range)
     for (const LaterItem &l : std::as_const(m_later)) if (caller == 0 || l.who.uid == caller) waiting.insert(l.who.key);
     QJsonObject v = m_traffic.view(range.isEmpty() ? QStringLiteral("now") : range, caller, waiting);
     v.insert(QStringLiteral("quiet"), QJsonObject{{"on", quietOn()}, {"until", m_quietUntil < 0 ? qint64(0) : m_quietUntil}});
+    // The answers in force now, for every app ("*") and each of the caller's:
+    // the traffic says how each connection went, so a site blocked after its
+    // last connection would still read "Allowed" there (10 Dec 2026)
+    QJsonArray rules;
+    for (const QJsonObject &r : ferrixRules()) {
+        const QJsonObject m = r.value(QLatin1String("meta")).toObject();
+        if (m.value(QLatin1String("pid")).toInteger() > 0 || m.value(QLatin1String("changed")).toBool()) continue;
+        const QString key = m.value(QLatin1String("key")).toString();
+        if (key != QLatin1String("*") && caller != 0 && uint(m.value(QLatin1String("uid")).toInteger()) != caller) continue;
+        const QString scope = m.value(QLatin1String("scope")).toString();
+        if (scope != QLatin1String("site") && scope != QLatin1String("any")) continue;
+        rules.append(QJsonObject{{"key", key}, {"host", scope == QLatin1String("site") ? m.value(QLatin1String("host")).toString() : QString()},
+                                 {"verdict", m.value(QLatin1String("verdict")).toString()}, {"why", m.value(QLatin1String("why")).toString()}});
+    }
+    v.insert(QStringLiteral("rules"), rules);
     return compact(v);
 }
 

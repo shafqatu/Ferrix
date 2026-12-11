@@ -9,12 +9,14 @@ Item {
     anchors.fill: parent
     visible: false
     z: 105
-    property string mode: "open"          // "open" or "save"
+    property string mode: "open"          // "open", "save", "folder" (a folder to read as a book) or "picture"
     property var onDone: null             // function(path)
     property string problem: ""
     signal closed()
     readonly property var t: Theme.t
     readonly property bool saving: mode === "save"
+    readonly property bool folders: mode === "folder"
+    readonly property bool pictures: mode === "picture"
 
     DirModel { id: dir }
 
@@ -43,10 +45,15 @@ Item {
     function activate(row) {
         if (row < 0) return
         if (dir.isDirAt(row)) { dir.path = dir.pathAt(row); list.currentIndex = -1; return }
+        if (folders) return
         if (saving) { nameField.text = dir.nameAt(row); accept(); return }
         finish(dir.pathAt(row))
     }
     function accept() {
+        if (folders) {
+            finish(list.currentIndex >= 0 && dir.isDirAt(list.currentIndex) ? dir.pathAt(list.currentIndex) : dir.path)
+            return
+        }
         if (!saving) { activate(list.currentIndex); return }
         const name = nameField.text.trim()
         // A folder typed or picked: go into it
@@ -79,7 +86,8 @@ Item {
         Text {
             id: header
             x: 18; y: 14
-            text: dialog.saving ? qsTr("Save As") : qsTr("Open")
+            text: dialog.saving ? qsTr("Save As") : dialog.folders ? qsTr("Open a Folder as a Book")
+                : dialog.pictures ? qsTr("Choose a Picture") : qsTr("Open")
             color: dialog.t.text; font.family: dialog.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold
         }
 
@@ -174,7 +182,8 @@ Item {
                     required property bool isText
                     required property string sub
                     readonly property bool current: ListView.isCurrentItem
-                    readonly property bool dim: !isDir && !isText && !dialog.saving
+                    readonly property bool dim: !isDir && (dialog.pictures ? !/\.(png|jpe?g|gif|webp|svg)$/i.test(name)
+                                                           : ((!isText && !dialog.saving) || dialog.folders))
                     width: list.width; height: 30
                     radius: dialog.t.appRadius > 0 ? 5 : 0
                     color: current ? dialog.t.cSelBg : (rm.containsMouse ? dialog.t.cHover : "transparent")
@@ -272,9 +281,9 @@ Item {
                 spacing: 8
                 FButton { text: qsTr("Cancel"); onClicked: dialog.close() }
                 FButton {
-                    text: dialog.saving ? qsTr("Save") : qsTr("Open")
+                    text: dialog.saving ? qsTr("Save") : dialog.folders ? qsTr("Open Folder") : dialog.pictures ? qsTr("Insert") : qsTr("Open")
                     primary: true
-                    enabled: dialog.saving ? nameField.text.trim() !== "" : list.currentIndex >= 0
+                    enabled: dialog.saving ? nameField.text.trim() !== "" : (dialog.folders || list.currentIndex >= 0)
                     onClicked: dialog.accept()
                 }
             }

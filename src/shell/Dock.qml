@@ -27,25 +27,93 @@ Window {
     // each app's length along the dock (56), how much a tile grows (14)
     readonly property var prefs: Shell.prefs
     readonly property int tile: 34 + Math.round((prefs["dock.size"] ?? 50) * 0.24)
-    readonly property int plateSize: Math.round(tile * 64 / 46)
+    // The plate around the tiles: thinner with them when the dock must shrink
+    // them (no wide empty plate around small tiles)
+    readonly property int plateSize: Math.round((crowded ? restTile : tile) * 64 / 46)
     readonly property int cell: tile + 10
     readonly property int grow: Math.round(tile * 14 / 46)
     readonly property int band: plateSize + 8          // the plate and its margin from the edge
     readonly property string hideMode: prefs["dock.hide"] || "big"   // never, big (when a window covers it), always
     // Across the dock: 64 of plate, 8 of margin, and room for the names
     // (above the tiles at the bottom, beside them on a side).
-    readonly property int depth: vertical ? plateSize + 168 : plateSize + 48
+    // (and room for a tile grown past a thin plate)
+    readonly property int depth: Math.max(plateSize, tile + grow + 10) + (vertical ? 168 : 48)
     property bool shown: true
     property bool pointerInside: false
-    // Along the dock: the tiles at rest (56 each, the separator, the Trash),
-    // the plate's margins, and room for the magnification (two tiles grow by
-    // up to 14 each). The window keeps this size while the pointer moves
-    // over it: a resize rebuilds the content (remount()), which would cancel
-    // a press, so a click or a drag starting as the tiles grow would be lost.
-    readonly property int restLength: shownItems.length * cell + 9 + cell + (shownItems.length + 1) * 2
-    readonly property int plateLength: restLength + Math.round(24 * tile / 46)
-    width: vertical ? depth : Math.max(120, plateLength + 32)
-    height: vertical ? Math.max(120, plateLength + 32) : depth
+    // Along the dock: a slot per app, one for All apps and one for the Trash
+    // (the tile and 12 around it), the separator, the plate's margins, and
+    // room for the magnification. The window keeps its size while the pointer moves over
+    // it: a resize rebuilds the content (remount()), which would cancel a
+    // press, so a click or a drag starting as the tiles grow would be lost.
+    readonly property int slots: shownItems.length + 2
+    readonly property int sepLength: 11
+    function restLengthFor(t) { return slots * (t + 12) + sepLength }
+    // The longest the dock can be: the screen's width, or its height below the top bar
+    readonly property int availLength: Math.max(200, (vertical ? screenH - Shell.barHeight : screenW) - 16)
+    readonly property int roomyLength: restLengthFor(tile) + 24 + Math.ceil(2.4 * grow) + 32
+    // More apps than fit at the chosen size: as on a Mac, the tiles shrink
+    // until all fit, and grow back to full size and more near the pointer
+    readonly property bool crowded: roomyLength > availLength
+    readonly property int restTile: crowded ? Math.max(14, Math.floor((availLength - 24 - 32 - sepLength) / slots) - 12) : tile
+    readonly property int growBy: crowded ? Math.max(grow, tile + grow - restTile) : grow
+    readonly property int restLength: restLengthFor(restTile)
+    readonly property int plateLength: restLength + 24
+    readonly property int dockLength: crowded ? availLength : roomyLength
+    width: vertical ? depth : Math.max(120, dockLength)
+    height: vertical ? Math.max(120, dockLength) : depth
+
+    // The magnification. Each slot grows by how near its middle (at rest) is
+    // to the pointer; the slots then sit so that the point under the pointer
+    // stays under it (what's under the pointer is what a click gets), and a
+    // dock that would outgrow its window is squeezed to fit.
+    readonly property bool magnifyOn: !Theme.reduceMotion && prefs["dock.magnify"] !== false
+    property real lastPointer: -1       // along the dock, kept while the tiles shrink back
+    readonly property real pointerAlong: pointer.hovered ? (vertical ? pointer.point.position.y - slab.y : pointer.point.position.x - slab.x) : -1
+    onPointerAlongChanged: if (pointerAlong >= 0) lastPointer = pointerAlong
+    property real lift: pointer.hovered && magnifyOn ? 1 : 0
+    Behavior on lift { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
+    readonly property var layout: {
+        const n = shownItems.length
+        const rest = []
+        for (let k = 0; k < n; ++k) rest.push(restTile + 12)
+        rest.push(restTile + 12)             // All apps (index n)
+        rest.push(sepLength)                 // the separator (index n + 1)
+        rest.push(restTile + 12)             // the Trash (index n + 2)
+        const restTotal = rest.reduce((a, b) => a + b, 0)
+        const restStart = (dockLength - restTotal) / 2
+        const reach = Math.max(110 * tile / 46, 3.2 * (restTile + 12))
+        const q = lastPointer, h = lift
+        const extra = []
+        let at = restStart
+        for (let k = 0; k < rest.length; ++k) {
+            const mid = at + rest[k] / 2
+            at += rest[k]
+            let b = 0
+            if (k !== n + 1 && q >= 0 && h > 0) {
+                const u = Math.abs(q - mid) / reach
+                if (u < 1) b = (1 + Math.cos(Math.PI * u)) / 2
+            }
+            extra.push(growBy * h * b)
+        }
+        const grown = extra.reduce((a, b) => a + b, 0)
+        const room = dockLength - 40
+        const squeeze = restTotal + grown > room ? Math.max(0.2, (room - grown) / restTotal) : 1
+        const len = rest.map((r, k) => r * squeeze + extra[k])
+        const total = len.reduce((a, b) => a + b, 0)
+        let start = (dockLength - total) / 2
+        if (q >= 0 && h > 0) {
+            const fixed = Math.min(Math.max(q, restStart), restStart + restTotal - 0.01)
+            let rs = restStart, ms = 0, j = 0
+            while (j < rest.length - 1 && rs + rest[j] <= fixed) { rs += rest[j]; ms += len[j]; ++j }
+            start = fixed - (ms + (fixed - rs) / rest[j] * len[j])
+            const lo = 20, hi = dockLength - 20 - total
+            start = hi >= lo ? Math.min(Math.max(start, lo), hi) : (dockLength - total) / 2
+        }
+        const pos = []
+        let p = start
+        for (const l of len) { pos.push(p); p += l }
+        return { pos: pos, len: len, start: start, total: total }
+    }
 
     function anchorsFor(e) { return e === "left" ? Layer.AnchorLeft : (e === "right" ? Layer.AnchorRight : Layer.AnchorBottom) }
     Component.onCompleted: {
@@ -145,7 +213,8 @@ Window {
     // Pointer input only on the plate (or the whole strip while hidden), so
     // the transparent label area above it doesn't block clicks on windows.
     function updateInput() {
-        const band = win.shown ? win.band : 3   // the plate, or a strip along the screen's edge while hidden
+        // The plate (and a tile grown past it), or a strip along the screen's edge while hidden
+        const band = win.shown ? Math.max(win.band, win.tile + win.grow + 24) : 3
         if (edge === "left") Layer.setInputRect(win, 0, 0, band, win.height)
         else if (edge === "right") Layer.setInputRect(win, win.width - band, 0, band, win.height)
         else Layer.setInputRect(win, 0, win.depth - band, win.width, band)
@@ -188,22 +257,25 @@ Window {
             Glass {
                 id: plate
                 kind: "dock"
-                x: win.edge === "left" ? 8 : (win.edge === "right" ? parent.width - win.band : (parent.width - width) / 2)
-                y: win.vertical ? (parent.height - height) / 2 : parent.height - win.band
-                width: win.vertical ? win.plateSize : strip.width + 24
-                height: win.vertical ? strip.height + 24 : win.plateSize
+                x: win.edge === "left" ? 8 : (win.edge === "right" ? parent.width - win.band : win.layout.start - 11)
+                y: win.vertical ? win.layout.start - 11 : parent.height - win.band
+                width: win.vertical ? win.plateSize : win.layout.total + 22
+                height: win.vertical ? win.layout.total + 22 : win.plateSize
             }
-            Grid {
+            Item {
                 id: strip
-                // One row along the bottom, one column on a side
-                columns: win.vertical ? 1 : 64
-                spacing: 2
-                x: win.edge === "left" ? 14 : (win.edge === "right" ? parent.width - win.band - 6 : (parent.width - width) / 2)
-                y: win.vertical ? (parent.height - height) / 2 : parent.height - 14 - win.plateSize
+                // Across the dock: where the tiles stand; along it, each slot
+                // where the layout puts it
+                // (across, it lies exactly over the plate: the tiles sit in its middle)
+                x: win.vertical ? (win.edge === "left" ? 8 : parent.width - win.band) : 0
+                y: win.vertical ? 0 : parent.height - win.band
+                width: win.vertical ? win.plateSize : parent.width
+                height: win.vertical ? parent.height : win.plateSize
                 Repeater {
                     model: win.shownItems
                     delegate: DockItem {
                         required property var modelData
+                        required property int index
                         app: modelData
                         onMenuRequested: (x, y) => {
                             if (!win.overlay) return
@@ -213,13 +285,74 @@ Window {
                                                     win.vertical ? p.y - 20 : p.y - 150, "dock")
                         }
                         edge: win.edge
-                        pointerPos: !pointer.hovered ? -1 : (win.vertical ? pointer.point.position.y - slab.y - strip.y : pointer.point.position.x - slab.x - strip.x)
-                        magnify: !Theme.reduceMotion && win.prefs["dock.magnify"] !== false
-                        base: win.tile; across: win.plateSize; grow: win.grow
+                        x: win.vertical ? 0 : (win.layout.pos[index] ?? 0) + 1
+                        y: win.vertical ? (win.layout.pos[index] ?? 0) + 1 : 0
+                        tileSize: Math.max(8, Math.round((win.layout.len[index] ?? (win.restTile + 12)) - 12))
+                        base: win.tile; rest: win.restTile; across: win.plateSize; grow: win.grow
                     }
                 }
+                // All apps: the launcher's grid, with every app (10 Dec 2026, the
+                // dock keeps favourites and this opens the rest)
                 Item {
-                    width: win.vertical ? win.plateSize : 9; height: win.vertical ? 9 : win.plateSize
+                    id: allItem
+                    readonly property int at: win.shownItems.length
+                    readonly property int size: Math.max(8, Math.round((win.layout.len[at] ?? (win.restTile + 12)) - 12))
+                    readonly property bool mono: win.t.style === "mono"
+                    x: win.vertical ? 0 : (win.layout.pos[at] ?? 0) + 1
+                    y: win.vertical ? (win.layout.pos[at] ?? 0) + 1 : 0
+                    width: win.vertical ? win.plateSize : size + 10; height: win.vertical ? size + 10 : win.plateSize
+                    Rectangle {
+                        id: allTile
+                        readonly property int inset: Math.max(0, Math.round((win.plateSize - win.restTile) / 2))
+                        width: allItem.size; height: width; radius: win.t.tileRadius
+                        x: win.edge === "left" ? inset : (win.edge === "right" ? allItem.width - inset - width : (allItem.width - width) / 2)
+                        y: win.vertical ? (allItem.height - height) / 2 : allItem.height - inset - height
+                        // The theme's own drawing (branding/icons: allapps), like the
+                        // other tiles; the plain grid only if it isn't installed
+                        color: allDrawing.available ? "transparent" : (allItem.mono ? "#FFFFFF" : win.t.accent)
+                        border.width: !allDrawing.available && allItem.mono ? 1 : 0; border.color: "#000000"
+                        opacity: allMouse.pressed ? 0.8 : 1
+                        FxIcon { id: allDrawing; anchors.fill: parent; size: parent.width; maxSize: win.tile + win.grow; iconId: "allapps" }
+                        Grid {
+                            visible: !allDrawing.available
+                            anchors.centerIn: parent
+                            columns: 3; spacing: Math.max(2, Math.round(allTile.width * 0.09))
+                            Repeater {
+                                model: 9
+                                Rectangle {
+                                    width: Math.max(3, Math.round(allTile.width * 0.15)); height: width
+                                    radius: win.t.tileRadius > 0 ? width * 0.28 : 0
+                                    color: allItem.mono ? "#000000" : "#FFFFFF"
+                                }
+                            }
+                        }
+                    }
+                    // A dot while the grid is open, as for a running app
+                    Rectangle {
+                        width: 4; height: 4; radius: 2
+                        readonly property int at: Math.max(1, Math.round(allTile.inset / 2 - 2))
+                        x: win.edge === "left" ? at : (win.edge === "right" ? allItem.width - 4 - at : (allItem.width - 4) / 2)
+                        y: win.vertical ? (allItem.height - 4) / 2 : allItem.height - 4 - at
+                        color: Shell.openPanel === "launcher" ? win.t.text : "transparent"
+                    }
+                    Rectangle {
+                        visible: allMouse.containsMouse
+                        width: allLabel.implicitWidth + 20; height: 24; radius: win.t.popRadius > 0 ? 6 : 0
+                        x: win.edge === "left" ? allTile.x + allTile.width + 8
+                         : win.edge === "right" ? allTile.x - width - 8 : (allItem.width - width) / 2
+                        y: win.vertical ? (allItem.height - height) / 2 : allTile.y - height - 6
+                        color: win.t.popSolid; border.width: 1; border.color: win.t.popBorder
+                        Text { id: allLabel; anchors.centerIn: parent; text: qsTr("All apps"); color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium }
+                    }
+                    MouseArea { id: allMouse; anchors.fill: parent; hoverEnabled: true; onClicked: Shell.togglePanel("launcher") }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("All apps")
+                }
+                Item {
+                    readonly property int at: win.shownItems.length + 1
+                    x: win.vertical ? 0 : (win.layout.pos[at] ?? 0)
+                    y: win.vertical ? (win.layout.pos[at] ?? 0) : 0
+                    width: win.vertical ? win.plateSize : win.sepLength; height: win.vertical ? win.sepLength : win.plateSize
                     Rectangle {
                         anchors.centerIn: parent
                         width: win.vertical ? Math.round(win.plateSize * 0.7) : 1; height: win.vertical ? 1 : Math.round(win.plateSize * 0.7)
@@ -229,24 +362,21 @@ Window {
                 // Trash
                 Item {
                     id: trashItem
-                    width: win.vertical ? win.plateSize : win.cell; height: win.vertical ? win.cell : win.plateSize
-                    readonly property real bump: {
-                        if (!pointer.hovered) return 0
-                        const d = win.vertical ? pointer.point.position.y - slab.y - strip.y - y - height / 2
-                                               : pointer.point.position.x - slab.x - strip.x - x - width / 2
-                        return win.prefs["dock.magnify"] === false || Theme.reduceMotion ? 0 : Math.max(0, 1 - Math.abs(d) / 110)
-                    }
+                    readonly property int at: win.shownItems.length + 2
+                    readonly property int size: Math.max(8, Math.round((win.layout.len[at] ?? (win.restTile + 12)) - 12))
+                    x: win.vertical ? 0 : (win.layout.pos[at] ?? 0) + 1
+                    y: win.vertical ? (win.layout.pos[at] ?? 0) + 1 : 0
+                    width: win.vertical ? win.plateSize : size + 10; height: win.vertical ? size + 10 : win.plateSize
                     Rectangle {
                         id: trashTile
                         // Grows and rings in the accent while an app hovers over it
-                        width: Math.round(win.tile + win.grow * Math.max(trashItem.bump, win.dropping ? 1 : 0)); height: width; radius: win.t.tileRadius
-                        readonly property int inset: Math.round(win.plateSize * 7 / 64)
+                        width: win.dropping ? Math.max(trashItem.size, win.restTile + win.growBy) : trashItem.size; height: width; radius: win.t.tileRadius
+                        readonly property int inset: Math.max(0, Math.round((win.plateSize - win.restTile) / 2))
                         x: win.edge === "left" ? inset : (win.edge === "right" ? trashItem.width - inset - width : (trashItem.width - width) / 2)
                         y: win.vertical ? (trashItem.height - height) / 2 : trashItem.height - inset - height
                         // The illustrated Trash for the theme draws its own tile
                         color: trashDrawing.available ? "transparent" : (win.t.iconMono ? "#FFFFFF" : (win.t.dark ? Qt.rgba(1, 1, 1, 0.14) : "#E5E7EB"))
                         border.width: trashDrawing.available ? 0 : 1; border.color: win.t.tileBorder
-                        Behavior on width { NumberAnimation { duration: Theme.durFast } }
                         FxIcon { id: trashDrawing; anchors.fill: parent; size: parent.width; maxSize: win.tile + win.grow; iconId: "trash" }
                         Image { visible: !trashDrawing.available; anchors.centerIn: parent; width: parent.width * 0.6; height: width; source: "image://icon/user-trash"; sourceSize: Qt.size(96, 96); smooth: true }
                         Rectangle {
@@ -275,7 +405,7 @@ Window {
                         width: trashLabel.implicitWidth + 20; height: 24; radius: win.t.popRadius > 0 ? 6 : 0
                         x: win.edge === "left" ? trashTile.x + trashTile.width + 8
                          : win.edge === "right" ? trashTile.x - width - 8 : (trashItem.width - width) / 2
-                        y: win.vertical ? (trashItem.height - height) / 2 : -height - 4
+                        y: win.vertical ? (trashItem.height - height) / 2 : trashTile.y - height - 6
                         color: win.t.popSolid; border.width: 1; border.color: win.t.popBorder
                         Text { id: trashLabel; anchors.centerIn: parent; text: win.dropping ? qsTr("Drop to uninstall") : qsTr("Trash"); color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium }
                     }

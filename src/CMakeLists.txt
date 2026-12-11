@@ -101,6 +101,9 @@ set(FERRIX_PROGRAMS shell greeter lock decoration desktop-plugin a11y-plugin inp
                     # Ferrix Weather: the app and its sealed fetcher (ferrix-weather-fetch, the only
                     # part that goes online); the shell builds its core in for the top bar
                     weather
+                    # Ferrix Dictionary: the window, the shell's Look up card's reader
+                    # (ferrix-dictionary-lookup) and its sealed Wiktionary fetcher
+                    dictionary
                     # Ferrix Clocks: alarms, timers, the stopwatch, world clocks; the alarm keeper
                     # (ferrix-clocks-agent, sealed: spec "clocks") and the root wake helper
                     # (ferrix-wake-helper); the shell, lock screen and greeter build its client in

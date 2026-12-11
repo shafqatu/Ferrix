@@ -112,6 +112,8 @@ Item {
             onDoubleClicked: plot.resetView()
         }
         WheelHandler {
+            // Qt on Wayland reports every wheel as a touchpad's
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             id: wheel
             target: null
             onWheel: (e) => {

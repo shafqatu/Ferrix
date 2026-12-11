@@ -23,6 +23,24 @@ Column {
     readonly property var hue: Paint.hue("#6366F1", t, c)
     function pref(key, fallback) { const v = prefs[key]; return v === undefined ? fallback : v }
     function set(key, value) { const why = ControlPanel.setPref(key, value); if (why && host) host.toast(why) }
+    // See-through (10 Dec 2026): how much of the wallpaper shows through the
+    // top bar, the dock and the All apps grid, 0 solid to 100 clear. Unset
+    // (-1) is the theme's own at the current effects level; Reduce
+    // transparency (Accessibility) keeps all three solid.
+    readonly property bool solidOnly: pref("a11y.solid", false) === true
+    function ownSee(kind) {
+        const fill = kind === "bar" ? t.barBg : kind === "dock" ? t.dockBg : t.popBg
+        return Math.round((1 - Qt.color(fill).a) * 100)
+    }
+    function seeNow(kind) {
+        if (solidOnly) return 0
+        const v = pref("look." + kind, -1)
+        return v < 0 ? ownSee(kind) : v
+    }
+    function panelFill(kind) {
+        const solid = kind === "bar" ? t.barSolid : kind === "dock" ? t.dockSolid : t.popSolid   // "grid": the launcher's card
+        return Paint.alpha(solid, 1 - seeNow(kind) / 100)
+    }
 
     readonly property var cornerChoices: [
         { value: "none", label: qsTr("Nothing") }, { value: "windows", label: qsTr("All windows") },
@@ -108,7 +126,7 @@ Column {
 
                     Wallpaper { anchors.fill: parent }
                     // The top bar
-                    Rectangle { width: parent.width; height: 9; color: page.t.barSolid; Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.t.barBorder } }
+                    Rectangle { width: parent.width; height: 9; color: page.panelFill("bar"); Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.t.barBorder } }
                     // A window
                     Rectangle {
                         x: Math.round(parent.width * 0.1); y: Math.round(parent.height * 0.17)
@@ -164,7 +182,7 @@ Column {
                         x: page.dock === "left" ? 4 : page.dock === "right" ? parent.width - width - 4 : (parent.width - width) / 2
                         y: vertical ? (parent.height - height) / 2 + 4 : parent.height - height - 4
                         radius: page.c.square ? 0 : 6
-                        color: page.t.dockSolid
+                        color: page.panelFill("dock")
                         border.width: 1; border.color: page.c.mono ? page.c.text : page.t.dockBorder
                         // "Always" hides it: shown faint, as it is until the pointer comes
                         opacity: page.pref("dock.hide", "big") === "always" ? 0.35 : 1
@@ -373,6 +391,134 @@ Column {
                 }
             }
             Small { width: parent.width; text: qsTr("Drives show up once they’re plugged in and let in (Security Center › USB).") }
+        }
+    }
+
+    // ---- See-through: the top bar, the dock and the All apps grid ------------
+    Card {
+        id: seeCard
+        width: parent.width
+        padding: 14
+        spacing: 10
+        Row {
+            spacing: 10
+            Label { id: seeTitle; text: qsTr("See-through"); font.weight: Font.DemiBold }
+            Text {
+                anchors.baseline: seeTitle.baseline
+                text: page.solidOnly ? qsTr("Solid while Reduce transparency is on (Accessibility)") : qsTr("How much of the wallpaper shows through")
+                color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+            }
+        }
+        Row {
+            id: seeRow
+            width: parent.width
+            spacing: 12
+            Repeater {
+                model: [{ kind: "bar", label: qsTr("Top bar") }, { kind: "dock", label: qsTr("Dock") }, { kind: "grid", label: qsTr("All apps") }]
+                delegate: Column {
+                    id: see
+                    required property var modelData
+                    readonly property string kind: modelData.kind
+                    readonly property int value: page.seeNow(kind)
+                    readonly property bool own: page.pref("look." + kind, -1) < 0
+                    readonly property color fill: page.panelFill(kind)
+                    width: (seeRow.width - 24) / 3
+                    spacing: 8
+                    // The panel over your wallpaper, as see-through as set
+                    Rectangle {
+                        width: parent.width; height: 92
+                        radius: page.c.square ? 0 : 8
+                        clip: true
+                        color: page.c.mono ? page.c.text : "#1E293B"
+                        border.width: page.c.mono ? 1 : 0; border.color: page.c.text
+                        Item {
+                            anchors.fill: parent; anchors.margins: page.c.mono ? 1 : 0
+                            clip: true
+                            Wallpaper { anchors.fill: parent }
+                            // Top bar: a strip with a menu, the clock and the power button
+                            Rectangle {
+                                visible: see.kind === "bar"
+                                width: parent.width; height: 22
+                                color: see.fill
+                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: page.t.barBorder }
+                                Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: page.c.square ? 0 : 3; color: page.c.mono ? page.t.barText : page.c.accent }
+                                Rectangle { x: 24; anchors.verticalCenter: parent.verticalCenter; width: 38; height: 4; radius: 2; color: page.t.barText; opacity: 0.7 }
+                                Text { anchors.right: parent.right; anchors.rightMargin: 22; anchors.verticalCenter: parent.verticalCenter
+                                       text: "11:39"; color: page.t.barText; font.family: page.t.font; font.pixelSize: 9; font.weight: Font.DemiBold }
+                                Rectangle { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; width: 8; height: 8; radius: 4
+                                            color: "transparent"; border.width: 1.5; border.color: page.t.barText }
+                            }
+                            // Dock: a plate with a few tiles
+                            Rectangle {
+                                visible: see.kind === "dock"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom; anchors.bottomMargin: 8
+                                width: 6 * 20 + 10; height: 28
+                                radius: page.c.square ? 0 : 7
+                                color: see.fill
+                                border.width: 1; border.color: page.c.mono ? page.c.text : page.t.dockBorder
+                                Row {
+                                    anchors.centerIn: parent
+                                    spacing: 4
+                                    Repeater {
+                                        model: ["#3B82F6", "#F97316", "#0EA5E9", "#F59E0B", "#7C3AED", "#2563EB"]
+                                        delegate: Rectangle { required property string modelData; width: 16; height: 16; radius: page.c.square ? 0 : 4
+                                                              color: page.c.mono ? page.c.bg : modelData; border.width: page.c.mono ? 1 : 0; border.color: page.c.text }
+                                    }
+                                }
+                            }
+                            // All apps: the card under the top bar, with its search and grid
+                            Rectangle {
+                                visible: see.kind === "grid"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 8
+                                width: Math.min(parent.width - 30, 150); height: parent.height - 16
+                                radius: page.c.square ? 0 : 7
+                                color: see.fill
+                                border.width: 1; border.color: page.c.mono ? page.c.text : page.t.popBorder
+                                Rectangle { x: 8; y: 7; width: parent.width - 16; height: 11; radius: page.c.square ? 0 : 3
+                                            color: Paint.alpha(page.t.fieldBg, Math.max(0.35, 1 - see.value / 100)); border.width: 1; border.color: page.t.fieldBorder }
+                                Grid {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: 25
+                                    columns: 5; spacing: 7
+                                    Repeater {
+                                        model: ["#3B82F6", "#F97316", "#0EA5E9", "#F59E0B", "#7C3AED", "#16A34A", "#DB2777", "#64748B", "#0D9488", "#2563EB"]
+                                        delegate: Rectangle { required property string modelData; width: 16; height: 16; radius: page.c.square ? 0 : 4
+                                                              color: page.c.mono ? page.c.bg : modelData; border.width: page.c.mono ? 1 : 0; border.color: page.c.text }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Item {
+                        width: parent.width; height: seeName.implicitHeight
+                        Text { id: seeName; text: see.modelData.label; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                        Text {
+                            anchors.right: parent.right; anchors.baseline: seeName.baseline
+                            text: page.solidOnly ? qsTr("Solid") : see.value === 0 ? qsTr("Solid") : qsTr("%1% clear").arg(see.value)
+                            color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+                        }
+                    }
+                    ValueSlider {
+                        width: parent.width
+                        from: 0; to: 100; step: 5
+                        enabled: !page.solidOnly
+                        value: see.value
+                        name: qsTr("How see-through the %1 is").arg(see.modelData.label)
+                        onMoved: (v) => page.set("look." + see.kind, Math.round(v))
+                    }
+                    Item {
+                        width: parent.width; height: 18
+                        Text { text: qsTr("Solid"); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10.5) }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; visible: !see.own && !page.solidOnly
+                               text: qsTr("Theme’s own"); color: page.c.mono ? page.c.text : page.c.accent; font.family: page.t.font; font.pixelSize: Theme.fs(10.5); font.underline: true
+                               MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: page.set("look." + see.kind, -1) }
+                               Accessible.role: Accessible.Button; Accessible.name: qsTr("Back to the theme’s own for the %1").arg(see.modelData.label) }
+                        Text { anchors.right: parent.right; text: qsTr("Clear"); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10.5) }
+                    }
+                }
+            }
         }
     }
 

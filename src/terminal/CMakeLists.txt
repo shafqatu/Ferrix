@@ -13,6 +13,9 @@ qt_add_qml_module(ferrix-terminal
     QML_FILES
         Main.qml
         TabStrip.qml
+        ColoursSheet.qml
+        SettingsCard.qml
+        CommandsCard.qml
         Looks.js
     SOURCES
         terminalview.cpp terminalview.h

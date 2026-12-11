@@ -84,6 +84,10 @@ class FileOps : public QObject
     Q_INVOKABLE void clearRecent();
     /** A Terminal window in this folder; "" or why not */
     Q_INVOKABLE QString openInTerminal(const QString &dir);
+    /** A folder with Markdown files in it (README.md, SUMMARY.md, chapters): one Notes can read as a book. */
+    Q_INVOKABLE bool hasMarkdown(const QString &dir) const;
+    /** The folder as one book in Notes. Returns "" or why not. */
+    Q_INVOKABLE QString readInNotes(const QString &dir);
     /** The apps that open this file: { mime, kind, apps: [{ id, name, icon, isDefault }] } */
     Q_INVOKABLE QVariantMap appsFor(const QString &path) const;
     /** Open it with that app (and make it the default for its kind if @always); "" or why not */

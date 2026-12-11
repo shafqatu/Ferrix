@@ -1178,6 +1178,21 @@ Identity Identities::identify(uint pid, uint uid, const QString &exePath, const 
         id.name = QStringLiteral("Weather");
         id.icon = QStringLiteral("org.ferrix.Weather");
     }
+    // Ferrix Dictionary (src/dictionary): its online part, which asks Wiktionary
+    // about one word not found on this computer (en.wiktionary.org only: the
+    // rules 040/060-ferrix-dictionary-*.json)
+    if (real == QLatin1String("/usr/libexec/ferrix-dictionary-fetch")) {
+        id.key = QStringLiteral("ferrix:dictionary");
+        id.name = QStringLiteral("Dictionary");
+        id.icon = QStringLiteral("org.ferrix.Dictionary");
+    }
+    // Ferrix Notes (src/notes): its picture helper, which fetches a Markdown
+    // note's pictures from the sites the person allowed (by the bar over the page)
+    if (real == QLatin1String("/usr/libexec/ferrix-notes-pictures")) {
+        id.key = QStringLiteral("ferrix:notes");
+        id.name = QStringLiteral("Notes");
+        id.icon = QStringLiteral("org.ferrix.Notes");
+    }
     id.from = app.found ? app.name : QString();
     id.origin = id.builtin ? QStringLiteral("Came with Ferrix") : QString();
     id.helper = Containers::isHelper(real);

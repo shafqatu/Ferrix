@@ -61,6 +61,10 @@ profile ferrix-seal /usr/libexec/ferrix-seal {
   /usr/libexec/ferrix-phone-engine px,
   # Ferrix Weather's fetcher (src/weather), in its own profile
   /usr/libexec/ferrix-weather-fetch px,
+  # Ferrix Dictionary's online part (src/dictionary), in its own profile
+  /usr/libexec/ferrix-dictionary-fetch px,
+  # Ferrix Notes' pictures (src/notes/pictures), in their own profile
+  /usr/libexec/ferrix-notes-pictures px,
 
   # Ferrix Office's editor (LibreOffice) and its exact pages, each in its own profile
   /usr/libexec/ferrix-office-edit px,

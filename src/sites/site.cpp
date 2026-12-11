@@ -119,6 +119,11 @@ Site fromJson(const QJsonObject &o, bool own, const QString &file)
     for (const QJsonValue &x : o.value(QLatin1String("needs")).toArray())   // (keeps its case: protectedVideo)
         if (x.isString() && x.toString().size() < 64) s.needs << x.toString();
     s.order = o.value(QLatin1String("order")).toInt(1000);
+    // Only the catalog's, on https
+    if (!own) {
+        const QUrl hint(o.value(QLatin1String("icon")).toString());
+        if (hint.scheme() == QLatin1String("https") && !hint.host().isEmpty()) s.iconHint = hint;
+    }
     s.own = own;
     s.file = file;
     // An own site's id always starts with "own-", so it can't stand in for one of the catalog's

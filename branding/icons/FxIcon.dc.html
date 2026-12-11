@@ -79,7 +79,7 @@ body{margin:0}
   </svg>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"iconId":{"editor":"enum","options":["files","notes","terminal","controlpanel","taskmanager","console","diskusage","software","store","trash","nearby","cast","home","documents","downloads","pictures","mail","calculator","passwords","pdf","paint","installer","netmonitor","downloadmanager","screenshot","whiteboard","jobs","workflows","calendar","contacts","accounts","reader","book","phone","clocks","weather","office","doctext","docsheet","docslides"],"default":"files"},"theme":{"editor":"enum","options":["Frosted","Glass","Gel","Unix Classic","Gray Classic","Mono"],"default":"Frosted"},"size":{"editor":"int","min":16,"max":256,"default":128},"$preview":{"width":160,"height":160}}'>
+<script type="text/x-dc" data-dc-script data-props='{"iconId":{"editor":"enum","options":["files","allapps","notes","terminal","controlpanel","taskmanager","console","diskusage","software","store","trash","nearby","cast","home","documents","downloads","pictures","mail","calculator","passwords","pdf","paint","installer","netmonitor","downloadmanager","screenshot","whiteboard","jobs","workflows","calendar","contacts","accounts","reader","book","phone","clocks","weather","dictionary","office","doctext","docsheet","docslides"],"default":"files"},"theme":{"editor":"enum","options":["Frosted","Glass","Gel","Unix Classic","Gray Classic","Mono"],"default":"Frosted"},"size":{"editor":"int","min":16,"max":256,"default":128},"$preview":{"width":160,"height":160}}'>
 class Component extends DCLogic {
   mix(hex, other, amount) {
     const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -386,6 +386,10 @@ class Component extends DCLogic {
         ['body', 'M12 22h18v12H12z M34 22h18v12H34z M12 37h18v12H12z'],
         ['accent', 'M34 37h18v12H34z'],
         ['paper', 'M40.5 39.5v7l6-3.5z']] },
+      // All apps (the dock's last tile, 10 Dec 2026): the launcher's grid, nine tiles, one in amber
+      allapps: { label: 'All apps', hue: '#2563EB', accent: '#F59E0B', gloss: 'M8 7h48v4H8z', layers: [
+        ['body', 'M28.5 6h7a3.5 3.5 0 0 1 3.5 3.5v7a3.5 3.5 0 0 1-3.5 3.5h-7a3.5 3.5 0 0 1-3.5-3.5v-7a3.5 3.5 0 0 1 3.5-3.5z M47.5 6h7a3.5 3.5 0 0 1 3.5 3.5v7a3.5 3.5 0 0 1-3.5 3.5h-7a3.5 3.5 0 0 1-3.5-3.5v-7a3.5 3.5 0 0 1 3.5-3.5z M9.5 25h7a3.5 3.5 0 0 1 3.5 3.5v7a3.5 3.5 0 0 1-3.5 3.5h-7a3.5 3.5 0 0 1-3.5-3.5v-7a3.5 3.5 0 0 1 3.5-3.5z M28.5 25h7a3.5 3.5 0 0 1 3.5 3.5v7a3.5 3.5 0 0 1-3.5 3.5h-7a3.5 3.5 0 0 1-3.5-3.5v-7a3.5 3.5 0 0 1 3.5-3.5z M47.5 25h7a3.5 3.5 0 0 1 3.5 3.5v7a3.5 3.5 0 0 1-3.5 3.5h-7a3.5 3.5 0 0 1-3.5-3.5v-7a3.5 3.5 0 0 1 3.5-3.5z M9.5 44h7a3.5 3.5 0 0 1 3.5 3.5v7a3.5 3.5 0 0 1-3.5 3.5h-7a3.5 3.5 0 0 1-3.5-3.5v-7a3.5 3.5 0 0 1 3.5-3.5z M28.5 44h7a3.5 3.5 0 0 1 3.5 3.5v7a3.5 3.5 0 0 1-3.5 3.5h-7a3.5 3.5 0 0 1-3.5-3.5v-7a3.5 3.5 0 0 1 3.5-3.5z M47.5 44h7a3.5 3.5 0 0 1 3.5 3.5v7a3.5 3.5 0 0 1-3.5 3.5h-7a3.5 3.5 0 0 1-3.5-3.5v-7a3.5 3.5 0 0 1 3.5-3.5z'],
+        ['accent', 'M9.5 6h7a3.5 3.5 0 0 1 3.5 3.5v7a3.5 3.5 0 0 1-3.5 3.5h-7a3.5 3.5 0 0 1-3.5-3.5v-7a3.5 3.5 0 0 1 3.5-3.5z']] },
       // Ferrix Jobs (4 Dec): a clock whose job ran, with a green check
       jobs: { label: 'Ferrix Jobs', hue: '#EA580C', accent: '#16A34A', gloss: 'M16 9h28v6H16z', layers: [
         ['body', 'M4 32a26 26 0 1 0 52 0a26 26 0 1 0-52 0z'],
@@ -467,6 +471,15 @@ class Component extends DCLogic {
         ['accent', 'M30 23a11 11 0 1 0 22 0a11 11 0 1 0-22 0z'],
         ['body', 'M19.5 50.5l-3 6.2a3.4 3.4 0 1 0 6 0z M31.5 50.5l-3 6.2a3.4 3.4 0 1 0 6 0z M43.5 50.5l-3 6.2a3.4 3.4 0 1 0 6 0z'],
         ['paper', 'M14 47a9 9 0 0 1-1.2-17.9a13 13 0 0 1 24.6-4.6a10.5 10.5 0 0 1 9.6 22.5z']] },
+      // Ferrix Dictionary (10 Dec 2026): a thick dictionary in rust red, a white "A" on its cover,
+      // amber thumb-index tabs down its edge and the pages' block below
+      dictionary: { label: 'Ferrix Dictionary', hue: '#9A3412', accent: '#FBBF24', gloss: 'M17 7h28v5H17z', layers: [
+        ['accent', 'M47 9h6.5a2.5 2.5 0 0 1 0 5H47z M47 18h6.5a2.5 2.5 0 0 1 0 5H47z M47 27h6.5a2.5 2.5 0 0 1 0 5H47z M47 36h6.5a2.5 2.5 0 0 1 0 5H47z'],
+        ['body', 'M10 6a4 4 0 0 1 4-4h32a3 3 0 0 1 3 3v47a3 3 0 0 1-3 3H14a4 4 0 0 1-4-4z'],
+        ['paper', 'M10 51a4 4 0 0 1 4-4h35v11H14a4 4 0 0 1-4-4z'],
+        ['line', 'M16 51.5h28 M16 55h24', 1.6],
+        ['body2', 'M10 6a4 4 0 0 1 4-4h2v45h-2a4 4 0 0 0-4 4z'],
+        ['markLine', 'M23.5 37.5l8.5-24 8.5 24 M26.8 29.5h10.4', 3.6]] },
       // Ferrix Office (6 Dec 2026, canvas v176, the DocumentsIcon board): a page of writing in front of a
       // tilted sheet, with a little bar chart, in steel blue (the vault door's colour) with amber bars
       office: { label: 'Ferrix Office', hue: '#1D4ED8', accent: '#F59E0B', gloss: 'M9 15h28v4H9z', layers: [

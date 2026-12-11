@@ -1,12 +1,12 @@
-# Ferrix startup screen (Plymouth script theme), in steel and gold:
-# brushed dark steel with a gold glow (background.png), the steel-and-gold
-# vault door with "FERRIX" in silver (splash.png), and a gold spinner. When
-# the disk is encrypted, its PIN, start-up password or recovery key is asked
-# for on the same screen.
+# Ferrix startup screen (Plymouth script theme), in Morning steel (until
+# 10 Dec 2026 dark steel and gold): pale brushed steel lit white behind the
+# mark (background.png), the steel-and-gold vault door with "FERRIX" in dark
+# steel (splash.png), and a steel-blue spinner. When the disk is encrypted,
+# its PIN, start-up password or recovery key is asked for on the same screen.
 # Images come from branding/*.svg via scripts/branding.sh.
 
-Window.SetBackgroundTopColor(0.09, 0.10, 0.12);
-Window.SetBackgroundBottomColor(0.04, 0.05, 0.06);
+Window.SetBackgroundTopColor(0.965, 0.973, 0.984);
+Window.SetBackgroundBottomColor(0.875, 0.906, 0.945);
 
 screen_w = Window.GetWidth();
 screen_h = Window.GetHeight();

@@ -18,10 +18,10 @@ import os, struct, subprocess, sys, tempfile, zlib
 
 OUT = sys.argv[1]
 STYLES = {   # name: (size px, weight, colour, canvas height, baseline)
-    "big": (22, 600, "#E6E9EE", 34, 25),
-    "gold": (22, 600, "#E2B35B", 34, 25),
-    "small": (14, 400, "#9AA3AE", 22, 16),
-    "warn": (14, 600, "#E8A15C", 22, 16),
+    "big": (22, 600, "#1B2633", 34, 25),
+    "gold": (22, 600, "#2B5A8A", 34, 25),
+    "small": (14, 400, "#5A6880", 22, 16),
+    "warn": (14, 600, "#B45309", 22, 16),
 }
 PIECES = {
     "big": {"starting": "Starting Ferrix", "switching": "Switching to Ferrix", "ferrix": "Ferrix",
@@ -114,9 +114,9 @@ for style, chars in CHARS.items():
         render(style, ch, f"{style}-{'period' if ch == '.' else ch}")
 
 # The tries, as dots: one that didn't start, the one starting now, one to come
-DOTS = {"failed": '<circle cx="7" cy="7" r="5" fill="none" stroke="#E0884A" stroke-width="2"/><path d="M4.8 4.8l4.4 4.4M9.2 4.8l-4.4 4.4" stroke="#E0884A" stroke-width="1.6"/>',
-        "now": '<circle cx="7" cy="7" r="6" fill="#E2B35B"/>',
-        "next": '<circle cx="7" cy="7" r="5" fill="none" stroke="#5B6470" stroke-width="2"/>'}
+DOTS = {"failed": '<circle cx="7" cy="7" r="5" fill="none" stroke="#B45309" stroke-width="2"/><path d="M4.8 4.8l4.4 4.4M9.2 4.8l-4.4 4.4" stroke="#B45309" stroke-width="1.6"/>',
+        "now": '<circle cx="7" cy="7" r="6" fill="#2B5A8A"/>',
+        "next": '<circle cx="7" cy="7" r="5" fill="none" stroke="#8FA3BA" stroke-width="2"/>'}
 for name, body in DOTS.items():
     with tempfile.TemporaryDirectory() as tmp:
         src = os.path.join(tmp, "d.svg")

@@ -4,6 +4,7 @@
   "category": "work",
   "order": 11,
   "start": "https://app.slack.com/",
+  "icon": "https://a.slack-edge.com/80588/marketing/img/meta/slack_hash_256.png",
   "stays": [
     "slack.com",
     "*.slack.com"

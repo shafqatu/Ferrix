@@ -193,6 +193,8 @@ public:
     // Apps and windows
     Q_INVOKABLE bool launch(const QString &appId);
     Q_INVOKABLE void launchOrFocus(const QString &appId);
+    // An app with arguments (the Look up card's "Open in Dictionary": the word)
+    Q_INVOKABLE bool launchArgs(const QString &appId, const QStringList &args);
     // A web app's own menu (org.ferrix.Site.*): back, forward, reload, open (in Firefox), home
     Q_INVOKABLE void siteCommand(const QString &appId, const QString &what);
     Q_INVOKABLE QVariantMap app(const QString &appId) const;
@@ -222,6 +224,12 @@ public:
     Q_INVOKABLE void togglePanel(const QString &name);
     SessionSettings *session() const { return m_session; }
     Q_INVOKABLE void closePanels();
+    // The emoji picker, clipboard history and the Look up card close when they
+    // lose the keyboard; a click on the shell's own windows (the desktop, the
+    // top bar) doesn't always take it, so the desktop's click and any panel
+    // that opens close them too. Not part of closePanels(): Super+. and
+    // Super+V call that before they toggle.
+    Q_INVOKABLE void closeCards();
     // System
     Q_INVOKABLE void setVolume(int percent);
     Q_INVOKABLE void toggleMute();

@@ -152,6 +152,16 @@ const std::vector<Spec> &specs()
         // Ferrix Weather's fetcher (src/weather): no screen; the network (the firewall
         // lets it reach its three services only); its cache is in the home folder
         {"weather", "/usr/libexec/ferrix-weather-fetch", false, true, {}},
+        // Ferrix Dictionary's online part (src/dictionary): one word to Wiktionary;
+        // no screen, the network (the firewall lets it reach en.wiktionary.org
+        // only), no files of yours: it answers on its standard output
+        {"dictionary", "/usr/libexec/ferrix-dictionary-fetch", false, true, {}},
+        // Ferrix Notes' pictures (src/notes/pictures): a Markdown note's pictures
+        // turned into plain pixels. No screen, no files of yours (the bytes come
+        // in on stdin); pictures on this computer without the network, pictures
+        // on sites the person allowed with it (the firewall names it "Notes")
+        {"notes-pictures", "/usr/libexec/ferrix-notes-pictures", false, false, {}},
+        {"notes-web-pictures", "/usr/libexec/ferrix-notes-pictures", false, true, {}},
         // Ferrix Office's editor (LibreOffice, started by ferrix-office-edit): no
         // network; links go out through ferrix-open (asked first), Mail's opened
         // attachments to read, and Ferrix AI's one door (ferrix-office-ai.socket,

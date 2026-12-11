@@ -4,6 +4,7 @@
   "category": "work",
   "order": 9,
   "start": "https://mail.google.com/",
+  "icon": "https://mail.google.com/mail/manifest.json",
   "stays": [
     "mail.google.com"
   ],

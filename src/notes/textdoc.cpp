@@ -1,11 +1,13 @@
 #include "textdoc.h"
 
+#include <QAbstractTextDocumentLayout>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQuickTextDocument>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QStringConverter>
@@ -412,6 +414,56 @@ int TextDocument::lineCount(QQuickTextDocument *doc) const
 {
     QTextDocument *d = textOf(doc);
     return d ? d->blockCount() : 1;
+}
+
+qreal TextDocument::lineAtY(QQuickTextDocument *doc, qreal y) const
+{
+    QTextDocument *d = textOf(doc);
+    if (!d || d->blockCount() == 0) return 0;
+    QAbstractTextDocumentLayout *layout = d->documentLayout();
+    int lo = 0, hi = d->blockCount() - 1;
+    while (lo < hi) {
+        const int mid = (lo + hi + 1) / 2;
+        if (layout->blockBoundingRect(d->findBlockByNumber(mid)).top() <= y) lo = mid;
+        else hi = mid - 1;
+    }
+    const QRectF r = layout->blockBoundingRect(d->findBlockByNumber(lo));
+    return lo + (r.height() > 0 ? qBound<qreal>(0, (y - r.top()) / r.height(), 1) : 0);
+}
+
+qreal TextDocument::yOfLine(QQuickTextDocument *doc, qreal line) const
+{
+    QTextDocument *d = textOf(doc);
+    if (!d || d->blockCount() == 0) return 0;
+    const int n = qBound(0, int(line), d->blockCount() - 1);
+    const QRectF r = d->documentLayout()->blockBoundingRect(d->findBlockByNumber(n));
+    return r.top() + qBound<qreal>(0, line - n, 1) * r.height();
+}
+
+QVariantMap TextDocument::taskBox(const QString &text, int index) const
+{
+    static const QRegularExpression taskRe(QStringLiteral("^\\s*(?:>\\s?)*(?:[-*+]|\\d{1,9}[.)])\\s+(\\[( |x|X)\\])(?:\\s|$)"));
+    static const QRegularExpression fenceRe(QStringLiteral("^ {0,3}(`{3,}|~{3,})"));
+    qsizetype at = 0;
+    int k = 0;
+    QString fence;
+    while (at <= text.size()) {
+        qsizetype nl = text.indexOf('\n', at);
+        if (nl < 0) nl = text.size();
+        const QString line = text.mid(at, nl - at);
+        const auto f = fenceRe.match(line);
+        if (!fence.isEmpty()) {
+            if (f.hasMatch() && f.captured(1).at(0) == fence.at(0) && f.capturedLength(1) >= fence.size()) fence.clear();
+        } else if (f.hasMatch()) {
+            fence = f.captured(1);
+        } else {
+            const auto m = taskRe.match(line);
+            if (m.hasMatch() && k++ == index)
+                return {{"start", int(at + m.capturedStart(1))}, {"end", int(at + m.capturedEnd(1))}, {"checked", m.captured(2) != " "}};
+        }
+        at = nl + 1;
+    }
+    return {{"start", -1}, {"end", -1}, {"checked", false}};
 }
 
 int TextDocument::positionOfLine(QQuickTextDocument *doc, int line) const

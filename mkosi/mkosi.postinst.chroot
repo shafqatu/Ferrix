@@ -83,9 +83,11 @@ dpkg-query -W -f '${db:Status-Status} ${Package}\n' | awk '$1 == "installed" { p
 # without a question (src/securityd reads this list). Everything installed now
 # is part of Ferrix; Ferrix's own programs come from the image build, not
 # dpkg, so they're added by folder. Programs installed later aren't listed.
+# Notes' picture helper fetches only from sites the person allowed in Notes
+# (the bar over the page), so the firewall doesn't ask a second time.
 {
     cat /var/lib/dpkg/info/*.list
-    printf '%s\n' /usr/bin/ferrix-* /usr/libexec/ferrix/*
+    printf '%s\n' /usr/bin/ferrix-* /usr/libexec/ferrix/* /usr/libexec/ferrix-notes-pictures
 } | grep -E '^/(usr/)?(s?bin|lib|libexec|games)/' | grep -v -E '\.(so[.0-9]*|py|pm|pl|sh|txt|json|conf)$' | sort -u |
     while IFS= read -r f; do
         [ -f "$f" ] && [ -x "$f" ] && readlink -f "$f"

@@ -21,6 +21,16 @@ Item {
     Binding { target: Theme; property: "monoFont"; value: Shell.monoFont }
     Binding { target: Theme; property: "textScale"; value: Theme.scaleFor(Shell.textSize) }
     Binding { target: Theme; property: "wallpaper"; value: Shell.wallpaper }
+    // Control Panel › Desktop & Dock › See-through: 0..100, or -1 for the
+    // theme's own; Reduce transparency (Accessibility) keeps them solid
+    function seeFor(key) {
+        const v = Shell.prefs[key]
+        if (Shell.prefs["a11y.solid"] === true) return -1
+        return v === undefined || v < 0 ? -1 : Math.min(100, v) / 100
+    }
+    Binding { target: Theme; property: "barSee"; value: seeFor("look.bar") }
+    Binding { target: Theme; property: "dockSee"; value: seeFor("look.dock") }
+    Binding { target: Theme; property: "gridSee"; value: seeFor("look.grid") }
 
     Instantiator {
         model: Qt.application.screens

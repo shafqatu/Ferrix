@@ -64,6 +64,8 @@ Item {
     Connections { target: Shell; function onEmojiRequested() { Emoji.toggle() } }
     Lazy { when: Clipboard.open; sourceComponent: Component { ClipboardPanel { id: clipPanel; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(clipPanel) } } }
     Lazy { when: Emoji.open; sourceComponent: Component { EmojiPicker { id: emojiPicker; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(emojiPicker) } } }
+    // Ferrix Dictionary's Look up card (Super+Shift+D, lookup.h): takes the keyboard while open
+    Lazy { when: LookUp.open; sourceComponent: Component { LookUpCard { id: lookUpCard; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(lookUpCard) } } }
     // Dialogs (uninstall, administrator's password) and the app menus, above everything
     Overlay { id: overlay; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(overlay) }
 }

@@ -128,6 +128,33 @@ netmon::Digest digest(const Input &in)
             const qint64 until = qint64(quiet.value("until").toDouble());
             d.quietUntil = until > 0 ? until + in.shift : 0;
 
+            // The answers in force now (securityd's rules): "key|host" → {verdict, why};
+            // key "*" is every app, host "" any site
+            QHash<QString, QPair<QString, QString>> ruled;
+            for (const QJsonValue &rv : m.value("rules").toArray()) {
+                const QJsonObject r = rv.toObject();
+                ruled.insert(r.value("key").toString() + "|" + r.value("host").toString(), {r.value("verdict").toString(), r.value("why").toString()});
+            }
+            // What the engine does now with this app's connections to a site: a
+            // block anywhere wins, as in the engine; then an allow for the site
+            // or the app. Empty: nothing decides it (it would ask).
+            struct InForce { QString verdict, why; bool everyApp = false; };
+            auto inForce = [&ruled](const QString &app, const QString &host, const QString &ip) -> InForce {
+                const QStringList sites = host.isEmpty() ? QStringList{ip} : QStringList{host, ip};
+                for (const QString &k : {QStringLiteral("*"), app})
+                    for (const QString &site : sites) {
+                        const auto r = ruled.value(k + "|" + site);
+                        if (r.first == "deny") return {r.first, r.second, k == "*"};
+                    }
+                const auto any = ruled.value(app + "|");
+                if (any.first == "deny") return {any.first, any.second};
+                for (const QString &site : sites) {
+                    const auto r = ruled.value(app + "|" + site);
+                    if (r.first == "allow") return {r.first, r.second};
+                }
+                return any.first == "allow" ? InForce{any.first, any.second} : InForce{};
+            };
+
             const bool month = in.range == "month";
             const QString when = month ? tr("this month") : tr("today");
             struct Sorted { QVariantMap row; int rank; double weight; };
@@ -173,7 +200,17 @@ netmon::Digest digest(const Input &in)
                     const QString host = s.value("host").toString(), ip = s.value("ip").toString();
                     const int port = s.value("port").toInt();
                     const QString proto = s.value("proto").toString("tcp");
-                    const QString action = s.value("action").toString("allow"), why = s.value("why").toString();
+                    QString action = s.value("action").toString("allow"), why = s.value("why").toString();
+                    // Blocked (or let through) by you since: show the answer in force,
+                    // not how the last connection went. A blocklist's or Quiet mode's
+                    // blocks stay as they were: those still apply.
+                    const InForce now = inForce(key, host, ip);
+                    if (action != "wait" && !now.verdict.isEmpty() && now.verdict != action && (now.verdict == "deny" || why == "you")) {
+                        action = now.verdict;
+                        why = now.why.isEmpty() ? QStringLiteral("you") : now.why;
+                    }
+                    // Blocked for every app: allowing it again is for every app too
+                    const bool everyApp = action == "deny" && now.verdict == "deny" && now.everyApp;
                     const QString label = host.isEmpty() ? ip : host;
                     QString siteKey = host + "|" + ip + "|" + QString::number(port) + "/" + proto;
                     if (seen.contains(siteKey)) continue;
@@ -221,7 +258,8 @@ netmon::Digest digest(const Input &in)
                     site.insert("last", last > 0 ? clockText(last + in.shift) : QString());
                     site.insert("action", action);
                     site.insert("why", why);
-                    site.insert("answer", answerText(action, why));
+                    site.insert("answer", everyApp ? tr("Blocked · by you, for every app") : answerText(action, why));
+                    site.insert("everyApp", everyApp);
                     site.insert("tone", action == "deny" ? "bad" : (action == "wait" ? "wait" : "ok"));
                     site.insert("reason", reasonText(action, why));
                     if (place.known && action == "allow") anyPlaced = true;
@@ -362,7 +400,7 @@ NetworkData::NetworkData(QObject *parent)
     m_apps = new ferrix::RowsModel(appRoles, this);
     m_sites = new ferrix::RowsModel({"key", "host", "ip", "label", "port", "proto", "known", "company", "service", "what",
                                      "use", "cc", "country", "kind", "secure", "data", "count", "last", "action", "why",
-                                     "answer", "tone", "reason"}, this);
+                                     "answer", "tone", "reason", "everyApp"}, this);
     m_later = new ferrix::RowsModel({"key", "id", "appKey", "name", "letter", "icon", "hasIcon", "host", "ip", "label",
                                      "port", "kind", "sub", "color", "light", "dark"}, this);
 

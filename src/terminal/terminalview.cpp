@@ -30,7 +30,6 @@
 
 namespace
 {
-constexpr int kMaxScrollback = 10000;
 
 VTermScreenCell blankCell()
 {
@@ -154,6 +153,18 @@ void TerminalView::setCursorShape(const QString &s) { if (m_cursorShape == s) re
 void TerminalView::setPadding(int p) { if (m_padding == p) return; m_padding = qMax(0, p); resizeTerminal(); update(); emit lookChanged(); }
 void TerminalView::setFillBackground(bool on) { if (m_fillBackground == on) return; m_fillBackground = on; update(); emit lookChanged(); }
 void TerminalView::setMonochrome(bool on) { if (m_monochrome == on) return; m_monochrome = on; update(); emit lookChanged(); }
+void TerminalView::setCursorBlink(bool on) { if (m_userBlink == on) return; m_userBlink = on; resetBlink(); emit lookChanged(); }
+void TerminalView::setScrollbackLimit(int lines)
+{
+    lines = qBound(100, lines, 1000000);
+    if (m_maxScrollback == lines) return;
+    m_maxScrollback = lines;
+    while (m_scrollback.size() > m_maxScrollback) { m_scrollback.removeFirst(); ++m_dropped; }
+    m_scrollOffset = qMin(m_scrollOffset, int(m_scrollback.size()));
+    emit scrollChanged();
+    update();
+    emit lookChanged();
+}
 
 QVariantList TerminalView::palette() const
 {
@@ -246,7 +257,7 @@ void TerminalView::resetBlink()
 {
     m_blinkOn = true;
     m_blinkTicks = 0;
-    if (hasActiveFocus() && m_cursorBlinkWanted) m_blink.start();
+    if (hasActiveFocus() && m_cursorBlinkWanted && m_userBlink) m_blink.start();
     else m_blink.stop();
     scheduleUpdate();
 }
@@ -483,7 +494,7 @@ int TerminalView::onPushLine(int cols, const VTermScreenCell *cells, void *user)
     Line line;
     line.cells = QList<VTermScreenCell>(cells, cells + used);
     v->m_scrollback.append(std::move(line));
-    if (v->m_scrollback.size() > kMaxScrollback) {
+    if (v->m_scrollback.size() > v->m_maxScrollback) {
         v->m_scrollback.removeFirst();
         ++v->m_dropped;
     }
@@ -655,6 +666,8 @@ void TerminalView::paint(QPainter *p)
         const qreal y = m_padding + r * m_cellH;
         QList<VTermScreenCell> cells(m_cols);
         for (int c = 0; c < m_cols; ++c) cells[c] = cellAt(line, c);
+        const QList<char> marks = matchMarks(line);
+        auto markAt = [&marks](int col) { return col < marks.size() ? marks.at(col) : char(0); };
 
         // Backgrounds and selection
         for (int c = 0; c < m_cols; ++c) {
@@ -666,6 +679,7 @@ void TerminalView::paint(QPainter *p)
             const bool defaultBg = !cell.attrs.reverse && VTERM_COLOR_IS_DEFAULT_BG(&cell.bg);
             const QRectF rect(m_padding + c * m_cellW, y, m_cellW * w, m_cellH);
             if (selected) p->fillRect(rect, m_selColor);
+            else if (markAt(c)) p->fillRect(rect, markAt(c) == 2 ? QColor("#FF9E4F") : QColor("#F5CE7A"));
             else if (!defaultBg) p->fillRect(rect, bg);
         }
 
@@ -693,6 +707,8 @@ void TerminalView::paint(QPainter *p)
                 if (!defaultUnder && under == fg) fg = under == QColor(Qt::white) ? QColor(Qt::black) : QColor(Qt::white);
             }
             if (selected && m_selText.isValid() && m_selText.alpha() > 0) fg = m_selText;
+            const char mark = selected ? char(0) : markAt(c);
+            if (mark) fg = QColor("#111111");   // dark type on the marks, in any scheme
             const bool bold = first.attrs.bold, italic = first.attrs.italic;
             // Plain ASCII of one style is drawn as one string; anything else
             // cell by cell, so wide and fallback glyphs stay on the grid.
@@ -707,6 +723,7 @@ void TerminalView::paint(QPainter *p)
                         || cell.attrs.bold != first.attrs.bold || cell.attrs.italic != first.attrs.italic
                         || cell.attrs.underline != first.attrs.underline || cell.attrs.strike != first.attrs.strike
                         || cell.attrs.reverse != first.attrs.reverse || cell.attrs.conceal || sel != selected
+                        || (sel ? char(0) : markAt(c)) != mark
                         || !vterm_color_is_equal(&cell.fg, &first.fg) || !vterm_color_is_equal(&cell.bg, &first.bg))
                         break;
                     run += QChar(char16_t(cell.chars[0]));
@@ -738,7 +755,7 @@ void TerminalView::paint(QPainter *p)
                 p->setPen(QPen(m_cursorColor, 1));
                 p->setBrush(Qt::NoBrush);
                 p->drawRect(rect.adjusted(0.5, 0.5, -0.5, -0.5));
-            } else if (m_blinkOn || !m_cursorBlinkWanted) {
+            } else if (m_blinkOn || !m_cursorBlinkWanted || !m_userBlink) {
                 if (shape == "beam") p->fillRect(QRectF(rect.x(), rect.y() + 1, 2, rect.height() - 2), m_cursorColor);
                 else if (shape == "underline") p->fillRect(QRectF(rect.x(), rect.bottom() - 2, rect.width(), 2), m_cursorColor);
                 else {
@@ -1078,6 +1095,109 @@ void TerminalView::clearScrollback()
     onClearScrollback(this);
     m_selActive = false;
     emit selectionChanged();
+}
+
+// ---- find ------------------------------------------------------------------------------------
+
+QList<char> TerminalView::matchMarks(qint64 line) const
+{
+    QList<char> marks;
+    for (int i = 0; i < m_matches.size(); ++i) {
+        const Match &m = m_matches.at(i);
+        if (m.line != line) continue;
+        if (marks.isEmpty()) marks.resize(m_cols, 0);
+        for (int col = qMax(0, m.from); col < qMin(m.to, m_cols); ++col) marks[col] = i == m_matchIndex ? 2 : 1;
+    }
+    return marks;
+}
+
+void TerminalView::scrollToLine(qint64 line)
+{
+    // Show the line about a third of the way down, if it's off the screen
+    const qint64 top = topVisibleLine();
+    if (line >= top && line < top + m_rows) return;
+    const qint64 wantTop = qMax<qint64>(m_dropped, line - m_rows / 3);
+    setScrollOffset(int(qBound<qint64>(0, firstScreenLine() - wantTop, m_scrollback.size())));
+}
+
+void TerminalView::find(const QString &text, bool backward, bool matchCase)
+{
+    const Match previous = m_matchIndex >= 0 && m_matchIndex < m_matches.size() ? m_matches.at(m_matchIndex) : Match{-1, 0, 0};
+    const bool again = text == m_findText && previous.line >= 0;
+    m_findText = text;
+    m_matches.clear();
+    m_matchIndex = -1;
+    if (!text.isEmpty()) {
+        const Qt::CaseSensitivity cs = matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive;
+        const qint64 last = firstScreenLine() + m_rows;
+        for (qint64 line = m_dropped; line < last && m_matches.size() < 10000; ++line) {
+            // The line's text, and which column each character came from
+            QString s;
+            QList<int> colOf;
+            for (int col = 0; col < m_cols; ++col) {
+                const VTermScreenCell c = cellAt(line, col);
+                if (isContinuation(c)) continue;
+                const QString t = c.chars[0] ? cellText(c) : QStringLiteral(" ");
+                for (int k = 0; k < t.size(); ++k) colOf << col;
+                s += t;
+            }
+            colOf << m_cols;
+            for (int at = s.indexOf(text, 0, cs); at >= 0; at = s.indexOf(text, at + qMax<qsizetype>(1, text.size()), cs)) {
+                const int from = colOf.value(at, m_cols);
+                const int endChar = int(at + text.size());
+                const int to = endChar < colOf.size() - 1 ? colOf.value(endChar) : m_cols;
+                m_matches << Match{line, from, qMax(from + 1, to)};
+            }
+        }
+    }
+    if (!m_matches.isEmpty()) {
+        int at = -1;
+        if (again) {
+            for (int i = 0; i < m_matches.size(); ++i)
+                if (m_matches.at(i).line == previous.line && m_matches.at(i).from == previous.from) { at = i; break; }
+        }
+        if (at >= 0) {
+            at = backward ? (at - 1 + int(m_matches.size())) % int(m_matches.size()) : (at + 1) % int(m_matches.size());
+        } else {
+            // A new search: the last match on the screen or above it (the most
+            // recent output), going back from there
+            const qint64 bottom = topVisibleLine() + m_rows;
+            at = int(m_matches.size()) - 1;
+            for (int i = int(m_matches.size()) - 1; i >= 0; --i)
+                if (m_matches.at(i).line < bottom) { at = i; break; }
+        }
+        m_matchIndex = at;
+        scrollToLine(m_matches.at(at).line);
+    }
+    emit matchesChanged();
+    update();
+}
+
+QVariantList TerminalView::matchFractions() const
+{
+    QVariantList out;
+    const double total = double(m_scrollback.size() + m_rows);
+    if (total <= 0) return out;
+    double last = -1;
+    for (int i = 0; i < m_matches.size(); ++i) {
+        const double f = qBound(0.0, double(m_matches.at(i).line - m_dropped) / total, 1.0);
+        // One mark per few thousandths of the track; the current match always gets its own
+        if (i != m_matchIndex && last >= 0 && f - last < 0.004) continue;
+        out << QVariantMap{{"at", f}, {"current", i == m_matchIndex}};
+        last = f;
+        if (out.size() >= 300) break;
+    }
+    return out;
+}
+
+void TerminalView::clearFind()
+{
+    m_findText.clear();
+    if (m_matches.isEmpty() && m_matchIndex < 0) return;
+    m_matches.clear();
+    m_matchIndex = -1;
+    emit matchesChanged();
+    update();
 }
 
 void TerminalView::scrollBy(int lines) { setScrollOffset(m_scrollOffset + lines); }

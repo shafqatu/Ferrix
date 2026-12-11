@@ -11,10 +11,18 @@ Item {
     property color border: kind === "menu" ? (t.bevel || t.style === "mono" ? t.popBorder : (t.dark ? Qt.rgba(1, 1, 1, 0.25) : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.14))) : kind === "bar" ? t.barBorder : (kind === "dock" ? t.dockBorder : (kind === "card" ? t.cardBorder : (kind === "field" ? t.fieldBorder : t.popBorder)))
     property bool shadow: kind === "pop" || kind === "dock" || kind === "menu"
     readonly property var t: Theme.t
+    // See-through, 0 (solid) to 1 (clear), as the person set it; -1 keeps the
+    // theme's own. The panel's solid colour at that strength replaces the fill
+    // (the gel bar's gradient and the hard shadow fade with it).
+    property real see: kind === "bar" ? Theme.barSee : (kind === "dock" ? Theme.dockSee : -1)
+    readonly property bool seeSet: see >= 0
+    readonly property color solid: kind === "bar" ? t.barSolid : (kind === "dock" ? t.dockSolid : t.popSolid)
+    readonly property real body: seeSet ? Math.max(0, Math.min(1, 1 - see)) : 1
 
     // Hard offset shadow for the classic themes; the compositor draws soft ones.
     Rectangle {
         visible: glass.shadow && glass.t.hardShadow
+        opacity: glass.body
         x: glass.t.style === "unix" ? 3 : 2; y: x
         width: parent.width; height: parent.height
         radius: glass.radius
@@ -37,7 +45,7 @@ Item {
         id: base
         anchors.fill: parent
         radius: glass.radius
-        color: glass.fill
+        color: glass.seeSet ? Qt.rgba(glass.solid.r, glass.solid.g, glass.solid.b, glass.body) : glass.fill
         border.width: 1
         border.color: glass.border
     }
@@ -45,6 +53,7 @@ Item {
     // Gel's top bar: a white-to-silver gradient (stays on the Basic level too).
     Rectangle {
         visible: glass.kind === "bar" && glass.t.barGrad.length === 3
+        opacity: glass.body
         anchors.fill: parent
         anchors.bottomMargin: 1
         gradient: Gradient {

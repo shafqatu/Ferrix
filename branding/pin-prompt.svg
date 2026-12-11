@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="420" height="26" viewBox="0 0 420 26">
   <!-- The disk PIN question on the startup screen. Drawn as a picture so the
        initrd needs no text renderer (Plymouth's label plugin pulls in Pango). -->
-  <text x="210" y="18" text-anchor="middle" font-family="Sora" font-size="15" fill="#C9CED6">Enter your PIN to unlock the disk</text>
+  <text x="210" y="18" text-anchor="middle" font-family="Sora" font-size="15" fill="#3A4B60">Enter your PIN to unlock the disk</text>
 </svg>

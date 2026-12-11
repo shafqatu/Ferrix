@@ -705,6 +705,7 @@ Window {
         if (one && !isDir && !folder.isTrash) list.splice(1, 0, { id: "openwith", label: qsTr("Open With…") })
         if (isDir) list.splice(1, 0, { id: "newtab", label: qsTr("Open in New Tab") })
         if (isDir) list.push({ id: "pin", label: qsTr("Pin to Sidebar") }, { id: "terminal", label: qsTr("Open in Terminal") })
+        if (isDir && FileOps.hasMarkdown(selection[0])) list.push({ id: "readnotes", label: qsTr("Read in Notes") })
         if (sideBySide && sidePane.folder.path.startsWith("/") && !folder.isTrash) {
             const there = sidePane.folder.title
             list.push({ separator: true }, { id: "copyother", label: qsTr("Copy to “%1”").arg(there) }, { id: "moveother", label: qsTr("Move to “%1”").arg(there) })
@@ -866,6 +867,7 @@ Window {
         case "moveother": { const why = FileOps.moveTo(selection, sidePane.folder.path); if (why) toast(why); break }
         case "pin": { const why = FileOps.pin(selection[0]); toast(why || qsTr("Pinned to the sidebar.")); break }
         case "terminal": { const why = FileOps.openInTerminal(selection[0]); if (why) toast(why); break }
+        case "readnotes": { const why = FileOps.readInNotes(selection[0]); if (why) toast(why); break }
         case "terminalhere": { const why = FileOps.openInTerminal(folder.path); if (why) toast(why); break }
         case "clearrecent": FileOps.clearRecent(); folder.refresh(); toast(qsTr("Recent is cleared.")); break
         case "unpin": { if (menuPlace) { const why = FileOps.unpin(menuPlace.path); if (why) toast(why) } break }

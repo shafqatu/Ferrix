@@ -35,13 +35,15 @@ Window {
     // lock is in place ("ferrix-shell --repaint"; see /etc/xdg/swayidle/config).
     Repainter { id: repaint }
     Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
-    // A click on the desktop takes focus from any open panel, which closes it,
-    // and clears the icons' selection; a right click opens the desktop menu.
+    // A click on the desktop closes any open panel and the emoji picker,
+    // clipboard history and Look up card (shell.h, closeCards), and clears the
+    // icons' selection; a right click opens the desktop menu.
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
         onPressed: (e) => {
             Shell.closePanels()
+            Shell.closeCards()
             const desk = icons.item
             if (!desk) return
             desk.clear()

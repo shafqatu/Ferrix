@@ -14,6 +14,13 @@ QtObject {
     property string uiFont: ""             // the person's own fonts (Control Panel › Fonts), "" = the theme's
     property string monoFont: ""
     property real textScale: 1.0           // Control Panel › Fonts › Text size
+    // How see-through the shell's top bar, dock and All apps grid are, 0
+    // (solid) to 1 (clear), or -1 for the theme's own (Control Panel ›
+    // Desktop & Dock › See-through; shell.json "look.bar", "look.dock",
+    // "look.grid"). Only the shell sets them; Glass reads them.
+    property real barSee: -1
+    property real dockSee: -1
+    property real gridSee: -1
     // The theme's dark version (Frosted Night, Glass Midnight, Gel Slate, Unix
     // Classic Night, Gray Classic Charcoal, Mono Inverted: the canvas board
     // "Fuller themes: light and dark"). shell.json "night".

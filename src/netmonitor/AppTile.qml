@@ -50,6 +50,9 @@ Item {
         anchors.fill: parent
         size: tile.size
         appId: tile.appId
+        // Ferrix's own helpers (key "ferrix:weather", "ferrix:dictionary", …) name
+        // their app's icon: its drawing, rather than a letter
+        icon: /^org\.ferrix\./.test(tile.icon) ? tile.icon : ""
         visible: illustrated
     }
 }

@@ -1,5 +1,7 @@
 #include "appstream.h"
 
+#include <climits>
+
 // GLib names a struct field "signals", which Qt defines as a keyword
 #pragma push_macro("signals")
 #undef signals
@@ -10,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSet>
+#include <QUrl>
 #include <QXmlStreamReader>
 
 namespace store
@@ -159,8 +162,17 @@ QList<App> readAppstream(const QString &file, const QString &remote)
                     else if (h == QLatin1String("64")) icon64 = iconRoot + QStringLiteral("64x64/") + v;
                 }
             } else if (n == QLatin1String("screenshot")) {
-                QString big, small;
-                int smallW = 0;
+                // Pictures only from Flathub's own servers (10 Dec 2026): a few
+                // apps' full-size pictures point at their developers' sites
+                // (17 of 31,474 images), which would be asked when the picture
+                // is opened; Flathub keeps its own copies, so its biggest is used
+                // instead, and a picture with no copy there isn't shown.
+                auto onFlathub = [](const QString &u) {
+                    const QString h = QUrl(u).host();
+                    return h == QLatin1String("flathub.org") || h.endsWith(QLatin1String(".flathub.org"));
+                };
+                QString big, small, copy;
+                int smallW = 0, copyW = 0;
                 while (!(x.isEndElement() && x.name() == QLatin1String("screenshot")) && !x.atEnd()) {
                     x.readNext();
                     if (!x.isStartElement() || x.name() != QLatin1String("image")) continue;
@@ -168,10 +180,16 @@ QList<App> readAppstream(const QString &file, const QString &remote)
                     const int w = x.attributes().value(QLatin1String("width")).toInt();
                     const QString url = x.readElementText().trimmed();
                     if (!url.startsWith(QLatin1String("https://"))) continue;
+                    if (onFlathub(url) && (t == QLatin1String("source") ? INT_MAX : w) > copyW) {
+                        copy = url;
+                        copyW = t == QLatin1String("source") ? INT_MAX : w;
+                    }
                     if (t == QLatin1String("source")) big = url;
                     else if (w >= 600 && (smallW == 0 || w < smallW)) { small = url; smallW = w; }
                     else if (w > 0 && w < 600 && small.isEmpty()) { small = url; smallW = w; }
                 }
+                if (!big.isEmpty() && !onFlathub(big)) big = copy;
+                if (!small.isEmpty() && !onFlathub(small)) small = copy;
                 if (!big.isEmpty() || !small.isEmpty()) {
                     a.shots << (big.isEmpty() ? small : big);
                     a.thumbs << (small.isEmpty() ? big : small);

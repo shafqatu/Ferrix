@@ -86,7 +86,20 @@ Item {
                                 Keys.onDownPressed: sheet[unit.modelData.key] = Math.max(0, sheet[unit.modelData.key] - 1)
                                 Keys.onReturnPressed: sheet.save(true)
                             }
-                            WheelHandler { onWheel: (ev) => sheet[unit.modelData.key] = Math.max(0, Math.min(unit.modelData.top, sheet[unit.modelData.key] + (ev.angleDelta.y > 0 ? 1 : -1))) }
+                            WheelHandler {
+                                // Qt on Wayland reports every wheel as a touchpad's. One step per notch
+                                // (120 of angleDelta, as Qt's spin boxes count): a touchpad sends many small events
+                                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                property real notches: 0
+                                onWheel: (ev) => {
+                                    notches += ev.angleDelta.y !== 0 ? ev.angleDelta.y : ev.pixelDelta.y * 2.4
+                                    while (Math.abs(notches) >= 120) {
+                                        const s = notches > 0 ? 1 : -1
+                                        notches -= s * 120
+                                        sheet[unit.modelData.key] = Math.max(0, Math.min(unit.modelData.top, sheet[unit.modelData.key] + s))
+                                    }
+                                }
+                            }
                         }
                         Text { anchors.verticalCenter: parent.verticalCenter; text: unit.modelData.label; color: Theme.c.muted; font.family: sheet.t.font; font.pixelSize: Theme.fs(13) }
                     }

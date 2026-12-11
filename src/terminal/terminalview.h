@@ -36,6 +36,13 @@ class TerminalView : public QQuickPaintedItem
     Q_PROPERTY(bool fillBackground READ fillBackground WRITE setFillBackground NOTIFY lookChanged)
     // One bit: every colour becomes black or white (the Mono theme)
     Q_PROPERTY(bool monochrome READ monochrome WRITE setMonochrome NOTIFY lookChanged)
+    // Settings › Blinking cursor (a program can still ask for a steady one)
+    Q_PROPERTY(bool cursorBlink READ cursorBlink WRITE setCursorBlink NOTIFY lookChanged)
+    // Settings › Scrollback: lines kept above the screen
+    Q_PROPERTY(int scrollbackLimit READ scrollbackLimit WRITE setScrollbackLimit NOTIFY lookChanged)
+    // Find: every match is marked; matchIndex is the current one (-1: none)
+    Q_PROPERTY(int matchCount READ matchCount NOTIFY matchesChanged)
+    Q_PROPERTY(int matchIndex READ matchIndex NOTIFY matchesChanged)
     // State
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
     Q_PROPERTY(QString workingDirectory READ workingDirectory NOTIFY workingDirectoryChanged)
@@ -80,6 +87,12 @@ class TerminalView : public QQuickPaintedItem
     void setFillBackground(bool on);
     bool monochrome() const { return m_monochrome; }
     void setMonochrome(bool on);
+    bool cursorBlink() const { return m_userBlink; }
+    void setCursorBlink(bool on);
+    int scrollbackLimit() const { return m_maxScrollback; }
+    void setScrollbackLimit(int lines);
+    int matchCount() const { return int(m_matches.size()); }
+    int matchIndex() const { return m_matchIndex; }
 
     QString title() const { return m_title; }
     QString workingDirectory() const { return m_cwd; }
@@ -99,11 +112,18 @@ class TerminalView : public QQuickPaintedItem
     Q_INVOKABLE void copy();
     Q_INVOKABLE void paste();
     Q_INVOKABLE void selectAll();
+    Q_INVOKABLE QString selectedText() const { return hasSelection() ? textBetween(m_selStart, m_selEnd) : QString(); }
     Q_INVOKABLE void clearScrollback();
     Q_INVOKABLE void scrollBy(int lines);
     Q_INVOKABLE void scrollToBottom();
     Q_INVOKABLE void sendText(const QString &text);
     Q_INVOKABLE void terminate();
+    /** Find text in the scrollback and on the screen: marks every match and
+     *  scrolls to the next one after the current (or before it, backward). */
+    Q_INVOKABLE void find(const QString &text, bool backward, bool matchCase);
+    Q_INVOKABLE void clearFind();
+    /** Where the matches are, as fractions of all the lines (for marks beside the scroll bar). */
+    Q_INVOKABLE QVariantList matchFractions() const;
 
   signals:
     void lookChanged();
@@ -113,6 +133,7 @@ class TerminalView : public QQuickPaintedItem
     void sizeChanged();
     void selectionChanged();
     void scrollChanged();
+    void matchesChanged();
     void finished(int exitCode);
     void bell();
 
@@ -174,6 +195,9 @@ class TerminalView : public QQuickPaintedItem
     void selectWordAt(Pos p);
     bool mouseReporting(Qt::KeyboardModifiers mods) const;
     QColor resolve(VTermColor c, bool isFg) const;
+    // 0: no match, 1: a match, 2: the current match, for each column of a line
+    QList<char> matchMarks(qint64 line) const;
+    void scrollToLine(qint64 line);
 
     VTerm *m_vt = nullptr;
     VTermScreen *m_screen = nullptr;
@@ -198,6 +222,12 @@ class TerminalView : public QQuickPaintedItem
     int m_padding = 10;
     bool m_fillBackground = true;
     bool m_monochrome = false;
+    bool m_userBlink = true;
+    int m_maxScrollback = 10000;
+    struct Match { qint64 line; int from, to; };   // columns [from, to)
+    QList<Match> m_matches;
+    int m_matchIndex = -1;
+    QString m_findText;
     QFont m_font, m_fontBold, m_fontItalic, m_fontBoldItalic;
     bool m_scrollDirty = false;
     qreal m_wheelRest = 0;

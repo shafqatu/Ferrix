@@ -53,6 +53,9 @@ inline const QList<Entry> &all()
         // reads the selection once its window has the keyboard (or what was
         // copied, when nothing is selected): Wayland gives it to the window in front
         {"ask", "apps", "Ask Ferrix about the selected text", "", "<super> <shift> KEY_SPACE", "ferrix-ask --selection", true},
+        // Ferrix Dictionary's Look up card for the selected word (src/shell/lookup.h).
+        // Super+D is Show desktop, so Shift is added
+        {"lookup", "apps", "Look up the selected word", "", "<super> <shift> KEY_D", "ferrix-shell --look-up", true},
         // Accessibility › Invert colours, at any time
         {"invert", "apps", "Invert colours", "", "<super> <ctrl> KEY_I", "ferrix-shell --invert", true},
         // Accessibility › Screen reader, at any time (the shell's reader, reader.cpp)

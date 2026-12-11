@@ -2,22 +2,22 @@
   <!-- First start on a disk Install Ferrix set up, on a computer without a
        security chip: the encrypted part is made; Welcome then sets the
        start-up password (see disk-ready.svg). -->
-  <text x="340" y="24" text-anchor="middle" font-family="Sora" font-size="22" font-weight="600" fill="#E6E9EE">Getting the disk ready</text>
+  <text x="340" y="24" text-anchor="middle" font-family="Sora" font-size="22" font-weight="600" fill="#1B2633">Getting the disk ready</text>
   <g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(207 44)">
-    <path d="M70 24h66" stroke="#DDAE48" stroke-width="2"/>
-    <rect x="23.5" y="0.5" width="46" height="46" rx="9" fill="#FFFFFF" fill-opacity="0.05" stroke="#DDAE48" stroke-opacity="0.6"/>
-    <rect x="35" y="16" width="23" height="15" rx="2.5" stroke="#E6E9EE" stroke-width="1.8"/>
-    <path d="M39 26.5h6" stroke="#E6E9EE" stroke-width="1.8"/>
-    <rect x="156.5" y="0.5" width="46" height="46" rx="9" fill="#DDAE48" fill-opacity="0.12" stroke="#DDAE48"/>
-    <rect x="170" y="21" width="19" height="14" rx="2.5" stroke="#F1D27C" stroke-width="1.8"/>
-    <path d="M174 21v-4a5.5 5.5 0 0 1 11 0v4" stroke="#F1D27C" stroke-width="1.8"/>
+    <path d="M70 24h66" stroke="#2B5A8A" stroke-width="2"/>
+    <rect x="23.5" y="0.5" width="46" height="46" rx="9" fill="#FFFFFF" fill-opacity="0.8" stroke="#2B5A8A" stroke-opacity="0.6"/>
+    <rect x="35" y="16" width="23" height="15" rx="2.5" stroke="#1B2633" stroke-width="1.8"/>
+    <path d="M39 26.5h6" stroke="#1B2633" stroke-width="1.8"/>
+    <rect x="156.5" y="0.5" width="46" height="46" rx="9" fill="#2B5A8A" fill-opacity="0.12" stroke="#2B5A8A"/>
+    <rect x="170" y="21" width="19" height="14" rx="2.5" stroke="#2B5A8A" stroke-width="1.8"/>
+    <path d="M174 21v-4a5.5 5.5 0 0 1 11 0v4" stroke="#2B5A8A" stroke-width="1.8"/>
   </g>
   <g font-family="Sora" font-size="13" text-anchor="middle">
-    <text x="253.5" y="112" fill="#C9CED6">The disk</text>
-    <text x="386.5" y="112" fill="#F1D27C">Encrypted part</text>
+    <text x="253.5" y="112" fill="#3A4B60">The disk</text>
+    <text x="386.5" y="112" fill="#2B5A8A">Encrypted part</text>
   </g>
   <g font-family="Sora" font-size="14" text-anchor="middle">
-    <text x="340" y="152" fill="#C9CED6">Making the encrypted part of the disk. Welcome then asks for a start-up password.</text>
-    <text x="340" y="178" fill="#8A929C">Once, about a minute. Keep the computer on.</text>
+    <text x="340" y="152" fill="#3A4B60">Making the encrypted part of the disk. Welcome then asks for a start-up password.</text>
+    <text x="340" y="178" fill="#6B7A8E">Once, about a minute. Keep the computer on.</text>
   </g>
 </svg>

@@ -75,3 +75,16 @@ fi
 for tab in zone.tab zone1970.tab iso3166.tab; do
     [ -f "/usr/share/zoneinfo/$tab" ] && install -D -m 0644 "/usr/share/zoneinfo/$tab" "$DESTDIR/usr/share/ferrix/geoip/$tab"
 done
+
+# Ferrix Dictionary's words (src/dictionary): WordNet 3.0's indexes, synsets
+# and irregular forms, and GCIDE (Webster's 1913 with additions) as dictd
+# keeps it (an index and a dictzip file). Their licences are in
+# mkosi.extra/usr/share/ferrix/dictionary/licences.
+DICT="$DESTDIR/usr/share/ferrix/dictionary"
+for pos in noun verb adj adv; do
+    install -D -m 0644 "/usr/share/wordnet/index.$pos" "$DICT/wordnet/index.$pos"
+    install -D -m 0644 "/usr/share/wordnet/data.$pos" "$DICT/wordnet/data.$pos"
+    install -D -m 0644 "/usr/share/wordnet/$pos.exc" "$DICT/wordnet/$pos.exc"
+done
+install -D -m 0644 /usr/share/dictd/gcide.index "$DICT/gcide.index"
+install -D -m 0644 /usr/share/dictd/gcide.dict.dz "$DICT/gcide.dict.dz"

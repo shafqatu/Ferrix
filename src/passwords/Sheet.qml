@@ -65,6 +65,8 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             interactive: false
             WheelHandler {
+                // Qt on Wayland reports every wheel as a touchpad's
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                 enabled: flick.contentHeight > flick.height
                 onWheel: (e) => {
                     const dy = e.pixelDelta.y !== 0 ? e.pixelDelta.y : e.angleDelta.y / 120 * 60

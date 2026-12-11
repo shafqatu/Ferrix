@@ -22,6 +22,7 @@
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -152,6 +153,38 @@ bool getVideo(QString *error)
     }, error);
 }
 
+// When the app last looked for its icon and found none (it then keeps its
+// letter tile and looks again when opened, at most once a day: a site that
+// was slow or down when it was turned on, or that changed since)
+QString iconTriedPath(const Site &s) { return appDir(s) + QStringLiteral("/icon-tried"); }
+
+void noteIconTried(const Site &s)
+{
+    QFile f(iconTriedPath(s));
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(QByteArray::number(QDateTime::currentSecsSinceEpoch()) + '\n');
+}
+
+bool iconDue(const Site &s)
+{
+    if (QFileInfo::exists(iconPath(s))) return false;
+    const QFileInfo tried(iconTriedPath(s));
+    return !tried.exists() || tried.lastModified().secsTo(QDateTime::currentDateTime()) > 24 * 3600;
+}
+
+// ferrix-site icon ID: look again; found, the app's tile becomes its icon
+int icon(const Site &s)
+{
+    if (!s.valid() || !isOn(s) || QFileInfo::exists(iconPath(s))) return 0;
+    noteIconTried(s);
+    QString why;
+    if (!fetchIcon(QUrl(s.start), iconPath(s), &why, s.signIn, s.iconHint)) return done(false, why);
+    QFile::remove(letterPath(s));
+    QFile::remove(iconTriedPath(s));
+    QString error;
+    if (!writeDesktop(s, &error)) return done(false, error);
+    return done(true, {}, toJson(s));
+}
+
 int enable(const Site &s, bool pin)
 {
     if (!s.valid()) return done(false, QStringLiteral("No such web app"));
@@ -164,7 +197,10 @@ int enable(const Site &s, bool pin)
     if (!QFileInfo::exists(iconPath(s))) {
         say(QJsonObject{{QStringLiteral("step"), QStringLiteral("icon")}});
         QString why;
-        if (!fetchIcon(QUrl(s.start), iconPath(s), &why)) writeLetterTile(s);   // none: a Ferrix letter tile
+        if (!fetchIcon(QUrl(s.start), iconPath(s), &why, s.signIn, s.iconHint)) {   // none: a Ferrix letter tile
+            writeLetterTile(s);
+            noteIconTried(s);
+        }
     }
     QString error;
     if (!writeUserJs(s, widevine::gmpPath(), &error) || !writeDesktop(s, &error)) return done(false, error);
@@ -225,6 +261,12 @@ int run(const Site &s, const QString &url)
     }
     // In a unit named after the app, as the shell starts apps, so the firewall
     // and Network Monitor know it by its own name
+    // Still on its letter tile: look for the icon again, beside the app (the
+    // shell's dock starts it straight in its own unit, so here, before that)
+    if (iconDue(s)) {
+        noteIconTried(s);
+        QProcess::startDetached(QStringLiteral("/usr/bin/ferrix-site"), {QStringLiteral("icon"), s.id});
+    }
     if (!inOwnUnit(s)) {
         const QString unit = QStringLiteral("app-ferrix-%1-%2").arg(s.appId()).arg(QString::number(::getpid() % 1000000).rightJustified(6, QLatin1Char('0')));
         QStringList args{QStringLiteral("--user"), QStringLiteral("--quiet"), QStringLiteral("--collect"), QStringLiteral("--unit=") + unit,
@@ -333,7 +375,10 @@ int nativeHost(int argc, char *argv[])
             QString error;
             const Site s = makeOwn(url.toString(), m.value(QLatin1String("name")).toString(), &error);
             if (s.valid()) {
-                if (!fetchIcon(url, iconPath(s), nullptr)) writeLetterTile(s);
+                if (!fetchIcon(url, iconPath(s), nullptr)) {
+                    writeLetterTile(s);
+                    noteIconTried(s);
+                }
                 if (!writeUserJs(s, QString(), &error) || !writeDesktop(s, &error)) QDir(appDir(s)).removeRecursively();
             }
             reply.insert(QStringLiteral("ok"), s.valid() && error.isEmpty());
@@ -370,6 +415,7 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("ferrix-site"));
     if (cmd == QLatin1String("list")) return list();
     if (cmd == QLatin1String("enable")) return enable(find(a), !a.startsWith(QLatin1String("own-")));
+    if (cmd == QLatin1String("icon")) return icon(find(a));
     if (cmd == QLatin1String("disable")) return disable(find(a), b == QLatin1String("--sign-out"));
     if (cmd == QLatin1String("cmd")) return command(find(a), b);
     if (cmd == QLatin1String("make")) return make(a, b);

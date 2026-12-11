@@ -167,7 +167,20 @@ Item {
                                         Keys.onReturnPressed: sheet.save()
                                         Component.onCompleted: if (unit.isHour) sheet.hourInput = input; else sheet.minuteInput = input
                                     }
-                                    WheelHandler { onWheel: (ev) => unit.step(ev.angleDelta.y > 0 ? 1 : -1) }
+                                    WheelHandler {
+                                        // Qt on Wayland reports every wheel as a touchpad's. One step per notch
+                                        // (120 of angleDelta, as Qt's spin boxes count): a touchpad sends many small events
+                                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                                        property real notches: 0
+                                        onWheel: (ev) => {
+                                            notches += ev.angleDelta.y !== 0 ? ev.angleDelta.y : ev.pixelDelta.y * 2.4
+                                            while (Math.abs(notches) >= 120) {
+                                                const s = notches > 0 ? 1 : -1
+                                                notches -= s * 120
+                                                unit.step(s)
+                                            }
+                                        }
+                                    }
                                 }
                                 PathIcon {
                                     anchors.horizontalCenter: parent.horizontalCenter

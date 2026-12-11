@@ -36,7 +36,10 @@ Window {
     function updateInput() {
         if (shown) Layer.setInputRect(win, 0, 0, width, height)
         else Layer.setInputRect(win, 0, 0, 1, 1)
-        Layer.setKeyboard(win, shown ? Layer.KeyboardExclusive : Layer.KeyboardNone)
+        // On demand, as the panels and the launcher: the picker gets the keyboard
+        // when it opens, and a click elsewhere takes it away and closes it
+        // (exclusive kept it, so a click outside never closed it; 10 Dec 2026)
+        Layer.setKeyboard(win, shown ? Layer.KeyboardOnDemand : Layer.KeyboardNone)
     }
     onShownChanged: {
         updateInput()

@@ -61,6 +61,8 @@ qt_add_executable(ferrix-shell
     clipwatch.cpp clipwatch.h
     clipboard.cpp clipboard.h
     emoji.cpp emoji.h
+    # Ferrix Dictionary's Look up card (Super+Shift+D; ferrix-dictionary-lookup reads the words)
+    lookup.cpp lookup.h
     # Search everything: the launcher's side of Ferrix's search service (ferrix-search)
     searchclient.cpp searchclient.h
     # Calendar and Contacts (src/pim): today in the clock's panel, the next-event pill, reminders
@@ -143,6 +145,7 @@ qt_add_qml_module(ferrix-shell
         OnScreenKeyboard.qml
         ClipboardPanel.qml
         EmojiPicker.qml
+        LookUpCard.qml
         # Search everything (the launcher in search; canvas board Search)
         SearchView.qml
         SearchRow.qml

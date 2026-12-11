@@ -1,8 +1,13 @@
 #include "notesapp.h"
+
+#include "book.h"
+
+#include "lookupword.h"
 #include "fullframes.h"
 #include "printservice.h"
 
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
 #include <QLocale>
@@ -11,6 +16,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QUrl>
 
 namespace
 {
@@ -79,6 +85,74 @@ void NotesApp::newWindow(const QString &path, const QString &recoveryId)
     connect(w, &QWindow::visibleChanged, w, [w](bool visible) { if (!visible) w->deleteLater(); });
 }
 
+QString NotesApp::mdMode() const
+{
+    const QString m = m_settings.value("markdown/mode", "both").toString();
+    return m == "edit" || m == "view" ? m : QStringLiteral("both");
+}
+void NotesApp::setMdMode(const QString &mode)
+{
+    if (mode != "edit" && mode != "both" && mode != "view") return;
+    m_settings.setValue("markdown/mode", mode);
+    emit settingsChanged();
+}
+bool NotesApp::outline() const { return m_settings.value("markdown/outline", true).toBool(); }
+void NotesApp::setOutline(bool on) { m_settings.setValue("markdown/outline", on); emit settingsChanged(); }
+
+QStringList NotesApp::allowedSites() const { return m_settings.value("markdown/sites").toStringList(); }
+void NotesApp::allowSite(const QString &host)
+{
+    const QString h = host.trimmed().toLower();
+    static const QRegularExpression hostRe(QStringLiteral("^[a-z0-9.-]{1,253}$"));
+    if (!hostRe.match(h).hasMatch()) return;
+    QStringList sites = allowedSites();
+    if (sites.contains(h)) return;
+    sites << h;
+    sites.sort();
+    m_settings.setValue("markdown/sites", sites);
+    emit settingsChanged();
+}
+
+QString NotesApp::workFile() const { return PrintService::newWorkFile(QStringLiteral("pdf")); }
+
+bool NotesApp::isFolder(const QString &path) const
+{
+    const QString p = path.startsWith("file:") ? QUrl(path).toLocalFile() : path;
+    return !p.isEmpty() && QFileInfo(p).isDir();
+}
+bool NotesApp::isMarkdown(const QString &path) const { return Book::isMarkdown(path); }
+QVariantMap NotesApp::readBook(const QString &folder) const { return Book::read(folder); }
+QVariantMap NotesApp::makeSummary(const QString &folder) const { return Book::makeSummary(folder); }
+QVariantMap NotesApp::addToSummary(const QString &summary, const QString &file) const { return Book::add(summary, file); }
+QVariantMap NotesApp::moveInSummary(const QString &summary, int from, int before) const { return Book::move(summary, from, before); }
+
+QString NotesApp::withSuffix(const QString &name, const QString &suffix) const
+{
+    const QString base = name.isEmpty() ? tr("Untitled") : name;
+    const qsizetype dot = base.lastIndexOf('.');
+    return (dot > 0 ? base.left(dot) : base) + "." + suffix;
+}
+
+void NotesApp::openPicture(const QString &path) const
+{
+    const QString pictures = QStandardPaths::findExecutable("ferrix-pictures");
+    if (!pictures.isEmpty() && QFileInfo(path).isFile()) QProcess::startDetached(pictures, {path});
+}
+
+void NotesApp::openLink(const QString &link)
+{
+    const QUrl url = link.startsWith('/') ? QUrl::fromLocalFile(link) : QUrl(link);
+    if (url.isLocalFile()) {
+        const QFileInfo fi(url.toLocalFile());
+        if (!fi.exists()) return;
+        static const QRegularExpression textRe(QStringLiteral("\\.(md|markdown|mdown|mkd|mkdn|txt|text|log)$"), QRegularExpression::CaseInsensitiveOption);
+        if (fi.isDir() || textRe.match(fi.fileName()).hasMatch()) { newWindow(fi.absoluteFilePath()); return; }
+        QDesktopServices::openUrl(url);
+        return;
+    }
+    if (url.scheme() == "http" || url.scheme() == "https" || url.scheme() == "mailto") QDesktopServices::openUrl(url);
+}
+
 QString NotesApp::suggestedName(const QString &text) const
 {
     QString line;
@@ -117,6 +191,9 @@ QString NotesApp::printPdf(const QString &text, const QVariantMap &options, cons
 {
     return PrintService::textPdf(text, options, title, {}, monospace());
 }
+
+QString NotesApp::lookUpWord(const QString &selection) const { return ferrix::lookUpWord(selection); }
+void NotesApp::lookUp(const QString &selection) const { ferrix::lookUp(selection); }
 
 void NotesApp::showInFiles(const QString &path) const
 {

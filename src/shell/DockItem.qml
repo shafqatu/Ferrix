@@ -2,29 +2,27 @@ import QtQuick
 import Ferrix.Ui
 import Ferrix.Shell
 
-// One app in the dock: a tile that grows as the pointer nears it, a dot when
-// the app is running, a bounce while it starts, and a name on hover. The dot
-// sits on the screen-edge side of the tile and the tile grows away from the
-// edge, whichever edge the dock is on.
+// One app in the dock: a tile that grows as the pointer nears it (the dock
+// works out how much, Dock.qml's layout), a dot when the app is running, a
+// bounce while it starts, and a name on hover. The dot sits on the
+// screen-edge side of the tile and the tile grows away from the edge,
+// whichever edge the dock is on.
 Item {
     id: item
     property var app: ({})          // {id, name, icon, windows: [...], pinned}
     property string edge: "bottom"  // bottom, left, right
-    property real pointerPos: -1    // pointer along the dock, or -1
-    property bool magnify: true
+    property int tileSize: 46       // the tile now (Dock.qml's layout)
     property int base: 46           // the tile at rest (Control Panel › Desktop & Dock › Size)
+    property int rest: base         // the tile at rest now (smaller when the dock is crowded)
     property int across: 64         // the plate's thickness
-    property int grow: 14           // how much the tile grows as the pointer nears
+    property int grow: 14           // how much it grows at most at that size
     signal menuRequested(real x, real y)    // in the dock window's coordinates
     readonly property var t: Theme.t
     readonly property bool vertical: edge !== "bottom"
-    readonly property real bump: {
-        if (pointerPos < 0 || !magnify) return 0
-        const d = Math.abs(pointerPos - (vertical ? y + height / 2 : x + width / 2))
-        return Math.max(0, 1 - d / 110)
-    }
-    readonly property int tileSize: Math.round(base + grow * bump)
-    readonly property int inset: Math.round(across * 7 / 64)
+    // At rest the tile sits in the middle of the plate (10 Dec 2026); it grows
+    // away from the screen's edge, and the dot sits in the margin on that side
+    readonly property int inset: Math.max(0, Math.round((across - rest) / 2))
+    readonly property int dotAt: Math.max(1, Math.round(inset / 2 - 2))
     readonly property bool running: (app.windows || []).length > 0
     readonly property bool starting: Shell.launching.indexOf(app.id) >= 0
     readonly property bool hovered: mouse.containsMouse
@@ -32,8 +30,6 @@ Item {
 
     width: vertical ? across : tileSize + 10
     height: vertical ? tileSize + 10 : across
-    Behavior on width { enabled: !item.vertical; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
-    Behavior on height { enabled: item.vertical; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
 
     AppTile {
         id: tile
@@ -43,7 +39,6 @@ Item {
         badgeColor: item.app.boxHue || "#64748B"
         size: item.tileSize
         maxSize: item.base + item.grow   // decoded once, at its grown size (see AppIcon.qml)
-        Behavior on size { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
         x: item.edge === "left" ? item.inset + item.hop
          : item.edge === "right" ? item.width - item.inset - size - item.hop
          : (item.width - size) / 2
@@ -96,8 +91,8 @@ Item {
     }
     Rectangle {
         width: 4; height: 4; radius: 2
-        x: item.edge === "left" ? 0 : (item.edge === "right" ? item.width - 4 : (item.width - 4) / 2)
-        y: item.vertical ? (item.height - 4) / 2 : item.height - 4
+        x: item.edge === "left" ? item.dotAt : (item.edge === "right" ? item.width - 4 - item.dotAt : (item.width - 4) / 2)
+        y: item.vertical ? (item.height - 4) / 2 : item.height - 4 - item.dotAt
         color: item.running ? item.t.text : "transparent"
     }
 
@@ -108,7 +103,7 @@ Item {
         x: item.edge === "left" ? tile.x + tile.size + 8
          : item.edge === "right" ? tile.x - width - 8
          : (item.width - width) / 2
-        y: item.vertical ? (item.height - height) / 2 : -height - 4
+        y: item.vertical ? (item.height - height) / 2 : tile.y - height - 6   // above the tile, however grown
         radius: item.t.popRadius > 0 ? 6 : 0
         color: item.t.popSolid; border.width: 1; border.color: item.t.popBorder
         Text { id: nameText; anchors.centerIn: parent; text: item.app.name || ""; color: item.t.text; font.family: item.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium }

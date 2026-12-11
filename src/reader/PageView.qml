@@ -152,6 +152,8 @@ Item {
 
     // Wheel and touchpad: scroll; Ctrl + wheel: zoom around the pointer
     WheelHandler {
+        // Qt on Wayland reports every wheel as a touchpad's
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         target: null
         onWheel: (e) => {
             if (e.modifiers & Qt.ControlModifier) {
