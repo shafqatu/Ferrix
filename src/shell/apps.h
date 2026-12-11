@@ -16,6 +16,9 @@ struct AppEntry {
     QString path;
     // An app from a Linux box (Lockers, X-Ferrix-Box*): the box, its letter and colour for the badge
     QString box, boxLetter, boxHue;
+    // A Windows app's program (X-Ferrix-Windows, src/windows/CONTRACT.md): the app's id. Several
+    // entries can share one (one app, several programs); no badge: it looks like any app
+    QString windows;
     QVariantMap toMap() const;
 };
 

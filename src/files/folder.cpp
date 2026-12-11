@@ -52,7 +52,13 @@ QString kindFor(const QMimeType &mime, bool isDir)
     if (name.startsWith("image/")) return "image";
     static const QStringList packages{"application/vnd.debian.binary-package", "application/x-deb",
                                       "application/x-rpm", "application/x-redhat-package-manager",
-                                      "application/vnd.appimage", "application/vnd.flatpak", "application/vnd.flatpak.ref"};
+                                      "application/vnd.appimage", "application/vnd.flatpak", "application/vnd.flatpak.ref",
+                                      // Windows programs (they open in the Installer too; packagekind.h tells by their bytes)
+                                      "application/x-msdownload", "application/x-ms-dos-executable",
+                                      "application/vnd.microsoft.portable-executable", "application/x-dosexec",
+                                      "application/x-ms-ne-executable", "application/x-msi", "application/x-ms-shortcut",
+                                      "application/x-win-lnk", "application/x-bat", "application/bat", "application/msix",
+                                      "application/appx"};
     if (packages.contains(name)) return "pkg";
     return "doc";
 }
@@ -894,10 +900,21 @@ void FolderModel::describePackage(Item &it, const QString &path)
     it.name = p.name.isEmpty() ? ferrix::guessAppName(fi.fileName()) : p.name;
     it.icon = p.iconPath.isEmpty() ? themeIcon({}) : QUrl::fromLocalFile(p.iconPath).toString();
     it.sub = tr("Software package · %1").arg(ferrix::packageSizeText(fi.size()));
+    // Windows programs say which they are: a program, an installer, a shortcut
+    if (p.kind == "windows") {
+        const QString kind = p.windows.value("kind").toString(), installer = p.windows.value("installer").toString();
+        static const QStringList engines{"inno", "nsis", "msi", "installshield", "squirrel", "wix", "7zip"};
+        it.kindLabel = kind == "lnk" ? tr("Windows shortcut")
+                     : kind == "msix" ? tr("Microsoft Store package")
+                     : engines.contains(installer) || (installer == "unknown" && p.windows.value("setupLike").toBool()) ? tr("Windows installer")
+                     : tr("Windows program");
+        it.sub = tr("%1 · %2").arg(it.kindLabel, ferrix::packageSizeText(fi.size()));
+    }
     // Installed already: shown faded, no longer needed (Ferrix offers to Trash it a day later)
     if (ferrix::wasInstalled(path)) {
         it.faded = true;
-        it.sub = tr("Installed · software package · %1").arg(ferrix::packageSizeText(fi.size()));
+        it.sub = p.kind == "windows" ? tr("Installed · %1 · %2").arg(it.kindLabel, ferrix::packageSizeText(fi.size()))
+                                     : tr("Installed · software package · %1").arg(ferrix::packageSizeText(fi.size()));
     }
     if (p.complete || p.kind != "deb") return;
     // Read what's inside once per version of the file; a download still

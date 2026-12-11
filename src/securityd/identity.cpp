@@ -138,7 +138,8 @@ QHash<QString, QString> environOf(uint pid)
     QHash<QString, QString> env;
     QFile f(QStringLiteral("/proc/%1/environ").arg(pid));
     if (!f.open(QIODevice::ReadOnly)) return env;
-    for (const QByteArray &kv : f.read(1 << 20).split('\0')) {
+    // (readAll: a /proc file says its size is 0, and read() with a size can stop short)
+    for (const QByteArray &kv : f.readAll().split('\0')) {
         const int eq = kv.indexOf('=');
         if (eq > 0) env.insert(QString::fromUtf8(kv.left(eq)), QString::fromUtf8(kv.mid(eq + 1)));
     }
@@ -1071,6 +1072,10 @@ Identity Identities::identify(uint pid, uint uid, const QString &exePath, const 
     }
 
     const QString realExe = realPath(exe);
+    // Windows apps: every program of every app runs as the same runtime files, so a
+    // process of the runtime is always named after its app, never after those files
+    if (realExe.startsWith(QLatin1String("/usr/lib/ferrix/windows/"))) return windowsIdentity(pid, uid, exe, env);
+
     // Virtual machines: their passt (and QEMU), named after the VM
     if (isPasst(realExe) || isQemu(realExe)) {
         const Identity v = vmIdentity(pid, uid, realExe);
@@ -1196,6 +1201,77 @@ Identity Identities::identify(uint pid, uint uid, const QString &exePath, const 
     id.from = app.found ? app.name : QString();
     id.origin = id.builtin ? QStringLiteral("Came with Ferrix") : QString();
     id.helper = Containers::isHelper(real);
+    return id;
+}
+
+// Windows apps (src/windows/CONTRACT.md). Their programs run inside the app's walls
+// with FERRIX_WINDOWS_APP=<id> in their environment (the runtime gives their windows
+// the app id ferrix.windows.<id>.<program> by the same variable). The app's name and
+// icon come from the person's own ~/.local/share/ferrix/windows/apps/<id>/app.json,
+// the home found from the process's owner, so a question reads "Notepad++ wants to
+// go online". Its answers are kept by this service (kept): to the engine every Windows
+// program is the same runtime file. Nor is it "Came with Ferrix": the runtime did, the
+// program it runs didn't. A program opened once (once-…), or one whose app isn't
+// there, is named by its own file and asks for itself, run by run.
+Identity Identities::windowsIdentity(uint pid, uint uid, const QString &exe, const QHash<QString, QString> &envIn)
+{
+    const QString cacheKey = QString::number(pid) + u'/' + startOf(pid);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (auto it = m_windows.constFind(cacheKey); it != m_windows.constEnd() && now - it->first < 60000 && it->second.uid == uid)
+        return it->second;
+    if (m_windows.size() > 512) m_windows.clear();
+
+    Identity id;
+    id.uid = uid;
+    id.exe = exe;
+    id.kind = QStringLiteral("app");
+    id.kept = true;
+    id.builtin = false;
+    const QString win = (envIn.contains(QStringLiteral("FERRIX_WINDOWS_APP")) ? envIn : environOf(pid)).value(QStringLiteral("FERRIX_WINDOWS_APP"));
+    static const QRegularExpression validId(QStringLiteral("^[a-z0-9-]{1,40}$"));
+    const bool valid = validId.match(win).hasMatch();
+
+    // The program's own file: the runtime starts a program with its Windows path as
+    // argv[0] (C:\Program Files\Notepad++\notepad++.exe); anything else (the runtime's
+    // own helpers) is just "a Windows program"
+    const QString argv0 = cmdlineOf(pid).value(0);
+    QString program = argv0.contains(u'\\') ? shortened(argv0.section(u'\\', -1).trimmed()) : QString();
+    if (program.contains(u'/')) program.clear();
+
+    const QString home = homeOf(uid);
+    if (valid && !win.startsWith(QLatin1String("once-")) && !home.isEmpty()) {
+        const QString dir = home + QStringLiteral("/.local/share/ferrix/windows/apps/") + win;
+        const QJsonObject o = QJsonDocument::fromJson(readSmallFile(dir + QStringLiteral("/app.json"), 4 << 20)).object();
+        const QString name = o.value(QLatin1String("name")).toString().simplified();
+        if (o.value(QLatin1String("id")).toString() == win && !name.isEmpty()) {
+            id.key = QStringLiteral("windows:") + win;
+            id.name = shortened(name);
+            id.origin = QStringLiteral("A Windows app, in walls of its own");
+            // The icon of the program that's running (by its file), else the app's first
+            const QJsonArray programs = o.value(QLatin1String("programs")).toArray();
+            QString icon;
+            for (const QJsonValue &v : programs) {
+                const QJsonObject pr = v.toObject();
+                const QString file = pr.value(QLatin1String("exe")).toString().section(u'\\', -1);
+                if (icon.isEmpty() || (!program.isEmpty() && file.compare(program, Qt::CaseInsensitive) == 0)) {
+                    const QString rel = pr.value(QLatin1String("icon")).toString();
+                    if (!rel.isEmpty() && !rel.startsWith(u'/') && !rel.split(u'/').contains(QStringLiteral("..")) && QFileInfo(dir + u'/' + rel).isFile())
+                        icon = dir + u'/' + rel;
+                }
+            }
+            id.icon = icon.isEmpty() ? QStringLiteral("application-x-ms-dos-executable") : icon;
+            m_windows.insert(cacheKey, {now, id});
+            return id;
+        }
+    }
+    // Opened once, or an app that isn't (or is no longer) the person's: by its file,
+    // its answers for this run only
+    id.name = program.isEmpty() ? QStringLiteral("Windows program") : program;
+    id.key = QStringLiteral("windows-once:") + (valid ? win : QStringLiteral("unknown")) + u'/' + id.name.toLower();
+    id.icon = QStringLiteral("application-x-ms-dos-executable");
+    id.origin = win.startsWith(QLatin1String("once-")) ? QStringLiteral("A Windows program opened once, in walls of its own")
+                                                       : QStringLiteral("A Windows program");
+    m_windows.insert(cacheKey, {now, id});
     return id;
 }
 

@@ -4,8 +4,10 @@
 
 #include "activation.h"
 #include "launch.h"
+#include "launchtoken.h"
 #include "opener.h"
 #include "packageinfo.h"
+#include "packagekind.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -22,6 +24,7 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QtConcurrent/QtConcurrentRun>
@@ -33,6 +36,26 @@
 namespace
 {
 const char *kAppsBox = "/usr/libexec/ferrix/ferrix-apps-box";
+// Windows apps (src/windows/CONTRACT.md); its AppArmor rule is Ux, as the apps box's
+const char *kWindows = "/usr/bin/ferrix-windows";
+
+// The installers Ferrix knows by their engine (peinfo.h)
+bool isInstallerEngine(const QString &installer)
+{
+    static const QStringList engines{QStringLiteral("inno"), QStringLiteral("nsis"), QStringLiteral("msi"), QStringLiteral("installshield"),
+                                     QStringLiteral("squirrel"), QStringLiteral("wix")};
+    return engines.contains(installer);
+}
+
+// ferrix-windows' error codes, in the Installer's words
+QString windowsWords(const QString &code, const QString &given)
+{
+    if (code == QLatin1String("runtime")) return QObject::tr("Windows apps aren’t included in this copy of Ferrix.");
+    if (code == QLatin1String("password")) return QObject::tr("Nothing was added: the administrator’s password wasn’t given.");
+    if (code == QLatin1String("cancelled")) return QObject::tr("Its installer closed before it installed anything.");
+    if (code == QLatin1String("checksum")) return QObject::tr("The file changed while it was being added, so nothing was kept. Try again.");
+    return given.isEmpty() ? QObject::tr("Something went wrong, so nothing was added.") : given;
+}
 
 QString s_path;
 bool s_askNow = false;
@@ -158,6 +181,12 @@ Installer::Installer(QObject *parent) : QObject(parent)
     m_state = s_askNow ? QStringLiteral("ask") : QStringLiteral("package");
     const QString kind = m_info.value(QStringLiteral("kind")).toString();
     m_box = boxFor(kind == QStringLiteral("rpm") ? QStringLiteral("fedora") : QStringLiteral("debian"));
+    // A Windows program's card has the choices: it is the question too
+    if (kind == QStringLiteral("windows")) {
+        m_state = QStringLiteral("package");
+        m_box = {{"system", "windows"}};
+        addWindowsChoices();
+    }
     if (!s_show.isEmpty() && qEnvironmentVariableIsSet("FERRIX_INSTALLER_SAMPLE")) {
         sample(s_show);
         return;
@@ -180,8 +209,12 @@ Installer::Installer(QObject *parent) : QObject(parent)
         m_info.insert(QStringLiteral("checked"), true);
         m_info.insert(QStringLiteral("sha256"), p.sha256);
         m_checked = true;
-        // The store's copy (a .deb or .rpm only: a single-file app is its own thing)
-        if (p.canInstall && (p.kind == QStringLiteral("deb") || p.kind == QStringLiteral("rpm"))) {
+        addWindowsChoices();
+        const QString windowsKind = p.windows.value(QStringLiteral("kind")).toString();
+        if (p.canInstall && windowsKind == QStringLiteral("lnk")) lookUpShortcut();
+        // The store's copy (a .deb, an .rpm or a Windows program: a single-file app is its own thing)
+        if (p.canInstall && (p.kind == QStringLiteral("deb") || p.kind == QStringLiteral("rpm")
+                             || windowsKind == QStringLiteral("exe") || windowsKind == QStringLiteral("msi"))) {
             auto *w = new QFutureWatcher<QVariantMap>(this);
             connect(w, &QFutureWatcher<QVariantMap>::finished, this, [this, w] {
                 w->deleteLater();
@@ -234,7 +267,8 @@ void Installer::afterChecked()
 {
     if (!m_checked || !m_storeLooked) return;
     const QString kind = m_info.value(QStringLiteral("kind")).toString();
-    const bool boxKind = kind == QStringLiteral("deb") || kind == QStringLiteral("rpm") || kind == QStringLiteral("appimage");
+    const bool boxKind = kind == QStringLiteral("deb") || kind == QStringLiteral("rpm") || kind == QStringLiteral("appimage")
+                         || kind == QStringLiteral("windows");
     if (boxKind && !m_info.value(QStringLiteral("canInstall")).toBool() && (m_state == QStringLiteral("package") || m_state == QStringLiteral("ask"))) {
         m_state = QStringLiteral("cant");
     } else if (!m_store.isEmpty() && (m_state == QStringLiteral("package") || m_state == QStringLiteral("ask"))) {
@@ -263,11 +297,19 @@ void Installer::setState(const QString &s, const QString &error)
 
 void Installer::ask()
 {
-    if (m_state == QStringLiteral("package") || m_state == QStringLiteral("store")) setState(QStringLiteral("ask"));
+    // A Windows program's question is its card
+    const bool windows = m_info.value(QStringLiteral("kind")).toString() == QStringLiteral("windows");
+    if (m_state == QStringLiteral("package") || m_state == QStringLiteral("store")) setState(windows ? QStringLiteral("package") : QStringLiteral("ask"));
 }
 
 void Installer::back()
 {
+    // A Windows program that failed (not one refused): its card again, to try again
+    if (m_state == QStringLiteral("cant") && !m_failCode.isEmpty() && m_failCode != QStringLiteral("runtime")) {
+        m_failCode.clear();
+        setState(QStringLiteral("package"));
+        return;
+    }
     if (m_state != QStringLiteral("ask")) return;
     if (s_askNow && m_store.isEmpty()) QCoreApplication::quit();   // the question was all this window was for
     else setState(m_store.isEmpty() ? QStringLiteral("package") : QStringLiteral("store"));
@@ -337,7 +379,9 @@ void Installer::readBoxOutput()
         const QByteArray line = m_output.left(nl);
         m_output.remove(0, nl + 1);
         const QJsonObject o = QJsonDocument::fromJson(line).object();
-        if (!o.isEmpty()) boxEvent(o.toVariantMap());
+        if (o.isEmpty()) continue;
+        if (!m_windowsAction.isEmpty()) windowsEvent(o.toVariantMap());
+        else boxEvent(o.toVariantMap());
     }
 }
 
@@ -418,8 +462,13 @@ void Installer::install()
         || !m_info.value(QStringLiteral("checked")).toBool() || !m_info.value(QStringLiteral("canInstall")).toBool())
         return;
     const QString kind = m_info.value(QStringLiteral("kind")).toString();
+    if (kind == QStringLiteral("windows")) {
+        runWindows(m_info.value(QStringLiteral("windows")).toMap().value(QStringLiteral("choice")).toString());
+        return;
+    }
     m_error.clear();
     m_once = false;
+    m_windowsAction.clear();
     if (kind == QStringLiteral("flatpak")) {
         m_process = new QProcess(this);
         m_process->setProcessChannelMode(QProcess::MergedChannels);
@@ -448,8 +497,13 @@ void Installer::install()
 
 void Installer::openOnce()
 {
+    if (m_info.value(QStringLiteral("kind")).toString() == QStringLiteral("windows")) {
+        runWindows(QStringLiteral("once"));
+        return;
+    }
     if (m_info.value(QStringLiteral("kind")).toString() != QStringLiteral("appimage") || !m_info.value(QStringLiteral("canInstall")).toBool()) return;
     m_once = true;
+    m_windowsAction.clear();
     runBox({QStringLiteral("open-once"), m_path});
 }
 
@@ -474,7 +528,11 @@ bool Installer::openOtherWay()
 {
     const QString what = m_info.value(QStringLiteral("needsWhat")).toString();
     bool ok;
-    if (what == QStringLiteral("vpn")) ok = startDesktopApp(QStringLiteral("org.ferrix.ControlPanel"), {QStringLiteral("--page"), QStringLiteral("network/vpn")});
+    const bool windows = m_info.value(QStringLiteral("kind")).toString() == QStringLiteral("windows");
+    if (windows && what == QStringLiteral("drivers")) ok = startDesktopApp(QStringLiteral("org.ferrix.ControlPanel"), {QStringLiteral("--page"), QStringLiteral("hardware")});
+    else if (windows && what == QStringLiteral("store")) ok = startDesktopApp(QStringLiteral("org.ferrix.Store"));
+    else if (windows) ok = false;
+    else if (what == QStringLiteral("vpn")) ok = startDesktopApp(QStringLiteral("org.ferrix.ControlPanel"), {QStringLiteral("--page"), QStringLiteral("network/vpn")});
     else if (what == QStringLiteral("printer") || what == QStringLiteral("scanner"))
         ok = startDesktopApp(QStringLiteral("org.ferrix.ControlPanel"), {QStringLiteral("--page"), QStringLiteral("printers")});
     else if (what == QStringLiteral("graphics") || what == QStringLiteral("drivers"))
@@ -558,16 +616,261 @@ void Installer::finished(bool ok, const QString &message)
             m_hidden = false;
             emit raiseRequested();
         }
-        setState(m_info.value(QStringLiteral("kind")).toString() == QStringLiteral("appimage") ? QStringLiteral("package") : QStringLiteral("ask"),
-                 message);
+        const QString kind = m_info.value(QStringLiteral("kind")).toString();
+        if (kind == QStringLiteral("windows")) {
+            // Not given the password, or its installer closed: the card again, to try again;
+            // anything else: what went wrong, in ferrix-windows' words
+            if (m_failCode == QStringLiteral("password") || m_failCode == QStringLiteral("cancelled")) {
+                m_failCode.clear();
+                setState(QStringLiteral("package"), message);
+            } else {
+                if (m_failCode.isEmpty()) m_failCode = QStringLiteral("failed");
+                setState(QStringLiteral("cant"), message);
+            }
+            return;
+        }
+        setState(kind == QStringLiteral("appimage") ? QStringLiteral("package") : QStringLiteral("ask"), message);
     }
 }
 
 bool Installer::openApp()
 {
+    if (!m_windowsId.isEmpty()) return openWindowsApp(0);
     const QString id = m_doneApps.isEmpty() ? QString() : m_doneApps.first().toMap().value(QStringLiteral("id")).toString();
     if (id.isEmpty()) return false;
     return startDesktopApp(id);
+}
+
+// ---- Windows programs ------------------------------------------------------------------
+// What the card offers, and which first: installers install, portable programs
+// are kept, batch files run once; a shortcut opens the program it points to
+// when that's installed here (or next to it)
+void Installer::addWindowsChoices()
+{
+    if (m_info.value(QStringLiteral("kind")).toString() != QStringLiteral("windows")) return;
+    QVariantMap w = m_info.value(QStringLiteral("windows")).toMap();
+    const QString kind = w.value(QStringLiteral("kind")).toString(), installer = w.value(QStringLiteral("installer")).toString();
+    QStringList choices;
+    QString choice;
+    if (kind == QStringLiteral("lnk")) {
+        if (!m_shortcutApp.isEmpty()) choices = {QStringLiteral("run")};
+        else if (!m_runPath.isEmpty()) choices = {QStringLiteral("once")};
+        w.insert(QStringLiteral("shortcutApp"), m_shortcutApp);
+        w.insert(QStringLiteral("shortcutLocal"), m_runPath);
+    } else if (kind == QStringLiteral("bat")) {
+        choices = {QStringLiteral("once")};
+    } else if (isInstallerEngine(installer)) {
+        choices = {QStringLiteral("install")};
+    } else if (installer == QStringLiteral("7zip")) {
+        choices = {QStringLiteral("install"), QStringLiteral("once")};
+    } else if (installer == QStringLiteral("portable")) {
+        choices = {QStringLiteral("keep"), QStringLiteral("once")};
+    } else if (kind == QStringLiteral("exe")) {
+        choices = {QStringLiteral("install"), QStringLiteral("keep"), QStringLiteral("once")};
+        choice = w.value(QStringLiteral("setupLike")).toBool() ? QStringLiteral("install") : QStringLiteral("keep");
+    }
+    if (choice.isEmpty() && !choices.isEmpty()) choice = choices.first();
+    w.insert(QStringLiteral("choices"), choices);
+    w.insert(QStringLiteral("choice"), choice);
+    m_info.insert(QStringLiteral("windows"), w);
+}
+
+// A shortcut from a Windows computer: is its program here? Installed as a Windows app
+// (ferrix-windows list, by the program's path), or beside it (a relative target)
+void Installer::lookUpShortcut()
+{
+    const QVariantMap sc = m_info.value(QStringLiteral("windows")).toMap().value(QStringLiteral("shortcut")).toMap();
+    const QString target = sc.value(QStringLiteral("target")).toString();
+    // Beside it: "..\Game\Game.exe" on the same drive or stick
+    QString rel = sc.value(QStringLiteral("relativePath")).toString();
+    if (rel.isEmpty() || rel.contains(u':') || rel.startsWith(QStringLiteral("\\\\"))) rel.clear();
+    QString local = rel.isEmpty() ? QString() : QDir::cleanPath(QFileInfo(m_path).absolutePath() + u'/' + QString(rel).replace(u'\\', u'/'));
+    if (!local.isEmpty() && (!QFileInfo(local).isFile() || ferrix::windowsProgramKind(local) != QStringLiteral("exe"))) local.clear();
+    m_runPath = local;
+    m_runArgs = QProcess::splitCommand(sc.value(QStringLiteral("arguments")).toString());
+    addWindowsChoices();
+    if (target.isEmpty() || !QFileInfo(QString::fromLatin1(kWindows)).isExecutable()) return;
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, this, [this, p, target] {
+        p->deleteLater();
+        const QJsonArray apps = QJsonDocument::fromJson(p->readAllStandardOutput()).object().value(QStringLiteral("apps")).toArray();
+        auto norm = [](QString s) { return s.replace(u'/', u'\\').toLower().trimmed(); };
+        for (const QJsonValue &a : apps) {
+            const QJsonObject app = a.toObject();
+            for (const QJsonValue &pr : app.value(QStringLiteral("programs")).toArray()) {
+                const QJsonObject program = pr.toObject();
+                if (norm(program.value(QStringLiteral("exe")).toString()) != norm(target)) continue;
+                m_shortcutApp = {{QStringLiteral("id"), app.value(QStringLiteral("id")).toString()},
+                                 {QStringLiteral("n"), program.value(QStringLiteral("n")).toInt()},
+                                 {QStringLiteral("name"), program.value(QStringLiteral("name")).toString()}};
+                addWindowsChoices();
+                emit changed();
+                return;
+            }
+        }
+    });
+    p->start(QString::fromLatin1(kWindows), {QStringLiteral("list")});
+}
+
+// Starts ferrix-windows as Ferrix's launcher starts apps (a user service in app.slice,
+// src/open/launch.cpp), so the program outlives this window
+bool Installer::launchWindows(const QStringList &args, const QString &unitHint)
+{
+    const QString name = m_info.value(QStringLiteral("name")).toString();
+    const QString why = ferrixopen::startApp(QStringList{QString::fromLatin1(kWindows)} + args, unitHint, name, QDir::homePath(), ferrix::launchToken());
+    return why.isEmpty();
+}
+
+void Installer::runWindows(const QString &action)
+{
+    if (m_info.value(QStringLiteral("kind")).toString() != QStringLiteral("windows") || m_process) return;
+    if (m_state != QStringLiteral("package") && m_state != QStringLiteral("store")) return;
+    if (!m_info.value(QStringLiteral("checked")).toBool() || !m_info.value(QStringLiteral("canInstall")).toBool()) return;
+    const QVariantMap w = m_info.value(QStringLiteral("windows")).toMap();
+    if (!w.value(QStringLiteral("choices")).toStringList().contains(action)) return;
+    const QString name = m_info.value(QStringLiteral("name")).toString();
+    m_error.clear();
+    m_failCode.clear();
+    if (action == QStringLiteral("run")) {   // a shortcut to an app installed here
+        const QString id = m_shortcutApp.value(QStringLiteral("id")).toString();
+        static const QRegularExpression valid(QStringLiteral("^[a-z0-9-]{1,40}$"));
+        if (!valid.match(id).hasMatch()) return;
+        const QString n = QString::number(m_shortcutApp.value(QStringLiteral("n")).toInt());
+        if (launchWindows({QStringLiteral("run"), id, QStringLiteral("--program"), n}, QStringLiteral("ferrix-windows-%1-%2").arg(id, n)))
+            QCoreApplication::quit();
+        else setState(m_state, tr("%1 didn’t start.").arg(m_shortcutApp.value(QStringLiteral("name")).toString()));
+        return;
+    }
+    if (!QFileInfo(QString::fromLatin1(kWindows)).isExecutable()) {
+        m_failCode = QStringLiteral("runtime");
+        setState(QStringLiteral("cant"), windowsWords(m_failCode, {}));
+        return;
+    }
+    m_windowsAction = action;
+    m_once = action == QStringLiteral("once");
+    m_windowsReady = false;
+    m_hidden = false;
+    m_making = false;
+    m_waitingForPassword = false;
+    m_doneApps.clear();
+    m_windowsId.clear();
+    m_progress = tr("Starting…");
+    m_fraction = -1;
+    m_timeLeft.clear();
+    m_output.clear();
+    m_clock.start();
+    m_stages = {QVariantMap{{"key", "first"}, {"label", tr("Windows apps")}, {"sub", tr("Only the first time")}, {"state", "wait"}}};
+    if (!m_once)
+        m_stages += QVariantList{QVariantMap{{"key", "drive"}, {"label", tr("Its drive")}, {"sub", tr("Its own C: drive")}, {"state", "wait"}},
+                                 QVariantMap{{"key", "running"}, {"label", action == QStringLiteral("install") ? tr("Its installer") : name},
+                                             {"sub", action == QStringLiteral("install") ? tr("Finish it in its window") : tr("Copied to its drive")}, {"state", "wait"}},
+                                 QVariantMap{{"key", "apps"}, {"label", tr("Into Apps")}, {"sub", tr("Search and the dock")}, {"state", "wait"}}};
+    setState(QStringLiteral("busy"));
+    // Install and keep ask for the password themselves (polkit); Open once first makes
+    // sure the account's Windows drive is ready (the first time), then starts it apart
+    QStringList args;
+    if (m_once) {
+        args = {QStringLiteral("prepare")};
+    } else {
+        const QString sha = m_info.value(QStringLiteral("sha256")).toString();
+        args = {action, m_path, QStringLiteral("--sha256"), sha};
+    }
+    m_process = new QProcess(this);
+    m_process->setProcessChannelMode(QProcess::SeparateChannels);
+    connect(m_process, &QProcess::readyReadStandardOutput, this, &Installer::readBoxOutput);
+    connect(m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        readBoxOutput();
+        const QString err = QString::fromUtf8(m_process->readAllStandardError()).trimmed();
+        m_process->deleteLater();
+        m_process = nullptr;
+        if (m_state != QStringLiteral("busy")) return;   // a line said how it ended
+        if (status == QProcess::NormalExit && code == 0 && m_once && m_windowsReady) return;
+        windowsFailed(QStringLiteral("failed"), err.isEmpty() ? tr("Nothing was added (error %1).").arg(code) : err.section(u'\n', -1));
+    });
+    m_process->start(QString::fromLatin1(kWindows), args);
+}
+
+void Installer::windowsFailed(const QString &code, const QString &message)
+{
+    m_failCode = code;
+    m_windowsAction.clear();
+    m_once = false;
+    finished(false, windowsWords(code, message));
+}
+
+void Installer::windowsEvent(const QVariantMap &e)
+{
+    const QString name = m_info.value(QStringLiteral("name")).toString();
+    const bool install = m_windowsAction == QStringLiteral("install");
+    if (e.contains(QStringLiteral("error"))) {
+        windowsFailed(e.value(QStringLiteral("code")).toString(), e.value(QStringLiteral("error")).toString());
+        return;
+    }
+    if (e.value(QStringLiteral("done")).toBool()) {
+        if (m_once) {
+            // The drive is ready: the program starts apart from this window, which goes
+            m_windowsReady = true;
+            QStringList args{QStringLiteral("open"), m_runPath.isEmpty() ? m_path : m_runPath};
+            if (!m_runPath.isEmpty()) args += m_runArgs;
+            if (launchWindows(args, QStringLiteral("ferrix-windows-once"))) {
+                m_windowsAction.clear();
+                QCoreApplication::quit();
+            } else {
+                windowsFailed(QStringLiteral("failed"), tr("%1 didn’t start.").arg(name));
+            }
+            return;
+        }
+        static const QRegularExpression valid(QStringLiteral("^[a-z0-9-]{1,40}$"));
+        const QString id = e.value(QStringLiteral("id")).toString();
+        m_windowsId = valid.match(id).hasMatch() ? id : QString();
+        m_doneApps = e.value(QStringLiteral("apps")).toList();
+        if (const QString n = e.value(QStringLiteral("name")).toString(); !n.isEmpty()) m_info.insert(QStringLiteral("name"), n);
+        for (const char *k : {"first", "drive", "running", "apps"}) setStage(QLatin1String(k), QStringLiteral("done"));
+        m_fraction = 1;
+        finished(true, {});   // (windowsAction stays: the note says "installed" or "kept")
+        return;
+    }
+    const QString step = e.value(QStringLiteral("step")).toString();
+    const double p = e.contains(QStringLiteral("progress")) ? e.value(QStringLiteral("progress")).toDouble() : -1;
+    m_waitingForPassword = step == QStringLiteral("password");
+    if (step == QStringLiteral("password")) {
+        m_progress = tr("Waiting for an administrator’s password…");
+        m_fraction = -1;
+    } else if (step == QStringLiteral("first")) {
+        m_making = true;
+        setStage(QStringLiteral("first"), p >= 1 ? QStringLiteral("done") : QStringLiteral("now"));
+        m_progress = tr("Getting Windows apps ready (only the first time)");
+        m_fraction = p < 0 ? -1 : (m_once ? p : 0.6 * p);
+    } else if (step == QStringLiteral("drive")) {
+        setStage(QStringLiteral("drive"), QStringLiteral("now"));
+        m_progress = tr("Making its drive");
+        m_fraction = m_making ? 0.62 : 0.05;
+    } else if (step == QStringLiteral("running")) {
+        setStage(QStringLiteral("running"), QStringLiteral("now"));
+        m_progress = install ? tr("Its installer is open: finish it there") : tr("Copying %1 to its drive").arg(name);
+        m_fraction = install ? -1 : (m_making ? 0.7 : 0.3);
+    } else if (step == QStringLiteral("apps")) {
+        setStage(QStringLiteral("apps"), QStringLiteral("now"));
+        m_progress = tr("Adding it to Applications");
+        m_fraction = 0.95;
+    }
+    emit changed();
+}
+
+bool Installer::openWindowsApp(int index)
+{
+    const QVariantMap app = m_doneApps.value(index).toMap();
+    const QString desktop = app.value(QStringLiteral("id")).toString();
+    // ferrix-windows-<id>-<n>: the app's program number is the last part
+    static const QRegularExpression entry(QStringLiteral("^ferrix-windows-([a-z0-9-]{1,40})-(\\d{1,3})(\\.desktop)?$"));
+    const auto m = entry.match(desktop);
+    if (m_windowsId.isEmpty() || !m.hasMatch()) return false;
+    const QString n = m.captured(2);
+    const QString name = app.value(QStringLiteral("name")).toString();
+    return ferrixopen::startApp({QString::fromLatin1(kWindows), QStringLiteral("run"), m_windowsId, QStringLiteral("--program"), n},
+                                desktop, name.isEmpty() ? m_info.value(QStringLiteral("name")).toString() : name, QDir::homePath(),
+                                ferrix::launchToken())
+        .isEmpty();
 }
 
 // Pictures of each step without boxes (FERRIX_INSTALLER_SAMPLE=1 --show STEP)
@@ -617,4 +920,48 @@ void Installer::sample(const QString &show)
     }
     if (m_state == QStringLiteral("done"))
         m_doneApps = {QVariantMap{{"id", "ferrix-box-debian-apps-sample"}, {"name", i.value(QStringLiteral("name"))}}};
+    if (kind == QStringLiteral("windows")) sampleWindows(show);
+}
+
+// The same for a Windows program (any .exe or .msi: its own name and icon, made-up steps)
+void Installer::sampleWindows(const QString &show)
+{
+    const QString name = m_info.value(QStringLiteral("name")).toString();
+    m_box = {{"system", "windows"}};
+    if (m_state == QStringLiteral("ask")) m_state = QStringLiteral("package");   // its card is the question
+    QVariantMap w = m_info.value(QStringLiteral("windows")).toMap();
+    QVariantMap sig = w.value(QStringLiteral("signed")).toMap();
+    if (sig.value(QStringLiteral("state")).toString() == QStringLiteral("unknown")) {
+        sig.insert(QStringLiteral("state"), QStringLiteral("good"));
+        sig.insert(QStringLiteral("signer"), m_info.value(QStringLiteral("publisher")).toString());
+    }
+    w.insert(QStringLiteral("signed"), sig);
+    m_info.insert(QStringLiteral("windows"), w);
+    if (show == QStringLiteral("cant")) {
+        m_info.insert(QStringLiteral("reason"), tr("This is a driver for Windows itself. Windows apps on Ferrix run programs, not drivers. "
+                                                   "Ferrix may already support this hardware: see Control Panel › Hardware."));
+        m_info.insert(QStringLiteral("needsWhat"), QStringLiteral("drivers"));
+        w.insert(QStringLiteral("refusal"), QStringLiteral("driver"));
+        m_info.insert(QStringLiteral("windows"), w);
+    }
+    addWindowsChoices();
+    const QString choice = m_info.value(QStringLiteral("windows")).toMap().value(QStringLiteral("choice")).toString();
+    if (m_state == QStringLiteral("busy")) {
+        m_windowsAction = choice.isEmpty() ? QStringLiteral("install") : choice;
+        m_once = m_windowsAction == QStringLiteral("once");
+        const bool install = m_windowsAction == QStringLiteral("install");
+        m_stages = {QVariantMap{{"key", "first"}, {"label", tr("Windows apps")}, {"sub", tr("Only the first time")}, {"state", m_making ? "now" : "done"}},
+                    QVariantMap{{"key", "drive"}, {"label", tr("Its drive")}, {"sub", tr("Its own C: drive")}, {"state", m_making ? "wait" : "done"}},
+                    QVariantMap{{"key", "running"}, {"label", install ? tr("Its installer") : name},
+                                {"sub", install ? tr("Finish it in its window") : tr("Copied to its drive")}, {"state", m_making ? "wait" : "now"}},
+                    QVariantMap{{"key", "apps"}, {"label", tr("Into Apps")}, {"sub", tr("Search and the dock")}, {"state", "wait"}}};
+        m_progress = m_making ? tr("Getting Windows apps ready (only the first time)")
+                   : install ? tr("Its installer is open: finish it there") : tr("Copying %1 to its drive").arg(name);
+        m_fraction = m_making ? 0.36 : install ? -1 : 0.4;
+        m_timeLeft.clear();
+    }
+    if (m_state == QStringLiteral("done")) {
+        m_windowsId = QStringLiteral("sample-3f9a");
+        m_doneApps = {QVariantMap{{"id", "ferrix-windows-sample-3f9a-0"}, {"name", name}, {"icon", QString()}}};
+    }
 }

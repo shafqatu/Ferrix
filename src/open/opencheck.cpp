@@ -64,6 +64,9 @@ bool isProgramType(const QMimeType &type)
         "application/x-python-bytecode", "application/x-ruby", "application/x-desktop", "application/vnd.appimage",
         "application/x-iso9660-appimage", "application/x-ms-dos-executable", "application/x-msdownload",
         "application/x-ms-ne-executable", "application/x-msi", "application/x-ms-shortcut", "application/x-bat",
+        // Windows programs (they open in the Installer from Files, never from here)
+        "application/vnd.microsoft.portable-executable", "application/x-dosexec", "application/x-win-lnk",
+        "application/bat", "application/msix", "application/appx",
         "application/x-java-archive", "application/java-archive", "application/x-java", "application/x-java-jnlp-file",
         "application/vnd.debian.binary-package", "application/x-deb", "application/x-rpm",
         "application/x-redhat-package-manager", "application/vnd.flatpak", "application/vnd.flatpak.ref",
@@ -159,7 +162,11 @@ QString programReason(const QString &realPath, bool removable)
                                "If you trust it, save it and start it from Terminal.").arg(name);
     // What Files refuses too: programs by type, and downloads that didn't match their checksum
     if (const QString why = ferrix::refusalFor(realPath); !why.isEmpty()) return why;
-    // Files opens packages in the installer when the person chooses them there; not from here
+    // Files opens packages and Windows programs in the installer when the person
+    // chooses them there; not from here
+    if (!ferrix::windowsProgramKind(realPath).isEmpty())
+        return tr("“%1” is a Windows program, so it isn't opened from here. "
+                  "Save it, then open it from Files if you trust it.").arg(name);
     if (!ferrix::packageKind(realPath).isEmpty())
         return tr("“%1” is a software package, so it isn't opened from here. "
                   "Save it, then open it from Files if you trust it.").arg(name);

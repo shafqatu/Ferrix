@@ -354,7 +354,8 @@ QString openDocument(const QString &path)
     if (!info.exists()) return tr("“%1” isn't there any more.").arg(info.fileName());
     // A locked software package (Downloads found its checksum didn't match):
     // the installer says why it won't install it, and offers Downloads
-    static const QStringList packageSuffixes{"deb", "rpm", "appimage", "flatpak", "flatpakref"};
+    static const QStringList packageSuffixes{"deb", "rpm", "appimage", "flatpak", "flatpakref",
+                                             "exe", "msi", "lnk", "bat", "cmd", "msix", "appx"};   // and Windows programs
     const bool lockedPackage = info.isFile() && info.permissions() == QFileDevice::Permissions() && info.ownerId() == ::getuid()
                                && packageSuffixes.contains(info.suffix().toLower());
     if (!lockedPackage)

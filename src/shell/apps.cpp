@@ -1,4 +1,5 @@
 #include "apps.h"
+
 #include "launchtoken.h"
 #include <QDir>
 #include <QFile>
@@ -10,12 +11,14 @@
 #include <QTextStream>
 #include <QDebug>
 
+#include <climits>
+
 QVariantMap AppEntry::toMap() const
 {
     return {{"id", id}, {"name", name}, {"comment", comment}, {"icon", icon},
             {"categories", categories}, {"terminal", terminal}, {"path", path},
             {"exec", exec.value(0)}, {"wmClass", wmClass},
-            {"box", box}, {"boxLetter", boxLetter}, {"boxHue", boxHue}};
+            {"box", box}, {"boxLetter", boxLetter}, {"boxHue", boxHue}, {"windowsApp", windows}};
 }
 
 Apps::Apps(QObject *parent) : QObject(parent) { reload(); }
@@ -93,6 +96,7 @@ void Apps::readDir(const QString &dir, const QString &prefix)
         e.box = kv.value("X-Ferrix-Box");
         e.boxLetter = kv.value("X-Ferrix-Box-Letter").left(1);
         e.boxHue = kv.value("X-Ferrix-Box-Hue");
+        if (kv.value("X-Ferrix-Installed") == QLatin1String("windows")) e.windows = kv.value("X-Ferrix-Windows");
         // Exec: drop field codes (%f %u %F %U %i %c %k and friends), keep quoting.
         QString exec = kv.value("Exec");
         exec.replace(QRegularExpression("%[fFuUdDnNickvm]"), "");
@@ -122,15 +126,47 @@ const AppEntry *Apps::byId(const QString &id) const
     return i >= 0 ? &m_entries[i] : nullptr;
 }
 
+// A Windows app's program number: --program N in its Exec, else the -N its entry's
+// name ends with (ferrix-windows-<id>-<n>.desktop); unknown ones sort last
+static int windowsProgramNumber(const AppEntry &e)
+{
+    const int at = e.exec.indexOf(QStringLiteral("--program"));
+    bool ok = false;
+    int n = at >= 0 ? e.exec.value(at + 1).toInt(&ok) : 0;
+    if (!ok) n = e.id.section(u'-', -1).toInt(&ok);
+    return ok && n >= 0 ? n : INT_MAX;
+}
+
 const AppEntry *Apps::forAppId(const QString &appId) const
 {
     if (appId.isEmpty()) return nullptr;
     if (const AppEntry *e = byId(appId)) return e;
     const QString lower = appId.toLower();
+    // A Windows program's window: ferrix.windows.<app id>.<its program's file, lower case>
+    // (src/windows/CONTRACT.md), e.g. ferrix.windows.notepad-plus-plus-3f9a.notepad++.exe:
+    // the entry whose StartupWMClass it is; else, as a launcher's game.exe or a helper has
+    // none, the app's first program (the lowest --program number), so its windows join the
+    // app's dock icon. A program opened once (once-…) has no entry: none, and the window
+    // list names it by its title, never by a Linux app that happens to match.
+    if (lower.startsWith(QLatin1String("ferrix.windows."))) {
+        const QString win = lower.section(u'.', 2, 2);
+        if (win.isEmpty()) return nullptr;
+        const AppEntry *first = nullptr;
+        int firstNumber = 0;
+        for (const AppEntry &e : m_entries) {
+            if (e.windows != win) continue;
+            if (!e.wmClass.isEmpty() && e.wmClass.compare(appId, Qt::CaseInsensitive) == 0) return &e;
+            const int n = windowsProgramNumber(e);
+            if (!first || n < firstNumber || (n == firstNumber && e.id < first->id)) { first = &e; firstNumber = n; }
+        }
+        return first;
+    }
     const AppEntry *best = nullptr;
     for (const AppEntry &e : m_entries) {
         if (e.id.compare(appId, Qt::CaseInsensitive) == 0) return &e;
         if (!e.wmClass.isEmpty() && e.wmClass.compare(appId, Qt::CaseInsensitive) == 0) return &e;
+        // Windows apps all start through ferrix-windows: its name says nothing about the window
+        if (!e.windows.isEmpty()) continue;
         const QString exe = QFileInfo(e.exec.value(0)).fileName().toLower();
         if (exe == lower) best = &e;
         else if (!best && (e.id.toLower().endsWith("." + lower) || lower.endsWith("." + e.id.toLower()))) best = &e;

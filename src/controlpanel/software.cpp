@@ -371,7 +371,8 @@ QVariantMap collectInstalled(const QVariantList &apps)
     for (const QVariant &v : apps) {
         const QVariantMap a = v.toMap();
         const QString id = a.value("id").toString(), path = a.value("path").toString();
-        if (id.startsWith("ferrix-box-") || path.contains("/flatpak/exports/")) continue;
+        // (Windows apps have a home of their own: WindowsApps, below)
+        if (id.startsWith("ferrix-box-") || id.startsWith("ferrix-windows-") || path.contains("/flatpak/exports/")) continue;
         QVariantMap r = row("ferrix", a.value("name").toString(), a.value("builtIn").toBool() ? QObject::tr("Part of Ferrix") : a.value("kind").toString(),
                             qint64(qMax(0.0, a.value("bytes").toDouble())));
         r.insert("appId", id);
@@ -642,4 +643,255 @@ QString SoftwareCatalog::removeStartup(const QString &file)
     QFile::remove(userAutostart() + "/" + file);
     loadStartup();
     return {};
+}
+
+// ---- Windows apps ----------------------------------------------------------------------
+namespace
+{
+const char *kWindows = "/usr/bin/ferrix-windows";
+
+bool validWindowsId(const QString &id)
+{
+    static const QRegularExpression re(QStringLiteral("^[a-z0-9-]{1,40}$"));
+    return re.match(id).hasMatch();
+}
+
+// WIN: the person's Windows apps (src/windows/CONTRACT.md)
+QString windowsRoot() { return QDir::homePath() + QStringLiteral("/.local/share/ferrix/windows"); }
+
+// A command's last {"error": …}, in its own words
+QString errorIn(const QByteArray &out)
+{
+    QString why;
+    for (const QByteArray &l : out.split('\n')) {
+        const QJsonObject o = QJsonDocument::fromJson(l.trimmed()).object();
+        if (o.contains(QLatin1String("error"))) why = o.value(QLatin1String("error")).toString();
+    }
+    return why;
+}
+
+// An icon of the app's own (icons/<n>.png in its folder), or "" when it isn't
+// there: the page draws a letter tile then
+QString iconIn(const QString &dir, const QString &icon)
+{
+    if (icon.isEmpty() || icon.contains(QLatin1String(".."))) return {};
+    const QString path = icon.startsWith(u'/') ? icon : dir + u'/' + icon;
+    return QFileInfo(path).isFile() ? path : QString();
+}
+
+// The settings with what the command leaves out filled in
+QVariantMap withDefaults(QVariantMap s)
+{
+    const QVariantMap usual{{"frame", true}, {"scale", "sharp"}, {"graphics", "auto"}, {"windows", "10"}, {"network", true},
+                            {"folders", QStringList{"Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"}}, {"drives", true}};
+    for (auto it = usual.cbegin(); it != usual.cend(); ++it)
+        if (!s.contains(it.key())) s.insert(it.key(), it.value());
+    return s;
+}
+
+QVariantMap dressed(QVariantMap a)
+{
+    const QString id = a.value("id").toString();
+    const QString dir = windowsRoot() + QStringLiteral("/apps/") + id;
+    a.insert("dir", dir);
+    QVariantList programs;
+    for (const QVariant &v : a.value("programs").toList()) {
+        QVariantMap p = v.toMap();
+        p.insert("iconPath", iconIn(dir, p.value("icon").toString()));
+        programs << p;
+    }
+    a.insert("programs", programs);
+    a.insert("iconPath", programs.isEmpty() ? QString() : programs.first().toMap().value("iconPath").toString());
+    const qint64 size = qint64(a.value("size").toDouble());
+    a.insert("sizeText", size > 0 ? ferrix::humanSize(size) : QString());
+    const QDateTime made = QDateTime::fromString(a.value("made").toString(), Qt::ISODate);
+    QString added;
+    if (made.isValid()) {
+        const QDate d = made.toLocalTime().date();
+        added = QLocale().toString(d, d.year() == QDate::currentDate().year() ? QStringLiteral("d MMM") : QStringLiteral("d MMM yyyy"));
+    }
+    a.insert("addedText", added);
+    a.insert("settings", withDefaults(a.value("settings").toMap()));
+    return a;
+}
+
+QString settingText(const QVariant &value)
+{
+    if (value.typeId() == QMetaType::Bool) return value.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+    if (value.canConvert<QStringList>() && value.typeId() != QMetaType::QString) return value.toStringList().join(u',');
+    return value.toString();
+}
+}   // namespace
+
+WindowsAppsCatalog::WindowsAppsCatalog(QObject *parent) : QObject(parent)
+{
+    // Apps come and go with the Installer and the shell's Trash: look again a
+    // moment after their entries or their folders change
+    auto *watcher = new QFileSystemWatcher(this);
+    auto *again = new QTimer(this);
+    again->setSingleShot(true);
+    again->setInterval(1500);
+    connect(again, &QTimer::timeout, this, &WindowsAppsCatalog::refresh);
+    for (const QString &d : {QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/applications", windowsRoot() + "/apps"})
+        if (QFileInfo(d).isDir()) watcher->addPath(d);
+    connect(watcher, &QFileSystemWatcher::directoryChanged, again, qOverload<>(&QTimer::start));
+    refresh();
+}
+
+void WindowsAppsCatalog::refresh()
+{
+    // Pictures: the made-up list, read here (the command may not be there)
+    if (const QString sample = qEnvironmentVariable("FERRIX_WINDOWS_SAMPLE"); !sample.isEmpty()) {
+        if (m_ready) return;   // its changes live in memory
+        QFile f(sample);
+        listed(f.open(QIODevice::ReadOnly) && f.size() < 4 * 1024 * 1024 ? f.readAll() : QByteArray());
+        return;
+    }
+    if (m_list) { m_listAgain = true; return; }
+    m_list = new QProcess(this);
+    connect(m_list, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        const QByteArray out = m_list->readAllStandardOutput();
+        m_list->deleteLater();
+        m_list = nullptr;
+        listed(status == QProcess::NormalExit && code == 0 ? out : QByteArray());
+        if (m_listAgain) { m_listAgain = false; refresh(); }
+    });
+    connect(m_list, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        // No command: Windows apps aren't in this copy of Ferrix
+        m_list->deleteLater();
+        m_list = nullptr;
+        listed({});
+    });
+    m_list->start(QString::fromLatin1(kWindows), {QStringLiteral("list")});
+}
+
+void WindowsAppsCatalog::listed(const QByteArray &json)
+{
+    const QJsonObject o = QJsonDocument::fromJson(json).object();
+    m_available = o.value(QLatin1String("runtime")).isString() && !o.value(QLatin1String("runtime")).toString().isEmpty();
+    QVariantList apps;
+    for (const QJsonValue &v : o.value(QLatin1String("apps")).toArray()) {
+        const QVariantMap a = v.toObject().toVariantMap();
+        if (validWindowsId(a.value("id").toString())) apps << dressed(a);
+    }
+    std::sort(apps.begin(), apps.end(), [](const QVariant &x, const QVariant &y) {
+        return x.toMap().value("name").toString().localeAwareCompare(y.toMap().value("name").toString()) < 0;
+    });
+    m_apps = apps;
+    m_ready = true;
+    emit changed();
+}
+
+QVariantMap WindowsAppsCatalog::appById(const QString &id) const
+{
+    for (const QVariant &v : m_apps)
+        if (v.toMap().value("id").toString() == id) return v.toMap();
+    return {};
+}
+
+void WindowsAppsCatalog::setSetting(const QString &id, const QString &key, const QVariant &value)
+{
+    static const QStringList keys{"frame", "scale", "graphics", "windows", "network", "folders", "drives"};
+    if (!validWindowsId(id) || !keys.contains(key)) return;
+    // Shown at once; the command catches up (and a refusal puts it back)
+    for (QVariant &v : m_apps) {
+        QVariantMap a = v.toMap();
+        if (a.value("id").toString() != id) continue;
+        QVariantMap s = a.value("settings").toMap();
+        s.insert(key, value.typeId() == QMetaType::QVariantList ? QVariant(value.toStringList()) : value);
+        a.insert("settings", s);
+        v = a;
+    }
+    emit changed();
+    if (!qEnvironmentVariableIsEmpty("FERRIX_WINDOWS_SAMPLE")) return;
+    m_jobs.append({QStringLiteral("set"), id, {QStringLiteral("set"), id, key, settingText(value)}});
+    runNext();
+}
+
+void WindowsAppsCatalog::reset(const QString &id)
+{
+    if (!validWindowsId(id)) return;
+    if (!qEnvironmentVariableIsEmpty("FERRIX_WINDOWS_SAMPLE")) { emit finished(QStringLiteral("reset"), id, true, {}); return; }
+    m_jobs.append({QStringLiteral("reset"), id, {QStringLiteral("reset"), id}});
+    runNext();
+}
+
+void WindowsAppsCatalog::remove(const QString &id)
+{
+    if (!validWindowsId(id)) return;
+    if (!qEnvironmentVariableIsEmpty("FERRIX_WINDOWS_SAMPLE")) {
+        for (int i = 0; i < m_apps.size(); ++i)
+            if (m_apps.at(i).toMap().value("id").toString() == id) { m_apps.removeAt(i); break; }
+        emit changed();
+        emit finished(QStringLiteral("remove"), id, true, {});
+        return;
+    }
+    m_jobs.append({QStringLiteral("remove"), id, {QStringLiteral("remove"), id}});
+    runNext();
+}
+
+// One command at a time: two changes at once would each write app.json from
+// what they read before the other
+void WindowsAppsCatalog::runNext()
+{
+    if (m_job || m_jobs.isEmpty()) return;
+    const Job job = m_jobs.takeFirst();
+    if (job.what != QLatin1String("set")) {
+        m_busyId = job.id;
+        m_busyWhat = job.what;
+        emit changed();
+    }
+    m_job = new QProcess(this);
+    connect(m_job, &QProcess::finished, this, [this, job](int code, QProcess::ExitStatus status) {
+        const QByteArray out = m_job->readAllStandardOutput();
+        m_job->deleteLater();
+        m_job = nullptr;
+        const bool ok = status == QProcess::NormalExit && code == 0;
+        QString why = ok ? QString() : errorIn(out);
+        if (!ok && why.isEmpty())
+            why = job.what == QLatin1String("remove") ? tr("Nothing was removed.") : job.what == QLatin1String("reset") ? tr("Nothing was reset.")
+                                                                                       : tr("The change wasn't saved.");
+        m_busyId.clear();
+        m_busyWhat.clear();
+        emit finished(job.what, job.id, ok, why);
+        // A change that didn't take is shown as it really is; reset and remove change the list
+        if (job.what != QLatin1String("set")) emit changed();
+        if (!ok || job.what != QLatin1String("set")) refresh();
+        runNext();
+    });
+    connect(m_job, &QProcess::errorOccurred, this, [this, job](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        m_job->deleteLater();
+        m_job = nullptr;
+        m_busyId.clear();
+        m_busyWhat.clear();
+        emit finished(job.what, job.id, false, tr("Windows apps aren't included in this copy of Ferrix."));
+        refresh();
+        runNext();
+    });
+    m_job->start(QString::fromLatin1(kWindows), job.args);
+}
+
+QString WindowsAppsCatalog::open(const QString &id, int program)
+{
+    const QVariantMap a = appById(id);
+    if (a.isEmpty()) return tr("That app isn't here any more.");
+    const QVariantList programs = a.value("programs").toList();
+    const int n = program >= 0 && program < programs.size() ? programs.at(program).toMap().value("n").toInt() : 0;
+    const QString desktop = programs.value(program).toMap().value("desktop").toString();
+    if (!desktop.isEmpty() && ferrix::launchApp(desktop)) return {};
+    if (ferrix::launchDetached({QString::fromLatin1(kWindows), QStringLiteral("run"), id, QStringLiteral("--program"), QString::number(n)},
+                               QStringLiteral("ferrix-windows-%1-%2").arg(id).arg(n)))
+        return {};
+    return tr("%1 couldn't be opened.").arg(a.value("name").toString());
+}
+
+QString WindowsAppsCatalog::showDrive(const QString &id)
+{
+    if (!validWindowsId(id)) return tr("That app isn't here any more.");
+    const QString drive = windowsRoot() + QStringLiteral("/apps/") + id + QStringLiteral("/upper/drive_c");
+    if (!QFileInfo(drive).isDir()) return tr("Its C: drive is empty so far: it fills up as the app saves things.");
+    if (ferrix::launchApp(QStringLiteral("org.ferrix.Files"), {drive})) return {};
+    return ferrix::openDocument(drive);
 }

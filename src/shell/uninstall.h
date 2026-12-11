@@ -6,6 +6,8 @@
 //
 //   deb packages      the Software helper, through pkexec (see src/admin)
 //   Flatpak apps      flatpak uninstall (Flatpak asks polkit itself if needed)
+//   Windows apps      ferrix-windows remove ID (no password: the app and its C: drive
+//                     are the person's own), the whole app with all its programs
 //   your own entries  ~/.local/share/applications: the entry goes to the Trash,
 //                     with the single-file app it starts when Ferrix's installer
 //                     put it in ~/Applications (X-Ferrix-Installed=appimage)
@@ -28,7 +30,7 @@ class Uninstaller : public QObject
     // "", "loading", "ask", "busy", "builtin", "done"
     Q_PROPERTY(QString state READ state NOTIFY changed)
     // {appId, name, icon, kind, kindText, package, version, sizeText, freedText, alsoRemoves, dataFolders,
-    //  dataText, needsAdmin, admin, from, error, appFile}
+    //  dataText, needsAdmin, admin, from, error, appFile}; Windows apps: windowsId, appIds, programs
     Q_PROPERTY(QVariantMap info READ info NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QString doneText READ doneText NOTIFY changed)

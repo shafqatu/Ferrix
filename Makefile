@@ -109,6 +109,9 @@ branding: ## Render branding/*.svg into the PNGs the image uses (then commit the
 dictionary-addons: ## Make Dictionary's language add-ons again from the table in scripts/dictionary-addons.py
 	python3 scripts/dictionary-addons.py
 
+code-signing-roots: ## Windows' own lists of the roots it trusts for signed programs, for Windows apps (then review and commit)
+	scripts/code-signing-roots.sh
+
 ##@ Packages Ferrix builds itself, kept in out/prebuilt for image builds (ARCH=arm64 or x86-64)
 pkg-mupdf: ## Lean MuPDF for Ferrix Reader's books (again before each release)
 	FERRIX_BUILD_BY='$(BY)' scripts/build-mupdf.sh $(ARCH)
@@ -127,6 +130,10 @@ pkg-rosenpass: ## Rosenpass, post-quantum keys for WireGuard VPNs
 
 pkg-xwayland: ## xwayland-satellite, for X11 apps in Linux boxes (x86-64 is emulated: overnight)
 	FERRIX_BUILD_BY='$(BY)' scripts/build-xwayland-satellite.sh $(ARCH)
+
+pkg-windows: ## The Windows apps runtime (STAGE=prepare, build, package, status or log; hours the first time)
+	$(call need,STAGE,make pkg-windows ARCH=arm64 STAGE=build)
+	FERRIX_BUILD_BY='$(BY)' scripts/build-wine.sh $(ARCH) $(STAGE)
 
 check-pipewire: ## After a PipeWire update: is Ferrix's Strict config still Debian's plus its two changes?
 	$(VMSH) scripts/check-pipewire-strict.sh
@@ -248,8 +255,8 @@ usb-maker-test: ## Its tests (none touch a real disk)
 ##- CHANNEL=beta (stable)  NAME=  DISK=  PORT=  TEST=1  COPY=  HOW=github  UPDATE_URL=  PROJECT_URL=
 
 .PHONY: help doctor status apps compile tests lint check clean-dev image image-pc image-sealed \
-	image-stick image-release image-release-test addon branding dictionary-addons pkg-mupdf \
-	pkg-obexd pkg-places pkg-rclone pkg-rosenpass pkg-xwayland check-pipewire run run-console \
+	image-stick image-release image-release-test addon branding dictionary-addons code-signing-roots pkg-mupdf \
+	pkg-obexd pkg-places pkg-rclone pkg-rosenpass pkg-xwayland pkg-windows check-pipewire run run-console \
 	run-usb push usb-list usb vm-create vm-start vm-stop vm-shell vm-status space vm-trim vm-delete \
 	updates-publish updates-withdraw keys-create keys-mount keys-unmount keys-status keys-export \
 	keys-backup publish-add publish-withdraw publish-check publish-serve publish-how usb-maker \

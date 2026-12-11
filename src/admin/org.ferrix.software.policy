@@ -32,4 +32,19 @@
       <allow_active>auth_admin</allow_active>
     </defaults>
   </action>
+  <!-- Adding a Windows app: installing a Windows program, or keeping one as an
+       app, each in a Windows drive of the person's own (ferrix-windows install
+       and keep, src/windows, check it before anything changes). Walled like a
+       box, but who made the program often can't be checked, so an
+       administrator decides, as for the apps box. Open once asks nothing. -->
+  <action id="org.ferrix.software.windows">
+    <description>Add a Windows app</description>
+    <message>An administrator’s password is needed to add a Windows app.</message>
+    <icon_name>system-software-install</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
 </policyconfig>

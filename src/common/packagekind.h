@@ -10,6 +10,8 @@
 //   "rpm"       an RPM package
 //   "flatpak"   a Flatpak bundle or a Flatpak reference file
 //   "other"     a package Ferrix can't read (an old type-1 AppImage)
+//   "windows"   a Windows program: .exe, .msi, .lnk, .bat/.cmd, .msix/.appx (people
+//               see "Windows program"; src/common/peinfo.h reads it)
 //   ""          not a software package
 #include <QFile>
 #include <QFileInfo>
@@ -19,10 +21,72 @@
 
 namespace ferrix
 {
+/**
+ * Is this a Windows program, and which kind: "exe" (MZ: PE, NE or DOS), "msi" (an
+ * OLE compound file whose root is a Windows Installer database), "lnk" (a Windows
+ * shortcut), "bat" (.bat/.cmd, by name), "msix" (.msix/.appx and their bundles, a
+ * zip), or "". Libraries (.dll, .ocx, .cpl) and EFI programs (.efi, a kernel's
+ * EFI stub) aren't programs people start, so they're ""; drivers (.sys) are
+ * "exe" so the Installer can say why they can't go in.
+ */
+inline QString windowsProgramKind(const QString &path)
+{
+    const QFileInfo info(path);
+    if (!info.isFile()) return {};
+    const QString suffix = info.suffix().toLower();
+    if (suffix == QLatin1String("bat") || suffix == QLatin1String("cmd")) return QStringLiteral("bat");
+    if (info.size() < 64) return {};
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QByteArray head = f.read(1024);
+    auto u16 = [](const QByteArray &b, qsizetype at) { return at + 2 <= b.size() ? quint16(quint8(b.at(at)) | (quint8(b.at(at + 1)) << 8)) : quint16(0); };
+    auto u32 = [&](const QByteArray &b, qsizetype at) { return at + 4 <= b.size() ? quint32(u16(b, at) | (quint32(u16(b, at + 2)) << 16)) : quint32(0); };
+    if (head.startsWith("MZ")) {
+        const quint32 lfanew = u32(head, 0x3c);
+        QByteArray nt;
+        if (lfanew >= 0x40 && lfanew < quint32(info.size()) && f.seek(lfanew)) nt = f.read(256);
+        if (nt.startsWith(QByteArray("PE\0\0", 4))) {
+            const quint16 characteristics = u16(nt, 22), magic = u16(nt, 24), subsystem = u16(nt, 24 + 68);
+            if (magic != 0x10b && magic != 0x20b) return QStringLiteral("exe");   // damaged: the Installer says so
+            if (subsystem >= 10 && subsystem <= 13) return {};                     // EFI programs and drivers
+            if ((characteristics & 0x2000) && subsystem != 1) return {};           // a library (IMAGE_FILE_DLL), not a driver
+            return QStringLiteral("exe");
+        }
+        // NE / LE / LX (Windows 3.x, VxDs, OS/2) or a DOS program: refused by the Installer, with why
+        if (nt.startsWith("NE") || nt.startsWith("LE") || nt.startsWith("LX")) return QStringLiteral("exe");
+        return suffix == QLatin1String("exe") || suffix == QLatin1String("com") ? QStringLiteral("exe") : QString();
+    }
+    // OLE compound file: a Windows Installer database has its own class at the root
+    // (Word and Excel's old files are compound files too, with other classes)
+    if (head.startsWith("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")) {
+        const quint16 shift = u16(head, 0x1e);
+        const quint32 dirSector = u32(head, 0x30);
+        if ((shift == 9 || shift == 12) && dirSector < 0xfffffffa) {
+            const qint64 at = (qint64(dirSector) + 1) << shift;
+            if (at + 0x60 <= info.size() && f.seek(at + 0x50)
+                && f.read(16) == QByteArray("\x84\x10\x0c\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46", 16))
+                return QStringLiteral("msi");
+        }
+        return suffix == QLatin1String("msi") ? QStringLiteral("msi") : QString();
+    }
+    // Shell link: header size 0x4C and the shell link class
+    if (head.startsWith(QByteArray("\x4c\x00\x00\x00\x01\x14\x02\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46", 20)))
+        return QStringLiteral("lnk");
+    if (head.startsWith("PK\x03\x04")) {
+        static const QStringList store{QStringLiteral("msix"), QStringLiteral("appx"), QStringLiteral("msixbundle"), QStringLiteral("appxbundle")};
+        if (store.contains(suffix)) return QStringLiteral("msix");
+    }
+    return {};
+}
+
 inline QString packageKind(const QString &path)
 {
     const QFileInfo info(path);
-    if (!info.isFile() || info.size() < 16) return {};
+    if (!info.isFile() || info.size() < 16) {
+        // A tiny .bat is still a Windows program
+        if (info.isFile() && !windowsProgramKind(path).isEmpty()) return QStringLiteral("windows");
+        return {};
+    }
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return {};
     const QByteArray head = f.read(512);
@@ -37,6 +101,7 @@ inline QString packageKind(const QString &path)
         if (head.at(10) == 2) return QStringLiteral("appimage");
         if (head.at(10) == 1) return QStringLiteral("other");
     }
+    if (!windowsProgramKind(path).isEmpty()) return QStringLiteral("windows");
     return {};
 }
 
@@ -54,6 +119,15 @@ inline QString guessAppName(const QString &fileName, QString *version = nullptr)
     static const QRegularExpression ext(QStringLiteral("\\.(deb|udeb|rpm|appimage|flatpak|flatpakref|xdgapp)$"),
                                         QRegularExpression::CaseInsensitiveOption);
     base.remove(ext);
+    // Windows programs: "npp.8.7.1.Installer.x64.exe" -> "npp 8.7.1 Installer x64"
+    static const QRegularExpression windowsExt(QStringLiteral("\\.(exe|msi|msix|appx|msixbundle|appxbundle|lnk|bat|cmd)$"),
+                                               QRegularExpression::CaseInsensitiveOption);
+    if (base.contains(windowsExt)) {
+        base.remove(windowsExt);
+        static const QRegularExpression dots(QStringLiteral("\\.(?!\\d)|(?<!\\d)\\."));
+        base.replace(dots, QStringLiteral(" "));
+        base.replace(QRegularExpression(QStringLiteral("[-_ ]+$")), QString());
+    }
     // Debian names: package_version_arch
     const QStringList debParts = base.split(u'_');
     if (debian && debParts.size() == 3) {

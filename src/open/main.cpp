@@ -51,6 +51,7 @@
 #include "launchtoken.h"
 #include "opencheck.h"
 #include "opener.h"
+#include "packagekind.h"
 
 #include <QCoreApplication>
 #include <QFile>
@@ -176,7 +177,9 @@ Outcome handle(QStringList args, const QString &activationToken)
         if (appId.isEmpty()) return say(NotStarted, tr("No app on this computer can open “%1”.").arg(label));
         // Packages are refused above; the installer is never started from here
         if (appId == QLatin1String("org.ferrix.Installer"))
-            return say(Refused, tr("“%1” is a software package, so it isn't opened from here.").arg(label));
+            return say(Refused, ferrix::windowsProgramKind(target).isEmpty()
+                                    ? tr("“%1” is a software package, so it isn't opened from here.").arg(label)
+                                    : tr("“%1” is a Windows program, so it isn't opened from here.").arg(label));
     } else if (what == QLatin1String("share") && args.size() == 2) {
         // Ferrix Recorder's Share: one file, checked as a document is, handed to
         // Nearby Share, which still asks who it goes to (nothing is sent from here)

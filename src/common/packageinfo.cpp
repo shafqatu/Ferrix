@@ -1,7 +1,9 @@
 #include "packageinfo.h"
 
 #include "debversion.h"
+#include "peinfo.h"
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -10,6 +12,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QImageWriter>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocale>
@@ -747,6 +750,29 @@ void readRpm(PackageInfo &info, QByteArray &iconBytes, QString &iconExt)
         if (!guessed.isEmpty()) info.name = guessed;
     }
 }
+// A Windows program: what peinfo reads (no signature check here: Files lists
+// these; check() does the whole file)
+void readWindows(PackageInfo &info, QByteArray &iconBytes, QString &iconExt)
+{
+    const peinfo::Facts f = peinfo::read(info.path, peinfo::Check::Quick);
+    info.name = f.name;
+    info.version = f.versionText;
+    info.publisher = f.publisher;
+    info.summary = f.version.description;
+    info.arch = f.arch;
+    info.windows = f.toMap();
+    info.complete = !f.kind.isEmpty();
+    info.hasApp = f.verdict == QLatin1String("ok");
+    info.appId = QStringLiteral("ferrix-windows-") + appIdPart(info.name);
+    if (!f.icon.isNull()) {
+        QBuffer buf(&iconBytes);
+        buf.open(QIODevice::WriteOnly);
+        QImageWriter w(&buf, "png");
+        w.setQuality(50);
+        if (w.write(f.icon)) iconExt = QStringLiteral("png");
+        else iconBytes.clear();
+    }
+}
 
 // ---- checks ----------------------------------------------------------------------------
 QString hostArch()
@@ -930,6 +956,7 @@ QVariantMap PackageInfo::toMap() const
             {QStringLiteral("desktopIds"), desktopIds}, {QStringLiteral("metainfoIds"), metainfoIds},
             {QStringLiteral("needs"), needs}, {QStringLiteral("needsWhat"), needsWhat}, {QStringLiteral("needsDetails"), needsDetails},
             {QStringLiteral("box"), box}, {QStringLiteral("installedSize"), installedBytes},
+            {QStringLiteral("publisher"), publisher}, {QStringLiteral("windows"), windows},
             {QStringLiteral("installedSizeText"), installedBytes > 0 ? packageSizeText(installedBytes) : QString()}};
 }
 
@@ -953,7 +980,8 @@ QJsonObject PackageInfo::toJson() const
             {QStringLiteral("section"), section}, {QStringLiteral("desktopIds"), QJsonArray::fromStringList(desktopIds)},
             {QStringLiteral("metainfoIds"), QJsonArray::fromStringList(metainfoIds)}, {QStringLiteral("needs"), QJsonArray::fromStringList(needs)},
             {QStringLiteral("needsWhat"), needsWhat}, {QStringLiteral("needsDetails"), QJsonArray::fromStringList(needsDetails)},
-            {QStringLiteral("box"), box}};
+            {QStringLiteral("box"), box}, {QStringLiteral("publisher"), publisher},
+            {QStringLiteral("windows"), QJsonObject::fromVariantMap(windows)}};
 }
 
 PackageInfo PackageInfo::fromJson(const QJsonObject &o)
@@ -990,6 +1018,8 @@ PackageInfo PackageInfo::fromJson(const QJsonObject &o)
     i.needs = list("needs");
     i.needsWhat = o.value(QStringLiteral("needsWhat")).toString();
     i.needsDetails = list("needsDetails");
+    i.publisher = o.value(QStringLiteral("publisher")).toString();
+    i.windows = o.value(QStringLiteral("windows")).toObject().toVariantMap();
     return i;
 }
 
@@ -1056,6 +1086,13 @@ PackageInfo readPackageInfo(const QString &path)
             info.name = guessAppName(fi.fileName(), &version);
             info.version = version;
         }
+    } else if (info.kind == QStringLiteral("windows")) {
+        readWindows(info, icon, iconExt);
+        if (!info.complete) {
+            QString version;
+            info.name = guessAppName(fi.fileName(), &version);
+            info.version = version;
+        }
     } else if (!info.kind.isEmpty()) {
         readOther(info);
     } else {
@@ -1063,7 +1100,7 @@ PackageInfo readPackageInfo(const QString &path)
         return info;
     }
     // Only finished reads are kept, so a package still downloading is read again later
-    if ((info.kind != QStringLiteral("deb") && info.kind != QStringLiteral("rpm")) || info.complete) {
+    if ((info.kind != QStringLiteral("deb") && info.kind != QStringLiteral("rpm") && info.kind != QStringLiteral("windows")) || info.complete) {
         toDisk(key, info, icon, iconExt);
         QMutexLocker lock(&s_lock);
         s_memory.insert(key, info);
@@ -1084,6 +1121,19 @@ PackageInfo checkPackage(const QString &path)
     } else if (info.kind == QStringLiteral("flatpak") && !QStandardPaths::findExecutable(QStringLiteral("flatpak")).isEmpty()) {
         info.forMe = true;
         info.canInstall = true;
+    } else if (info.kind == QStringLiteral("windows")) {
+        // The whole file now: its signature, and the verdict with it
+        const peinfo::Facts f = peinfo::read(path, peinfo::Check::Signature);
+        info.windows = f.toMap();
+        if (!f.name.isEmpty()) info.name = f.name;
+        if (!f.publisher.isEmpty()) info.publisher = f.publisher;
+        info.box = QStringLiteral("windows");
+        info.forMe = true;
+        info.canInstall = f.verdict == QLatin1String("ok");
+        info.reason = f.why;
+        // The other way for what can't go in: drivers (Control Panel › Hardware), store packages (Ferrix Store)
+        info.needsWhat = f.refusal == QLatin1String("driver") ? QStringLiteral("drivers")
+                       : f.refusal == QLatin1String("msix") ? QStringLiteral("store") : QString();
     } else if (!info.kind.isEmpty()) {
         info.reason = tr("Ferrix can’t install this kind of software package yet.");
     } else {

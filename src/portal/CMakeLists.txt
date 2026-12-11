@@ -160,6 +160,7 @@ qt_add_executable(xdg-desktop-portal-ferrix-apps
     ${CMAKE_SOURCE_DIR}/common/themeicon.cpp ${CMAKE_SOURCE_DIR}/common/themeicon.h
     ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
     ${CMAKE_SOURCE_DIR}/common/packageinfo.cpp ${CMAKE_SOURCE_DIR}/common/packageinfo.h
+    ${CMAKE_SOURCE_DIR}/common/peinfo.cpp ${CMAKE_SOURCE_DIR}/common/peinfo.h
     ${CMAKE_SOURCE_DIR}/common/packagekind.h ${CMAKE_SOURCE_DIR}/common/debversion.h
     ${CMAKE_SOURCE_DIR}/common/installedpackages.cpp ${CMAKE_SOURCE_DIR}/common/installedpackages.h
 )
@@ -210,6 +211,9 @@ target_link_libraries(xdg-desktop-portal-ferrix-apps PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Concurrent Qt6::Svg
     ferrixuiplugin
 )
+# Windows programs in the picker are read by peinfo.cpp (OpenSSL for their signatures)
+find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+target_link_libraries(xdg-desktop-portal-ferrix-apps PRIVATE OpenSSL::Crypto)
 if(PkgConfig_FOUND)
     pkg_check_modules(PICKER_ARCHIVE QUIET IMPORTED_TARGET libarchive)
 endif()

@@ -99,6 +99,7 @@ Item {
             required property string note
             required property string energy
             required property string label
+            required property string picture   // a Windows app's own icon (its app.json), or ""
             readonly property bool on: key === view.selected
             readonly property var icon: Icons.forRow(appId, category)
             width: list.width
@@ -125,7 +126,17 @@ Item {
                     Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 22; height: 22
-                        IconTile { visible: !(drawing.item && drawing.item.illustrated); size: 22; path: row.icon.d; fg: row.icon.fg; bg: row.icon.bg }
+                        IconTile { visible: !(drawing.item && drawing.item.illustrated) && ownPicture.status !== Image.Ready; size: 22; path: row.icon.d; fg: row.icon.fg; bg: row.icon.bg }
+                        Image {
+                            id: ownPicture
+                            anchors.fill: parent
+                            visible: status === Image.Ready
+                            source: row.picture !== "" ? "file://" + row.picture : ""
+                            sourceSize: Qt.size(44, 44)
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                            smooth: true
+                        }
                         Loader {
                             id: drawing
                             active: view.drawn.indexOf(row.appId) >= 0

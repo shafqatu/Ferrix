@@ -29,6 +29,12 @@ qt_add_qml_module(ferrix-control-panel
         DriversPage.qml
         SecurityPage.qml
         SoftwarePage.qml
+        # Software › Windows apps (src/windows/CONTRACT.md): the home's card and
+        # tiles, one app's page, and the pictures they share
+        SoftwareWindows.qml
+        SoftwareWindowsApp.qml
+        WinFrame.qml
+        WinIcon.qml
         DisplaysPage.qml
         AboutPage.qml
         WallpaperPage.qml

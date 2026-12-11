@@ -828,10 +828,16 @@ void ShellController::refreshViews()
             const QRect geom(g.value("x").toInt(), g.value("y").toInt(), g.value("width").toInt(), g.value("height").toInt());
             const QString wlAppId = o.value("app-id").toString();
             const AppEntry *e = m_apps->forAppId(wlAppId);
-            QVariantMap w{{"id", o.value("id").toInt()}, {"pid", o.value("pid").toInt()}, {"title", o.value("title").toString()},
+            const QString title = o.value("title").toString();
+            // A Windows program without an entry (opened once, or a helper of an app that's
+            // gone): its own title and the generic Windows program icon, never its raw app id
+            const bool windowsProgram = !e && wlAppId.startsWith(QLatin1String("ferrix.windows."), Qt::CaseInsensitive);
+            QVariantMap w{{"id", o.value("id").toInt()}, {"pid", o.value("pid").toInt()}, {"title", title},
                           {"appId", wlAppId}, {"app", e ? e->id : wlAppId},
-                          {"name", e ? e->name : (o.value("title").toString().isEmpty() ? wlAppId : o.value("title").toString().section(QStringLiteral(" — "), -1))},
-                          {"icon", e ? e->icon : wlAppId},
+                          {"name", e ? e->name
+                                     : windowsProgram ? (title.isEmpty() ? tr("Windows program") : title)
+                                     : (title.isEmpty() ? wlAppId : title.section(QStringLiteral(" — "), -1))},
+                          {"icon", e ? e->icon : windowsProgram ? QStringLiteral("application-x-ms-dos-executable") : wlAppId},
                           {"minimized", o.value("minimized").toBool()}, {"focused", o.value("activated").toBool()},
                           {"fullscreen", o.value("fullscreen").toBool()},
                           {"above", m_onTop.contains(o.value("id").toInt())},
@@ -921,7 +927,7 @@ void ShellController::installPackage(const QString &path)
     const QFileInfo fi(path);
     if (!fi.isFile() || QStandardPaths::findExecutable("ferrix-installer").isEmpty()) return;
     // Only software packages; anything else dropped on the launcher button is ignored
-    static const QStringList kinds{"deb", "rpm", "flatpak", "appimage"};
+    static const QStringList kinds{"deb", "rpm", "flatpak", "appimage", "windows"};
     if (!kinds.contains(ferrix::packageKind(fi.absoluteFilePath()))) return;
     closePanels();
     runDetached({"ferrix-installer", "--install", fi.absoluteFilePath()});

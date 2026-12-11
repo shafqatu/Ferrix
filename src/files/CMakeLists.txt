@@ -5,6 +5,7 @@ qt_add_executable(ferrix-files
     ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
     ${CMAKE_SOURCE_DIR}/common/activation.cpp ${CMAKE_SOURCE_DIR}/common/activation.h ${CMAKE_SOURCE_DIR}/common/launchtoken.h
     ${CMAKE_SOURCE_DIR}/common/packageinfo.cpp ${CMAKE_SOURCE_DIR}/common/packageinfo.h
+    ${CMAKE_SOURCE_DIR}/common/peinfo.cpp ${CMAKE_SOURCE_DIR}/common/peinfo.h
     ${CMAKE_SOURCE_DIR}/common/packagekind.h ${CMAKE_SOURCE_DIR}/common/debversion.h
     ${CMAKE_SOURCE_DIR}/common/themeicon.cpp ${CMAKE_SOURCE_DIR}/common/themeicon.h
     ${CMAKE_SOURCE_DIR}/common/installedpackages.cpp ${CMAKE_SOURCE_DIR}/common/installedpackages.h
@@ -65,6 +66,9 @@ target_link_libraries(ferrix-files PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::Concurrent Qt6::DBus
     ferrixuiplugin
 )
+# Windows programs are read by peinfo.cpp (their signatures with OpenSSL)
+find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+target_link_libraries(ferrix-files PRIVATE OpenSSL::Crypto)
 # Cloud drives: the service (ferrix-clouds) and its client, the Clouds
 # singleton Files' sidebar, folders and details pane ask (src/clouds)
 if(NOT TARGET ferrix-clouds-client)

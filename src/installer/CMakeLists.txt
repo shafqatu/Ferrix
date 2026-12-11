@@ -14,6 +14,7 @@ qt_add_executable(ferrix-installer
     ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
     ${CMAKE_SOURCE_DIR}/common/activation.cpp ${CMAKE_SOURCE_DIR}/common/activation.h ${CMAKE_SOURCE_DIR}/common/launchtoken.h
     ${CMAKE_SOURCE_DIR}/common/packageinfo.cpp ${CMAKE_SOURCE_DIR}/common/packageinfo.h
+    ${CMAKE_SOURCE_DIR}/common/peinfo.cpp ${CMAKE_SOURCE_DIR}/common/peinfo.h
     ${CMAKE_SOURCE_DIR}/common/packagekind.h ${CMAKE_SOURCE_DIR}/common/debversion.h
     ${CMAKE_SOURCE_DIR}/common/themeicon.cpp ${CMAKE_SOURCE_DIR}/common/themeicon.h
     # Starting apps over the session bus, as ferrix-open does (the Installer is confined too)
@@ -41,6 +42,7 @@ qt_add_qml_module(ferrix-installer
         DoneView.qml
         LockedView.qml
         OriginLine.qml
+        WindowsView.qml
     SOURCES
         installer.cpp installer.h
         storematch.cpp storematch.h
@@ -50,6 +52,9 @@ target_link_libraries(ferrix-installer PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Concurrent
     ferrixuiplugin
 )
+# Windows programs' signatures (Authenticode, src/common/peinfo.cpp)
+find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+target_link_libraries(ferrix-installer PRIVATE OpenSSL::Crypto)
 # Ferrix Store's AppStream data is gzip'd; RPM payloads are read with libarchive
 find_package(ZLIB REQUIRED)
 target_link_libraries(ferrix-installer PRIVATE ZLIB::ZLIB)
@@ -62,4 +67,15 @@ if(INSTALLER_ARCHIVE_FOUND)
     target_compile_definitions(ferrix-installer PRIVATE FERRIX_HAVE_ARCHIVE)
 endif()
 install(TARGETS ferrix-installer RUNTIME DESTINATION bin)
+
+# Tests of the Windows program reader (not installed): make tests APP=installer.
+# Real installers, when the build VM has them (never run, only read), are in
+# /var/tmp/ferrix-windows-tests (FERRIX_WINDOWS_TESTS= another folder).
+find_package(Qt6 REQUIRED COMPONENTS Test)
+qt_add_executable(ferrix-installer-tests EXCLUDE_FROM_ALL
+    tests/tst_peinfo.cpp
+    ${CMAKE_SOURCE_DIR}/common/peinfo.cpp ${CMAKE_SOURCE_DIR}/common/peinfo.h ${CMAKE_SOURCE_DIR}/common/packagekind.h
+)
+target_include_directories(ferrix-installer-tests PRIVATE ${CMAKE_SOURCE_DIR}/common)
+target_link_libraries(ferrix-installer-tests PRIVATE Qt6::Core Qt6::Gui Qt6::Test OpenSSL::Crypto)
 install(FILES org.ferrix.Installer.desktop DESTINATION share/applications)

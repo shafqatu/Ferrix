@@ -15,7 +15,11 @@ FocusScope {
     readonly property var c: Theme.c
     readonly property string name: info.name || ""
     readonly property bool boxed: info.kind === "deb" || info.kind === "rpm" || info.kind === "appimage"
+    // A Windows program: an ordinary app (no box badge); an installer may have added several
+    readonly property bool windows: info.kind === "windows"
     readonly property bool canOpen: Installer.doneApps.length > 0
+    readonly property bool several: windows && Installer.doneApps.length > 1
+    function iconOf(app) { const i = (app || {}).icon || ""; return i.startsWith("/") ? "file://" + i : i }
     implicitHeight: col.implicitHeight + 20 + 16
     focus: true
     Keys.onReturnPressed: if (canOpen) view.openRequested()
@@ -33,17 +37,20 @@ FocusScope {
             spacing: 12
             Item {
                 width: 44; height: 44
-                PackageIcon { anchors.fill: parent; size: 44; source: view.info.icon || "" }
+                PackageIcon { anchors.fill: parent; size: 44; source: view.windows ? view.iconOf(Installer.doneApps[0]) || view.info.icon || "" : view.info.icon || "" }
                 BoxTag { visible: view.boxed; x: 44 - 15; y: 44 - 15; size: 18; letter: view.box.letter || "D"; hue: view.box.hue || "#BE123C" }
             }
             Column {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - 56
                 spacing: 2
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("%1 is installed").arg(view.name); color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: view.windows && Installer.windowsAction === "keep" ? qsTr("%1 is in Applications").arg(view.name) : qsTr("%1 is installed").arg(view.name); color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold; Accessible.role: Accessible.Heading }
                 Text {
                     width: parent.width; wrapMode: Text.Wrap
-                    text: !view.canOpen && view.boxed ? (Installer.doneCommands.length ? qsTr("It has no window of its own: type %1 in Ferrix Terminal.").arg(Installer.doneCommands.join(", "))
+                    text: view.windows ? (view.several ? qsTr("It added %1 apps to Applications, search and the dock.").arg(Installer.doneApps.length)
+                                                       : view.canOpen ? qsTr("In Applications, search and the dock.")
+                                                       : qsTr("Its installer added nothing to open. Its C: drive is in Control Panel › Software."))
+                        : !view.canOpen && view.boxed ? (Installer.doneCommands.length ? qsTr("It has no window of its own: type %1 in Ferrix Terminal.").arg(Installer.doneCommands.join(", "))
                                                                                       : qsTr("It has no window of its own, so it isn’t in Apps."))
                         : view.boxed ? qsTr("In Apps, search and the dock. The %1 says where it lives.").arg(view.box.letter || "D")
                         : qsTr("In Applications and the launcher.")
@@ -55,7 +62,7 @@ FocusScope {
 
         // The dock, with the app on it and the way out
         Rectangle {
-            visible: view.boxed && view.canOpen
+            visible: (view.boxed || view.windows) && view.canOpen && !view.several
             width: parent.width; height: 108
             radius: view.c.square ? 0 : 10
             color: Look.mono ? "#FFFFFF" : view.t.dark ? Qt.rgba(1, 1, 1, 0.04) : Look.alpha(view.c.accent, 0.06)
@@ -103,8 +110,8 @@ FocusScope {
                     Item {
                         id: appCell
                         width: 40; height: 40
-                        PackageIcon { anchors.fill: parent; size: 40; source: view.info.icon || "" }
-                        BoxTag { x: 40 - 13; y: 40 - 13; size: 16; letter: view.box.letter || "D"; hue: view.box.hue || "#BE123C" }
+                        PackageIcon { anchors.fill: parent; size: 40; source: view.windows ? view.iconOf(Installer.doneApps[0]) || view.info.icon || "" : view.info.icon || "" }
+                        BoxTag { visible: !view.windows; x: 40 - 13; y: 40 - 13; size: 16; letter: view.box.letter || "D"; hue: view.box.hue || "#BE123C" }
                     }
                     AppIcon { size: 40; appId: "org.ferrix.ControlPanel"; icon: "preferences-system" }
                     Rectangle { width: 1; height: 32; anchors.verticalCenter: parent.verticalCenter; color: view.c.divider }
@@ -113,12 +120,54 @@ FocusScope {
             }
         }
 
+        // An installer that added several apps: each, to open
+        Rectangle {
+            visible: view.several
+            width: parent.width
+            height: appsCol.implicitHeight + 12
+            radius: view.c.square ? 0 : 10
+            color: view.c.card
+            border.width: 1; border.color: view.c.cardBorder
+            Column {
+                id: appsCol
+                x: 6; y: 6
+                width: parent.width - 12
+                Repeater {
+                    model: view.several ? Installer.doneApps.slice(0, 6) : []
+                    delegate: Item {
+                        id: appRow
+                        required property var modelData
+                        required property int index
+                        width: appsCol.width; height: 44
+                        PackageIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 30; source: view.iconOf(appRow.modelData) }
+                        Text {
+                            x: 48; anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - 48 - openBtn.width - 16; elide: Text.ElideRight
+                            text: appRow.modelData.name || ""
+                            color: view.c.text
+                            font.family: view.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+                        }
+                        PushButton {
+                            id: openBtn
+                            anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Open")
+                            onClicked: { if (Installer.openWindowsApp(appRow.index)) view.closeRequested(); else view.failedToOpen() }
+                        }
+                        Rectangle { visible: appRow.index > 0; width: parent.width; height: 1; color: view.c.divider }
+                    }
+                }
+            }
+        }
+
         Column {
-            visible: view.boxed
+            visible: view.boxed || view.windows
             width: parent.width
             spacing: 9
             Repeater {
-                model: [{ d: Look.icons.box, hue: view.box.hue || "#BE123C", title: qsTr("Lives in the %1").arg(view.box.title || ""), text: qsTr("Walled from the system. It sees your visible folders only.") },
+                model: view.windows ? [{ d: Look.icons.window, hue: "#2563EB", title: qsTr("In a C: drive of its own"), text: qsTr("Walled: it sees your visible folders, never your hidden settings or other apps.") },
+                                       { d: Look.icons.gear, hue: "#7C3AED", title: qsTr("Its Windows settings"), text: qsTr("In Control Panel › Software: its folders, drives, network and how it’s drawn.") },
+                                       { d: Look.icons.trash, hue: "#64748B", title: qsTr("Goes with a drag to the Trash"), text: qsTr("Ferrix removes it with its drive.") }]
+                    : [{ d: Look.icons.box, hue: view.box.hue || "#BE123C", title: qsTr("Lives in the %1").arg(view.box.title || ""), text: qsTr("Walled from the system. It sees your visible folders only.") },
                         { d: Look.icons.refresh, hue: "#059669", title: qsTr("Updates by itself"), text: qsTr("The box updates its packages every day, and the repositories its apps added.") },
                         view.canOpen ? { d: Look.icons.trash, hue: "#64748B", title: qsTr("Goes with a drag to the Trash"), text: qsTr("Ferrix takes it out of the box, with the parts only it needed.") }
                                      : { d: Look.icons.trash, hue: "#64748B", title: qsTr("Removed in Control Panel › Software"), text: qsTr("Ferrix takes it out of the box, with the parts only it needed.") }]
@@ -147,7 +196,7 @@ FocusScope {
                 anchors.right: parent.right
                 spacing: 8
                 PushButton { text: qsTr("Close"); onClicked: view.closeRequested() }
-                PushButton { visible: view.canOpen; text: qsTr("Open"); primary: true; onClicked: view.openRequested() }
+                PushButton { visible: view.canOpen && !view.several; text: qsTr("Open"); primary: true; onClicked: view.openRequested() }
             }
         }
         Text {

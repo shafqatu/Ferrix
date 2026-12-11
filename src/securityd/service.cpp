@@ -192,10 +192,12 @@ bool keptRule(const QJsonObject &m)
 
 // The question's app. Its file is the one it's known by: the single-file
 // app, the script ("python3 running backup.py": the shell shows
-// "Program: <name> · <file>"), or the program.
+// "Program: <name> · <file>"), or the program. A Windows app has none to
+// show: its program file is the runtime's, the same for every Windows app.
 QJsonObject appJson(const Identity &who)
 {
-    const QString file = who.kind == QLatin1String("appimage") ? who.file : !who.script.isEmpty() ? who.script : who.exe;
+    const bool windows = who.key.startsWith(QLatin1String("windows:")) || who.key.startsWith(QLatin1String("windows-once:"));
+    const QString file = who.kind == QLatin1String("appimage") ? who.file : !who.script.isEmpty() ? who.script : windows ? QString() : who.exe;
     return QJsonObject{{"key", who.key}, {"name", who.name}, {"icon", who.icon}, {"kind", who.kind},
                        {"from", who.from}, {"origin", who.origin}, {"file", file}, {"script", !who.script.isEmpty()}};
 }

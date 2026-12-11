@@ -16,6 +16,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include <QMutex>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
@@ -43,7 +44,10 @@ struct SystemMonitor::Sample
         qint64 mem = 0;          // private memory (anonymous + shared memory), bytes
         qint64 io = -1;          // bytes read + written so far; -1 when not ours to read
         uint uid = 0;
+        QString windowsApp;      // a Windows app's process (FERRIX_WINDOWS_APP): the app's id
     };
+    struct WindowsApp { QString name, picture; };
+    QHash<QString, WindowsApp> windowsApps;   // id → its name and icon (app.json)
     QList<Proc> procs;
     quint64 totalTicks = 0, idleTicks = 0;
     QHash<QString, qint64> mem;     // /proc/meminfo, bytes
@@ -90,6 +94,46 @@ QString rootDisk()
     return dev;
 }
 
+// Windows apps (src/windows/CONTRACT.md): every process of one (its programs, the
+// runtime's server and helpers) has FERRIX_WINDOWS_APP=<id> in its environment.
+// Read once per process (pid and start time), only for the person's own.
+QString windowsAppOf(int pid, const QByteArray &start)
+{
+    static QMutex lock;
+    static QHash<QByteArray, QString> known;   // "pid/start" → id or ""
+    const QByteArray key = QByteArray::number(pid) + '/' + start;
+    QMutexLocker locked(&lock);
+    if (auto it = known.constFind(key); it != known.constEnd()) return *it;
+    if (known.size() > 4096) known.clear();
+    QString id;
+    QFile f(QStringLiteral("/proc/%1/environ").arg(pid));
+    // readAll: /proc files say their size is 0
+    if (f.open(QIODevice::ReadOnly))
+        for (const QByteArray &kv : f.readAll().split('\0'))
+            if (kv.startsWith("FERRIX_WINDOWS_APP=")) { id = QString::fromUtf8(kv.mid(19)); break; }
+    static const QRegularExpression valid(QStringLiteral("^[a-z0-9-]{1,40}$"));
+    if (!valid.match(id).hasMatch()) id.clear();
+    known.insert(key, id);
+    return id;
+}
+
+// A Windows app's name and icon from its app.json; a program opened once has none
+SystemMonitor::Sample::WindowsApp windowsAppInfo(const QString &id)
+{
+    SystemMonitor::Sample::WindowsApp a;
+    if (id.startsWith(QLatin1String("once-"))) return a;
+    const QString dir = QDir::homePath() + QStringLiteral("/.local/share/ferrix/windows/apps/") + id;
+    QFile f(dir + QStringLiteral("/app.json"));
+    if (!f.open(QIODevice::ReadOnly) || f.size() > 4 * 1024 * 1024) return a;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    if (o.value("id").toString() != id) return a;
+    a.name = o.value("name").toString().simplified();
+    const QString icon = o.value("programs").toArray().first().toObject().value("icon").toString();
+    if (!icon.isEmpty() && !icon.startsWith(u'/') && !icon.split(u'/').contains(QStringLiteral("..")) && QFileInfo(dir + u'/' + icon).isFile())
+        a.picture = dir + u'/' + icon;
+    return a;
+}
+
 SystemMonitor::Sample collect(const QString &disk)
 {
     SystemMonitor::Sample s;
@@ -133,6 +177,10 @@ SystemMonitor::Sample collect(const QString &disk)
             p.io = 0;
             for (const QByteArray &l : io.split('\n'))
                 if (l.startsWith("read_bytes:") || l.startsWith("write_bytes:")) p.io += l.mid(l.indexOf(':') + 1).trimmed().toLongLong();
+        }
+        if (p.uid == getuid() && !p.cgroup.startsWith(QLatin1String("/system.slice/"))) {
+            p.windowsApp = windowsAppOf(pid, f.at(19));
+            if (!p.windowsApp.isEmpty() && !s.windowsApps.contains(p.windowsApp)) s.windowsApps.insert(p.windowsApp, windowsAppInfo(p.windowsApp));
         }
         if (p.comm.size() == 15) {   // the kernel cuts names at 15 characters; the command line has all of it
             const QByteArray cmd = readSmall(base + "/cmdline", 512);
@@ -264,7 +312,7 @@ QString duration(double seconds)
 SystemMonitor::SystemMonitor(QObject *parent)
     : QObject(parent),
       m_view(new ferrix::RowsModel({"key", "kind", "name", "category", "appId", "cpu", "mem", "memText", "disk", "diskText",
-                                    "count", "note", "canEnd", "command", "energy", "label"}, this))
+                                    "count", "note", "canEnd", "command", "energy", "label", "picture"}, this))
 {
     // The processor's name, once
     QProcess p;
@@ -313,19 +361,36 @@ void SystemMonitor::apply(const Sample &s)
     const uint me = getuid();
 
     // ---- process rows, grouped by app or service -----------------------------
-    struct Row { QString key, name, category, appId, unit, note; double cpu = 0; qint64 mem = 0; double disk = 0; bool diskKnown = true;
+    struct Row { QString key, name, category, appId, unit, note, picture; double cpu = 0; qint64 mem = 0; double disk = 0; bool diskKnown = true;
                  int count = 0, threads = 0; bool mine = true, window = false; QList<int> pids; QString comm; };
     QHash<QString, Row> rows;
     QHash<int, quint64> ticksNow, ioNow;
     int threads = 0;
     static const QRegularExpression trailingNumber("-\\d+$");
+    static const QRegularExpression windowsEntry(QStringLiteral("^ferrix-windows-([a-z0-9-]{1,40})-\\d+$"));
     for (const Sample::Proc &p : s.procs) {
         ticksNow.insert(p.pid, p.ticks);
         if (p.io >= 0) ioNow.insert(p.pid, p.io);
         threads += p.threads;
         const QString unit = p.cgroup.section('/', -1);
-        QString key, name, category = "system", appId;
-        if (unit.startsWith("app-ferrix-")) {
+        QString key, name, category = "system", appId, picture;
+        // A Windows app: its programs, the runtime's server and helpers, and what started
+        // them from its entries (app-ferrix-ferrix-windows-<id>-<n>-…), as one row
+        QString windows = p.windowsApp;
+        if (windows.isEmpty() && unit.startsWith("app-ferrix-ferrix-windows-")) {
+            QString id = unit.mid(11);
+            id.chop(id.endsWith(".service") ? 8 : (id.endsWith(".scope") ? 6 : 0));
+            id.remove(trailingNumber);
+            if (const auto m = windowsEntry.match(id); m.hasMatch()) windows = m.captured(1);
+        }
+        if (!windows.isEmpty()) {
+            const Sample::WindowsApp a = s.windowsApps.value(windows, windowsAppInfo(windows));
+            key = "windows:" + windows;
+            appId = "ferrix-windows-" + windows + "-0";
+            name = !a.name.isEmpty() ? a.name : windows.startsWith("once-") ? tr("Windows program") : ferrix::appName(appId);
+            picture = a.picture;
+            category = "background";
+        } else if (unit.startsWith("app-ferrix-")) {
             QString id = unit.mid(11);
             id.chop(id.endsWith(".service") ? 8 : (id.endsWith(".scope") ? 6 : 0));
             id.remove(trailingNumber);
@@ -353,7 +418,11 @@ void SystemMonitor::apply(const Sample &s)
         }
         if (name.trimmed().isEmpty()) name = p.comm;
         Row &r = rows[key];
-        if (r.key.isEmpty()) { r.key = key; r.name = name; r.category = category; r.appId = appId; r.unit = unit; r.comm = p.comm; r.mine = p.uid == me; }
+        if (r.key.isEmpty()) { r.key = key; r.name = name; r.category = category; r.appId = appId; r.unit = unit; r.comm = p.comm; r.mine = p.uid == me; r.picture = picture; }
+        // A Windows app's command is the program the person knows (notepad++.exe), never
+        // the runtime's own processes
+        if (key.startsWith(QLatin1String("windows:")) && !r.comm.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive))
+            r.comm = p.comm.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive) ? p.comm : QString();
         r.mine = r.mine && p.uid == me;
         r.pids << p.pid;
         ++r.count;
@@ -385,7 +454,7 @@ void SystemMonitor::apply(const Sample &s)
         m_groupPids.insert(r.key, r.pids);
         m_groupMine.insert(r.key, r.mine && r.category != "system");
         const double c = qMin(100.0, r.cpu);
-        groups << QVariantMap{{"key", r.key}, {"name", r.name}, {"category", r.category}, {"appId", r.appId}, {"unit", r.unit},
+        groups << QVariantMap{{"key", r.key}, {"name", r.name}, {"category", r.category}, {"appId", r.appId}, {"unit", r.unit}, {"picture", r.picture},
                               {"cpu", c}, {"mem", r.mem}, {"memText", humanSize(r.mem)},
                               {"disk", r.diskKnown ? r.disk : -1.0}, {"diskText", r.diskKnown ? rate(r.disk) : QStringLiteral("—")},
                               {"count", r.count}, {"threads", r.threads}, {"note", r.note}, {"mine", r.mine},
@@ -531,7 +600,7 @@ void SystemMonitor::rebuildView()
         out << QVariantMap{{"key", "header:" + part.first}, {"kind", "header"}, {"label", QString("%1 (%2)").arg(part.second).arg(rows.size())},
                            {"category", part.first}, {"name", QString()}, {"appId", QString()}, {"cpu", 0.0}, {"mem", 0.0},
                            {"memText", QString()}, {"disk", 0.0}, {"diskText", QString()}, {"count", 0}, {"note", QString()},
-                           {"canEnd", false}, {"command", QString()}, {"energy", QString()}};
+                           {"canEnd", false}, {"command", QString()}, {"energy", QString()}, {"picture", QString()}};
         for (QVariantMap m : rows) { m["kind"] = "row"; m["label"] = QString(); m["mem"] = m.value("mem").toDouble(); out << m; }
     }
     m_view->setRows(out);

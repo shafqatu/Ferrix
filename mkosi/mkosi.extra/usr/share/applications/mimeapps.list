@@ -75,6 +75,20 @@ application/x-rpm=org.ferrix.Installer.desktop
 application/x-redhat-package-manager=org.ferrix.Installer.desktop
 application/vnd.flatpak=org.ferrix.Installer.desktop
 application/vnd.flatpak.ref=org.ferrix.Installer.desktop
+# Windows programs (.exe, .msi, .lnk, .bat, .msix) open in the Installer too: it
+# shows the program as itself and offers Install, Keep as an app or Open once.
+application/x-msdownload=org.ferrix.Installer.desktop
+application/x-ms-dos-executable=org.ferrix.Installer.desktop
+application/vnd.microsoft.portable-executable=org.ferrix.Installer.desktop
+application/x-dosexec=org.ferrix.Installer.desktop
+application/x-ms-ne-executable=org.ferrix.Installer.desktop
+application/x-msi=org.ferrix.Installer.desktop
+application/x-ms-shortcut=org.ferrix.Installer.desktop
+application/x-win-lnk=org.ferrix.Installer.desktop
+application/x-bat=org.ferrix.Installer.desktop
+application/bat=org.ferrix.Installer.desktop
+application/msix=org.ferrix.Installer.desktop
+application/appx=org.ferrix.Installer.desktop
 # Whiteboard boards (.fxboard) open in Whiteboard.
 application/x-ferrix-board=org.ferrix.Whiteboard.desktop
 application/x-ferrix-workflow=org.ferrix.Workflows.desktop

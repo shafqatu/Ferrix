@@ -16,6 +16,10 @@ FocusScope {
     readonly property var t: Theme.t
     readonly property var c: Theme.c
     readonly property string name: info.name || ""
+    // A Windows program: the right card is the program itself, in a C: drive of its own
+    readonly property bool windows: info.kind === "windows"
+    readonly property var sig: (info.windows || {}).signed || ({})
+    readonly property string otherWay: windows ? qsTr("Use the Windows program") : qsTr("Install this file in the %1").arg(view.box.title || qsTr("Debian apps box"))
     implicitHeight: col.implicitHeight + 20 + 18
     focus: true
     Keys.onEscapePressed: view.closeRequested()
@@ -109,17 +113,25 @@ FocusScope {
                     Row {
                         width: parent.width
                         spacing: 8
-                        BoxTag { size: 26; letter: view.box.letter || "D"; hue: view.box.hue || "#BE123C" }
+                        BoxTag { visible: !view.windows; size: 26; letter: view.box.letter || "D"; hue: view.box.hue || "#BE123C" }
+                        PackageIcon { visible: view.windows; width: 26; height: 26; size: 26; source: view.info.icon || "" }
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - 34
-                            Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Install this file in the %1").arg(view.box.title || qsTr("Debian apps box")); color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                            Text { width: parent.width; wrapMode: Text.Wrap; text: view.otherWay; color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
                             Text { text: qsTr("Administrator’s password"); color: view.c.muted; font.family: view.t.font; font.pixelSize: Theme.fs(11) }
                         }
                     }
-                    TickRow { path: Look.icons.warn; ink: Look.amber.ink; text: qsTr("Ferrix can’t check who made this file") }
+                    TickRow {
+                        visible: !view.windows || view.sig.state !== "good"
+                        path: Look.icons.warn; ink: Look.amber.ink
+                        text: view.windows && view.sig.state === "unknown" ? qsTr("Signed, but Ferrix can’t check it here") : qsTr("Ferrix can’t check who made this file")
+                    }
+                    TickRow { visible: view.windows && view.sig.state === "good"; ink: view.c.muted; text: qsTr("Signed by %1").arg(view.sig.signer || "") }
+                    TickRow { visible: view.windows; path: Look.icons.window; ink: view.c.muted; text: qsTr("In a C: drive of its own") }
                     TickRow { path: Look.icons.folder; ink: view.c.muted; text: qsTr("Sees your visible folders") }
-                    TickRow { path: Look.icons.refresh; ink: view.c.muted; text: qsTr("Updates inside the box") }
+                    TickRow { visible: !view.windows; path: Look.icons.refresh; ink: view.c.muted; text: qsTr("Updates inside the box") }
+                    TickRow { visible: view.windows; path: Look.icons.refresh; ink: view.c.muted; text: qsTr("Updates only by itself, if it can") }
                     TickRow { path: Look.icons.info; ink: view.c.muted; text: Installer.userName ? qsTr("Only for you (%1)").arg(Installer.userName) : qsTr("Only for you") }
                 }
             }
@@ -138,7 +150,7 @@ FocusScope {
             Row {
                 anchors.right: parent.right
                 spacing: 8
-                PushButton { text: qsTr("Install this file in the %1").arg(view.box.title || qsTr("Debian apps box")); onClicked: view.boxRequested() }
+                PushButton { text: view.otherWay; onClicked: view.boxRequested() }
                 PushButton { text: qsTr("Get it there"); primary: true; onClicked: view.storeRequested() }
             }
         }

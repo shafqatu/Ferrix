@@ -3,8 +3,8 @@
 # It may read packages in your home folder and on removable drives, read
 # Ferrix Store's list of apps, keep its cache, and hand a package to the apps
 # box tool (which asks polkit for the administrator's password and puts it
-# into your own Linux box), but not read the secret dotfiles, and it can't
-# use the network.
+# into your own Linux box) or a Windows program to ferrix-windows, but not
+# read the secret dotfiles, and it can't use the network.
 abi <abi/4.0>,
 include <tunables/global>
 
@@ -50,6 +50,10 @@ profile ferrix-installer /usr/bin/ferrix-installer {
 
   # Installing into your Debian apps box or Fedora box (src/lockers/appsbox.cpp)
   /usr/libexec/ferrix/ferrix-apps-box Ux,
+  # Adding a Windows app (install, keep, open once, prepare): ferrix-windows
+  # builds its own walls for the Windows program (src/windows), so it must not
+  # inherit this profile, the same as the apps box tool
+  /usr/bin/ferrix-windows Ux,
   # Opening the installed app: a user service asked of systemd --user over
   # the session bus (src/open/launch.cpp), so no rule to run anything here
 

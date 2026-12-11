@@ -14,9 +14,11 @@ Window {
     readonly property var info: Installer.info
     readonly property string appName: info.name || qsTr("Software package")
     readonly property string step: Installer.state
+    // A Windows program has its own card (its choices are on it)
+    readonly property bool windows: info.kind === "windows"
     // As tall as the step it shows, and not resizable
     readonly property int contentHeight: Math.ceil(stepPanel.y + stepHeight + t.panelGap)
-    readonly property real stepHeight: step === "package" ? packageView.implicitHeight
+    readonly property real stepHeight: step === "package" ? (windows ? windowsView.implicitHeight : packageView.implicitHeight)
                                      : step === "store" ? storeView.implicitHeight
                                      : step === "ask" ? askView.implicitHeight
                                      : step === "cant" ? cantView.implicitHeight
@@ -30,7 +32,9 @@ Window {
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
     title: step === "package" || step === "store" || step === "cant" || step === "locked" ? appName
-         : step === "busy" ? qsTr("Installing %1").arg(appName) : qsTr("Install %1").arg(appName)
+         : step === "busy" ? (Installer.windowsAction === "once" ? qsTr("Opening %1").arg(appName)
+                              : Installer.windowsAction === "keep" ? qsTr("Adding %1").arg(appName) : qsTr("Installing %1").arg(appName))
+         : qsTr("Install %1").arg(appName)
 
     // The desktop's look, live
     Binding { target: Theme; property: "name"; value: Appearance.theme }
@@ -95,7 +99,7 @@ Window {
 
         PackageView {
             id: packageView
-            visible: win.step === "package"
+            visible: win.step === "package" && !win.windows
             focus: visible
             width: parent.width
             info: win.info
@@ -106,6 +110,15 @@ Window {
                 else Installer.ask()
             }
             onOnceRequested: Installer.openOnce()
+            onCloseRequested: win.close()
+        }
+
+        WindowsView {
+            id: windowsView
+            visible: win.step === "package" && win.windows
+            focus: visible
+            width: parent.width
+            info: win.info
             onCloseRequested: win.close()
         }
 
@@ -143,6 +156,7 @@ Window {
             info: win.info
             onCloseRequested: win.close()
             onOtherWayRequested: Installer.openOtherWay()
+            onBackRequested: Installer.back()
         }
 
         LockedView {

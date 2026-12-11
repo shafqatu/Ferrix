@@ -9,8 +9,12 @@ import "Paint.js" as Paint
 // four homes as tiles (Ferrix Store, the Debian apps box, the Fedora box,
 // add-ons) that are also filters; one list by home or by size, each with its
 // size and Remove (the shell's dialog, as dragging to the Trash), add-ons
-// pointing to Drivers; a box picked shows what it is and sees. Then what
-// opens each kind of file, and what starts when you log in.
+// pointing to Drivers; a box picked shows what it is and sees. Windows apps
+// are a home of their own (WindowsApps, `ferrix-windows list`): picked, a card
+// of their windows, count and sizes, and the apps as tiles (SoftwareWindows.qml);
+// one picked, its page (SoftwareWindowsApp.qml): --page software/windows and
+// software/windows/<id>. Then what opens each kind of file, and what starts
+// when you log in.
 Column {
     id: page
     property var host
@@ -103,14 +107,83 @@ Column {
         function onRemoved(ok, message) { if (page.host) page.host.toast(ok ? qsTr("Removed.") : message) }
     }
 
+    // ---- Windows apps: a home of their own ------------------------------------------------
+    readonly property color winHue: "#0891B2"
+    property string winApp: ""               // one app's page, by its id ("" for none)
+    property string winRemoving: ""          // the name of the one being removed, for the note after
+    readonly property var winApps: WindowsApps.apps
+    readonly property bool winShown: WindowsApps.available || winApps.length > 0
+    readonly property var winHome: {
+        const n = winApps.length
+        return { key: "windows", name: qsTr("Windows apps"), where: qsTr("Yours, each in walls of its own"),
+                 bytes: winApps.reduce((x, a) => x + Math.max(0, a.size || 0), 0), count: n,
+                 countText: n === 0 ? qsTr("Not yet") : n === 1 ? qsTr("1 app") : qsTr("%1 apps").arg(n),
+                 hue: winHue, d: "M4 5h16v14H4z M4 9h16 M12 9v10 M4 14h16" }
+    }
+    readonly property var winRows: winApps.map(a => ({
+        key: "windows:" + a.id, home: "windows", name: a.name,
+        sub: [a.publisher, a.kind === "kept" ? qsTr("kept as it came") : "", a.arch === "i386" ? qsTr("32-bit") : "",
+              a.running ? qsTr("open now") : ""].filter(x => !!x).join(" · "),
+        appId: ((a.programs || [])[0] || {}).desktop || "", icon: a.iconPath || "", bytes: a.size || 0,
+        badge: "", hue: "", label: "", part: false, why: "", action: "windows", removeId: a.id }))
+    function scrollTop() {
+        let p = page.parent
+        while (p && p.contentY === undefined) p = p.parent
+        if (p) p.contentY = 0
+    }
+    function openWindowsApp(id) { filter = "windows"; winApp = id; scrollTop() }
+    function closeWindowsApp(to) { winApp = ""; filter = to || "windows"; scrollTop() }
+    // Remove asks first, with the app's other programs named: they go with it
+    function askRemoveWindows(id) {
+        const a = winApps.find(x => x.id === id)
+        if (!a || !page.host) return
+        const others = (a.programs || []).length - 1
+        const also = others <= 0 ? "" : others === 1 ? qsTr("its other program") : qsTr("its %1 other programs").arg(others)
+        page.host.confirm.ask(qsTr("Remove %1 and its files?").arg(a.name),
+            (also ? qsTr("%1 and %2 leave your apps and the dock, with its C: drive: its own settings and anything it saved in there.").arg(a.name).arg(also)
+                  : qsTr("%1 leaves your apps and the dock, with its C: drive: its own settings and anything it saved in there.").arg(a.name))
+            + " " + qsTr("Files in your own folders stay where they are. No password: it’s yours."),
+            qsTr("Remove"), () => { page.winRemoving = a.name; WindowsApps.remove(id) })
+    }
+    Connections {
+        target: WindowsApps
+        function onFinished(what, id, ok, message) {
+            if (!page.host) return
+            if (!ok) { page.host.toast(message); return }
+            if (what === "remove") {
+                page.host.toast(qsTr("%1 was removed.").arg(page.winRemoving || qsTr("The app")))
+                if (page.winApp === id) page.closeWindowsApp("windows")
+            } else if (what === "reset") {
+                page.host.toast(qsTr("Reset: it starts as new the next time it opens."))
+            }
+        }
+    }
+    Component.onCompleted: if (WindowsApps.ready) WindowsApps.refresh()
+    function openSub(sub) {
+        const parts = (sub || "").split("/")
+        if (parts[0] !== "windows") return
+        filter = "windows"
+        winApp = parts[1] || ""
+        scrollTop()
+    }
+    onHostChanged: if (host && host.subPage) Qt.callLater(() => page.openSub(host.subPage))
+    // Asked again while this page shows (the Installer's "See it in Software": software/windows/<id>)
+    Connections {
+        target: ControlPanel
+        function onPageRequested(p) {
+            if (p === "software" && page.winApp !== "") page.closeWindowsApp("all")
+            else if (p.startsWith("software/")) page.openSub(p.slice(9))
+        }
+    }
+
     // ---- Everything installed, wherever it lives ----------------------------------------
     // (the board "Control Panel › Software": a ring of where the space goes,
     // the four homes as tiles that are also filters, then one list)
     property string filter: Software.startFilter || "all"
     property string sort: Software.startSort || "home"
     property var opened: ({})                 // homes shown in full
-    readonly property var homes: Software.homes
-    readonly property var everything: Software.installed
+    readonly property var homes: Software.homes.concat(winShown ? [winHome] : [])
+    readonly property var everything: Software.installed.concat(winRows)
     function homeOf(key) { return homes.find(h => h.key === key) || ({}) }
     // The person's own Flatpak installs ("Just for you") join the ring only when there are some
     readonly property var ringHomes: homes.filter(h => h.key !== "ferrix" && (h.key !== "user" || h.count > 0))
@@ -120,7 +193,7 @@ Column {
         const h = homeOf(key).hue || "#64748B"
         return c.mono ? c.text : t.dark ? Qt.lighter(h, 1.35) : h
     }
-    readonly property var homeOrder: ["store", "user", "debian", "fedora", "addon", "ferrix"]
+    readonly property var homeOrder: ["store", "user", "debian", "fedora", "windows", "addon", "ferrix"]
     readonly property var rows: {
         const out = []
         const pick = everything.filter(r => filter === "all" ? true : r.home === filter)
@@ -170,7 +243,10 @@ Column {
             anchors.fill: parent
             radius: page.c.square ? 0 : Math.round(mark.size * 0.28)
             color: page.c.mono ? "#000000" : (mark.h.hue || "#64748B")
+            // A home drawn as a glyph (Windows apps: a window's four panes)
+            Glyph { visible: !!mark.h.d; anchors.centerIn: parent; px: Math.round(mark.size * 0.66); stroke: 2.2; d: mark.h.d || ""; ink: "#FFFFFF" }
             Text {
+                visible: !mark.h.d
                 anchors.centerIn: parent
                 text: mark.h.letter || (mark.h.name || "?").charAt(0)
                 color: "#FFFFFF"
@@ -181,7 +257,7 @@ Column {
 
     PageHero {
         id: hero
-        visible: page.filter !== "debian" && page.filter !== "fedora"
+        visible: page.filter !== "debian" && page.filter !== "fedora" && page.filter !== "windows"
         width: parent.width
         hue: "#4F46E5"
         padding: 16
@@ -343,8 +419,17 @@ Column {
         }
     }
 
+    // Windows apps picked: their windows, count and sizes (the apps' tiles come after the filters)
+    SoftwareWindows {
+        visible: page.filter === "windows" && page.winApp === ""
+        width: parent.width
+        page: page
+        part: "top"
+    }
+
     // Filters by home, and the order
     Item {
+        visible: page.winApp === ""
         width: parent.width
         height: chips.height
         Flow {
@@ -397,9 +482,28 @@ Column {
         }
     }
 
+    // Windows apps picked: the apps as tiles; one picked: its page
+    SoftwareWindows {
+        visible: page.filter === "windows" && page.winApp === ""
+        width: parent.width
+        page: page
+        part: "list"
+    }
+    Loader {
+        id: winAppLoader
+        width: parent.width
+        readonly property string shown: page.winApp
+        visible: shown !== ""
+        onShownChanged: {
+            if (shown === "") setSource("")
+            else setSource("SoftwareWindowsApp.qml", { page: page, appId: shown })
+        }
+    }
+
     // The list
     Card {
         id: appsCard
+        visible: page.filter !== "windows" && page.winApp === ""
         width: parent.width
         Text {
             visible: !Software.installedReady
@@ -471,13 +575,28 @@ Column {
             readonly property var r: parent ? parent.modelData.r : ({})
             readonly property bool showHome: parent ? parent.modelData.showHome === true : false
             height: Math.max(48, itTexts.implicitHeight + 14)
+            // A Windows app's row opens its page
+            Rectangle {
+                visible: it.r.home === "windows" && rowMouse.containsMouse
+                anchors.fill: parent
+                color: page.c.hover
+            }
+            MouseArea {
+                id: rowMouse
+                enabled: it.r.home === "windows"
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: page.openWindowsApp(it.r.removeId)
+            }
             Rectangle { x: 60; anchors.top: parent.top; width: parent.width - 60; height: 1; color: page.c.divider; opacity: 0.6 }
             Item {
                 id: itIcon
                 x: 16; anchors.verticalCenter: parent.verticalCenter
                 width: 30; height: 30
+                WinIcon { visible: it.r.home === "windows"; anchors.fill: parent; size: 30; source: it.r.home === "windows" ? (it.r.icon || "") : ""; name: it.r.name || ""; key: it.r.removeId || "" }
                 AppIcon {
-                    visible: !it.r.part && it.r.home !== "addon"
+                    visible: !it.r.part && it.r.home !== "addon" && it.r.home !== "windows"
                     anchors.fill: parent; size: 30
                     appId: it.r.appId || ""
                     icon: it.r.icon || ""
@@ -530,13 +649,14 @@ Column {
                 color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
             }
             PushButton {
-                visible: it.r.action === "remove" || it.r.action === "removePackage" || it.r.action === "drivers" || it.r.action === "removeAddon"
+                visible: it.r.action === "remove" || it.r.action === "removePackage" || it.r.action === "drivers" || it.r.action === "removeAddon" || it.r.action === "windows"
                 anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                 implicitHeight: 26; fontSize: 11.5
                 width: 90
                 text: it.r.action === "drivers" ? qsTr("In Drivers") : qsTr("Remove")
                 onClicked: {
                     if (it.r.action === "drivers") { page.host.open("drivers"); return }
+                    if (it.r.action === "windows") { page.askRemoveWindows(it.r.removeId); return }
                     if (it.r.action === "removeAddon") {
                         page.host.confirm.ask(qsTr("Remove %1?").arg(it.r.name), qsTr("It goes from the system at the next restart and can be fetched again when it’s needed. Your files stay where they are."),
                                               qsTr("Remove"), () => Addons.remove(it.r.removeId))
@@ -565,6 +685,7 @@ Column {
 
     // ---- Opens with --------------------------------------------------------------------
     Card {
+        visible: page.winApp === ""
         width: parent.width
         CardHead { title: qsTr("Default apps"); sub: qsTr("Which app opens each kind of file"); d: "M5 12h14 M13 6l6 6l-6 6" }
         Grid {
@@ -641,6 +762,7 @@ Column {
 
     // ---- Starting with you -------------------------------------------------------------
     Card {
+        visible: page.winApp === ""
         width: parent.width
         CardHead {
             title: qsTr("Start when you log in")

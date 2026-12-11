@@ -29,6 +29,8 @@ const char *kHelper = "/usr/libexec/ferrix/ferrix-software-helper";
 const char *kAction = "org.ferrix.software.remove";
 // Apps in the Debian apps box and the Fedora box (src/lockers/appsbox.cpp)
 const char *kAppsBox = "/usr/libexec/ferrix/ferrix-apps-box";
+// Windows apps (src/windows/CONTRACT.md): the person's own, removed with no password
+const char *kWindows = "/usr/bin/ferrix-windows";
 // Ferrix Store's own helper for apps installed for everyone (Stage A's
 // interface: polkit org.ferrix.store.admin, always the administrator)
 const char *kStoreAdmin = "/usr/libexec/ferrix-store-admin";
@@ -152,6 +154,39 @@ QStringList dataFolders(const QVariantMap &app, const QString &package, const QS
     return out;
 }
 
+// A Windows app (an entry with X-Ferrix-Installed=windows): the whole app goes,
+// with every program it has in Applications and its C: drive. The card says
+// so: "Remove Notepad++ and its files?", and how many other programs go too.
+QVariantMap windowsLookUp(QVariantMap info, const QString &win, const QString &home)
+{
+    info.insert("kind", "windows");
+    info.insert("windowsId", win);
+    info.insert("kindText", QObject::tr("Windows app"));
+    // Its programs: every entry of the person's with the same app id
+    QStringList ids, names;
+    const QDir apps(home + "/.local/share/applications");
+    for (const QFileInfo &fi : apps.entryInfoList({"ferrix-windows-*.desktop"}, QDir::Files, QDir::Name)) {
+        const QHash<QString, QString> kv = desktopEntry(fi.filePath());
+        if (kv.value("X-Ferrix-Installed") != QLatin1String("windows") || kv.value("X-Ferrix-Windows") != win) continue;
+        ids << fi.completeBaseName();
+        names << kv.value("Name");
+    }
+    if (!ids.contains(info.value("appId").toString())) ids << info.value("appId").toString();
+    info.insert("appIds", ids);
+    info.insert("programs", qMax(1, int(ids.size())));
+    // The app's own name and size (app.json), which can differ from this program's
+    QFile f(home + "/.local/share/ferrix/windows/apps/" + win + "/app.json");
+    if (f.open(QIODevice::ReadOnly) && f.size() < 4 * 1024 * 1024) {
+        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        if (!o.value("name").toString().isEmpty()) info.insert("name", o.value("name").toString());
+        info.insert("version", o.value("version").toString());
+        const qint64 bytes = qint64(o.value("size").toDouble());
+        if (bytes > 0) { info.insert("sizeText", sizeText(bytes)); info.insert("freedText", sizeText(bytes)); }
+    }
+    info.insert("dataFolders", QStringList());   // its settings are on its C: drive, which goes with it
+    return info;
+}
+
 QVariantMap lookUp(const QVariantMap &app, const QString &from)
 {
     QVariantMap info = app;
@@ -174,6 +209,13 @@ QVariantMap lookUp(const QVariantMap &app, const QString &from)
     if (id.startsWith("org.ferrix.") || path.isEmpty()) {
         info.insert("kind", "builtin");
         return info;
+    }
+    if (path.startsWith(home + "/")) {
+        const QHash<QString, QString> entry = desktopEntry(path);
+        static const QRegularExpression winId(QStringLiteral("^[a-z0-9-]{1,40}$"));
+        const QString win = entry.value("X-Ferrix-Windows");
+        if (entry.value("X-Ferrix-Installed") == QLatin1String("windows") && winId.match(win).hasMatch())
+            return windowsLookUp(info, win, home);
     }
     QString kind, package;
     const QHash<QString, QString> own = path.startsWith(home + "/") ? desktopEntry(path) : QHash<QString, QString>();
@@ -413,7 +455,9 @@ void Uninstaller::runRemoval()
         if (code == 127) { removed(false, tr("Nothing was removed: the password couldn’t be checked.")); return; }
         removed(false, out.isEmpty() ? tr("Nothing was removed (error %1).").arg(code) : out.section('\n', -3));
     });
-    if (kind == "box") {
+    if (kind == "windows") {
+        m_process->start(QString::fromLatin1(kWindows), {"remove", m_info.value("windowsId").toString()});
+    } else if (kind == "box") {
         m_process->start(QString::fromLatin1(kAppsBox), {"remove", m_info.value("appId").toString()});
     } else if (kind == "flatpak" && m_info.value("storeAdmin").toBool()) {
         m_process->start("pkexec", {QString::fromLatin1(kStoreAdmin), "remove", m_info.value("appId").toString()});
@@ -448,9 +492,13 @@ void Uninstaller::removed(bool ok, const QString &message)
     }
     m_doneText = notes.join(' ');
     if (ShellController *shell = ShellController::instance()) {
-        const QString id = m_info.value("appId").toString();
+        // A Windows app's programs all go: none stays in the dock
+        QStringList ids = m_info.value("appIds").toStringList();
+        if (ids.isEmpty()) ids << m_info.value("appId").toString();
         QStringList pinned = shell->pinned();
-        if (pinned.removeAll(id)) shell->setPinned(pinned);
+        qsizetype unpinned = 0;
+        for (const QString &id : std::as_const(ids)) unpinned += pinned.removeAll(id);
+        if (unpinned) shell->setPinned(pinned);
         shell->reloadApps();
     }
     setState("done");

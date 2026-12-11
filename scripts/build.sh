@@ -202,6 +202,15 @@ if ls "$ROOT/out/prebuilt/"ferrix-xwayland-satellite_*_"$PREARCH".deb > /dev/nul
 else
   echo "Note: no X server for Linux boxes for $ARCH in out/prebuilt/: this image's boxes get no X11 apps (make it with scripts/build-xwayland-satellite.sh $ARCH)" >&2
 fi
+# Windows apps' runtime (Wine 11.16 with Ferrix's patches; on arm64 with FEX
+# and Box64), about 400 MB: scripts/build-wine.sh ARCH all, run by hand (a
+# long build). Without it the image is built anyway: double-clicking a Windows
+# program then says this copy of Ferrix has no Windows apps; never fails.
+if ls "$ROOT/out/prebuilt/"ferrix-windows-runtime_*_"$PREARCH".deb > /dev/null 2>&1; then
+  PREBUILT_ARGS="$PREBUILT_ARGS --package=ferrix-windows-runtime"
+else
+  echo "Note: no Windows apps runtime for $ARCH in out/prebuilt/: this image runs no Windows programs (make it with scripts/build-wine.sh $ARCH all)" >&2
+fi
 # Ferrix Reader's MuPDF (books, in the sealed ferrix-reader-book), rebuilt from
 # Debian's mupdf source without the fonts MuPDF carries for other scripts
 # (scripts/build-mupdf.sh ARCH, run by hand). Its libmupdf25.1 and

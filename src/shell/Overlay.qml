@@ -501,7 +501,7 @@ Window {
                         Text {
                             id: uTitle
                             width: parent.width; wrapMode: Text.Wrap
-                            text: win.uState === "loading" ? qsTr("Looking at %1…").arg(win.info.name || "") : (win.info.kind === "site" || win.info.kind === "box" ? qsTr("Remove %1?") : qsTr("Uninstall %1?")).arg(win.info.name || "")
+                            text: win.uState === "loading" ? qsTr("Looking at %1…").arg(win.info.name || "") : (win.info.kind === "windows" ? qsTr("Remove %1 and its files?") : win.info.kind === "site" || win.info.kind === "box" ? qsTr("Remove %1?") : qsTr("Uninstall %1?")).arg(win.info.name || "")
                             color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold
                         }
                         Text {
@@ -520,6 +520,14 @@ Window {
                         if (win.info.kind === "site")
                             return win.info.own ? qsTr("It leaves your apps, and its sign-in goes with it. You can make it again from Firefox.")
                                                 : qsTr("It leaves your dock. You can add it again any time in Control Panel › Web Apps.")
+                        if (win.info.kind === "windows") {
+                            // One app, maybe several programs in Applications: they all go
+                            const others = (win.info.programs || 1) - 1
+                            return (others <= 0 ? qsTr("%1 leaves your apps and the dock, with its C: drive: its own settings and anything it saved in there.").arg(name)
+                                  : others === 1 ? qsTr("%1 and its other program leave your apps and the dock, with its C: drive: its own settings and anything it saved in there.").arg(name)
+                                  : qsTr("%1 and its %2 other programs leave your apps and the dock, with its C: drive: its own settings and anything it saved in there.").arg(name).arg(others))
+                                + " " + qsTr("Files in your own folders stay where they are. No password: it’s yours.")
+                        }
                         if (win.info.kind === "local")
                             return win.info.appFile ? qsTr("%1 goes to the Trash, so you can still put it back.").arg(name)
                                                     : qsTr("Its entry goes to the Trash, so you can still put it back.")
@@ -639,7 +647,7 @@ Window {
                         FButton { text: qsTr("Cancel"); enabled: win.uState !== "busy"; onClicked: Uninstall.cancel() }
                         FButton {
                             id: uninstallButton
-                            text: win.info.kind === "site" || win.info.kind === "box" ? qsTr("Remove") : qsTr("Uninstall")
+                            text: win.info.kind === "site" || win.info.kind === "box" || win.info.kind === "windows" ? qsTr("Remove") : qsTr("Uninstall")
                             danger: true
                             enabled: win.uState === "ask" && (win.info.needsAdmin !== true || (!!win.info.admin && password.text !== ""))
                             onClicked: if (enabled) Uninstall.confirm(password.text, deleteData.checked)
@@ -813,6 +821,8 @@ Window {
                     width: parent.width; wrapMode: Text.Wrap
                     text: Admin.request.action === "org.ferrix.software.box"
                           ? qsTr("Asked by the Installer · puts an app Ferrix can’t check into your apps box")
+                          : Admin.request.action === "org.ferrix.software.windows"
+                          ? qsTr("Asked by the Installer · adds a Windows app, walled off on its own C: drive")
                           : adminCard.sudo ? qsTr("sudo (run0) · runs as its own system service · %1").arg(Admin.request.action || "")
                           : (Admin.request.app || Admin.request.program ? qsTr("Asked by %1").arg(Admin.request.app ? Admin.request.app + (Admin.request.program ? " (" + Admin.request.program + ")" : "") : Admin.request.program) + " · " : "") + (Admin.request.action || "")
                     color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11)
@@ -863,7 +873,7 @@ Window {
                 spacing: 3
                 Text {
                     width: parent.width; wrapMode: Text.Wrap
-                    text: win.uState === "done" ? qsTr("%1 was uninstalled").arg(win.info.name || "") : qsTr("%1 is part of Ferrix").arg(win.info.name || "")
+                    text: win.uState === "done" ? (win.info.kind === "windows" ? qsTr("%1 was removed") : qsTr("%1 was uninstalled")).arg(win.info.name || "") : qsTr("%1 is part of Ferrix").arg(win.info.name || "")
                     color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold
                 }
                 Text {

@@ -13,6 +13,8 @@ struct Identity {
                         // | vm:<name> (a virtual machine in Lockers: kind "container")
                         // | script:<interpreter>|<script, "-m <module>" or "typed"> (kind "program")
                         // | tool:<program>[|<script it was started from>] (kind "program")
+                        // | windows:<app id> (a Windows app, kind "app": src/windows/CONTRACT.md)
+                        // | windows-once:<run id or "unknown">/<program, lower case> (one opened once)
     QString name;       // "Firefox", "sync-photos", "Ferrix", "web", "python3 running backup.py"
     QString icon;       // theme icon name, or ""
     QString kind;       // app | program | appimage | system | container | site | flatpak
@@ -108,7 +110,11 @@ private:
     Identity scriptIdentity(uint pid, uint uid, const QString &exe, const QString &real, const QHash<QString, QString> &env,
                             const QStringList &args, const QString &cwd);
     Identity toolIdentity(uint pid, uint uid, const QString &exe, const QString &real);
+    // A process of the Windows apps' runtime (/usr/lib/ferrix/windows): named after
+    // its app (FERRIX_WINDOWS_APP and the app's app.json), never after the runtime
+    Identity windowsIdentity(uint pid, uint uid, const QString &exe, const QHash<QString, QString> &env);
     Containers m_containers;
+    QHash<QString, QPair<qint64, Identity>> m_windows;   // "pid/start time" → its Windows app
     QSet<QString> m_base;
     bool m_baseLoaded = false;
     QHash<QString, Entry> m_entries;   // "<uid>/<desktop id>" → entry

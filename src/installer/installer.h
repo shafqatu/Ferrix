@@ -12,6 +12,13 @@
 //   RPM packages      the Fedora box, made the first time after a question with its size
 //   single-file apps  open once in the Debian apps box (no password), or kept in Apps (password)
 //   Flatpak           for you, with flatpak itself, as before
+//   Windows programs  ferrix-windows (src/windows/CONTRACT.md): Install (its installer
+//                     runs in a C: drive of its own; password, org.ferrix.software.windows),
+//                     Keep as an app (a portable program copied into its own drive;
+//                     password) or Open once (a scratch drive, no password). The card
+//                     shows the program as itself (src/common/peinfo.h: its icon, name,
+//                     maker, version, signature); drivers, kernel anti-cheat, Store
+//                     packages, 16-bit and ARM-only programs are refused with why.
 //
 // Before any of that, a .deb or .rpm is looked up in Ferrix Store's checked
 // Flathub data (storematch.h): when it clearly has the same app, the store's
@@ -66,6 +73,10 @@ class Installer : public QObject
     Q_PROPERTY(QStringList doneCommands READ doneCommands NOTIFY changed)
     // A single-file app is being opened once (not kept)
     Q_PROPERTY(bool once READ once NOTIFY changed)
+    // A Windows program: what's being done ("install", "keep", "once", or ""), and why it
+    // failed as a code ("" = it didn't fail: a "cant" without it is a refusal), see CONTRACT.md
+    Q_PROPERTY(QString windowsAction READ windowsAction NOTIFY changed)
+    Q_PROPERTY(QString failCode READ failCode NOTIFY changed)
     // Where it came from: { known, line, check, tone ("ok", "warn", ""), site, locked }
     Q_PROPERTY(QVariantMap origin READ origin NOTIFY changed)
   public:
@@ -90,6 +101,8 @@ class Installer : public QObject
     QVariantList doneApps() const { return m_doneApps; }
     QStringList doneCommands() const { return m_doneCommands; }
     bool once() const { return m_once; }
+    QString windowsAction() const { return m_windowsAction; }
+    QString failCode() const { return m_failCode; }
     QVariantMap origin() const { return m_origin; }
 
     /** The app was dragged to Applications (or Install… pressed): the question. */
@@ -105,6 +118,10 @@ class Installer : public QObject
     Q_INVOKABLE bool openOtherWay();
     /** Start the installed app. */
     Q_INVOKABLE bool openApp();
+    /** A Windows program: "install", "keep", "once" or "run" (a shortcut to an app installed here). */
+    Q_INVOKABLE void runWindows(const QString &action);
+    /** One of the Windows apps just installed (Installer.doneApps' index). */
+    Q_INVOKABLE bool openWindowsApp(int index);
     /** The window was hidden while installing: say so when it's done. */
     Q_INVOKABLE void carryOnHidden();
     /** A locked package: Downloads, with its download chosen. */
@@ -126,7 +143,13 @@ class Installer : public QObject
     void afterChecked();
     void lookUpBox();
     void sample(const QString &show);
+    void sampleWindows(const QString &show);
     void askDownloads();
+    void windowsEvent(const QVariantMap &e);
+    void windowsFailed(const QString &code, const QString &message);
+    void addWindowsChoices();
+    void lookUpShortcut();
+    bool launchWindows(const QStringList &args, const QString &unitHint);
     QString m_path;
     QString m_state;
     QVariantMap m_info, m_store, m_box, m_origin;
@@ -136,6 +159,10 @@ class Installer : public QObject
     QStringList m_doneCommands;
     bool m_making = false, m_waitingForPassword = false, m_hidden = false, m_once = false;
     bool m_checked = false, m_storeLooked = false;
+    QString m_windowsAction, m_failCode, m_windowsId, m_runPath;
+    QStringList m_runArgs;
+    QVariantMap m_shortcutApp;   // a shortcut's program, installed here: { id, n, name }
+    bool m_windowsReady = false; // Open once: the account's Windows drive is made
     QProcess *m_process = nullptr;
     QByteArray m_output, m_lastWords;
     QElapsedTimer m_clock;

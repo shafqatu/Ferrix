@@ -7,6 +7,9 @@
 //   - an AppStream id the package ships (its metainfo) is the store app's id, or
 //   - one of its app entries' ids is the store app's id or its launchable, or
 //   - the app's name is the same and so is its home page's site.
+// A Windows program (no ids, no home page) matches when the store's app has its
+// name (without "Setup", "x64", a version…) and the same maker, or is the known
+// Flathub id for a well-known program (Firefox, VLC, GIMP…).
 // FERRIX_STORE_APPSTREAM=FILE (.xml or .xml.gz) reads another file, for tests.
 #include "packageinfo.h"
 

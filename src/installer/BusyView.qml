@@ -15,7 +15,12 @@ FocusScope {
     readonly property string name: info.name || ""
     readonly property bool making: Installer.making
     readonly property bool boxed: info.kind !== "flatpak"
-    readonly property var steps: making ? Installer.stages : Installer.stages.filter(s => s.key === "package" || s.key === "apps")
+    // A Windows program: its own icon throughout, and its steps (the first one only when
+    // the account's Windows apps are being made ready now)
+    readonly property bool windows: info.kind === "windows"
+    readonly property string action: Installer.windowsAction
+    readonly property var steps: windows ? Installer.stages.filter(s => s.key !== "first" || view.making)
+                               : making ? Installer.stages : Installer.stages.filter(s => s.key === "package" || s.key === "apps")
     implicitHeight: col.implicitHeight + 20 + 16
     focus: true
 
@@ -30,8 +35,8 @@ FocusScope {
             spacing: 12
             Item {
                 width: 44; height: 44
-                BoxTag { visible: view.making; anchors.fill: parent; size: 44; letter: view.box.letter || "D"; hue: view.box.hue || "#BE123C" }
-                PackageIcon { visible: !view.making; anchors.fill: parent; size: 44; source: view.info.icon || "" }
+                BoxTag { visible: view.making && !view.windows; anchors.fill: parent; size: 44; letter: view.box.letter || "D"; hue: view.box.hue || "#BE123C" }
+                PackageIcon { visible: !view.making || view.windows; anchors.fill: parent; size: 44; source: view.info.icon || "" }
             }
             Column {
                 anchors.verticalCenter: parent.verticalCenter
@@ -40,6 +45,8 @@ FocusScope {
                 Text {
                     width: parent.width; wrapMode: Text.Wrap
                     text: Installer.once ? qsTr("Opening %1…").arg(view.name)
+                        : view.windows && view.making ? qsTr("Getting Windows apps ready")
+                        : view.action === "keep" ? qsTr("Adding %1").arg(view.name)
                         : view.making ? qsTr("Making the %1").arg(view.box.title || "")
                         : qsTr("Installing %1").arg(view.name)
                     color: view.c.text
@@ -48,7 +55,10 @@ FocusScope {
                 }
                 Text {
                     width: parent.width; elide: Text.ElideRight
-                    text: view.making ? (Installer.once ? qsTr("The first time only. Then %1 opens in it.").arg(view.name)
+                    text: view.windows ? (view.making ? (Installer.once ? qsTr("The first time only. Then %1 opens.").arg(view.name)
+                                                                         : qsTr("The first time only. Then %1 goes in.").arg(view.name))
+                                                      : Installer.once ? qsTr("Nothing stays when it closes") : qsTr("Into a C: drive of its own"))
+                        : view.making ? (Installer.once ? qsTr("The first time only. Then %1 opens in it.").arg(view.name)
                                                         : qsTr("The first time only. Then %1 goes in.").arg(view.name))
                         : view.boxed ? qsTr("Into the %1").arg(view.box.title || "") : ""
                     color: view.c.muted
@@ -89,7 +99,8 @@ FocusScope {
                             anchors.centerIn: parent
                             size: 16; lineWidth: 2.2
                             path: st.s === "done" ? Look.icons.check
-                                : ({ image: Look.icons.down, walls: Look.icons.shield, package: Look.icons.box, apps: Look.icons.apps })[st.modelData.key] || Look.icons.box
+                                : ({ image: Look.icons.down, walls: Look.icons.shield, package: Look.icons.box, apps: Look.icons.apps,
+                                     first: Look.icons.down, drive: Look.icons.window, running: Look.icons.gear })[st.modelData.key] || Look.icons.box
                             color: st.s === "done" ? "#FFFFFF" : st.s === "now" ? Look.accent : view.c.muted
                         }
                     }

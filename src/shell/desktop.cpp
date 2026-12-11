@@ -27,6 +27,14 @@ QString kindFor(const QFileInfo &info)
     static const QStringList packages{"application/vnd.debian.binary-package", "application/x-deb",
                                       "application/x-rpm", "application/x-redhat-package-manager"};
     if (packages.contains(name)) return "pkg";
+    // Windows programs (installers, programs, shortcuts) open in the Installer too; known by
+    // their bytes as well, since a library (.dll) or an EFI program isn't one people start
+    static const QStringList windows{"application/x-msdownload", "application/x-ms-dos-executable",
+                                     "application/vnd.microsoft.portable-executable", "application/x-dosexec",
+                                     "application/x-ms-ne-executable", "application/x-msi", "application/x-ms-shortcut",
+                                     "application/x-win-lnk", "application/x-bat", "application/bat", "application/msix",
+                                     "application/appx"};
+    if (windows.contains(name) && !ferrix::windowsProgramKind(info.absoluteFilePath()).isEmpty()) return "pkg";
     return "doc";
 }
 

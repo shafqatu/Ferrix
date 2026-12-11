@@ -15,6 +15,10 @@
 //                     and icon
 //   single-file apps  ELF + "AI\x02"; the name comes from the file name
 //                     (it would have to run to tell more)
+//   Windows programs  .exe, .msi, .lnk, .bat, .msix: read by peinfo.h (its own
+//                     name, maker, version and icon; the signature and the
+//                     verdict in check()); they go into Windows apps
+//                     (ferrix-windows, src/windows), never a Linux box
 //   others            the name from the file name (or a Flatpak reference's Title)
 //
 // Packages no longer install into Ferrix's own system: Debian packages and
@@ -54,6 +58,8 @@ struct PackageInfo
     QString depends, preDepends, conflicts, breaks, replaces, provides;
     bool essential = false, protectedPackage = false;
     QString homepage, summary, section;
+    QString publisher;         // Windows programs: who made it (CompanyName, an MSI's Manufacturer)
+    QVariantMap windows;       // Windows programs: peinfo::Facts::toMap() (kind, arch, installer, signed, verdict…)
     QStringList desktopIds;    // every app entry's id inside ("org.example.Tally")
     QStringList metainfoIds;   // AppStream component ids it ships
 
@@ -64,7 +70,7 @@ struct PackageInfo
     QStringList needs;
     QString needsWhat;
     QStringList needsDetails;   // a few of the paths or lines that showed it
-    QString box;                // where it goes: "debian" or "fedora" (after check())
+    QString box;                // where it goes: "debian", "fedora" or "windows" (after check())
 
     // From check(): can it be installed here, for whom, and if not, why
     bool checked = false;

@@ -111,7 +111,10 @@ set(FERRIX_PROGRAMS shell greeter lock decoration desktop-plugin a11y-plugin inp
                     # Ferrix Office: the window, its sealed office reader (ferrix-office-peek, also
                     # used by Files and the file picker), the editor's door and exact pages
                     # (LibreOffice from the office add-on, behind ferrix-seal) and the Qt Widgets style
-                    office)
+                    office
+                    # Windows apps: ferrix-windows (install, keep, open, run, remove) and each
+                    # app's walls (ferrix-windows-wall); the runtime is its own package (mkosi/wine)
+                    windows)
 add_subdirectory(ui)
 foreach(extra IN LISTS FERRIX_ONLY)
     if(NOT extra IN_LIST FERRIX_PROGRAMS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${extra}/CMakeLists.txt")
