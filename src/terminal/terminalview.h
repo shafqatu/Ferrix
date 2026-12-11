@@ -4,18 +4,28 @@
 // theme's colours and font. Scrollback, selection, copy and paste, mouse
 // reporting for programs that ask for it, and the title and folder that the
 // shell reports.
+//
+// Each row of the screen is an item of its own (TerminalRow, in the .cpp), so
+// typing, output on one line or the cursor blinking repaints only the rows
+// that changed. As one painted surface every keystroke repainted the whole
+// view, and without a GPU the compositor then redrew all of it on one core:
+// about 200 ms a keystroke on a 3420x2147 screen, late enough that held-key
+// repeat started while typing normally (11 Dec 2026).
 #include <QColor>
 #include <QElapsedTimer>
 #include <QFont>
 #include <QList>
 #include <QPointer>
-#include <QQuickPaintedItem>
+#include <QQuickItem>
 #include <QSocketNotifier>
 #include <QTimer>
 #include <QVariantList>
 #include <vterm.h>
 
-class TerminalView : public QQuickPaintedItem
+class QPainter;
+class QQuickPaintedItem;
+
+class TerminalView : public QQuickItem
 {
     Q_OBJECT
     QML_ELEMENT
@@ -57,7 +67,10 @@ class TerminalView : public QQuickPaintedItem
     explicit TerminalView(QQuickItem *parent = nullptr);
     ~TerminalView() override;
 
-    void paint(QPainter *painter) override;
+    /** Draws row `row` of the view (0 is the top) in its item: the row's top is
+     *  `shift` below the item's, and its backgrounds fill `band` from the item's top
+     *  (down to where the next row's item starts). */
+    void paintRow(QPainter *painter, int row, qreal shift, qreal band) const;
 
     QString fontFamily() const { return m_fontFamily; }
     void setFontFamily(const QString &f);
@@ -139,6 +152,8 @@ class TerminalView : public QQuickPaintedItem
 
   protected:
     void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
+    void itemChange(ItemChange change, const ItemChangeData &data) override;
+    QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;   // the background, if filled
     bool event(QEvent *e) override;
     void keyPressEvent(QKeyEvent *e) override;
     void inputMethodEvent(QInputMethodEvent *e) override;
@@ -183,8 +198,22 @@ class TerminalView : public QQuickPaintedItem
     void applyColors();
     void updateMetrics();
     void resizeTerminal();
-    void scheduleUpdate();
+    void scheduleResize();   // the size the layout settles on, a moment later
+    void unwrapTopRow();
+    void scheduleUpdate();   // repaints the rows marked below, soon
     void resetBlink();
+
+    // What to repaint: everything, one buffer line or lines (those on the screen),
+    // the cursor's row, or the rows a change of selection touched
+    struct Shown { bool active; Pos a, b; };   // a selection as drawn, a before b
+    Shown shownSelection() const;
+    void repaintAll();
+    void repaintLine(qint64 line);
+    void repaintLines(qint64 from, qint64 to);
+    void repaintCursor();
+    void repaintSelection(const Shown &before);
+    void flushRepaint();
+    void layoutRows();
 
     VTermScreenCell cellAt(qint64 line, int col) const;
     qint64 firstScreenLine() const { return m_dropped + m_scrollback.size(); }
@@ -240,7 +269,12 @@ class TerminalView : public QQuickPaintedItem
     int m_appCursorShape = 0;   // what the program asked for (0 = the theme's)
     int m_mouseMode = VTERM_PROP_MOUSE_NONE;
     bool m_altScreen = false;
-    QTimer m_blink, m_repaint;
+    QTimer m_blink, m_repaint, m_resize;
+    QList<QQuickPaintedItem *> m_rowItems;   // one per row, top to bottom
+    QList<bool> m_dirtyRows;
+    bool m_allDirty = true;
+    QPointF m_rowsOrigin;    // where the view was in the window, and the pixel ratio,
+    qreal m_rowsDpr = 0;     // when the rows were placed on whole pixels
 
     bool m_selActive = false, m_selecting = false;
     Pos m_selStart, m_selEnd, m_selAnchor;

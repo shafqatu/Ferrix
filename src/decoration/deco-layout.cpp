@@ -1,5 +1,6 @@
 #include "deco-layout.hpp"
 #include "deco-theme.hpp"
+#include <cstdlib>
 #include <wayfire/core.hpp>
 #include <wayfire/nonstd/reverse.hpp>
 #include <wayfire/nonstd/wlroots-full.hpp>
@@ -178,10 +179,17 @@ decoration_layout_t::action_response_t decoration_layout_t::handle_motion(
 
     if (previous_area == current_area)
     {
+        // A move starts once the pointer has gone 3 px, as in Ferrix's own
+        // title bars, so a hand that shifts during a double click still
+        // maximizes. The move takes the release, so a double click waiting
+        // for it is dropped: left set, a later click on the title toggled
+        // maximize on its own.
         if (is_grabbed && current_area &&
-            (current_area->get_type() & DECORATION_AREA_MOVE_BIT))
+            (current_area->get_type() & DECORATION_AREA_MOVE_BIT) &&
+            ((std::abs(x - grab_origin.x) > 3) || (std::abs(y - grab_origin.y) > 3)))
         {
             is_grabbed = false;
+            double_click_at_release = false;
             return {DECORATION_ACTION_MOVE, 0};
         }
     } else
@@ -217,6 +225,7 @@ decoration_layout_t::action_response_t decoration_layout_t::handle_press_event(
             if (timer.is_connected())
             {
                 double_click_at_release = true;
+                timer.disconnect();     // a third click starts a new pair
             } else
             {
                 timer.set_timeout(300, [] () { return false; });
@@ -239,7 +248,11 @@ decoration_layout_t::action_response_t decoration_layout_t::handle_press_event(
 
     if (!pressed && double_click_at_release)
     {
+        // The press is over, so the grab is too: left set, the next pointer
+        // motion over the title (button up) started a move and the window
+        // stuck to the pointer until the next click (11 Dec 2026).
         double_click_at_release = false;
+        is_grabbed = false;
         return {DECORATION_ACTION_TOGGLE_MAXIMIZE, 0};
     } else if (!pressed && is_grabbed)
     {

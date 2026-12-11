@@ -37,13 +37,26 @@ Item {
     }
     Rectangle { visible: !(bar.clear && bar.t.titleClear); anchors.bottom: parent.bottom; width: parent.width; height: 1; color: bar.t.toolBorder }
 
-    // Empty space moves the window; a double click maximizes it.
+    // Empty space moves the window; a double click maximizes it. One move per
+    // press, and none after a double click: maximizing moves the window under
+    // the pointer while the button is still down, so the pointer's place in the
+    // bar jumped by hundreds of pixels, which started a move - sometimes sent
+    // after the button was already up, leaving the window stuck to the pointer
+    // (11 Dec 2026).
     MouseArea {
         anchors.fill: parent
         property point pressAt
-        onPressed: (e) => pressAt = Qt.point(e.x, e.y)
-        onPositionChanged: (e) => { if (pressed && (Math.abs(e.x - pressAt.x) > 3 || Math.abs(e.y - pressAt.y) > 3)) bar.dragStarted() }
-        onDoubleClicked: bar.maximizeClicked()
+        property bool canDrag: false
+        onPressed: (e) => { pressAt = Qt.point(e.x, e.y); canDrag = true }
+        onReleased: canDrag = false
+        onCanceled: canDrag = false
+        onPositionChanged: (e) => {
+            if (pressed && canDrag && (Math.abs(e.x - pressAt.x) > 3 || Math.abs(e.y - pressAt.y) > 3)) {
+                canDrag = false
+                bar.dragStarted()
+            }
+        }
+        onDoubleClicked: { canDrag = false; bar.maximizeClicked() }
     }
 
     WindowButtons {

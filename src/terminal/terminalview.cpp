@@ -14,8 +14,12 @@
 #include <QKeyEvent>
 #include <QPainter>
 #include <QProcessEnvironment>
+#include <QQuickPaintedItem>
+#include <QQuickWindow>
+#include <QSGRectangleNode>
 #include <QStyleHints>
 #include <QUrl>
+#include <QtMath>
 
 #include <cerrno>
 #include <cmath>
@@ -66,14 +70,53 @@ VTermColor toVTerm(const QColor &c)
 }
 }
 
-TerminalView::TerminalView(QQuickItem *parent) : QQuickPaintedItem(parent)
+namespace
 {
+// One row of a terminal, painted on its own (see terminalview.h). It takes no
+// input: clicks, the wheel and the pointer's shape are the view's. Rows sit on
+// whole device pixels and their pixmaps are drawn one to one (layoutRows), so
+// neighbouring rows meet without a blended line between them.
+class TerminalRow : public QQuickPaintedItem
+{
+  public:
+    TerminalRow(TerminalView *view, int row) : QQuickPaintedItem(view), m_view(view), m_row(row)
+    {
+        setOpaquePainting(false);
+        setFillColor(Qt::transparent);
+        setAcceptedMouseButtons(Qt::NoButton);
+        setSmooth(false);
+    }
+    void place(qreal shift, qreal band) { m_shift = shift; m_band = band; }
+    void paint(QPainter *p) override
+    {
+        p->translate(-x(), 0);   // the view's columns: the row starts at or left of the view's edge
+        m_view->paintRow(p, m_row, m_shift, m_band);
+    }
+
+  private:
+    TerminalView *m_view;
+    int m_row;
+    qreal m_shift = 0, m_band = 0;
+};
+
+// The smallest whole number of logical pixels, at least `from`, that is also a
+// whole number of device pixels (Qt sizes a painted item's pixmap from it)
+qreal wholeOnBoth(qreal from, qreal dpr)
+{
+    const int start = qCeil(from);
+    for (int n = start; n < start + 16; ++n)
+        if (std::abs(n * dpr - std::round(n * dpr)) < 1e-3) return n;
+    return start;
+}
+}
+
+TerminalView::TerminalView(QQuickItem *parent) : QQuickItem(parent)
+{
+    setFlag(ItemHasContents, true);   // the background, when it is filled
     setFlag(ItemAcceptsInputMethod, true);
     setAcceptedMouseButtons(Qt::AllButtons);
     setCursor(QCursor(Qt::IBeamCursor));
     setActiveFocusOnTab(true);
-    setOpaquePainting(false);
-    setFillColor(Qt::transparent);
 
     // xterm's colours until the theme sets its own
     static const char *xterm[16] = {"#000000", "#cd0000", "#00cd00", "#cdcd00", "#0000ee", "#cd00cd", "#00cdcd", "#e5e5e5",
@@ -112,20 +155,21 @@ TerminalView::TerminalView(QQuickItem *parent) : QQuickPaintedItem(parent)
 
     m_repaint.setSingleShot(true);
     m_repaint.setInterval(8);
-    connect(&m_repaint, &QTimer::timeout, this, [this] {
-        update();
-        if (m_scrollDirty) { m_scrollDirty = false; emit scrollChanged(); }
-    });
+    connect(&m_repaint, &QTimer::timeout, this, &TerminalView::flushRepaint);
+    m_resize.setSingleShot(true);
+    m_resize.setInterval(40);
+    connect(&m_resize, &QTimer::timeout, this, &TerminalView::resizeTerminal);
     const int flash = QGuiApplication::styleHints()->cursorFlashTime();
     m_blink.setInterval(flash > 0 ? flash / 2 : 530);
     connect(&m_blink, &QTimer::timeout, this, [this] {
         m_blinkOn = !m_blinkOn;
         // As in GNOME's and Firefox's text fields: after 10 s without typing or
         // output the cursor stops blinking and stays lit. Each blink repaints
-        // the whole view, and without a GPU the compositor then redraws all of
-        // it on one core (a tenth of a core, for as long as the window has focus).
+        // the cursor's row, which without a GPU the compositor then redraws on
+        // one core.
         if (++m_blinkTicks * m_blink.interval() >= 10000 && m_blinkOn) m_blink.stop();
-        update();
+        repaintCursor();
+        flushRepaint();
     });
 
     updateMetrics();
@@ -145,14 +189,14 @@ void TerminalView::setFontSize(int px) { px = qBound(6, px, 72); if (m_fontSize 
 void TerminalView::setLineHeight(qreal h) { h = qBound(1.0, h, 2.0); if (qFuzzyCompare(m_lineHeight, h)) return; m_lineHeight = h; updateMetrics(); emit lookChanged(); }
 void TerminalView::setForeground(const QColor &c) { if (m_fg == c) return; m_fg = c; applyColors(); emit lookChanged(); }
 void TerminalView::setBackground(const QColor &c) { if (m_bg == c) return; m_bg = c; applyColors(); emit lookChanged(); }
-void TerminalView::setCursorColor(const QColor &c) { if (m_cursorColor == c) return; m_cursorColor = c; update(); emit lookChanged(); }
-void TerminalView::setCursorText(const QColor &c) { if (m_cursorText == c) return; m_cursorText = c; update(); emit lookChanged(); }
-void TerminalView::setSelectionColor(const QColor &c) { if (m_selColor == c) return; m_selColor = c; update(); emit lookChanged(); }
-void TerminalView::setSelectionText(const QColor &c) { if (m_selText == c) return; m_selText = c; update(); emit lookChanged(); }
-void TerminalView::setCursorShape(const QString &s) { if (m_cursorShape == s) return; m_cursorShape = s; update(); emit lookChanged(); }
-void TerminalView::setPadding(int p) { if (m_padding == p) return; m_padding = qMax(0, p); resizeTerminal(); update(); emit lookChanged(); }
+void TerminalView::setCursorColor(const QColor &c) { if (m_cursorColor == c) return; m_cursorColor = c; repaintCursor(); emit lookChanged(); }
+void TerminalView::setCursorText(const QColor &c) { if (m_cursorText == c) return; m_cursorText = c; repaintCursor(); emit lookChanged(); }
+void TerminalView::setSelectionColor(const QColor &c) { if (m_selColor == c) return; m_selColor = c; repaintAll(); emit lookChanged(); }
+void TerminalView::setSelectionText(const QColor &c) { if (m_selText == c) return; m_selText = c; repaintAll(); emit lookChanged(); }
+void TerminalView::setCursorShape(const QString &s) { if (m_cursorShape == s) return; m_cursorShape = s; repaintCursor(); emit lookChanged(); }
+void TerminalView::setPadding(int p) { if (m_padding == p) return; m_padding = qMax(0, p); resizeTerminal(); layoutRows(); repaintAll(); emit lookChanged(); }
 void TerminalView::setFillBackground(bool on) { if (m_fillBackground == on) return; m_fillBackground = on; update(); emit lookChanged(); }
-void TerminalView::setMonochrome(bool on) { if (m_monochrome == on) return; m_monochrome = on; update(); emit lookChanged(); }
+void TerminalView::setMonochrome(bool on) { if (m_monochrome == on) return; m_monochrome = on; repaintAll(); emit lookChanged(); }
 void TerminalView::setCursorBlink(bool on) { if (m_userBlink == on) return; m_userBlink = on; resetBlink(); emit lookChanged(); }
 void TerminalView::setScrollbackLimit(int lines)
 {
@@ -162,7 +206,7 @@ void TerminalView::setScrollbackLimit(int lines)
     while (m_scrollback.size() > m_maxScrollback) { m_scrollback.removeFirst(); ++m_dropped; }
     m_scrollOffset = qMin(m_scrollOffset, int(m_scrollback.size()));
     emit scrollChanged();
-    update();
+    repaintAll();
     emit lookChanged();
 }
 
@@ -192,7 +236,8 @@ void TerminalView::applyColors()
         const VTermColor c = toVTerm(m_palette.at(i));
         vterm_state_set_palette_color(state, i, &c);
     }
-    update();
+    update();   // the background, if filled
+    repaintAll();
 }
 
 void TerminalView::updateMetrics()
@@ -216,13 +261,88 @@ void TerminalView::updateMetrics()
     m_cellH = std::ceil(fm.height() * m_lineHeight);
     m_ascent = std::round(fm.ascent() + (m_cellH - fm.height()) / 2);
     resizeTerminal();
-    update();
+    layoutRows();
+    repaintAll();
 }
 
 void TerminalView::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry)
 {
-    QQuickPaintedItem::geometryChange(newGeometry, oldGeometry);
-    resizeTerminal();
+    QQuickItem::geometryChange(newGeometry, oldGeometry);
+    scheduleResize();
+    layoutRows();
+    if (m_fillBackground) update();
+}
+
+// While a window is maximised or a split laid out, a pane can pass through
+// sizes it does not keep (a split's second pane briefly a few columns wide).
+// Each new width rewraps the text, and lines libvterm brings back from the
+// history come back at the narrower width, so a passing size used to leave
+// lines cut short (11 Dec 2026). Sizes are therefore taken at most every
+// 40 ms, the last one each time; the shell also hears of fewer of them.
+// Before the shell runs there is nothing to rewrap, so the size is taken at once.
+void TerminalView::scheduleResize()
+{
+    if (m_master < 0) { resizeTerminal(); return; }
+    if (!m_resize.isActive()) m_resize.start();
+}
+
+// libvterm 0.3.3 rewraps a line upwards from the row its last part is on; when
+// the top row goes on a line whose start is already in the history it walks to
+// row -1 and copies a row from before its buffer: after a resize a row of junk
+// characters stood where that line's start should be (11 Dec 2026). The top
+// row is made a line of its own first; the part in the history could not be
+// joined back to it anyway.
+void TerminalView::unwrapTopRow()
+{
+    const VTermLineInfo *info = vterm_state_get_lineinfo(vterm_obtain_state(m_vt), 0);
+    if (info) const_cast<VTermLineInfo *>(info)->continuation = 0;
+}
+
+QSGNode *TerminalView::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
+{
+    if (!m_fillBackground || m_bg.alpha() == 0 || !window()) { delete old; return nullptr; }
+    auto *node = static_cast<QSGRectangleNode *>(old);
+    if (!node) node = window()->createRectangleNode();
+    node->setRect(boundingRect());
+    node->setColor(m_bg);
+    return node;
+}
+
+// Each row an item of its own, across the whole width (the padding included).
+// An item at a fraction of a device pixel (at 2.5x the view itself may start
+// half a pixel in) is drawn with half-covered edges, which left a light line
+// between coloured rows: each row starts on a whole device pixel at or above
+// its true top, its backgrounds reach to where the next one starts, and its
+// text stays at the true position.
+void TerminalView::layoutRows()
+{
+    while (m_rowItems.size() > m_rows) delete m_rowItems.takeLast();
+    while (m_rowItems.size() < m_rows) m_rowItems << new TerminalRow(this, int(m_rowItems.size()));
+    const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+    const QPointF origin = mapToScene(QPointF(0, 0));
+    m_rowsOrigin = origin;
+    m_rowsDpr = dpr;
+    auto onPixel = [dpr](qreal scene) { return std::floor(scene * dpr + 1e-6) / dpr; };   // scene, snapped down
+    const qreal x = onPixel(origin.x()) - origin.x();
+    const qreal w = wholeOnBoth(width() - x, dpr);
+    const qreal h = wholeOnBoth(m_cellH + 1, dpr);
+    for (int r = 0; r < m_rowItems.size(); ++r) {
+        const qreal top = origin.y() + m_padding + r * m_cellH;
+        const qreal y = onPixel(top);
+        const qreal next = onPixel(top + m_cellH);
+        auto *row = static_cast<TerminalRow *>(m_rowItems.at(r));
+        row->setPosition(QPointF(x, y - origin.y()));
+        row->setSize(QSizeF(w, h));
+        row->place(top - y, next - y);
+    }
+    m_dirtyRows.resize(m_rows);
+    repaintAll();
+}
+
+void TerminalView::itemChange(ItemChange change, const ItemChangeData &data)
+{
+    QQuickItem::itemChange(change, data);
+    if (change == ItemSceneChange || change == ItemDevicePixelRatioHasChanged) layoutRows();
 }
 
 void TerminalView::resizeTerminal()
@@ -231,8 +351,10 @@ void TerminalView::resizeTerminal()
     const int cols = qMax(2, int((width() - 2 * m_padding) / m_cellW));
     const int rows = qMax(1, int((height() - 2 * m_padding) / m_cellH));
     if (cols == m_cols && rows == m_rows) return;
+    m_resize.stop();
     m_cols = cols;
     m_rows = rows;
+    unwrapTopRow();
     vterm_set_size(m_vt, rows, cols);
     vterm_screen_flush_damage(m_screen);
     if (m_master >= 0) {
@@ -245,12 +367,73 @@ void TerminalView::resizeTerminal()
     }
     setScrollOffset(m_scrollOffset);
     emit sizeChanged();
-    update();
+    layoutRows();
 }
 
 void TerminalView::scheduleUpdate()
 {
     if (!m_repaint.isActive()) m_repaint.start();
+}
+
+void TerminalView::flushRepaint()
+{
+    m_repaint.stop();
+    // Moved within the window (a pane, a tab bar) without changing size: place the rows again
+    if (window() && (mapToScene(QPointF(0, 0)) != m_rowsOrigin || window()->effectiveDevicePixelRatio() != m_rowsDpr))
+        layoutRows();
+    for (int r = 0; r < m_rowItems.size(); ++r) {
+        if (m_allDirty || m_dirtyRows.value(r)) m_rowItems.at(r)->update();
+    }
+    m_allDirty = false;
+    m_dirtyRows.fill(false);
+    if (m_scrollDirty) { m_scrollDirty = false; emit scrollChanged(); }
+}
+
+void TerminalView::repaintAll()
+{
+    m_allDirty = true;
+    scheduleUpdate();
+}
+
+void TerminalView::repaintLine(qint64 line)
+{
+    const qint64 r = line - topVisibleLine();
+    if (r < 0 || r >= m_dirtyRows.size()) return;
+    m_dirtyRows[r] = true;
+    scheduleUpdate();
+}
+
+void TerminalView::repaintLines(qint64 from, qint64 to)
+{
+    if (to < from) std::swap(from, to);
+    const qint64 top = topVisibleLine();
+    from = qMax(from, top);
+    to = qMin(to, top + m_dirtyRows.size() - 1);
+    for (qint64 line = from; line <= to; ++line) m_dirtyRows[line - top] = true;
+    if (from <= to) scheduleUpdate();
+}
+
+void TerminalView::repaintCursor() { repaintLine(firstScreenLine() + m_cursor.row); }
+
+TerminalView::Shown TerminalView::shownSelection() const
+{
+    Pos a = m_selStart, b = m_selEnd;
+    if (b < a) std::swap(a, b);
+    return {hasSelection(), a, b};
+}
+
+// A cell is selected when it lies from a up to b: the rows to repaint are those
+// where either end moved, or all of both selections when one of them is gone
+void TerminalView::repaintSelection(const Shown &before)
+{
+    const Shown now = shownSelection();
+    if (before.active && now.active) {
+        repaintLines(qMin(before.a.line, now.a.line), qMax(before.a.line, now.a.line));
+        repaintLines(qMin(before.b.line, now.b.line), qMax(before.b.line, now.b.line));
+    } else {
+        if (before.active) repaintLines(before.a.line, before.b.line);
+        if (now.active) repaintLines(now.a.line, now.b.line);
+    }
 }
 
 void TerminalView::resetBlink()
@@ -259,7 +442,7 @@ void TerminalView::resetBlink()
     m_blinkTicks = 0;
     if (hasActiveFocus() && m_cursorBlinkWanted && m_userBlink) m_blink.start();
     else m_blink.stop();
-    scheduleUpdate();
+    repaintCursor();
 }
 
 // ---- the program ----------------------------------------------------------------
@@ -422,15 +605,18 @@ QString TerminalView::foregroundName() const
 
 // ---- libvterm ----------------------------------------------------------------------
 
-int TerminalView::onDamage(VTermRect, void *user)
+int TerminalView::onDamage(VTermRect rect, void *user)
 {
-    static_cast<TerminalView *>(user)->scheduleUpdate();
+    auto *v = static_cast<TerminalView *>(user);
+    v->repaintLines(v->firstScreenLine() + rect.start_row, v->firstScreenLine() + rect.end_row - 1);
     return 1;
 }
 
-int TerminalView::onMoveCursor(VTermPos pos, VTermPos, int visible, void *user)
+int TerminalView::onMoveCursor(VTermPos pos, VTermPos oldpos, int visible, void *user)
 {
     auto *v = static_cast<TerminalView *>(user);
+    v->repaintLine(v->firstScreenLine() + oldpos.row);
+    v->repaintLine(v->firstScreenLine() + v->m_cursor.row);
     v->m_cursor = pos;
     v->m_cursorVisible = visible;
     v->resetBlink();
@@ -454,17 +640,20 @@ int TerminalView::onSetTermProp(VTermProp prop, VTermValue *val, void *user)
             if (t != v->m_title) { v->m_title = t; emit v->titleChanged(); }
         }
         break;
-    case VTERM_PROP_CURSORVISIBLE: v->m_cursorVisible = val->boolean; break;
+    case VTERM_PROP_CURSORVISIBLE: v->m_cursorVisible = val->boolean; v->repaintCursor(); break;
     case VTERM_PROP_CURSORBLINK: v->m_cursorBlinkWanted = val->boolean; v->resetBlink(); break;
-    case VTERM_PROP_CURSORSHAPE: v->m_appCursorShape = val->number; break;
+    case VTERM_PROP_CURSORSHAPE: v->m_appCursorShape = val->number; v->repaintCursor(); break;
     case VTERM_PROP_MOUSE: v->m_mouseMode = val->number; break;
     case VTERM_PROP_ALTSCREEN:
+        // libvterm still has the screen being left as the current one: it keeps
+        // its rows while the other is shown and is resized with it (see unwrapTopRow)
+        v->unwrapTopRow();
         v->m_altScreen = val->boolean;
         v->setScrollOffset(0);
+        v->repaintAll();
         break;
     default: break;
     }
-    v->scheduleUpdate();
     return 1;
 }
 
@@ -501,7 +690,7 @@ int TerminalView::onPushLine(int cols, const VTermScreenCell *cells, void *user)
     // Reading back through the history: keep the view where it is
     if (v->m_scrollOffset > 0) v->m_scrollOffset = qMin(v->m_scrollOffset + 1, int(v->m_scrollback.size()));
     v->m_scrollDirty = true;
-    v->scheduleUpdate();
+    v->repaintAll();   // the screen's lines moved up
     return 1;
 }
 
@@ -509,10 +698,23 @@ int TerminalView::onPopLine(int cols, VTermScreenCell *cells, void *user)
 {
     auto *v = static_cast<TerminalView *>(user);
     if (v->m_scrollback.isEmpty()) return 0;
-    const Line line = v->m_scrollback.takeLast();
+    Line line = v->m_scrollback.takeLast();
+    // A row comes back as wide as the screen was before the resize, and libvterm
+    // copies no more of it than that. A line kept from a wider screen gives back
+    // its last part and keeps the rest in the history for the row above, so
+    // nothing is cut off; it stays wrapped at that width.
+    if (cols > 0 && line.cells.size() > cols) {
+        const qsizetype keep = ((line.cells.size() - 1) / cols) * cols;
+        Line rest;
+        rest.cells = line.cells.first(keep);
+        v->m_scrollback.append(std::move(rest));
+        line.cells.remove(0, keep);
+        if (isContinuation(line.cells.first())) line.cells.first() = blankCell();   // a wide character's right half
+    }
     for (int i = 0; i < cols; ++i) cells[i] = i < line.cells.size() ? line.cells.at(i) : blankCell();
     v->m_scrollOffset = qMin(v->m_scrollOffset, int(v->m_scrollback.size()));
     v->m_scrollDirty = true;
+    v->repaintAll();
     return 1;
 }
 
@@ -523,7 +725,7 @@ int TerminalView::onClearScrollback(void *user)
     v->m_scrollback.clear();
     v->m_scrollOffset = 0;
     v->m_scrollDirty = true;
-    v->scheduleUpdate();
+    v->repaintAll();
     return 1;
 }
 
@@ -632,6 +834,7 @@ void TerminalView::selectWordAt(Pos p)
         const QChar c = s.at(0);
         return c.isLetterOrNumber() || QStringLiteral("-_./~:@%+?=&#").contains(c);
     };
+    const Shown before = shownSelection();
     const int col = qMin(p.col, m_cols - 1);
     if (!wordChar(cellText(cellAt(p.line, col)))) {
         m_selStart = {p.line, col};
@@ -645,25 +848,24 @@ void TerminalView::selectWordAt(Pos p)
     }
     m_selActive = true;
     emit selectionChanged();
-    update();
+    repaintSelection(before);
 }
 
 // ---- drawing -----------------------------------------------------------------------------
 
-void TerminalView::paint(QPainter *p)
+void TerminalView::paintRow(QPainter *p, int r, qreal shift, qreal band) const
 {
+    if (r < 0 || r >= m_rows) return;
     p->setRenderHint(QPainter::TextAntialiasing, true);
-    if (m_fillBackground) p->fillRect(boundingRect(), m_bg);
 
     Pos selA = m_selStart, selB = m_selEnd;
     if (selB < selA) std::swap(selA, selB);
     const bool selecting = hasSelection();
-    const qint64 top = topVisibleLine();
     const bool showCursor = m_scrollOffset == 0 && m_cursorVisible && m_preedit.isEmpty();
 
-    for (int r = 0; r < m_rows; ++r) {
-        const qint64 line = top + r;
-        const qreal y = m_padding + r * m_cellH;
+    {
+        const qint64 line = topVisibleLine() + r;
+        const qreal y = shift;   // the row's top, for text and lines; backgrounds fill 0 to band
         QList<VTermScreenCell> cells(m_cols);
         for (int c = 0; c < m_cols; ++c) cells[c] = cellAt(line, c);
         const QList<char> marks = matchMarks(line);
@@ -677,7 +879,7 @@ void TerminalView::paint(QPainter *p)
             const bool selected = selecting && !(Pos{line, c} < selA) && Pos{line, c} < selB;
             QColor bg = cell.attrs.reverse ? resolve(cell.fg, true) : resolve(cell.bg, false);
             const bool defaultBg = !cell.attrs.reverse && VTERM_COLOR_IS_DEFAULT_BG(&cell.bg);
-            const QRectF rect(m_padding + c * m_cellW, y, m_cellW * w, m_cellH);
+            const QRectF rect(m_padding + c * m_cellW, 0, m_cellW * w, band);
             if (selected) p->fillRect(rect, m_selColor);
             else if (markAt(c)) p->fillRect(rect, markAt(c) == 2 ? QColor("#FF9E4F") : QColor("#F5CE7A"));
             else if (!defaultBg) p->fillRect(rect, bg);
@@ -746,7 +948,7 @@ void TerminalView::paint(QPainter *p)
         if (showCursor && line == firstScreenLine() + m_cursor.row) {
             const VTermScreenCell cell = cells.value(m_cursor.col, blankCell());
             const int w = qMax(1, int(cell.width));
-            const QRectF rect(m_padding + m_cursor.col * m_cellW, y, m_cellW * w, m_cellH);
+            const QRectF rect(m_padding + m_cursor.col * m_cellW, 0, m_cellW * w, band);
             const QString shape = m_appCursorShape == VTERM_PROP_CURSORSHAPE_BLOCK ? QStringLiteral("block")
                                 : m_appCursorShape == VTERM_PROP_CURSORSHAPE_UNDERLINE ? QStringLiteral("underline")
                                 : m_appCursorShape == VTERM_PROP_CURSORSHAPE_BAR_LEFT ? QStringLiteral("beam")
@@ -771,12 +973,12 @@ void TerminalView::paint(QPainter *p)
     }
 
     // Text being composed with an input method, at the cursor
-    if (!m_preedit.isEmpty() && m_scrollOffset == 0) {
-        const QRectF at(m_padding + m_cursor.col * m_cellW, m_padding + m_cursor.row * m_cellH, m_cellW * m_preedit.size(), m_cellH);
+    if (!m_preedit.isEmpty() && m_scrollOffset == 0 && r == m_cursor.row) {
+        const QRectF at(m_padding + m_cursor.col * m_cellW, 0, m_cellW * m_preedit.size(), band);
         p->fillRect(at, m_bg.alpha() < 255 ? QColor(m_bg.red(), m_bg.green(), m_bg.blue()) : m_bg);
         p->setFont(m_font);
         p->setPen(m_fg);
-        p->drawText(QPointF(at.x(), at.y() + m_ascent), m_preedit);
+        p->drawText(QPointF(at.x(), shift + m_ascent), m_preedit);
         p->drawLine(QPointF(at.x(), at.bottom() - 1), QPointF(at.right(), at.bottom() - 1));
     }
 }
@@ -797,7 +999,7 @@ bool TerminalView::event(QEvent *e)
                             || (ctrl && !shift && (key == Qt::Key_Equal || key == Qt::Key_Plus || key == Qt::Key_Minus || key == Qt::Key_0));
         if (!forWindow) { e->accept(); return true; }
     }
-    return QQuickPaintedItem::event(e);
+    return QQuickItem::event(e);
 }
 
 void TerminalView::keyPressEvent(QKeyEvent *e)
@@ -844,7 +1046,12 @@ void TerminalView::keyPressEvent(QKeyEvent *e)
     auto typed = [this] {
         if (m_scrollOffset) setScrollOffset(0);
         resetBlink();   // lit, and blinking again if it had stopped
-        if (hasSelection()) { m_selActive = false; emit selectionChanged(); }
+        if (hasSelection()) {
+            const Shown before = shownSelection();
+            m_selActive = false;
+            emit selectionChanged();
+            repaintSelection(before);
+        }
         scheduleUpdate();
     };
     if (key != VTERM_KEY_NONE) {
@@ -883,7 +1090,7 @@ void TerminalView::inputMethodEvent(QInputMethodEvent *e)
     }
     m_preedit = e->preeditString();
     e->accept();
-    update();
+    repaintCursor();
 }
 
 QVariant TerminalView::inputMethodQuery(Qt::InputMethodQuery query) const
@@ -895,7 +1102,7 @@ QVariant TerminalView::inputMethodQuery(Qt::InputMethodQuery query) const
     case Qt::ImHints:
         return int(Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText | Qt::ImhPreferLatin);
     case Qt::ImFont: return m_font;
-    default: return QQuickPaintedItem::inputMethodQuery(query);
+    default: return QQuickItem::inputMethodQuery(query);
     }
 }
 
@@ -962,6 +1169,7 @@ void TerminalView::mousePressEvent(QMouseEvent *e)
     const bool quick = m_lastClick.isValid() && m_lastClick.elapsed() < QGuiApplication::styleHints()->mouseDoubleClickInterval();
     m_clickCount = quick ? m_clickCount + 1 : 1;
     m_lastClick.restart();
+    const Shown before = shownSelection();
     if (m_clickCount >= 3) {
         // Triple click: the whole line
         m_selStart = {at.line, 0};
@@ -969,7 +1177,7 @@ void TerminalView::mousePressEvent(QMouseEvent *e)
         m_selActive = true;
         m_selecting = false;
         emit selectionChanged();
-        update();
+        repaintSelection(before);
         e->accept();
         return;
     }
@@ -978,7 +1186,7 @@ void TerminalView::mousePressEvent(QMouseEvent *e)
     m_selActive = true;
     m_selecting = true;
     emit selectionChanged();
-    update();
+    repaintSelection(before);
     e->accept();
 }
 
@@ -1006,9 +1214,10 @@ void TerminalView::mouseMoveEvent(QMouseEvent *e)
     // Dragging past the top or bottom scrolls
     if (e->position().y() < 0) scrollBy(1);
     else if (e->position().y() > height()) scrollBy(-1);
+    const Shown before = shownSelection();
     m_selEnd = posAt(e->position());
     emit selectionChanged();
-    update();
+    repaintSelection(before);
 }
 
 void TerminalView::mouseReleaseEvent(QMouseEvent *e)
@@ -1023,7 +1232,12 @@ void TerminalView::mouseReleaseEvent(QMouseEvent *e)
     m_selecting = false;
     // A selection also goes to the primary selection (middle-click paste)
     if (hasSelection()) QGuiApplication::clipboard()->setText(textBetween(m_selStart, m_selEnd), QClipboard::Selection);
-    else if (m_selActive) { m_selActive = false; emit selectionChanged(); update(); }
+    else if (m_selActive) {
+        const Shown before = shownSelection();
+        m_selActive = false;
+        emit selectionChanged();
+        repaintSelection(before);
+    }
 }
 
 void TerminalView::wheelEvent(QWheelEvent *e)
@@ -1048,14 +1262,14 @@ void TerminalView::wheelEvent(QWheelEvent *e)
 
 void TerminalView::focusInEvent(QFocusEvent *e)
 {
-    QQuickPaintedItem::focusInEvent(e);
+    QQuickItem::focusInEvent(e);
     vterm_state_focus_in(vterm_obtain_state(m_vt));
     resetBlink();
 }
 
 void TerminalView::focusOutEvent(QFocusEvent *e)
 {
-    QQuickPaintedItem::focusOutEvent(e);
+    QQuickItem::focusOutEvent(e);
     vterm_state_focus_out(vterm_obtain_state(m_vt));
     resetBlink();
 }
@@ -1083,16 +1297,17 @@ void TerminalView::paste()
 
 void TerminalView::selectAll()
 {
+    const Shown before = shownSelection();
     m_selStart = {m_dropped, 0};
     m_selEnd = {firstScreenLine() + m_rows - 1, m_cols};
     m_selActive = true;
     emit selectionChanged();
-    update();
+    repaintSelection(before);
 }
 
 void TerminalView::clearScrollback()
 {
-    onClearScrollback(this);
+    onClearScrollback(this);   // repaints everything
     m_selActive = false;
     emit selectionChanged();
 }
@@ -1170,7 +1385,7 @@ void TerminalView::find(const QString &text, bool backward, bool matchCase)
         scrollToLine(m_matches.at(at).line);
     }
     emit matchesChanged();
-    update();
+    repaintAll();
 }
 
 QVariantList TerminalView::matchFractions() const
@@ -1197,7 +1412,7 @@ void TerminalView::clearFind()
     m_matches.clear();
     m_matchIndex = -1;
     emit matchesChanged();
-    update();
+    repaintAll();
 }
 
 void TerminalView::scrollBy(int lines) { setScrollOffset(m_scrollOffset + lines); }
@@ -1209,5 +1424,5 @@ void TerminalView::setScrollOffset(int lines)
     if (lines == m_scrollOffset) return;
     m_scrollOffset = lines;
     emit scrollChanged();
-    update();
+    repaintAll();
 }

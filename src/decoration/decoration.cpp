@@ -63,10 +63,32 @@ class wayfire_decoration : public wf::plugin_interface_t
         update_view_decoration(ev->view);
     };
 
-    // allows criteria containing maximized or floating check
+    // Rules can name maximized or floating windows, so tiling can add or take
+    // away the frame. A window that keeps its frame only needs it laid out
+    // again: its margins for the new state were set when the change was made
+    // (on_new_tx), and its size already includes them. Rebuilding the frame
+    // here added the margins to the size a second time, so every restore from
+    // maximized grew the window by 12 px and moved it up-left (11 Dec 2026).
     wf::signal::connection_t<wf::view_tiled_signal> on_view_tiled =
         [=] (wf::view_tiled_signal *ev)
     {
+        auto toplevel = wf::toplevel_cast(ev->view);
+        if (!toplevel)
+        {
+            return;
+        }
+
+        auto deco = toplevel->toplevel()->get_data<wf::simple_decorator_t>();
+        if ((deco != nullptr) == should_decorate_view(toplevel))
+        {
+            if (deco)
+            {
+                deco->resize_frame(wf::dimensions(toplevel->get_geometry()));
+            }
+
+            return;
+        }
+
         update_view_decoration(ev->view);
     };
 
