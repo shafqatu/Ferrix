@@ -1,0 +1,226 @@
+Ferrix: Chromium programs start as they do on Windows
+
+Electron programs (VS Code, Slack, Discord, Obsidian…) and CEF ones
+(Spotify…) are Chromium. Here its sandbox can't start the helper
+processes ("GPU process launch failed: error_code=40", then "GPU process
+isn't usable. Goodbye." and the program quits), and what a separate GPU
+process draws into the browser's window, another process's, never shows,
+so even without the sandbox the window stays white.
+
+Every new process's command line is made here, the first one a Unix
+program starts and those Windows programs start (an installer's "Launch",
+Squirrel's Update.exe, a double-click), so this is the one place that sees
+them all. A Chromium browser process gets "--no-sandbox --in-process-gpu
+--disable-gpu" after its name, as Proton starts Chromium-based launchers:
+no sandbox (the program's own walls are Ferrix's), its GPU work in its own
+process, drawn in software. Known by Chromium's files beside the program
+(icudtl.dat with a V8 snapshot, or libcef.dll), or in a version folder
+under it that holds no program of its own (Chrome's layout, VS Code's
+since 1.150). Helpers ("--type=…") are left alone: the browser hands them
+what they need, and crashpad's handler refuses switches it doesn't know.
+
+--- a/dlls/ntdll/unix/env.c
++++ b/dlls/ntdll/unix/env.c
+@@ -35,6 +35,8 @@
+ #include <sys/ioctl.h>
+ #include <sys/stat.h>
+ #include <unistd.h>
++#include <dirent.h>
++#include <stdio.h>
+ #ifdef HAVE_SYS_PRCTL_H
+ # include <sys/prctl.h>
+ #endif
+@@ -1886,6 +1888,153 @@
+ }
+ 
+ 
++/* Ferrix: Chromium programs (Electron: VS Code, Slack, Discord, Obsidian…; CEF:
++ * Spotify…) start as they do on Windows. Here Chromium's sandbox can't start its
++ * helpers ("GPU process launch failed: error_code=40", then "Goodbye"), and what
++ * a GPU process draws into the browser's window, another process's, never shows
++ * (a white window). So the browser process starts with its sandbox off (the
++ * program's own walls are Ferrix's sandbox) and its GPU work in its own process,
++ * drawn in software, as Proton starts Chromium-based launchers. Known by
++ * Chromium's files beside the program, or in a version folder under it that
++ * holds no program of its own (Chrome's layout, VS Code's since 1.150; Squirrel's
++ * Update.exe starts the app-<version> folder's program, which is then the one).
++ * Helpers ("--type=…") get what they need from the browser, and some (crashpad)
++ * refuse switches they don't know. */
++static BOOL ferrix_has_switch( const WCHAR *s, SIZE_T len, const char *sw )
++{
++    SIZE_T n = strlen( sw ), i, j;
++    BOOL open_end = n && sw[n - 1] == '=';
++
++    for (i = 0; i + n <= len; i++)
++    {
++        if (i && s[i - 1] != ' ' && s[i - 1] != '\t' && s[i - 1] != '"') continue;
++        for (j = 0; j < n && s[i + j] == (unsigned char)sw[j]; j++) ;
++        if (j < n) continue;
++        if (open_end || i + n == len || s[i + n] == ' ' || s[i + n] == '\t' || s[i + n] == '"' || s[i + n] == '=')
++            return TRUE;
++    }
++    return FALSE;
++}
++
++static BOOL ferrix_is_chromium_dir( const char *dir, BOOL version_folder )
++{
++    static const char * const names[] = { "libcef.dll", "icudtl.dat", "v8_context_snapshot.bin", "snapshot_blob.bin" };
++    BOOL found[ARRAY_SIZE(names)];
++    size_t len = strlen( dir );
++    char *path = malloc( len + 32 );
++    struct stat st;
++    unsigned int i;
++
++    if (!path) return FALSE;
++    for (i = 0; i < ARRAY_SIZE(names); i++)
++    {
++        snprintf( path, len + 32, "%s/%s", dir, names[i] );
++        found[i] = !stat( path, &st ) && S_ISREG( st.st_mode );
++    }
++    free( path );
++    if (!found[0] && !(found[1] && (found[2] || found[3]))) return FALSE;
++    if (version_folder)
++    {
++        DIR *d = opendir( dir );
++        struct dirent *de;
++        BOOL own = FALSE;
++
++        if (!d) return FALSE;
++        while (!own && (de = readdir( d )))
++        {
++            size_t n = strlen( de->d_name );
++            own = n > 4 && de->d_name[n - 4] == '.' && (de->d_name[n - 3] | 0x20) == 'e'
++                  && (de->d_name[n - 2] | 0x20) == 'x' && (de->d_name[n - 1] | 0x20) == 'e';
++        }
++        closedir( d );
++        if (own) return FALSE;
++    }
++    return TRUE;
++}
++
++static BOOL ferrix_is_chromium( const WCHAR *image )
++{
++    static const char windir[] = "c:\\windows\\";
++    char *unix_name = NULL, *slash;
++    BOOL ret = FALSE;
++    unsigned int i;
++    DIR *dir;
++
++    /* Windows' own programs (services, explorer, conhost…) aren't */
++    for (i = 0; windir[i]; i++)
++    {
++        WCHAR c = image[i];
++        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
++        if (c != (unsigned char)windir[i]) break;
++    }
++    if (!windir[i]) return FALSE;
++
++    if (ntdll_get_unix_file_name( image, &unix_name, FILE_OPEN ) || !unix_name) goto done;
++    if (!(slash = strrchr( unix_name, '/' ))) goto done;
++    *slash = 0;
++    if ((ret = ferrix_is_chromium_dir( unix_name, FALSE ))) goto done;
++    if ((dir = opendir( unix_name )))
++    {
++        size_t len = strlen( unix_name );
++        unsigned int count = 0;
++        struct dirent *de;
++
++        while (!ret && count++ < 64 && (de = readdir( dir )))
++        {
++            struct stat st;
++            char *sub;
++
++            if (de->d_name[0] == '.') continue;
++            if (!(sub = malloc( len + strlen( de->d_name ) + 2 ))) break;
++            sprintf( sub, "%s/%s", unix_name, de->d_name );
++            if (!stat( sub, &st ) && S_ISDIR( st.st_mode )) ret = ferrix_is_chromium_dir( sub, TRUE );
++            free( sub );
++        }
++        closedir( dir );
++    }
++done:
++    free( unix_name );
++    return ret;
++}
++
++/* The command line with the switches Chromium needs here, right after the
++ * program's name (before a "--" that ends the switches); NULL when unchanged */
++static WCHAR *ferrix_chromium_cmdline( const WCHAR *image, const WCHAR *cmdline, SIZE_T len )
++{
++    static const char * const switches[] = { "--no-sandbox", "--in-process-gpu", "--disable-gpu" };
++    BOOL need[ARRAY_SIZE(switches)];
++    SIZE_T extra = 0, name_end = 0;
++    unsigned int i, j;
++    WCHAR *ret, *p;
++
++    if (!image || !cmdline || ferrix_has_switch( cmdline, len, "--type=" )) return NULL;
++    for (i = 0; i < ARRAY_SIZE(switches); i++)
++        if ((need[i] = !ferrix_has_switch( cmdline, len, switches[i] ))) extra += strlen( switches[i] ) + 1;
++    if (!extra || !ferrix_is_chromium( image )) return NULL;
++
++    if (len && cmdline[0] == '"')
++    {
++        for (name_end = 1; name_end < len && cmdline[name_end] != '"'; name_end++) ;
++        if (name_end < len) name_end++;
++    }
++    else while (name_end < len && cmdline[name_end] != ' ' && cmdline[name_end] != '\t') name_end++;
++
++    if (!(ret = malloc( (len + extra + 1) * sizeof(WCHAR) ))) return NULL;
++    memcpy( ret, cmdline, name_end * sizeof(WCHAR) );
++    p = ret + name_end;
++    for (i = 0; i < ARRAY_SIZE(switches); i++)
++    {
++        if (!need[i]) continue;
++        *p++ = ' ';
++        for (j = 0; switches[i][j]; j++) *p++ = switches[i][j];
++    }
++    memcpy( p, cmdline + name_end, (len - name_end) * sizeof(WCHAR) );
++    p[len - name_end] = 0;
++    TRACE( "Chromium program %s: %s\n", debugstr_w(image), debugstr_w(ret) );
++    return ret;
++}
++
++
+ /*************************************************************************
+  *		build_initial_params
+  *
+@@ -1964,6 +2113,14 @@
+ 
+     main_wargv = build_wargv( get_dos_path( nt_name.Buffer ));
+     cmdline = build_command_line( main_wargv );
++    {
++        WCHAR *chromium = ferrix_chromium_cmdline( main_wargv[0], cmdline, wcslen( cmdline ));
++        if (chromium)
++        {
++            free( cmdline );
++            cmdline = chromium;
++        }
++    }
+ 
+     TRACE( "image %s cmdline %s dir %s\n",
+            debugstr_w(main_wargv[0]), debugstr_w(cmdline), debugstr_w(curdir) );
+@@ -2126,6 +2283,24 @@
+     rebuild_argv();
+     main_wargv = build_wargv( params->ImagePathName.Buffer );
+     free( nt_name.Buffer );
++    {
++        WCHAR *chromium = ferrix_chromium_cmdline( params->ImagePathName.Buffer, params->CommandLine.Buffer,
++                                                   params->CommandLine.Length / sizeof(WCHAR) );
++        if (chromium)
++        {
++            SIZE_T bytes = (wcslen( chromium ) + 1) * sizeof(WCHAR), alloc = bytes;
++            void *buffer = NULL;
++
++            if (!NtAllocateVirtualMemory( NtCurrentProcess(), &buffer, 0, &alloc, MEM_COMMIT, PAGE_READWRITE ))
++            {
++                memcpy( buffer, chromium, bytes );
++                params->CommandLine.Buffer = buffer;
++                params->CommandLine.Length = bytes - sizeof(WCHAR);
++                params->CommandLine.MaximumLength = bytes;
++            }
++            free( chromium );
++        }
++    }
+     init_peb( params, module, debugged );
+ }
+ 

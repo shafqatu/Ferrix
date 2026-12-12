@@ -7,6 +7,7 @@
 // desktop entries that make them ordinary Ferrix apps.
 #include "peglue.h"
 #include "regfile.h"
+#include "screens.h"
 #include "winrules.h"
 
 #include <QCoreApplication>
@@ -95,7 +96,7 @@ QString runDir() { return QStringLiteral("/run/user/%1").arg(::getuid()); }
 QString doorPath(const QString &id) { return runDir() + QStringLiteral("/ferrix-windows/") + id + QStringLiteral(".door"); }
 QString entriesDir() { return home() + QStringLiteral("/.local/share/applications"); }
 
-// The Windows runtime's version ("11.16"), or "" when this copy of Ferrix has none
+// The Windows runtime's version (its package's, "11.16-0ferrix6"), or "" when this copy of Ferrix has none
 QString runtimeVersion()
 {
     if (!QFileInfo(kWine).isExecutable()) return {};
@@ -334,11 +335,24 @@ bool waitForDoor(const QString &id, int ms)
 
 QJsonObject shellPrefs() { return readJson(home() + QStringLiteral("/.config/ferrix/shell.json")); }
 
+// The largest size the screens are shown at now (2 = twice). Wine draws Windows apps in
+// the screen's own pixels, so they are only as large as their DPI makes them. As
+// wlr-randr says: a screen nobody chose a size for has the shell's Default, which
+// displays.json doesn't hold. The file only without a session (no Wayland to ask)
 double largestScale()
 {
-    const QJsonObject screens = readJson(home() + QStringLiteral("/.config/ferrix/displays.json")).value("screens").toObject();
-    double best = 1;
-    for (auto it = screens.begin(); it != screens.end(); ++it) best = std::max(best, it.value().toObject().value("scale").toDouble(1));
+    double best = 0;
+    if (qEnvironmentVariableIsSet("WAYLAND_DISPLAY")) {
+        QProcess p;
+        p.start(QStringLiteral("wlr-randr"), {QStringLiteral("--json")});
+        if (p.waitForFinished(3000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0)
+            for (const ferrix::screens::Output &o : ferrix::screens::parse(p.readAllStandardOutput()))
+                if (o.enabled) best = std::max(best, o.scale);
+    }
+    if (best <= 0) {
+        const QJsonObject screens = readJson(home() + QStringLiteral("/.config/ferrix/displays.json")).value("screens").toObject();
+        for (auto it = screens.begin(); it != screens.end(); ++it) best = std::max(best, it.value().toObject().value("scale").toDouble(1));
+    }
     return std::clamp(best, 1.0, 4.0);
 }
 
@@ -436,8 +450,14 @@ void applySettings(QJsonObject &app)
             RegFile::str(win == QLatin1String("7") ? QStringLiteral("win7")
                          : win == QLatin1String("xp") ? (arch == QLatin1String("i386") ? QStringLiteral("winxp") : QStringLiteral("winxp64"))
                                                       : QStringLiteral("win10")));
-    const int dpi = s.value("scale").toString() == QLatin1String("scaled") ? 96 : int(std::lround(96 * largestScale()));
-    reg.set(QStringLiteral("Control Panel\\Desktop"), QStringLiteral("LogPixels"), RegFile::dword(quint32(dpi)));
+    // Sharp: the app draws itself at the screen's size (DPI 96 × scale). Scaled: the same
+    // DPI, but Wine draws it at 96 and stretches it (Windows' "DPIUNAWARE" layer, for
+    // every program on this drive): softer, for apps that lay out badly when large
+    reg.set(QStringLiteral("Control Panel\\Desktop"), QStringLiteral("LogPixels"),
+            RegFile::dword(quint32(std::lround(96 * largestScale()))));
+    const QString layers = QStringLiteral("Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers");
+    if (s.value("scale").toString() == QLatin1String("scaled")) reg.set(layers, QString(), RegFile::str(QStringLiteral("~ DPIUNAWARE")));
+    else reg.remove(layers, QString());
     colours(reg, dark, accent);
     const QString personalize = QStringLiteral("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
     reg.set(personalize, QStringLiteral("AppsUseLightTheme"), RegFile::dword(dark ? 0 : 1));
@@ -519,7 +539,12 @@ QHash<QString, QString> wineEnv(const QJsonObject &app)
 {
     QHash<QString, QString> env;
     env.insert("WINEPREFIX", insideDrive());
-    env.insert("WINEDEBUG", "-all");
+    // Quiet, but for Wine's own diagnoses ("no display driver could be loaded"), which
+    // go to the journal with the walls' unit
+    env.insert("WINEDEBUG", "-all,err+winediag");
+    // For finding faults: FERRIX_WINDOWS_DEBUG=<channels> (Wine's WINEDEBUG) on the
+    // command that starts an app's walls
+    if (qEnvironmentVariableIsSet("FERRIX_WINDOWS_DEBUG")) env.insert("WINEDEBUG", qEnvironmentVariable("FERRIX_WINDOWS_DEBUG"));
     QString overrides = QStringLiteral("winemenubuilder.exe=d");
     if (app.value("dxvk").toBool()) overrides += u';' + kDxvkDlls.join(u',') + QStringLiteral("=n,b");
     env.insert("WINEDLLOVERRIDES", overrides);
@@ -576,8 +601,76 @@ int lockFile(const QString &path)
     return fd;
 }
 
+// .NET (Wine Mono) and web views (Wine Gecko) come with the runtime, one copy for every
+// drive. Wine takes them only from a Windows path, and the walls give no drive a Z: (the
+// whole computer): so a drive has links to them where Wine looks, C:\windows\mono\mono-2.0
+// and C:\windows\<system folder>\gecko\<version>\wine_gecko with its registry entry.
+// Without them a program that needs .NET or shows a web page would get Wine's own offer
+// to download them. Gecko has no ARM build: on arm64 only 32-bit programs (x86) get one.
+struct SharedPart
+{
+    QString target;  // the runtime's copy
+    QString at;      // the link, from the drive's top
+    QString key;     // its registry key in system.reg (Gecko), or ""
+    QString winPath; // the link as Windows sees it
+};
+
+QList<SharedPart> sharedParts()
+{
+    QList<SharedPart> parts;
+    const QString share = kRuntime + QStringLiteral("/share/wine");
+    const QStringList monos = QDir(share + QStringLiteral("/mono")).entryList({QStringLiteral("wine-mono-*")}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    if (!monos.isEmpty())
+        parts.append({share + QStringLiteral("/mono/") + monos.last(), QStringLiteral("drive_c/windows/mono/mono-2.0"), {}, {}});
+    static const QRegularExpression geckoName(QStringLiteral("^wine-gecko-([0-9][0-9.]*)-(x86|x86_64)$"));
+    const QDir gecko(share + QStringLiteral("/gecko"));
+    for (const QString &name : gecko.entryList({QStringLiteral("wine-gecko-*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QRegularExpressionMatch m = geckoName.match(name);
+        if (!m.hasMatch()) continue;
+        const bool wide = m.captured(2) == QLatin1String("x86_64");
+        if (wide && arch() != QLatin1String("x86_64")) continue;
+        const QString sys = wide ? QStringLiteral("system32") : QStringLiteral("syswow64");
+        const QString v = m.captured(1);
+        parts.append({gecko.filePath(name), QStringLiteral("drive_c/windows/%1/gecko/%2/wine_gecko").arg(sys, v),
+                      (wide ? QStringLiteral("Software\\Wine\\MSHTML\\") : QStringLiteral("Software\\Wow6432Node\\Wine\\MSHTML\\")) + v,
+                      QStringLiteral("C:\\windows\\%1\\gecko\\%2\\wine_gecko").arg(sys, v)});
+    }
+    return parts;
+}
+
+// The links in a drive (a base, under every app on it), pointing at today's runtime
+void linkShared(const QString &dir)
+{
+    for (const SharedPart &p : sharedParts()) {
+        const QString at = dir + u'/' + p.at;
+        const QFileInfo fi(at);
+        if (fi.isSymLink() ? fi.symLinkTarget() == p.target : fi.exists()) continue; // right, or a copy of its own
+        QFile::remove(at);
+        QDir().mkpath(fi.path());
+        QFile::link(p.target, at);
+    }
+}
+
+// Their registry entries, in a drive's system.reg
+void sharedKeys(const QString &systemReg)
+{
+    RegFile reg;
+    if (!reg.load(systemReg)) return;
+    bool changed = false;
+    for (const SharedPart &p : sharedParts()) {
+        if (p.key.isEmpty()) continue;
+        const QString want = RegFile::str(p.winPath);
+        if (reg.value(p.key, QStringLiteral("GeckoPath")) == want) continue;
+        reg.set(p.key, QStringLiteral("GeckoPath"), want);
+        changed = true;
+    }
+    if (changed) reg.save();
+}
+
 void baseSettings(const QString &dir)
 {
+    linkShared(dir);
+    sharedKeys(dir + QStringLiteral("/system.reg"));
     RegFile reg;
     if (!reg.load(dir + QStringLiteral("/user.reg"))) return;
     reg.set(QStringLiteral("Software\\Wine\\Drivers"), QStringLiteral("Graphics"), RegFile::str(QStringLiteral("wayland")));
@@ -636,7 +729,10 @@ bool prepare(const QString &version, bool loud)
     const QString dir = baseDir(version);
     const int lock = lockFile(winDir() + QStringLiteral("/bases/.lock"));
     auto unlock = qScopeGuard([lock] { if (lock >= 0) ::close(lock); });
-    if (QFileInfo::exists(dir + QStringLiteral("/.ferrix-base.json"))) return true;
+    if (QFileInfo::exists(dir + QStringLiteral("/.ferrix-base.json"))) {
+        linkShared(dir);
+        return true;
+    }
 
     const QString making = winDir() + QStringLiteral("/bases/.making-") + version;
     const QString scratch = winDir() + QStringLiteral("/bases/.making-own");
@@ -650,7 +746,7 @@ bool prepare(const QString &version, bool loud)
         wall << QStringLiteral("--folder") << names.value(key, key) + QStringLiteral(":own:") + scratch + u'/' + key;
     }
     wall << QStringLiteral("--") << kWine << QStringLiteral("wineboot") << QStringLiteral("--init");
-    QHash<QString, QString> env{{"WINEPREFIX", insideDrive()}, {"WINEDEBUG", "-all"}, {"WINEDLLOVERRIDES", "winemenubuilder.exe=d"}};
+    QHash<QString, QString> env{{"WINEPREFIX", insideDrive()}, {"WINEDEBUG", "-all,err+winediag"}, {"WINEDLLOVERRIDES", "winemenubuilder.exe=d"}};
 #ifdef __aarch64__
     env.insert("BOX64_NOBANNER", "1");
     env.insert("BOX64_LOG", "0");
@@ -1079,12 +1175,16 @@ QJsonObject newApp(const QString &id, const QString &file, const QString &sha, c
 QString displayName(const QJsonObject &facts, const QString &file, const QString &given)
 {
     if (!given.trimmed().isEmpty()) return given.trimmed().left(80);
+    // "Notepad++ Installer", "7-Zip Setup": the app's own name
+    static const QRegularExpression tail(QStringLiteral("\\s*(setup|installer|install|installation|self-extracting.*)$"),
+                                         QRegularExpression::CaseInsensitiveOption);
+    const QString desc = facts.value("description").toString().trimmed();
     for (const char *k : {"name", "product", "description"}) {
         QString v = facts.value(QLatin1String(k)).toString().trimmed();
-        // "Notepad++ Installer", "7-Zip Setup": the app's own name
-        static const QRegularExpression tail(QStringLiteral("\\s*(setup|installer|install|installation|self-extracting.*)$"),
-                                             QRegularExpression::CaseInsensitiveOption);
-        v.remove(tail);
+        // …but "Inno Setup", whose installer calls itself "Inno Setup Setup", is the name
+        const bool whole = qstrcmp(k, "description") != 0 && !desc.isEmpty() && QString(desc).remove(tail).compare(v, Qt::CaseInsensitive) == 0
+                           && desc.compare(v, Qt::CaseInsensitive) != 0;
+        if (!whole) v.remove(tail);
         if (!v.isEmpty()) return v.left(80);
     }
     QString base = QFileInfo(file).completeBaseName();
@@ -1092,6 +1192,24 @@ QString displayName(const QJsonObject &facts, const QString &file, const QString
                                           QRegularExpression::CaseInsensitiveOption);
     base.remove(noise);
     return base.isEmpty() ? QFileInfo(file).completeBaseName() : base;
+}
+
+// Asks an app's walls to stop (every program in them) and waits for them to come
+// down; true when they're down
+bool stopWalls(const QString &id, int ms = 8000)
+{
+    if (!running(id)) return true;
+    const int fd = doorConnect(id);
+    if (fd >= 0) {
+        const QByteArray stop = joinFields({"K"});
+        ::send(fd, stop.constData(), size_t(stop.size()), MSG_NOSIGNAL);
+        recvFields(fd);
+        ::close(fd);
+    }
+    QElapsedTimer t;
+    t.start();
+    while (running(id) && t.elapsed() < ms) QThread::msleep(200);
+    return !running(id);
 }
 
 int cmdInstall(const QStringList &args, bool keep)
@@ -1128,7 +1246,9 @@ int cmdInstall(const QStringList &args, bool keep)
     say({{"step", "drive"}});
 
     auto giveUp = [&](const QString &why, const QString &code) {
-        if (into.isEmpty() && !running(id)) {
+        // Nothing stays of a new app that didn't install: its walls (still winding
+        // down after its installer) first
+        if (into.isEmpty() && stopWalls(id)) {
             removeEntries(id);
             removeTree(appDir(id));
         }
@@ -1163,7 +1283,12 @@ int cmdInstall(const QStringList &args, bool keep)
         QJsonArray progs{program(app, 0, appName, win, {}, {}, {}, 0, facts.value("description").toString())};
         app.insert("programs", progs);
     } else {
-        if (!running(id) && !startWallsAside(app)) giveUp(tr("Its Windows drive couldn’t be started."), "failed");
+        if (!running(id)) {
+            // Its installer at the screen's size, in the person's colours, like the app
+            applySettings(app);
+            saveApp(app);
+            if (!startWallsAside(app)) giveUp(tr("Its Windows drive couldn’t be started."), "failed");
+        }
         QStringList handed;
         const QString slot = QString::number(QRandomGenerator::global()->generate64(), 16).left(10);
         handed << slot + u'\t' + file;
@@ -1213,13 +1338,34 @@ int cmdInstall(const QStringList &args, bool keep)
 // Brings an app's drive up to the runtime it starts with (once after a Ferrix update)
 void updateDrive(QJsonObject &app, const QString &version)
 {
+    {
+        // Its base's links to .NET and web views, at today's runtime (an older base's
+        // may point at the copies an older runtime had)
+        const int lock = lockFile(winDir() + QStringLiteral("/bases/.lock"));
+        linkShared(lowerPath(app));
+        if (lock >= 0) ::close(lock);
+    }
     if (app.value("runtime").toString() == version) return;
-    QStringList wall = wallArgs(app, app.value("id").toString());
+    const QString id = app.value("id").toString();
+    // It moves onto today's empty drive first (made by now: needBase), so the update
+    // finds Wine's libraries already there and leaves them be (Ferrix's Wine writes
+    // only what changed): the app's own layer keeps only its own files and settings,
+    // not a gigabyte of copies, and the old empty drive can go
+    const QString was = app.value("base").toString();
+    app.insert("base", version);
+    QStringList wall = wallArgs(app, id);
     wall << QStringLiteral("--no-screen") << QStringLiteral("--report") << QStringLiteral("--") << kWine << QStringLiteral("wineboot")
          << QStringLiteral("--update");
     if (runWalls(wall, wineEnv(app)) == 0) {
+        const QString own = appDir(id) + QStringLiteral("/upper/system.reg");
+        sharedKeys(QFileInfo::exists(own) ? own : lowerPath(app) + QStringLiteral("/system.reg"));
         app.insert("runtime", version);
         saveApp(app);
+        const int lock = lockFile(winDir() + QStringLiteral("/bases/.lock"));
+        tidyBases();
+        if (lock >= 0) ::close(lock);
+    } else if (was != version && QFileInfo::exists(baseDir(was) + QStringLiteral("/.ferrix-base.json"))) {
+        app.insert("base", was);   // tried again next start, from where it was
     }
 }
 
@@ -1362,19 +1508,7 @@ int cmdRemove(const QStringList &args)
     const QJsonObject app = loadApp(args[0]);
     const QString id = app.value("id").toString();
     const bool keepSettings = args.contains(QStringLiteral("--keep-settings"));
-    if (running(id)) {
-        const int fd = doorConnect(id);
-        if (fd >= 0) {
-            const QByteArray stop = joinFields({"K"});
-            ::send(fd, stop.constData(), size_t(stop.size()), MSG_NOSIGNAL);
-            recvFields(fd);
-            ::close(fd);
-        }
-        QElapsedTimer t;
-        t.start();
-        while (running(id) && t.elapsed() < 8000) QThread::msleep(200);
-        if (running(id)) quit(tr("The app is still running. Close it and try again."), "running");
-    }
+    if (!stopWalls(id)) quit(tr("The app is still running. Close it and try again."), "running");
     removeEntries(id);
     if (keepSettings) {
         // Its settings and saved files stay; the program goes

@@ -54,4 +54,4 @@ GECKO_X86_64_SHA256="fd88fc7e537d058d7a8abf0c1ebc90c574892a466de86706a26d254710a
 # /usr/bin/wine (people see "Windows apps", not Wine; the licences say Wine)
 PREFIX=/usr/lib/ferrix/windows
 PKG=ferrix-windows-runtime
-PKG_VERSION="$WINE_VERSION-0ferrix1"
+PKG_VERSION="$WINE_VERSION-0ferrix6"

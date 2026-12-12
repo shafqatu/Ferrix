@@ -1,0 +1,115 @@
+Ferrix: a program that wasn't raised isn't told it is an administrator
+
+Wine starts programs with a limited token, as Windows does with UAC on, but
+the limited token keeps the Administrators group enabled (Wine lets every
+program in), so CheckTokenMembership tells every program it is an
+administrator. VS Code then calls itself "[Administrator]" and turns its
+updates off ("updates are disabled due to running as Admin in user setup");
+other programs warn or refuse to run as one.
+
+On Windows a limited token holds Administrators only to deny, so the check
+says no until a program is raised (its manifest asks for it, or "runas",
+which Wine's ShellExecute honours with the linked full token). Here the
+answer is the same; what a program may do stays as it was. The MSI engine
+sets AdminUser and Privileged on its own and is unchanged.
+
+So that an old installer with no run level in its manifest still finds
+itself an administrator, Windows' installer detection comes too: such a
+program whose name says it installs (setup, install, update, patch) starts
+raised, as Windows starts it after asking. Ferrix asks for the person's
+password before any installer runs.
+
+--- a/dlls/kernelbase/security.c
++++ b/dlls/kernelbase/security.c
+@@ -538,6 +538,22 @@
+     return (status == STATUS_SUCCESS) || (status == STATUS_NOT_ALL_ASSIGNED);
+ }
+ 
++/* Ferrix: BUILTIN\\Administrators, which a limited token holds only to deny */
++static BOOL is_builtin_admins( PSID sid )
++{
++    SID_IDENTIFIER_AUTHORITY nt = { SECURITY_NT_AUTHORITY };
++    PSID admins;
++    BOOL ret = FALSE;
++
++    if (AllocateAndInitializeSid( &nt, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
++                                  0, 0, 0, 0, 0, 0, &admins ))
++    {
++        ret = EqualSid( sid, admins );
++        FreeSid( admins );
++    }
++    return ret;
++}
++
+ /******************************************************************************
+  * CheckTokenMembership    (kernelbase.@)
+  */
+@@ -611,6 +627,23 @@
+         }
+     }
+ 
++    /* Ferrix: as on Windows with UAC on, a program that wasn't raised isn't an
++     * administrator: its limited token holds Administrators only to deny. Here
++     * the group stays enabled in it (Wine lets every program in), so without
++     * this every program is told it is one: VS Code calls itself
++     * "[Administrator]" and turns its updates off, others warn or refuse */
++    if (*is_member && is_builtin_admins( sid_to_check ))
++    {
++        TOKEN_ELEVATION_TYPE type;
++
++        if (GetTokenInformation( token, TokenElevationType, &type, sizeof(type), &size )
++                && type == TokenElevationTypeLimited)
++        {
++            TRACE("limited token: Administrators only for denying\n");
++            *is_member = FALSE;
++        }
++    }
++
+ exit:
+     HeapFree(GetProcessHeap(), 0, token_groups);
+     if (thread_token != NULL) CloseHandle(thread_token);
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -4223,6 +4223,31 @@
+     }
+ }
+ 
++/* Ferrix: Windows' installer detection. A program whose manifest names no run
++ * level and whose name says it installs (setup, install, update, patch) starts
++ * raised, as Windows starts it with UAC on (after asking). Only a raised program
++ * is told it is an administrator (CheckTokenMembership), so an old installer
++ * that checks still finds itself one */
++static BOOL looks_like_installer(void)
++{
++    static const WCHAR * const words[] = { L"setup", L"instal", L"updat", L"patch" };
++    const UNICODE_STRING *path = &NtCurrentTeb()->Peb->ProcessParameters->ImagePathName;
++    WCHAR name[MAX_PATH];
++    ULONG i, start = 0, len = path->Length / sizeof(WCHAR);
++
++    for (i = 0; i < len; i++) if (path->Buffer[i] == '\\' || path->Buffer[i] == '/') start = i + 1;
++    if (len - start >= ARRAY_SIZE(name)) return FALSE;
++    for (i = start; i < len; i++) name[i - start] = towlower( path->Buffer[i] );
++    name[len - start] = 0;
++    for (i = 0; i < ARRAY_SIZE(words); i++)
++        if (wcsstr( name, words[i] ))
++        {
++            TRACE( "%s looks like an installer\n", debugstr_w(name) );
++            return TRUE;
++        }
++    return FALSE;
++}
++
+ static BOOL needs_elevation(void)
+ {
+     ACTIVATION_CONTEXT_RUN_LEVEL_INFORMATION run_level;
+@@ -4234,8 +4259,9 @@
+         if (run_level.RunLevel == ACTCTX_RUN_LEVEL_HIGHEST_AVAILABLE
+                 || run_level.RunLevel == ACTCTX_RUN_LEVEL_REQUIRE_ADMIN)
+             return TRUE;
++        if (run_level.RunLevel != ACTCTX_RUN_LEVEL_UNSPECIFIED) return FALSE;
+     }
+-    return FALSE;
++    return looks_like_installer();
+ }
+ 
+ static void elevate_token(void)

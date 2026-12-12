@@ -1,0 +1,96 @@
+Ferrix: an update leaves unchanged Windows libraries alone
+
+wineboot --update writes every one of Wine's Windows libraries into the
+prefix again, opening each existing file to write even when its bytes are
+already right. Each Ferrix Windows app's C: drive is an overlay on the
+account's empty drive, and opening a file to write copies it into the app's
+own layer: every runtime update cost about a gigabyte per app on arm64
+(0.45 GB on x86-64), all of it copies of files already there.
+
+A library (or a file copied with it) whose bytes match the existing file is
+not written again; it is still registered, so registry entries a new Wine
+adds are made as before. Files that differ are written as before.
+
+--- a/dlls/setupapi/fakedll.c
++++ b/dlls/setupapi/fakedll.c
+@@ -479,6 +479,38 @@
+     free( file );
+     if (res == 1) return data;
+     return NULL;
++}
++
++/* Ferrix: whether a file already holds exactly these bytes. Read only: on a drive
++ * layered over another (each Ferrix Windows app's C: drive), opening a file to
++ * write copies it into the app's own layer even when nothing changes */
++static BOOL same_contents( const WCHAR *name, const void *data, SIZE_T size )
++{
++    LARGE_INTEGER file_size;
++    BOOL same = FALSE;
++    char *buf;
++    HANDLE h;
++    SIZE_T done = 0;
++    DWORD got;
++
++    h = CreateFileW( name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
++                     NULL, OPEN_EXISTING, 0, NULL );
++    if (h == INVALID_HANDLE_VALUE) return FALSE;
++    if (GetFileSizeEx( h, &file_size ) && file_size.QuadPart == size && (buf = malloc( 65536 )))
++    {
++        same = TRUE;
++        while (same && done < size)
++        {
++            DWORD want = min( size - done, 65536 );
++            if (!ReadFile( h, buf, want, &got, NULL ) || got != want ||
++                memcmp( buf, (const char *)data + done, want ))
++                same = FALSE;
++            done += want;
++        }
++        free( buf );
++    }
++    CloseHandle( h );
++    return same;
+ }
+ 
+ /* create the fake dll destination file */
+@@ -958,8 +990,13 @@
+     destname[len] = 0;
+     if (!add_handled_dll( destname )) ret = -1;
+ 
+-    if (ret != -1)
++    if (ret != -1 && !delete && same_contents( dest, data, size ))
+     {
++        TRACE( "%s is up to date\n", debugstr_w(dest) );
++        register_fake_dll( dest, data, size, delay_copy );
++    }
++    else if (ret != -1)
++    {
+         HANDLE h = create_dest_file( dest, delete );
+ 
+         if (h && h != INVALID_HANDLE_VALUE)
+@@ -996,6 +1033,11 @@
+             free( copy );
+             continue;
+         }
++        if (same_contents( copy->dest, data, size ))
++        {
++            free( copy );
++            continue;
++        }
+ 
+         h = create_dest_file( copy->dest, FALSE );
+         if (h && h != INVALID_HANDLE_VALUE)
+@@ -1117,6 +1159,14 @@
+ 
+     add_handled_dll( filename );
+ 
++    if (!delete && wcscmp( source, L"*" ) && (buffer = load_fake_dll( source, &size )) &&
++        same_contents( name, buffer, size ))
++    {
++        register_fake_dll( name, buffer, size, &delay_copy );
++        delay_copy_files( &delay_copy );
++        return TRUE;
++    }
++
+     if (!(h = create_dest_file( name, delete ))) return TRUE;  /* not a fake dll */
+     if (h == INVALID_HANDLE_VALUE) return FALSE;
+ 

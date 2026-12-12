@@ -1,0 +1,65 @@
+Ferrix: a new window starts at the screen's scale
+
+Wine's Wayland driver starts every new toplevel at scale 1 and learns the
+real one from wp_fractional_scale_v1, which the compositor sends only once
+the window is on a screen, after it was placed. On a screen shown at 2.5 a
+DPI-aware program's first frame (drawn at 240 DPI, so 2.5 times as many
+pixels) is announced 2.5 times too large: Wayfire centres that, with its
+top above the screen, and the window keeps the corner when it shrinks to
+its real size a moment later (PuTTY's settings opened with their title bar
+and Host Name under the top bar).
+
+A new toplevel starts at the largest screen's scale (its pixels over its
+logical size, in the protocol's steps of 1/120). On one screen that is the
+scale the compositor then names; with screens at different scales the guess
+can only be too small, which at worst grows the window in place.
+
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -299,6 +299,36 @@
+     free(surface);
+ }
+ 
++/* Ferrix: the scale a new window starts at, before the compositor names its
++ * own (wp_fractional_scale_v1 says it only once the window is on a screen,
++ * after it was placed). The largest screen's: its pixels over its logical
++ * size. Starting at 1 on a screen shown at 2.5 makes the first frame 2.5
++ * times too large; the compositor places that (centred, its top above the
++ * screen), and the window keeps the corner when it shrinks a moment later.
++ * Starting too small at worst grows it in place. */
++static double ferrix_start_scale(void)
++{
++    struct wayland_output *output;
++    double scale = 1.0;
++
++    pthread_mutex_lock(&process_wayland.output_mutex);
++    wl_list_for_each(output, &process_wayland.output_list, link)
++    {
++        const struct wayland_output_state *state = &output->current;
++        int pixels, logical;
++
++        if (!state->current_mode || state->logical_w <= 0 || state->logical_h <= 0) continue;
++        pixels = max(state->current_mode->width, state->current_mode->height);
++        logical = max(state->logical_w, state->logical_h);
++        if ((double)pixels / logical > scale) scale = (double)pixels / logical;
++    }
++    pthread_mutex_unlock(&process_wayland.output_mutex);
++
++    /* In the protocol's steps of 1/120, as the compositor would say it */
++    scale = round(min(scale, 4.0) * 120.0) / 120.0;
++    return scale < 1.0 ? 1.0 : scale;
++}
++
+ static void wayland_surface_init_fractional_scale(struct wayland_surface *surface,
+                                                   double initial_scale)
+ {
+@@ -413,7 +443,8 @@
+ 
+     wayland_surface_assign_icon(surface);
+ 
+-    wayland_surface_init_fractional_scale(surface, 1.0);
++    wayland_surface_init_fractional_scale(surface,
++        process_wayland.wp_fractional_scale_manager_v1 ? ferrix_start_scale() : 1.0);
+ 
+     wl_surface_commit(surface->wl_surface);
+     wl_display_flush(process_wayland.wl_display);

@@ -548,6 +548,20 @@ struct Keeper
             if (cwd.empty() || ::chdir(cwd.c_str()) != 0) {
                 if (::chdir(home.c_str()) != 0) ::_exit(kFailed);
             }
+            // No pipes or sockets as the program's standard streams. On Windows a
+            // program opened from the desktop has none; here they would be the
+            // journal's socket (an app opened from the dock), which Wine hands the
+            // program as a pipe it can't open: Node and so every Electron app (VS
+            // Code, Slack, Discord, Teams) stops at start with "open EBADF". They
+            // become /dev/null; a file or a terminal (someone running it from a
+            // shell, FERRIX_WINDOWS_DEBUG) stays as it is.
+            if (const int null = ::open("/dev/null", O_RDWR | O_CLOEXEC); null >= 0) {
+                for (int fd = 0; fd <= 2; ++fd) {
+                    struct stat st;
+                    if (::fstat(fd, &st) != 0 || S_ISSOCK(st.st_mode) || S_ISFIFO(st.st_mode)) ::dup2(null, fd);
+                }
+                ::close(null);
+            }
             if (!seccompFilter()) {
                 note("seccomp refused the program's filter");
                 ::_exit(kFailed);

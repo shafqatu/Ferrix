@@ -89,7 +89,7 @@ document for queries. Errors: `{"error": "<plain words>", "code": "<word>"}` and
   folders are passed as Windows paths (H:\Documents\…).
 - `remove ID [--keep-settings]`: no password (the app and its drive are the person's own);
   removes entries, icons, dock pins, the drive. JSON `{"done": true}`.
-- `list` → `{"runtime": "11.16" | null, "base": true|false, "apps": [app.json + {"size", "running"}]}`.
+- `list` → `{"runtime": "11.16-0ferrix6" | null, "base": true|false, "apps": [app.json + {"size", "running"}]}`.
 - `set ID KEY VALUE` → `{"done": true, "restart": true|false}` (restart: it runs now; the change
   counts from its next start). Values: `frame`, `network`, `drives`: `true`/`false`;
   `scale`: `sharp`/`scaled`; `graphics`: `auto`/`fast`/`compatible`; `windows`: `10`/`7`/`xp`;

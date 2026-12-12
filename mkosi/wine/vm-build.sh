@@ -203,7 +203,8 @@ compile() {
     STAGE=compile
     watch_mkosi & local watcher=$!
     trap 'kill $watcher 2>/dev/null || true' RETURN
-    chroot_run "bash /work/ferrix/build-in-root.sh $ARCH"
+    # a failed compile returns here too (set -e would leave the watcher running)
+    chroot_run "bash /work/ferrix/build-in-root.sh $ARCH" || return
 }
 
 package() {

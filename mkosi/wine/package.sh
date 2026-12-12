@@ -75,8 +75,11 @@ else
     ORIGIN="Wine $WINE_VERSION from $WINE_URL."
 fi
 
-# ferrix-windows reads which runtime it has (each account's empty drive is made per version)
-echo "$WINE_VERSION" > "$P/VERSION"
+# ferrix-windows reads which runtime it has (each account's empty drive is made per
+# version, and apps' drives are brought up to it out of sight): the package's version,
+# so a rebuilt runtime (a new Ferrix patch, same Wine) counts as a new one. Raise
+# PKG_VERSION's Ferrix number in sources.sh with every rebuild that ships.
+echo "$PKG_VERSION" > "$P/VERSION"
 
 cat > "$L/README.Ferrix" <<TXT
 Ferrix's Windows apps runtime, built by Ferrix from source.
@@ -97,10 +100,18 @@ cd /work/build/wine
     sed -n 's/^#define SONAME_[A-Z0-9_]* "\(.*\)"/\1/p' include/config.h
 } | sort -u > /tmp/sonames.txt
 : > /tmp/pkgs.txt
+# (/usr/lib first: Debian 13's packages list their files there, and dpkg -S
+# doesn't know them by the /lib alias)
 while read -r so; do
-    path=$(ls /usr/lib/$TRIPLET/$so /lib/$TRIPLET/$so 2>/dev/null | head -n 1 || true)
+    path=
+    for dir in /usr/lib/$TRIPLET /lib/$TRIPLET; do
+        [ -e "$dir/$so" ] && { path=$dir/$so; break; }
+    done
     [ -n "$path" ] || { echo "no package for $so (left out)"; continue; }
-    dpkg -S "$path" 2>/dev/null | head -n 1 | cut -d: -f1 >> /tmp/pkgs.txt || echo "no package owns $path"
+    owner=$(dpkg -S "$path" 2>/dev/null | head -n 1 | cut -d: -f1 || true)
+    [ -n "$owner" ] || owner=$(dpkg -S "$(readlink -f "$path")" 2>/dev/null | head -n 1 | cut -d: -f1 || true)
+    [ -n "$owner" ] || { echo "no package owns $path: stopping (the runtime would miss it)"; exit 1; }
+    echo "$owner" >> /tmp/pkgs.txt
 done < /tmp/sonames.txt
 # Media playback in Windows apps goes through GStreamer: its plug-ins too;
 # fonts that stand in for Arial, Times, Courier, Calibri and Cambria

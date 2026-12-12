@@ -1,0 +1,36 @@
+Ferrix: popups shown without activation don't take the keyboard
+
+Wine's Wayland driver makes every "managed" window an xdg_toplevel, and it
+counts any window with a sizing frame as managed (the X11 rule, so a window
+manager lets you resize it). A word-completion list is such a window: an
+owned WS_POPUP|WS_THICKFRAME, shown with SW_SHOWNOACTIVATE (Scintilla's, in
+Notepad++ and every editor built on it, opens and closes on most letters
+typed). As a toplevel the compositor gives it the keyboard when it maps;
+when it closes a moment later nothing has the keyboard until the main
+window gets it back, and the keys typed in between are lost (about one
+letter in forty at a fast typist's pace in Notepad++).
+
+An owned popup without caption or system menu that is shown without
+activation is drawn as a subsurface of its owner instead, like Wine's other
+unmanaged windows (menus, tooltips): the keyboard stays where it was, and
+the mouse still reaches the list.
+
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -384,6 +384,16 @@
+     if (hwnd == get_active_window()) return TRUE;
+     /* windows with caption are managed */
+     if ((style & WS_CAPTION) == WS_CAPTION) return TRUE;
++    /* Ferrix: an owned popup shown without activation (a word-completion list,
++     * which has a sizing frame) stays a subsurface of its owner: as a toplevel
++     * the compositor would give it the keyboard, and keys typed while it comes
++     * and goes would be lost */
++    if ((style & WS_POPUP) && !(style & WS_SYSMENU) && !fullscreen &&
++        !(NtUserGetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_APPWINDOW) &&
++        NtUserGetWindowRelative(hwnd, GW_OWNER) && !has_owned_popups(hwnd))
++    {
++        return FALSE;
++    }
+     /* windows with thick frame are managed */
+     if (style & WS_THICKFRAME) return TRUE;
+     if (style & WS_POPUP)
