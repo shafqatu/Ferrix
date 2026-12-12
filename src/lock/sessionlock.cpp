@@ -55,8 +55,23 @@ class LockSurface : public QtWaylandClient::QWaylandShellSurface, public QtWayla
         window->display()->forceRoundTrip();
         m_constructing = false;
         if (m_configured) {
-            const int scale = qMax(1, qCeil(window->scale()));
-            m_placeholder.reset(new QtWaylandClient::QWaylandShmBuffer(window->display(), m_pending * scale, QImage::Format_ARGB32, scale));
+            // With fractional scaling (the compositor has a viewporter and
+            // fractional-scale-v1, as Wayfire does) Qt draws buffers of any
+            // size and lets a viewport fit them; it never sets a buffer scale.
+            // But Qt makes that viewport only after this constructor, and the
+            // screen's scale already came in the round trip above: Qt, without
+            // its viewport yet, set the surface's buffer scale to it rounded up
+            // (3 for 2.25) and nothing sets it back. Its 3420x2147 frames for a
+            // 1520x954 screen then aren't divisible by 3: a protocol error, the
+            // lock screen dropped and the session locked behind Wayfire's crash
+            // picture (11 December 2026). So: buffer scale 1 here, and the
+            // placeholder at exactly the configured size.
+            QtWaylandClient::QWaylandDisplay *display = window->display();
+            const bool fractional = display->viewporter() && display->fractionalScaleManager();
+            if (fractional && wl_proxy_get_version(reinterpret_cast<wl_proxy *>(window->wlSurface())) >= 3)
+                wl_surface_set_buffer_scale(window->wlSurface(), 1);
+            const int scale = fractional ? 1 : qMax(1, qCeil(window->scale()));
+            m_placeholder.reset(new QtWaylandClient::QWaylandShmBuffer(display, m_pending * scale, QImage::Format_ARGB32, scale));
             m_placeholder->image()->fill(Qt::black);
             wl_surface_attach(window->wlSurface(), m_placeholder->buffer(), 0, 0);
             wl_surface_damage(window->wlSurface(), 0, 0, m_pending.width(), m_pending.height());

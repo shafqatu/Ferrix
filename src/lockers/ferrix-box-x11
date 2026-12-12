@@ -23,18 +23,31 @@ set -eu
 box=$1
 uid=$(id -u)
 
-running() { podman exec --user "$uid" "$box" sh -c 'test -S /tmp/.X11-unix/X0' 2>/dev/null; }
-running && exit 0
+# Running: its process and its socket. The socket alone isn't enough: the box
+# is restarted at each login (ferrix-box), which stops the X server but leaves
+# /tmp/.X11-unix/X0 behind, pointing nowhere.
+listening() { podman exec --user "$uid" "$box" sh -c 'test -S /tmp/.X11-unix/X0' 2>/dev/null; }
+running() {
+    podman exec --user "$uid" "$box" sh -c 'for p in /proc/[0-9]*; do [ "$(cat "$p/comm" 2>/dev/null)" = xwayland-satell ] && exit 0; done; exit 1' 2>/dev/null
+}
+running && listening && exit 0
 podman exec --user "$uid" "$box" sh -c 'command -v Xwayland' >/dev/null 2>&1 || {
     echo "ferrix-box-x11: $box has no Xwayland (Lockers adds it when the switch goes on)" >&2; exit 1; }
-# X's socket folder, as X expects it (the box's own /tmp)
-podman exec --user root "$box" sh -c 'mkdir -p /tmp/.X11-unix && chown root:root /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix'
+# X's socket folder, as X expects it (the box's own /tmp), without what an X
+# server stopped by a restart left: its socket and lock, and any half of it
+# still running
+podman exec --user root "$box" sh -c '
+for p in /proc/[0-9]*; do
+    case $(cat "$p/comm" 2>/dev/null) in xwayland-satell|Xwayland) kill "${p#/proc/}" 2>/dev/null;; esac
+done
+rm -f /tmp/.X11-unix/X0 /tmp/.X0-lock
+mkdir -p /tmp/.X11-unix && chown root:root /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix'
 
 [ -x /usr/libexec/ferrix/xwayland-satellite ] || {
     echo "ferrix-box-x11: this copy of Ferrix has no X server for boxes" >&2; exit 3; }
 /usr/libexec/ferrix/ferrix-box-devices --x11 "$box"
 podman exec -d --user "$uid" "$box" /usr/local/libexec/ferrix/xwayland-satellite :0 > /dev/null
 # Ready when its socket is there (up to 5 s)
-for i in 1 2 3 4 5 6 7 8 9 10; do running && exit 0; sleep 0.5; done
+for i in 1 2 3 4 5 6 7 8 9 10; do listening && exit 0; sleep 0.5; done
 echo "ferrix-box-x11: the X server in $box didn't start" >&2
 exit 1

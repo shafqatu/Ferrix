@@ -35,8 +35,10 @@ class Registry : public QObject
     void check(const QString &ref, std::function<void(QVariantMap)> done);
 
   private:
+    /** A manifest, or with kind "blobs" a small blob (an image's config). */
     void fetch(const ImageRef &ref, const QString &reference, const QString &bearer, int tries,
-               std::function<void(int status, QByteArray body, QString digest, QString contentType, QString auth)> done);
+               std::function<void(int status, QByteArray body, QString digest, QString contentType, QString auth)> done,
+               const QString &kind = QStringLiteral("manifests"));
     void fetchToken(const QString &challenge, std::function<void(QString)> done);
     QNetworkAccessManager m_net;
 };

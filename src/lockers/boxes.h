@@ -151,6 +151,8 @@ class Boxes : public QObject
     void askComputer(bool on, std::function<void(bool)> done);
     void readExported();
     void exportApp(const QVariantMap &app, bool dock, bool search);
+    void addAppCommands(const QString &box, const QString &appKey, const QString &exec);
+    void removeAppCommands(const QString &box, const QString &appKey);
     void setPinned(const QString &desktopId, bool on);
     QString appsDir() const;
     QString desktopIdFor(const QString &box, const QString &appKey) const;

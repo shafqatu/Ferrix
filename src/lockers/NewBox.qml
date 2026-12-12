@@ -411,7 +411,11 @@ Item {
                   : page.image === "" ? ""
                   : page.facts.ok === undefined ? qsTr("Asking %1 about %2…").arg(page.image.split("/")[0]).arg(page.image.split("/").pop())
                   : !page.facts.ok ? qsTr("%1: %2").arg(page.image).arg(page.facts.error)
-                  : !page.facts.fits ? qsTr("%1 isn’t made for this computer’s chip.").arg(page.image)
+                  : !page.facts.fits ? ((page.facts.arches || []).length
+                        ? qsTr("%1 is made only for %2 computers, so it can’t run on this one.")
+                              .arg(page.system === "other" ? page.image : page.chosen.name)
+                              .arg(page.facts.arches.map(a => a === "amd64" ? qsTr("Intel and AMD") : a === "arm64" ? qsTr("ARM") : a).join(", "))
+                        : qsTr("%1 isn’t made for this computer’s chip.").arg(page.image))
                   : page.electronics ? qsTr("From %1 · %2, and %3 of tools, to download.").arg(page.image).arg(Lockers.hasImage(page.image) ? qsTr("here already") : Lockers.niceSize(page.facts.size)).arg(Boxes.electronics.size)
                   : qsTr("From %1 · %2 to download (once; boxes made from it later share it).").arg(page.image).arg(Lockers.niceSize(page.facts.size))
             color: page.problem !== "" && page.name.trim() !== "" || (page.facts.ok === false) || (page.facts.fits === false) ? Look.tone("warn").ink : Theme.c.muted

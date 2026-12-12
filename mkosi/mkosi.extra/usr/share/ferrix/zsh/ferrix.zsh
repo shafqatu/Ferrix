@@ -90,7 +90,9 @@ esac
 # No folder twice in the search path, however often this file is read.
 typeset -U path PATH
 # Commands from Linux boxes: Lockers puts a small script for each in ~/.local/bin
-[[ -d $HOME/.local/bin ]] && path=($HOME/.local/bin $path)
+# (in the path even before Lockers makes the folder, so a Terminal already open
+# finds a box's command as soon as it's there)
+path=($HOME/.local/bin $path)
 [[ -r ${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/environment.zsh ]] && source ${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/environment.zsh
 [[ -r ${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/aliases.zsh ]] && source ${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/aliases.zsh
 

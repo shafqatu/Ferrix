@@ -489,8 +489,8 @@ void Boxes::createContainer(const QVariantMap &spec, const QString &image)
         const QString wl = qEnvironmentVariable("WAYLAND_DISPLAY", "wayland-1");
         const QString sock = wl.startsWith('/') ? wl : runtime + '/' + wl;
         args << "--volume" << sock + ':' + inRun + "/wayland-0" << "--env" << "WAYLAND_DISPLAY=wayland-0"
-             << "--env" << "XDG_SESSION_TYPE=wayland" << "--env" << "QT_QPA_PLATFORM=wayland" << "--env" << "GDK_BACKEND=wayland"
-             << "--env" << "SDL_VIDEODRIVER=wayland" << "--env" << "MOZ_ENABLE_WAYLAND=1" << "--env" << "ELECTRON_OZONE_PLATFORM_HINT=wayland"
+             << "--env" << "XDG_SESSION_TYPE=wayland" << "--env" << "QT_QPA_PLATFORM=wayland;xcb" << "--env" << "GDK_BACKEND=wayland,x11"
+             << "--env" << "SDL_VIDEODRIVER=wayland,x11" << "--env" << "MOZ_ENABLE_WAYLAND=1" << "--env" << "ELECTRON_OZONE_PLATFORM_HINT=wayland"
              // Ferrix's fonts, so apps inside look like the rest
              << "--volume" << "/usr/share/fonts:/usr/local/share/fonts/ferrix:ro";
         uses << "windows";
@@ -557,8 +557,21 @@ void Boxes::setUp(const QVariantMap &spec)
             "  chmod 0440 /etc/sudoers.d/ferrix-box\n"
             "fi\n")
             .arg(getuid()).arg(name).arg(spec.value("admin", true).toBool() ? 1 : 0);
-        e->run("podman", {"exec", "--user", "root", name, "sh", "-c", script}, [this, name, spec](int code2, QByteArray, QByteArray err2) {
-            if (code2 != 0) { setMaking(2, tr("Couldn't set up your account in the box."), QString::fromUtf8(err2).trimmed().section('\n', -1)); return; }
+        e->run("podman", {"exec", "--user", "root", name, "sh", "-c", script}, [this, e, name, spec](int code2, QByteArray, QByteArray err2) {
+            if (code2 != 0) {
+                const QString why = QString::fromUtf8(err2).trimmed().section('\n', -1);
+                if (!why.contains(QLatin1String("state improper"))) { setMaking(2, tr("Couldn't set up your account in the box."), why); return; }
+                // The box stopped as soon as it started (podman's own words were
+                // "container state improper"): its messages say why
+                e->run("podman", {"logs", "--tail", "5", name}, [this, why](int, QByteArray out, QByteArray err) {
+                    const QString log = QString::fromUtf8(out + err).trimmed();
+                    if (log.contains(QLatin1String("exec format error"), Qt::CaseInsensitive))
+                        setMaking(2, tr("The box stopped as soon as it started: its programs aren’t made for this computer’s chip."), log.section('\n', -1));
+                    else
+                        setMaking(2, tr("The box stopped as soon as it started."), log.isEmpty() ? why : log.section('\n', -1));
+                });
+                return;
+            }
             if (spec.value("usb", false).toBool()) setDevices(name, true);
             // Apps that need X11: the Electronics box has Xwayland among its tools
             if (spec.value("x11", false).toBool() && spec.value("system").toString() != "electronics") setX11(name, true);
@@ -769,6 +782,7 @@ void Boxes::scan()
                 if (it.value().value("X-Ferrix-Installed") == "appimage") continue;
                 QFile::remove(appsDir() + '/' + it.value().value("@id") + ".desktop");
                 setPinned(it.value().value("@id"), false);
+                removeAppCommands(box, it.key());
             }
         m_apps->setRows(rows);
         // A box just made with apps to put in search (the Electronics box)
@@ -808,6 +822,7 @@ void Boxes::exportApp(const QVariantMap &app, bool dock, bool search)
     if (!dock && !search) {
         QFile::remove(file);
         setPinned(id, false);
+        removeAppCommands(box, app.value("key").toString());
         scan();
         return;
     }
@@ -838,6 +853,7 @@ void Boxes::exportApp(const QVariantMap &app, bool dock, bool search)
         f.write((lines.join('\n') + '\n').toUtf8());
         f.commit();
         setPinned(id, dock);
+        addAppCommands(box, app.value("key").toString(), exec);
         scan();
     };
     if (iconName.isEmpty()) { write({}); return; }
@@ -870,6 +886,102 @@ void Boxes::setApp(const QString &appKey, bool dock, bool search)
     const int i = m_apps->indexOf(appKey);
     if (i < 0) return;
     exportApp(m_apps->get(i), dock, search);
+}
+
+// A box app in search or on the dock works in Ferrix Terminal too: its program
+// (the first word of its command), and its package's other programs, as
+// ~/.local/bin scripts like the ones "Add a command" writes, never taking the
+// place of a command Ferrix has or a file that isn't Lockers'. Each script
+// names the apps it came with ("# app KEY"); when the last of them leaves
+// search and the dock, or the box, the script goes. A command added by hand
+// names none and stays until it's removed by hand.
+void Boxes::addAppCommands(const QString &box, const QString &appKey, const QString &exec)
+{
+    static const QRegularExpression nameRe("^[A-Za-z0-9_.+-]+$");
+    QStringList words = QProcess::splitCommand(exec);
+    while (!words.isEmpty() && (words.first() == "env" || words.first().contains('='))) words.removeFirst();
+    if (words.isEmpty() || appKey.isEmpty() || !nameRe.match(appKey).hasMatch()) return;
+    const QString program = words.first();
+    static const QStringList starters{"sh", "bash", "dash", "zsh", "env", "flatpak", "snap", "xdg-open", "gtk-launch"};
+    if (!QRegularExpression("^[A-Za-z0-9_./+-]+$").match(program).hasMatch() || starters.contains(QFileInfo(program).fileName())) return;
+    // Inside the box: where the program is, then its package's programs
+    const QString script = QStringLiteral(
+        "p=$(command -v %1) || exit 1\n"
+        "echo \"$p\"\n"
+        "f=$(readlink -f \"$p\")\n"
+        "if command -v dpkg >/dev/null; then pkg=$(dpkg -S \"$f\" 2>/dev/null | head -n 1 | cut -d: -f1) && [ -n \"$pkg\" ] && dpkg -L \"$pkg\"\n"
+        "elif command -v rpm >/dev/null; then pkg=$(rpm -qf --qf '%{NAME}\\n' \"$f\" 2>/dev/null | head -n 1) && [ -n \"$pkg\" ] && rpm -ql \"$pkg\"\n"
+        "elif command -v pacman >/dev/null; then pkg=$(pacman -Qqo \"$f\" 2>/dev/null) && pacman -Qlq \"$pkg\"\n"
+        "fi 2>/dev/null | grep -E '^/usr/bin/[^/]+$' | head -n 5 | while read -r g; do\n"
+        // The same program under its version or build name (emacs-31.1-nw,
+        // emacs-nox, emacs-gtk): already there as the program's own name
+        "  case \"${g##*/}\" in %2-*|%2.*) [ \"$(readlink -f \"$g\")\" = \"$f\" ] && continue ;; esac\n"
+        // A program known by its alternatives name (emacsclient.emacs as emacsclient,
+        // vim.gtk3 as vim): the name it starts with, never another (editor)
+        "  a=$(find /etc/alternatives -maxdepth 1 -type l -printf '%l %f\\n' 2>/dev/null | awk -v f=\"$g\" '\n"
+        "    { n = $2; b = f; sub(/.*\\//, \"\", b) }\n"
+        "    $1 == f && index(b, n) == 1 && (length(b) == length(n) || substr(b, length(n) + 1, 1) ~ /[.-]/) && length(n) > length(best) { best = n }\n"
+        "    END { print best }')\n"
+        "  if [ -n \"$a\" ] && [ -e \"/usr/bin/$a\" ]; then echo \"/usr/bin/$a\"; else echo \"$g\"; fi\n"
+        "done\n"
+        "exit 0\n").arg(program, QFileInfo(program).fileName());
+    Engine::instance()->run("podman", {"exec", box, "sh", "-c", script}, [this, box, appKey](int code, QByteArray out, QByteArray) {
+        if (code != 0) return;
+        const QString dir = QDir::homePath() + "/.local/bin";
+        QStringList path = qEnvironmentVariable("PATH", "/usr/local/bin:/usr/bin:/bin").split(':', Qt::SkipEmptyParts);
+        path.removeAll(dir);
+        QStringList names, added;
+        for (const QString &line : QString::fromUtf8(out).split('\n', Qt::SkipEmptyParts)) {
+            const QString name = QFileInfo(line.trimmed()).fileName();
+            if (nameRe.match(name).hasMatch() && !names.contains(name)) names << name;
+        }
+        const QString appLine = "# app " + appKey + '\n';
+        for (const QString &name : std::as_const(names)) {
+            const QString target = dir + '/' + name;
+            if (QFileInfo::exists(target)) {
+                QFile old(target);
+                if (QFileInfo(target).size() > 4096 || !old.open(QIODevice::ReadOnly)) continue;
+                QString text = QString::fromUtf8(old.readAll());
+                old.close();
+                // Lockers' script for this box, made with an app: this app too
+                if (!text.contains("# ferrix-box " + box + '\n') || !text.contains("\n# app ") || text.contains(appLine)) continue;
+                text.replace("\nexec ", QStringLiteral("\n") + appLine + "exec ");
+                QSaveFile f(target);
+                if (f.open(QIODevice::WriteOnly)) { f.write(text.toUtf8()); f.commit(); }
+                continue;
+            }
+            if (!QStandardPaths::findExecutable(name, path).isEmpty()) continue;   // Ferrix has its own
+            QDir().mkpath(dir);
+            QSaveFile f(target);
+            if (!f.open(QIODevice::WriteOnly)) continue;
+            f.write(QStringLiteral("#!/bin/sh\n# ferrix-box %1\n# %2 from the Linux box %1 (Lockers), with its app\n%3exec ferrix-box run %1 %2 \"$@\"\n")
+                        .arg(box, name, appLine).toUtf8());
+            if (!f.commit()) continue;
+            QFile::setPermissions(target, QFile::permissions(target) | QFile::ExeOwner | QFile::ExeGroup | QFile::ExeOther);
+            added << name;
+        }
+        if (!added.isEmpty()) {
+            emit message(added.size() == 1 ? tr("%1 also works in Ferrix Terminal now (in new windows and tabs).").arg(added.first())
+                                           : tr("%1 also work in Ferrix Terminal now (in new windows and tabs).").arg(added.join(", ")));
+            if (m_current == box) scan();
+        }
+    });
+}
+
+void Boxes::removeAppCommands(const QString &box, const QString &appKey)
+{
+    const QString appLine = "# app " + appKey + '\n';
+    for (const QFileInfo &fi : QDir(QDir::homePath() + "/.local/bin").entryInfoList(QDir::Files)) {
+        QFile f(fi.filePath());
+        if (fi.size() > 4096 || !f.open(QIODevice::ReadOnly)) continue;
+        QString text = QString::fromUtf8(f.readAll());
+        f.close();
+        if (!text.contains("# ferrix-box " + box + '\n') || !text.contains(appLine)) continue;
+        text.remove(appLine);
+        if (!text.contains("\n# app ")) { QFile::remove(fi.filePath()); continue; }
+        QSaveFile out(fi.filePath());
+        if (out.open(QIODevice::WriteOnly)) { out.write(text.toUtf8()); out.commit(); }
+    }
 }
 
 void Boxes::addCommand(const QString &commandIn)
@@ -934,6 +1046,13 @@ static QString pmScript(const QString &pm, const QString &what, const QString &a
         return {};
     }
     if (pm == "apt-get") return "apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -- " + arg;
+    // Fedora's emacs takes the text-only Emacs (emacs-nw) in a toolbox image
+    // ("Suggests: emacs-nw if fedora-release-toolbx", the only such rule in
+    // Fedora 45), so its icon did nothing from the dock ("standard input is not
+    // a tty"). A box's apps have windows: the Wayland one, asked for together so
+    // the text-only one never comes.
+    if (pm == "dnf" && arg == "emacs")
+        return "if rpm -q fedora-release-toolbx >/dev/null 2>&1; then dnf install -y emacs emacs-pgtk; else dnf install -y emacs; fi";
     if (pm == "dnf") return "dnf install -y " + arg;
     if (pm == "pacman") return "pacman -Sy --noconfirm --needed -- " + arg;
     if (pm == "zypper") return "zypper -n install -- " + arg;

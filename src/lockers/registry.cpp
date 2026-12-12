@@ -82,31 +82,51 @@ void Registry::fetchToken(const QString &challenge, std::function<void(QString)>
 }
 
 void Registry::fetch(const ImageRef &ref, const QString &reference, const QString &bearer, int tries,
-                     std::function<void(int, QByteArray, QString, QString, QString)> done)
+                     std::function<void(int, QByteArray, QString, QString, QString)> done, const QString &kind)
 {
-    QNetworkRequest req(QUrl("https://" + apiHost(ref.registry) + "/v2/" + ref.repo + "/manifests/" + reference));
+    QNetworkRequest req(QUrl("https://" + apiHost(ref.registry) + "/v2/" + ref.repo + '/' + kind + '/' + reference));
     req.setHeader(QNetworkRequest::UserAgentHeader, "ferrix-lockers");
     req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
     req.setRawHeader("Accept", "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, "
                                "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json");
     if (!bearer.isEmpty()) req.setRawHeader("Authorization", "Bearer " + bearer.toUtf8());
+    // Blobs are usually sent on to a storage service's signed address, which
+    // refuses a second way of signing in: follow that step by hand, without
+    // the registry's token
+    const bool blob = kind == QLatin1String("blobs");
+    if (blob) req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     req.setTransferTimeout(15000);
     QNetworkReply *reply = m_net.get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, ref, reference, tries, done] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, ref, reference, tries, done, kind, blob] {
         reply->deleteLater();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QString auth = QString::fromUtf8(reply->rawHeader("WWW-Authenticate"));
         if (status == 401 && tries > 0 && auth.startsWith("Bearer", Qt::CaseInsensitive)) {
-            fetchToken(auth, [this, ref, reference, tries, done](QString t) {
+            fetchToken(auth, [this, ref, reference, tries, done, kind](QString t) {
                 if (t.isEmpty()) { done(401, {}, {}, {}, {}); return; }
-                fetch(ref, reference, t, tries - 1, done);
+                fetch(ref, reference, t, tries - 1, done, kind);
+            });
+            return;
+        }
+        // Keep the token for the next request: it is in the request we sent
+        const QString sent = QString::fromUtf8(reply->request().rawHeader("Authorization")).mid(7);
+        const QUrl location = reply->header(QNetworkRequest::LocationHeader).toUrl();
+        const QUrl onward = reply->url().resolved(location);
+        if (blob && status >= 301 && status <= 308 && location.isValid() && onward.scheme() == "https") {
+            QNetworkRequest next(onward);
+            next.setHeader(QNetworkRequest::UserAgentHeader, "ferrix-lockers");
+            next.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
+            next.setTransferTimeout(15000);
+            QNetworkReply *r2 = m_net.get(next);
+            connect(r2, &QNetworkReply::finished, this, [r2, done, sent] {
+                r2->deleteLater();
+                const int st = r2->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                done(st ? st : -1, r2->readAll(), {}, r2->header(QNetworkRequest::ContentTypeHeader).toString(), sent);
             });
             return;
         }
         const QString digest = QString::fromUtf8(reply->rawHeader("Docker-Content-Digest"));
         const QString type = reply->header(QNetworkRequest::ContentTypeHeader).toString();
-        // Keep the token for the next request: it is in the request we sent
-        const QString sent = QString::fromUtf8(reply->request().rawHeader("Authorization")).mid(7);
         done(status ? status : -1, reply->readAll(), digest, type, sent);
     });
 }
@@ -123,10 +143,23 @@ void Registry::check(const QString &text, std::function<void(QVariantMap)> done)
         const QJsonObject o = QJsonDocument::fromJson(body).object();
         const QJsonArray list = o.value("manifests").toArray();
         if (list.isEmpty()) {
-            // One image for one chip: its config says which
+            // One image for one chip: its config says which. Taken as fitting
+            // until 11 Dec 2026, so Arch Linux's toolbox image (amd64 only) was
+            // offered on arm64: 730 MB downloaded, then the box stopped the
+            // moment it started.
             qint64 size = 0;
             for (const auto &l : o.value("layers").toArray()) size += qint64(l.toObject().value("size").toDouble());
-            done({{"ok", true}, {"arches", QStringList{}}, {"fits", true}, {"size", size}, {"digest", digest}, {"single", true}});
+            auto answer = [size, digest, done](const QString &a) {
+                // When the config can't be read, the image is let through as before
+                done({{"ok", true}, {"arches", a.isEmpty() ? QStringList{} : QStringList{a}}, {"fits", a.isEmpty() || a == arch()},
+                      {"size", size}, {"digest", digest}, {"single", true}});
+            };
+            if (o.contains("architecture")) { answer(o.value("architecture").toString()); return; }   // the old schema 1
+            const QString config = o.value("config").toObject().value("digest").toString();
+            if (config.isEmpty()) { answer({}); return; }
+            fetch(ref, config, tok, 1, [answer](int st, QByteArray b, QString, QString, QString) {
+                answer(st == 200 ? QJsonDocument::fromJson(b).object().value("architecture").toString() : QString());
+            }, QStringLiteral("blobs"));
             return;
         }
         QStringList arches;

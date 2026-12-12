@@ -397,8 +397,8 @@ QStringList createArgs(const Kind &k, const QString &image, bool mic)
     const QString wl = qEnvironmentVariable("WAYLAND_DISPLAY", "wayland-1");
     const QString sock = wl.startsWith('/') ? wl : runtime + '/' + wl;
     args << "--volume" << sock + ':' + inRun + "/wayland-0" << "--env" << "WAYLAND_DISPLAY=wayland-0"
-         << "--env" << "XDG_SESSION_TYPE=wayland" << "--env" << "QT_QPA_PLATFORM=wayland;xcb" << "--env" << "GDK_BACKEND=wayland"
-         << "--env" << "SDL_VIDEODRIVER=wayland" << "--env" << "MOZ_ENABLE_WAYLAND=1" << "--env" << "ELECTRON_OZONE_PLATFORM_HINT=wayland"
+         << "--env" << "XDG_SESSION_TYPE=wayland" << "--env" << "QT_QPA_PLATFORM=wayland;xcb" << "--env" << "GDK_BACKEND=wayland,x11"
+         << "--env" << "SDL_VIDEODRIVER=wayland,x11" << "--env" << "MOZ_ENABLE_WAYLAND=1" << "--env" << "ELECTRON_OZONE_PLATFORM_HINT=wayland"
          << "--volume" << "/usr/share/fonts:/usr/local/share/fonts/ferrix:ro";
     // Sound. With the microphone off the box gets only Ferrix's sound door
     // for boxes (pipewire-pulse's restricted address, where recording is

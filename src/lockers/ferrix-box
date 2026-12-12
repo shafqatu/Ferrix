@@ -49,7 +49,10 @@ fi
 x11=
 if grep -qxF -- "$box" "${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/lockers/x11-boxes" 2>/dev/null; then
     /usr/libexec/ferrix/ferrix-box-x11 "$box" >/dev/null 2>&1 || true
-    x11="--env DISPLAY=:0"
+    # Wayland first, X11 when an app can't use Wayland: GTK, Qt and SDL apps that
+    # only allow X11 (Emacs's X build, KiCad) skip a backend list without x11 and
+    # find no screen at all. (Boxes made before 11 Dec 2026 have "wayland" alone.)
+    x11="--env DISPLAY=:0 --env GDK_BACKEND=wayland,x11 --env QT_QPA_PLATFORM=wayland;xcb --env SDL_VIDEODRIVER=wayland,x11"
 fi
 
 tty=
