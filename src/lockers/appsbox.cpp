@@ -37,6 +37,7 @@
 //                                          made again from a snapshot of itself, so nothing installed is lost
 //
 // FERRIX_APPS_BOX_SAMPLE=FILE: "list" prints that file instead (pictures without Podman).
+#include "boxuse.h"
 #include "chromiumflags.h"
 #include "registry.h"
 #include "unixhttp.h"
@@ -65,7 +66,9 @@
 #include <QUuid>
 
 #include <cstdio>
+#include <fcntl.h>
 #include <functional>
+#include <sys/file.h>
 #include <unistd.h>
 
 using namespace lockers;
@@ -269,7 +272,7 @@ QString meteredName()
 struct BoxState
 {
     bool exists = false, running = false;
-    QString imageId;
+    QString id, imageId;
     QStringList uses;
     QString made;
 };
@@ -283,6 +286,7 @@ BoxState inspect(const Kind &k)
     if (labels.value("org.ferrix.box").toString() != "1") return s;   // something else has the name
     s.exists = true;
     s.running = c.value("State").toObject().value("Running").toBool();
+    s.id = c.value("Id").toString();
     s.imageId = c.value("Image").toString();
     s.uses = labels.value("org.ferrix.box.uses").toString().split(',', Qt::SkipEmptyParts);
     s.made = c.value("Created").toString();
@@ -293,6 +297,16 @@ BoxState inspect(const Kind &k)
 // window and sound sockets are the session's), the way ferrix-box does
 bool startBox(const Kind &k)
 {
+    // As long as this program works in it, "Stop when I'm not using it" leaves
+    // the box alone (its lock, shared; boxidle.cpp)
+    static QSet<QString> held;
+    if (!held.contains(k.box)) {
+        const QString lock = boxLockFile(k.box);
+        QDir().mkpath(QFileInfo(lock).path());
+        const int fd = open(QFile::encodeName(lock).constData(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        if (fd >= 0 && flock(fd, LOCK_SH) == 0) held << k.box;
+        else if (fd >= 0) close(fd);
+    }
     const Ran r = run("ferrix-box", {"run", k.box, "true"}, 120000);
     return r.code == 0;
 }
@@ -1100,7 +1114,8 @@ int update(const QString &only, bool anyway)
         rec.insert("lastCount", count);
         rec.insert("lastOk", r.code == 0);
         saveRecord(*k, rec);
-        if (!s.running) podman({"stop", "--time", "3", k->box});
+        // It was off before: off again, unless an app was opened from it meanwhile
+        if (!s.running && !boxUse(s.id).any()) podman({"stop", "--time", "3", k->box});
         done << QJsonObject{{"box", k->box}, {"count", count}, {"ok", r.code == 0}};
     }
     say({{"done", true}, {"boxes", done}});

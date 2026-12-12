@@ -15,14 +15,39 @@
 # inside the box (ferrix-box-x11), and its programs get DISPLAY=:0. That X
 # server is a Wayland client of Ferrix's desktop like any app; it and its
 # socket live in the box, so only that box's programs can reach it.
+#
+# A box with "Stop when I'm not using it" on is stopped by ferrix-box-idle
+# (boxidle.cpp) once nothing of the person's runs in it. Two things here are
+# for it: the box's lock file, which is touched at each start (the box is in
+# use) and waited for while the box is being stopped; and FERRIX_BOX_CLIENT,
+# which tells a shell whose terminal window has closed from one in use.
 set -eu
+# Podman leaves a box's keeper (conmon) in the systemd service that started the
+# box when this is set, and the box ends with that service: one started by a
+# job (Ferrix Jobs) or the daily update took the person's apps in it along.
+# Without it the box gets a place of its own, as from the dock. (12 Dec 2026)
+unset INVOCATION_ID
 
 usage() { echo "usage: ferrix-box run BOX PROGRAM [ARGUMENTS…] | ferrix-box enter BOX" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 what=$1 box=$2
 shift 2
 
-if ! state=$(podman container inspect --format '{{.State.Status}} {{.State.StartedAt.Unix}} {{index .Config.Labels "org.ferrix.box"}}' "$box" 2>/dev/null); then
+runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+lock="$runtime/ferrix-lockers/$box.lock"
+locked=
+case $box in
+    */*|.*) ;;
+    *) if mkdir -p "$runtime/ferrix-lockers" 2>/dev/null && touch "$lock" 2>/dev/null; then
+           # (closed for every podman below: what it leaves running, like the
+           # box's keeper, would hold the lock for good)
+           exec 9>>"$lock"
+           locked=1
+           flock -s -w 60 9 || true
+       fi ;;
+esac
+
+if ! state=$(podman container inspect --format '{{.State.Status}} {{.State.StartedAt.Unix}} {{index .Config.Labels "org.ferrix.box"}}' "$box" 2>/dev/null 9>&-); then
     echo "ferrix-box: there is no box called $box" >&2
     exit 1
 fi
@@ -35,34 +60,49 @@ if [ "$label" != 1 ]; then
     exit 1
 fi
 
-runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 sock="$runtime/${WAYLAND_DISPLAY:-wayland-1}"
 if [ "$status" = running ]; then
     made=$(stat -c %Y "$sock" 2>/dev/null || echo 0)
     if [ "$started" -lt "$made" ]; then
-        podman restart --time 2 "$box" >/dev/null
+        podman restart --time 2 "$box" >/dev/null 9>&-
     fi
 else
-    podman start "$box" >/dev/null
+    podman start "$box" >/dev/null 9>&-
 fi
 
 x11=
 if grep -qxF -- "$box" "${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/lockers/x11-boxes" 2>/dev/null; then
-    /usr/libexec/ferrix/ferrix-box-x11 "$box" >/dev/null 2>&1 || true
+    /usr/libexec/ferrix/ferrix-box-x11 "$box" >/dev/null 2>&1 9>&- || true
     # Wayland first, X11 when an app can't use Wayland: GTK, Qt and SDL apps that
     # only allow X11 (Emacs's X build, KiCad) skip a backend list without x11 and
     # find no screen at all. (Boxes made before 11 Dec 2026 have "wayland" alone.)
     x11="--env DISPLAY=:0 --env GDK_BACKEND=wayland,x11 --env QT_QPA_PLATFORM=wayland;xcb --env SDL_VIDEODRIVER=wayland,x11"
 fi
 
+# The pointer at Ferrix's size and look (Keyboard & Mouse › Pointer size). X apps
+# would size theirs from their DPI: 48 at display size 2.25, twice the rest of
+# the screen. (12 Dec 2026)
+size=${XCURSOR_SIZE:-24}
+case $size in ''|*[!0-9]*) size=24 ;; esac
+theme=${XCURSOR_THEME:-Adwaita}
+case $theme in ''|*[!A-Za-z0-9_.-]*) theme=Adwaita ;; esac
+pointer="--env XCURSOR_SIZE=$size --env XCURSOR_THEME=$theme"
+
 tty=
-if [ -t 0 ] && [ -t 1 ]; then tty=-t; fi
+client=
+if [ -t 0 ] && [ -t 1 ]; then
+    tty=-t
+    # This program, which becomes the podman that shows the box's side in the
+    # window: its process ID and start time
+    client="--env FERRIX_BOX_CLIENT=$$:$(cut -d' ' -f22 "/proc/$$/stat" 2>/dev/null || echo 0)"
+fi
+[ -z "$locked" ] || exec 9>&-
 case $what in
     run)
         [ $# -ge 1 ] || usage
-        exec podman exec -i $tty $x11 --user "$(id -u)" --workdir "$HOME" "$box" "$@" ;;
+        exec podman exec -i $tty $x11 $pointer $client --user "$(id -u)" --workdir "$HOME" "$box" "$@" ;;
     enter)
-        exec podman exec -i $tty $x11 --user "$(id -u)" --workdir "$HOME" --env "TERM=${TERM:-xterm-256color}" "$box" \
+        exec podman exec -i $tty $x11 $pointer $client --user "$(id -u)" --workdir "$HOME" --env "TERM=${TERM:-xterm-256color}" "$box" \
             sh -c 'if command -v bash >/dev/null 2>&1; then exec bash -l; else exec sh -l; fi' ;;
     *) usage ;;
 esac

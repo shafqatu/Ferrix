@@ -1093,7 +1093,7 @@ void ShellController::applyDisplays()
                 // Off (it was mirroring): on again, at its best resolution unless one was kept
                 if (!o.enabled || force) {
                     a << "--on";
-                    if (!o.current.width && o.preferred.width) { a << "--mode" << o.preferred.id() + "Hz"; o.current = o.preferred; }
+                    if (!o.current.width && o.preferred.width) { a << modeArgs(o, o.preferred); o.current = o.preferred; }
                 }
                 // Resolution and refresh rate: only one the screen offers
                 static const QRegularExpression modeRe("^(\\d+)x(\\d+)@([0-9.]+)$");
@@ -1104,13 +1104,18 @@ void ShellController::applyDisplays()
                     for (const Mode &md : o.modes) if (md.width == w && md.height == h && std::abs(md.refresh - hz) < 0.01) pick = &md;
                     if (!pick) for (const Mode &md : o.modes) if (md.width == w && md.height == h && (!pick || md.refresh > pick->refresh)) pick = &md;
                     if (pick && (force || pick->width != o.current.width || pick->height != o.current.height || std::abs(pick->refresh - o.current.refresh) > 0.01)) {
-                        a << "--mode" << pick->id() + "Hz";
+                        a << modeArgs(o, *pick);
                         o.current = *pick;
                     }
+                } else if (o.fit.width && o.current.width && (o.current.width != o.fit.width || o.current.height != o.fit.height)) {
+                    // Nobody chose one: a VM window on a Retina screen gets its
+                    // fitted size, which lines up with the window (screens.h)
+                    a << modeArgs(o, o.fit);
+                    o.current = o.fit;
                 }
-                if (force && !a.contains("--mode")) {
+                if (force && !a.contains("--mode") && !a.contains("--custom-mode")) {
                     const Mode &m = o.current.width ? o.current : o.preferred;
-                    if (m.width) a << "--mode" << m.id() + "Hz";
+                    if (m.width) a << modeArgs(o, m);
                 }
                 static const QStringList transforms{"normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270"};
                 const QString tr = want.value("transform").toString("normal");

@@ -84,7 +84,7 @@ install(PROGRAMS ferrix-box-x11 DESTINATION libexec/ferrix)
 # The Debian apps box and the Fedora box, which software packages install
 # into (the Installer, Control Panel › Software, the shell's uninstall and a
 # daily user timer use it; see appsbox.cpp)
-qt_add_executable(ferrix-apps-box appsbox.cpp registry.cpp registry.h unixhttp.cpp unixhttp.h
+qt_add_executable(ferrix-apps-box appsbox.cpp boxuse.cpp boxuse.h registry.cpp registry.h unixhttp.cpp unixhttp.h
     # Chromium-based and Electron apps get Wayland and typing switches (chromiumflags.h)
     ${CMAKE_SOURCE_DIR}/common/chromiumflags.cpp ${CMAKE_SOURCE_DIR}/common/chromiumflags.h)
 target_include_directories(ferrix-apps-box PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/common)
@@ -115,6 +115,19 @@ install(FILES ferrix-vm-usb.service ferrix-devboards.path ferrix-devboards-apply
 install(FILES org.ferrix.VmUsb.conf DESTINATION share/dbus-1/system.d)
 install(FILES org.ferrix.VmUsb.service DESTINATION share/dbus-1/system-services)
 install(FILES org.ferrix.lockers.policy DESTINATION share/polkit-1/actions)
+
+# Boxes with "Stop when I'm not using it" on: a small user agent stops them
+# once nothing of the person's has run in them for a while (boxidle.cpp;
+# what counts is boxuse.h's, shared with the apps boxes' update)
+qt_add_executable(ferrix-box-idle boxidle.cpp boxuse.cpp boxuse.h)
+target_include_directories(ferrix-box-idle PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ferrix-box-idle PRIVATE Qt6::Core)
+install(TARGETS ferrix-box-idle RUNTIME DESTINATION libexec/ferrix)
+install(FILES ferrix-box-idle.service ferrix-box-idle.path DESTINATION lib/systemd/user)
+find_package(Qt6 REQUIRED COMPONENTS Test)
+add_executable(ferrix-boxuse-tests EXCLUDE_FROM_ALL tests/tst_boxuse.cpp boxuse.cpp boxuse.h)
+target_include_directories(ferrix-boxuse-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ferrix-boxuse-tests PRIVATE Qt6::Core Qt6::Test)
 
 # USB, JTAG and serial devices in Linux boxes: udev marks debug probes, JTAG
 # cables, programmers, logic analysers and USB serial ports (and gives the

@@ -21,6 +21,11 @@
 // /etc/ferrix/devboards (ferrix-vm-usb's SetBoxDevices). The Electronics
 // box is a Debian 13 box with the tools for FPGA, microcontroller and circuit
 // work installed inside when it's made, and its switch on.
+//
+// "Stop when I'm not using it" (off unless turned on, per box): the agent
+// ferrix-box-idle stops the box once nothing of the person's has run in it for
+// the minutes chosen (boxidle.cpp); the boxes and their minutes are in
+// ~/.config/ferrix/lockers/box-idle.json.
 #include "rowsmodel.h"
 
 #include <QFileSystemWatcher>
@@ -64,6 +69,10 @@ class Boxes : public QObject
     Q_PROPERTY(bool x11Available READ x11Available CONSTANT)
     // A box's X11 being set up: { box, running }
     Q_PROPERTY(QVariantMap addingX11 READ addingX11 NOTIFY x11Changed)
+    // Boxes that stop by themselves: { minutes: { box: minutes }, boxes: { box:
+    // { programs (the person's, running in it), terminals (open ones),
+    // minutesLeft } }, stopped: { box: when it last did (ms) } }
+    Q_PROPERTY(QVariantMap idle READ idle NOTIFY idleChanged)
     // The Electronics box's tools: { size, installed, extras: [{ key, name, size }] }
     Q_PROPERTY(QVariantMap electronics READ electronics CONSTANT)
 
@@ -90,6 +99,7 @@ class Boxes : public QObject
     QStringList x11Boxes() const;
     bool x11Available() const;
     QVariantMap addingX11() const { return m_addingX11; }
+    QVariantMap idle() const { return m_idle; }
     QVariantMap electronics() const;
 
     // spec = { system (key), image (for "other"), name, shares: [{ path, write }],
@@ -119,6 +129,10 @@ class Boxes : public QObject
     // A box's "Apps that need X11": on adds Xwayland inside it (its own
     // Linux's package) and starts its X server; off stops it
     Q_INVOKABLE void setX11(const QString &name, bool on);
+    // A box's "Stop when I'm not using it", after so many minutes (0: off)
+    Q_INVOKABLE void setStopIdle(const QString &name, int minutes);
+    // Asks its agent to look now (it looks by itself once a minute)
+    Q_INVOKABLE void lookIdle();
     // This computer's network ID for licences: { iface, mac, hostname }
     Q_INVOKABLE QVariantMap licenceId() const;
 
@@ -131,6 +145,7 @@ class Boxes : public QObject
     void foundChanged();
     void hardwareChanged();
     void x11Changed();
+    void idleChanged();
     void made(const QString &name);
     void message(const QString &text);
 
@@ -145,6 +160,7 @@ class Boxes : public QObject
     void installTools(const QVariantMap &spec);
     void finishMaking(const QString &name);
     void readHardware();
+    void readIdle();
     void readLevel();
     QStringList switches() const;
     void writeSwitches(const QStringList &boxes);
@@ -167,7 +183,7 @@ class Boxes : public QObject
     bool m_finding = false;
     int m_scanSerial = 0;
     QVariantMap m_hardware;
-    QVariantMap m_addingX11;
+    QVariantMap m_addingX11, m_idle;
     bool m_strict = false;
     QFileSystemWatcher m_hwWatch;
     QHash<QString, QStringList> m_autoSearch;   // box → app names to put in search once it's scanned

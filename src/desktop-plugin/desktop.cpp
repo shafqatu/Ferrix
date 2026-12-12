@@ -29,6 +29,7 @@ extern "C" {
 }
 #include <drm_fourcc.h>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -119,8 +120,221 @@ static void accept_implicit_pointer_buffers(wlr_output *handle)
     }
 }
 
+// A pointer drawn larger than the cursor plane, at any display size (12 Dec 2026).
+//
+// wlroots 0.18 picks the plane's size by the pointer picture's own pixels, then
+// draws the picture into it at its size on the screen (render_cursor_buffer). A
+// picture with fewer pixels than it is shown with fits the first test and not
+// the second, and only its top-left part shows: an X app's 48-pixel pointer
+// (Xcursor sizes it from Xft.dpi, 216 at 2.25) is drawn 108 pixels wide into
+// QEMU's 64 × 64 plane. Any app whose pointer picture is made for a smaller
+// scale than the screen's can do it, at any fractional or whole scale: X apps
+// (Xwayland's pointers are always at scale 1), Wine's, Ferrix's larger pointer
+// sizes. True when the plane wlroots would pick can't hold the drawn pointer.
+static bool pointer_cut_off(wlr_output *handle, const wlr_output_cursor *cursor)
+{
+    if (!cursor->enabled || !cursor->texture)
+    {
+        return false;
+    }
+
+    size_t count = 0;
+    const wlr_output_cursor_size *sizes = handle->impl->get_cursor_sizes(handle, &count);
+    // As drawn into the plane's buffer (turned with a turned screen)
+    int width  = cursor->width;
+    int height = cursor->height;
+    if (handle->transform & WL_OUTPUT_TRANSFORM_90)
+    {
+        std::swap(width, height);
+    }
+
+    for (size_t i = 0; i < count; i++)
+    {
+        // wlroots' own choice: the first size the picture's pixels fit
+        if (((int)cursor->texture->width <= sizes[i].width) &&
+            ((int)cursor->texture->height <= sizes[i].height))
+        {
+            return width > sizes[i].width || height > sizes[i].height;
+        }
+    }
+
+    // Too large for every size: wlroots draws it with the screen itself
+    return false;
+}
+
 class ferrix_desktop_screen : public wf::per_output_plugin_instance_t
 {
+    // Such a pointer is drawn with the screen instead (software), that picture only:
+    // locking and unlocking at once takes it off the plane, and wlroots tries the
+    // plane again with the next picture (a lock held until a fitting one came
+    // would leave even that one off the plane, which costs CPU in a VM). Checked
+    // before each frame is drawn, so the pointer is drawn into that frame and the
+    // cut-off one isn't shown; and at the frame wlroots asks for when it puts a
+    // picture on the plane, in case Wayfire commits that one without drawing.
+    wf::effect_hook_t pointer_check = [this] { take_cut_off_pointer_off_plane(); };
+    wf::wl_listener_wrapper on_frame;
+    bool watching_pointer = false;
+
+    void take_cut_off_pointer_off_plane()
+    {
+        wlr_output *handle = output->handle;
+        if (handle->hardware_cursor && pointer_cut_off(handle, handle->hardware_cursor))
+        {
+            wlr_output_lock_software_cursors(handle, true);
+            wlr_output_lock_software_cursors(handle, false);
+        }
+    }
+
+    void watch_pointer_size()
+    {
+        wlr_output *handle = output->handle;
+        if (!wlr_output_is_drm(handle) || !handle->impl->get_cursor_sizes)
+        {
+            return;
+        }
+
+        watching_pointer = true;
+        output->render->add_effect(&pointer_check, wf::OUTPUT_EFFECT_PRE);
+        on_frame.set_callback([this] (void*) { take_cut_off_pointer_off_plane(); });
+        on_frame.connect(&handle->events.frame);
+    }
+
+    // ---- the strip past the last whole point ------------------------------
+    //
+    // wlroots 0.18 makes a screen's size in points by dropping the fraction
+    // (wlr_output_effective_resolution: 2146 pixels at 2.25 are 953 points, not
+    // 953.78), and Wayfire draws nothing past the last whole point: a row or two
+    // at the bottom, or columns at the right, stay black at a fractional scale
+    // (2146 rows at 2.25, 1504 at 1.5). Each frame the last drawn row and column
+    // are stretched over that strip, and when they changed the strip is marked
+    // changed with them, so the screen (or a VM's window) is sent it too (12 Dec
+    // 2026). The hooks are there only while a screen has such a strip: an
+    // overlay hook keeps Wayfire from scanning a full-screen app out directly.
+    wf::effect_hook_t edge_damage = [this] { damage_edge_strip(); };
+    wf::effect_hook_t edge_fill   = [this] { fill_edge_strip(); };
+    bool edge_hooks_set = false;
+
+    struct edge_t
+    {
+        wlr_box points;   // the screen in points
+        int width, height, drawn_width, drawn_height;   // the buffer, and what Wayfire draws of it
+    };
+
+    bool edge_strip(edge_t& e) const
+    {
+        wlr_output *handle = output->handle;
+        if (handle->transform != WL_OUTPUT_TRANSFORM_NORMAL)
+        {
+            return false;
+        }
+
+        e.points = output->get_relative_geometry();
+        e.width  = handle->width;
+        e.height = handle->height;
+        e.drawn_width  = std::min(e.width, (int)std::floor(e.points.width * handle->scale));
+        e.drawn_height = std::min(e.height, (int)std::floor(e.points.height * handle->scale));
+        return e.drawn_width > 0 && e.drawn_height > 0 &&
+               (e.drawn_width < e.width || e.drawn_height < e.height);
+    }
+
+    void update_edge_hooks()
+    {
+        edge_t e;
+        const bool want = edge_strip(e);
+        if (want == edge_hooks_set)
+        {
+            return;
+        }
+
+        if (want)
+        {
+            output->render->add_effect(&edge_damage, wf::OUTPUT_EFFECT_DAMAGE);
+            output->render->add_effect(&edge_fill, wf::OUTPUT_EFFECT_OVERLAY);
+            LOGI("ferrix-desktop: ", output->handle->name, " draws ", e.drawn_width, "x", e.drawn_height,
+                " of ", e.width, "x", e.height, "; the rest is filled from the edge");
+        } else
+        {
+            output->render->rem_effect(&edge_damage);
+            output->render->rem_effect(&edge_fill);
+        }
+
+        edge_hooks_set = want;
+        output->render->damage_whole();
+    }
+
+    // Before the frame: the last row or column of points is to be redrawn,
+    // so the strip beyond it is sent with it
+    void damage_edge_strip()
+    {
+        edge_t e;
+        if (!edge_strip(e))
+        {
+            return;
+        }
+
+        const wf::region_t scheduled = output->render->get_scheduled_damage();
+        const int pw = e.points.width, ph = e.points.height;
+        if ((e.drawn_height < e.height) && !(scheduled & wlr_box{0, ph - 1, pw, 1}).empty())
+        {
+            output->render->damage(wlr_box{0, ph, pw + 1, 1}, false);
+        }
+
+        if ((e.drawn_width < e.width) && !(scheduled & wlr_box{pw - 1, 0, 1, ph}).empty())
+        {
+            output->render->damage(wlr_box{pw, 0, 1, ph + 1}, false);
+        }
+    }
+
+    // After the scene is drawn: the strip copies the pixels next to it. GLES
+    // can't copy within one buffer, so the edge goes out to a buffer of its
+    // own and comes back stretched.
+    wf::framebuffer_t edge_column, edge_row;
+
+    void copy_out_and_back(const wf::framebuffer_t& fb, wf::framebuffer_t& edge,
+        wlr_box from, wlr_box to)
+    {
+        edge.allocate(from.width, from.height);
+        GL_CALL(glBindFramebuffer(GL_READ_FRAMEBUFFER, fb.fb));
+        GL_CALL(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, edge.fb));
+        GL_CALL(glBlitFramebuffer(from.x, from.y, from.x + from.width, from.y + from.height,
+            0, 0, from.width, from.height, GL_COLOR_BUFFER_BIT, GL_NEAREST));
+        GL_CALL(glBindFramebuffer(GL_READ_FRAMEBUFFER, edge.fb));
+        GL_CALL(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb.fb));
+        GL_CALL(glBlitFramebuffer(0, 0, from.width, from.height,
+            to.x, to.y, to.x + to.width, to.y + to.height, GL_COLOR_BUFFER_BIT, GL_NEAREST));
+    }
+
+    void fill_edge_strip()
+    {
+        edge_t e;
+        if (!edge_strip(e))
+        {
+            return;
+        }
+
+        const wf::render_target_t fb = output->render->get_target_framebuffer();
+        // (Wayfire's buffers hold the screen top row first: GL's row 0 is the
+        // screen's top, as read back from them)
+        OpenGL::render_begin(fb);
+        GL_CALL(glDisable(GL_SCISSOR_TEST));
+        if (e.drawn_width < e.width)
+        {
+            copy_out_and_back(fb, edge_column, {e.drawn_width - 1, 0, 1, e.drawn_height},
+                {e.drawn_width, 0, e.width - e.drawn_width, e.drawn_height});
+        }
+
+        if (e.drawn_height < e.height)
+        {
+            copy_out_and_back(fb, edge_row, {0, e.drawn_height - 1, e.width, 1},
+                {0, e.drawn_height, e.width, e.height - e.drawn_height});
+        }
+
+        OpenGL::render_end();
+    }
+
+    wf::signal::connection_t<wf::output_configuration_changed_signal> on_config_changed =
+        [this] (wf::output_configuration_changed_signal*) { update_edge_hooks(); };
+
     wf::option_wrapper_t<bool> zoom_on{"ferrix-desktop/zoom"};
     wf::option_wrapper_t<wf::keybinding_t> modifier{"ferrix-desktop/zoom_modifier"};
     wf::option_wrapper_t<double> speed{"ferrix-desktop/zoom_speed"};
@@ -149,6 +363,10 @@ class ferrix_desktop_screen : public wf::per_output_plugin_instance_t
         {
             accept_implicit_pointer_buffers(output->handle);
         }
+
+        watch_pointer_size();
+        output->connect(&on_config_changed);
+        update_edge_hooks();
 
         OpenGL::render_begin();
         program.set_simple(OpenGL::compile_program(vertex_shader, fragment_shader));
@@ -261,11 +479,25 @@ class ferrix_desktop_screen : public wf::per_output_plugin_instance_t
 
     void fini() override
     {
+        if (watching_pointer)
+        {
+            output->render->rem_effect(&pointer_check);
+            on_frame.disconnect();
+        }
+
+        if (edge_hooks_set)
+        {
+            output->render->rem_effect(&edge_damage);
+            output->render->rem_effect(&edge_fill);
+        }
+
         if (zoom_hook_set) unset_zoom_hook();
         if (invert_hook_set) output->render->rem_post(&invert_hook);
         output->rem_binding(&axis);
         OpenGL::render_begin();
         program.free_resources();
+        edge_column.release();
+        edge_row.release();
         OpenGL::render_end();
     }
 };

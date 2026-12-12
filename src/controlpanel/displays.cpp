@@ -117,6 +117,8 @@ void DisplayConfig::refresh()
             {"defaultScale", defaultScale(o)},
             {"current", modeMap(o.current)}, {"preferred", modeMap(o.preferred)},
             {"modes", modes}, {"sizes", sizes}, {"rates", rates},
+            // A VM window's size made even (screens.h: fittedMode), set as a custom mode
+            {"fitted", o.fit.width ? QString("%1x%2").arg(o.fit.width).arg(o.fit.height) : QString()},
             {"main", o.name == m_main}};
     }
     m_available = true;
@@ -216,7 +218,8 @@ QString DisplayConfig::tryMode(const QString &name, const QString &mode)
     const int w = m.captured(1).toInt(), h = m.captured(2).toInt();
     const double scale = o.value("scale").toDouble();
     const bool side = o.value("sideways").toBool();
-    QStringList args{"--output", name, "--mode", mode + "Hz"};
+    const bool fitted = o.value("fitted").toString() == QString("%1x%2").arg(w).arg(h);
+    QStringList args{"--output", name, fitted ? "--custom-mode" : "--mode", mode + "Hz"};
     args << neighbours(name, int(std::round((side ? h : w) / scale)), int(std::round((side ? w : h) / scale)));
     if (const QString why = run(args); !why.isEmpty()) return why;
     const bool sameSize = cur.value("width").toInt() == w && cur.value("height").toInt() == h;
@@ -292,7 +295,8 @@ void DisplayConfig::revert()
                 const int w = m.captured(1).toInt(), h = m.captured(2).toInt();
                 const double scale = o.value("scale").toDouble();
                 const bool side = o.value("sideways").toBool();
-                args << "--mode" << p.value("from").toString() + "Hz"
+                const bool fitted = o.value("fitted").toString() == QString("%1x%2").arg(w).arg(h);
+                args << (fitted ? "--custom-mode" : "--mode") << p.value("from").toString() + "Hz"
                      << neighbours(name, int(std::round((side ? h : w) / scale)), int(std::round((side ? w : h) / scale)));
             }
         }

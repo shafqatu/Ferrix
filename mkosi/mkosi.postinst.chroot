@@ -136,6 +136,9 @@ systemctl --global enable ferrix-downloads-others.path
 # (the agent runs only while a box has it on); the computer-wide flag
 # /etc/ferrix/devboards is applied to devices plugged in when it changes
 systemctl --global enable ferrix-box-devices.path
+# Lockers: boxes with "Stop when I'm not using it" on (this agent too runs only
+# while a box has it on)
+systemctl --global enable ferrix-box-idle.path
 systemctl enable ferrix-devboards.path
 # The sealed apps (src/seal) reach ferrix-open and Ferrix Reader's scan helper
 # through these sockets (the only ones of the session their walls show): one

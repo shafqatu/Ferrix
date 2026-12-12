@@ -24,6 +24,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QString>
+#include <QStringList>
 #include <cmath>
 
 namespace ferrix::screens {
@@ -42,6 +43,7 @@ struct Output {
     double scale = 1;
     QList<Mode> modes;
     Mode current, preferred;
+    Mode fit;   // a VM window's size made even (see fittedMode); empty for every other screen
 
     // Built into the computer: a laptop's or tablet's own panel
     bool builtIn() const { return name.startsWith("eDP") || name.startsWith("LVDS") || name.startsWith("DSI"); }
@@ -81,6 +83,37 @@ inline double defaultScale(const Output &o)
     return defaultScale(m.width, m.height, o.widthMm, o.heightMm, o.builtIn());
 }
 
+// A virtual machine's window on a Retina screen (two pixels to the point:
+// 200 dots per inch or more, by the window's pixels and the millimetres the
+// host gives for it) is always an even number of pixels each way. QEMU 11.1
+// in full screen on a Mac with a notch asks for the area below the notch,
+// which can end half a point down (1073.5 points: 2147 pixels), while macOS
+// makes the window 1073 points (2146 pixels). QEMU then squeezes 2147 rows
+// into 2146 for each patch it redraws, so rows near the edge jump by one:
+// a line at the bottom of the screen that blinks as things redraw (12 Dec
+// 2026). Such a screen runs at the even size one pixel smaller instead; it
+// isn't one of the screen's modes, so it is set as a custom mode.
+inline Mode fittedMode(const Output &o, const Mode &asked)
+{
+    if (!o.isVirtual() || asked.width <= 0 || asked.height <= 0 || o.widthMm <= 0) return {};
+    if (asked.width % 2 == 0 && asked.height % 2 == 0) return {};
+    if (asked.width / (o.widthMm / 25.4) < 200) return {};
+    Mode m = asked;
+    m.width -= m.width % 2;
+    m.height -= m.height % 2;
+    m.preferred = true;
+    m.current = false;
+    return m;
+}
+
+// wlr-randr's words for putting a screen in a mode: the fitted size goes as
+// a custom mode (wlroots lists it only while it's in use)
+inline QStringList modeArgs(const Output &o, const Mode &m)
+{
+    const bool custom = o.fit.width && m.width == o.fit.width && m.height == o.fit.height;
+    return {custom ? QStringLiteral("--custom-mode") : QStringLiteral("--mode"), m.id() + QStringLiteral("Hz")};
+}
+
 // wlr-randr --json
 inline QList<Output> parse(const QByteArray &json)
 {
@@ -107,6 +140,22 @@ inline QList<Output> parse(const QByteArray &json)
             o.modes << mode;
             if (mode.current) o.current = mode;
             if (mode.preferred && !o.preferred.width) o.preferred = mode;
+        }
+        // A VM window on a Retina screen: the fitted size takes the odd one's
+        // place as the screen's own; the odd one stays listed only while in use
+        if (const Mode fit = fittedMode(o, o.preferred); fit.width) {
+            const Mode odd = o.preferred;
+            QList<Mode> modes;
+            for (Mode m : std::as_const(o.modes)) {
+                const bool isOdd = m.width == odd.width && m.height == odd.height;
+                if (isOdd && !m.current) continue;
+                m.preferred = !o.fit.width && m.width == fit.width && m.height == fit.height;
+                if (m.preferred) o.fit = m;
+                modes << m;
+            }
+            if (!o.fit.width) { o.fit = fit; modes.prepend(fit); }
+            o.modes = modes;
+            o.preferred = o.fit;
         }
         list << o;
     }

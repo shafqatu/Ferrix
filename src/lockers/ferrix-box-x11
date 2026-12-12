@@ -46,7 +46,15 @@ mkdir -p /tmp/.X11-unix && chown root:root /tmp/.X11-unix && chmod 1777 /tmp/.X1
 [ -x /usr/libexec/ferrix/xwayland-satellite ] || {
     echo "ferrix-box-x11: this copy of Ferrix has no X server for boxes" >&2; exit 3; }
 /usr/libexec/ferrix/ferrix-box-devices --x11 "$box"
-podman exec -d --user "$uid" "$box" /usr/local/libexec/ferrix/xwayland-satellite :0 > /dev/null
+# Its root window's pointer (the one an X window without its own shows) at
+# Ferrix's size: libxcb-cursor would size it from Xft.dpi, 48 at display size
+# 2.25, twice the rest of the screen. (12 Dec 2026)
+size=${XCURSOR_SIZE:-24}
+case $size in ''|*[!0-9]*) size=24 ;; esac
+theme=${XCURSOR_THEME:-Adwaita}
+case $theme in ''|*[!A-Za-z0-9_.-]*) theme=Adwaita ;; esac
+podman exec -d --user "$uid" --env "XCURSOR_SIZE=$size" --env "XCURSOR_THEME=$theme" "$box" \
+    /usr/local/libexec/ferrix/xwayland-satellite :0 > /dev/null
 # Ready when its socket is there (up to 5 s)
 for i in 1 2 3 4 5 6 7 8 9 10; do listening && exit 0; sleep 0.5; done
 echo "ferrix-box-x11: the X server in $box didn't start" >&2

@@ -15,6 +15,35 @@ Item {
     readonly property var uses: []
     readonly property var hw: Boxes.hardware
     readonly property bool devicesOn: (hw.switches || []).indexOf(name) >= 0
+    // "Stop when I'm not using it": its minutes (0: off), and what its agent sees
+    readonly property int stopAfter: (Boxes.idle.minutes || {})[name] || 0
+    readonly property var use: (Boxes.idle.boxes || {})[name] || null
+
+    // Its words follow what opens and closes while the page is in front
+    Timer {
+        interval: 4000; repeat: true; triggeredOnStart: true
+        running: page.visible && page.stopAfter > 0 && page.row.running === true && Qt.application.state === Qt.ApplicationActive
+        onTriggered: Boxes.lookIdle()
+    }
+
+    function idleWords() {
+        if (stopAfter === 0) return qsTr("Off: it stays on until you stop it.")
+        if (!row.running) {
+            const at = (Boxes.idle.stopped || {})[name]
+            if (!at) return qsTr("Off now. Opening an app from it starts it.")
+            const when = new Date(at), today = when.toDateString() === new Date().toDateString()
+            return qsTr("It stopped by itself %1. Opening an app from it starts it again.")
+                .arg(today ? qsTr("at %1").arg(Qt.formatTime(when, "HH:mm")) : qsTr("on %1").arg(Qt.formatDate(when, "d MMMM")))
+        }
+        if (!use) return qsTr("Looking at what runs in it…")
+        const on = (use.programs || []).slice(0, 3)
+        const more = (use.programs || []).length - on.length
+        if (more > 0) on.push(qsTr("%1 more").arg(more))
+        if (use.terminals > 0) on.unshift(use.terminals > 1 ? qsTr("%1 open terminals").arg(use.terminals) : qsTr("an open terminal"))
+        if (on.length > 0) return qsTr("Staying on for: %1.").arg(on.join(", "))
+        return use.minutesLeft > 1 ? qsTr("Nothing of yours runs in it. It stops in %1 minutes.").arg(use.minutesLeft)
+                                   : qsTr("Nothing of yours runs in it. It stops within a minute.")
+    }
 
     PageHeader {
         id: head
@@ -380,6 +409,55 @@ Item {
                             onToggled: (on) => Boxes.setX11(page.name, on)
                         }
                     }
+                    // Stop when I'm not using it: ferrix-box-idle (boxidle.cpp)
+                    Rectangle {
+                        width: parent.width; height: idleCol.implicitHeight + 18
+                        radius: Look.ir
+                        color: Look.cardSolid
+                        border.width: 1; border.color: Look.cardBorder
+                        Column {
+                            id: idleCol
+                            x: 11; y: 9; width: parent.width - 22
+                            spacing: 8
+                            Column {
+                                width: parent.width - idleToggle.width - 10
+                                spacing: 3
+                                Row {
+                                    spacing: 7
+                                    PathIcon { path: Look.icons.clock; size: 15; lineWidth: 2.2; color: Theme.c.text; anchors.verticalCenter: parent.verticalCenter }
+                                    Text { text: qsTr("Stop when I’m not using it"); color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                                }
+                                Text {
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: page.idleWords()
+                                    color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
+                                }
+                            }
+                            Column {
+                                visible: page.stopAfter > 0
+                                width: parent.width
+                                spacing: 6
+                                Segmented {
+                                    options: [{ value: 5, label: qsTr("5 min") }, { value: 15, label: qsTr("15 min") }, { value: 30, label: qsTr("30 min") }, { value: 60, label: qsTr("1 hour") }]
+                                    current: page.stopAfter
+                                    itemHeight: 24; fontSize: 11.5
+                                    onPicked: (v) => Boxes.setStopIdle(page.name, v)
+                                }
+                                Text {
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: qsTr("Apps, open terminals and servers keep it on, also without a window.")
+                                    color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11)
+                                }
+                            }
+                        }
+                        Toggle {
+                            id: idleToggle
+                            name: qsTr("Stop when I’m not using it")
+                            anchors.right: parent.right; anchors.rightMargin: 11; anchors.top: parent.top; anchors.topMargin: 10
+                            checked: page.stopAfter > 0
+                            onToggled: (on) => Boxes.setStopIdle(page.name, on ? 15 : 0)
+                        }
+                    }
                     // Licences tied to this computer: what the box shows as its network ID
                     Rectangle {
                         visible: (page.row.uses || []).indexOf("licence") >= 0
@@ -450,18 +528,23 @@ Item {
                             spacing: 10
                             Repeater {
                                 model: Boxes.apps
-                                delegate: AppIcon {
+                                // (The roles on an Item of their own: "icon" declared on the
+                                // AppIcon hid its own property, and its tile stayed empty)
+                                delegate: Item {
+                                    id: docked
                                     required property string key
                                     required property string icon
                                     required property string iconPath
                                     required property bool dock
                                     visible: dock
-                                    width: visible ? 46 : 0
-                                    size: 46
-                                    appId: "ferrix-box-" + page.name + "-" + key
-                                    icon: iconPath !== "" ? iconPath : icon
-                                    badge: page.row.letter || ""
-                                    badgeColor: page.row.hue || "#64748B"
+                                    width: visible ? 46 : 0; height: 46
+                                    AppIcon {
+                                        size: 46
+                                        appId: "ferrix-box-" + page.name + "-" + docked.key
+                                        icon: docked.iconPath !== "" ? docked.iconPath : docked.icon
+                                        badge: page.row.letter || ""
+                                        badgeColor: page.row.hue || "#64748B"
+                                    }
                                 }
                             }
                         }

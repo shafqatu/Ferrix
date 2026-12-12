@@ -23,6 +23,8 @@
 
 #include <algorithm>
 #include <memory>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace lockers
@@ -93,6 +95,8 @@ static QString runtimePath()
 static QString switchesFile() { return QDir::homePath() + "/.config/ferrix/lockers/box-devices.json"; }
 static QString x11File() { return QDir::homePath() + "/.config/ferrix/lockers/x11-boxes"; }
 static QString seenFile() { return QDir::homePath() + "/.config/ferrix/lockers/box-devices-seen.json"; }
+static QString idleFile() { return QDir::homePath() + "/.config/ferrix/lockers/box-idle.json"; }
+static QString idleStateFile() { return runtimePath() + "/ferrix-lockers/box-idle.json"; }
 static QString hardwareStateFile() { return runtimePath() + "/ferrix-lockers/box-devices.json"; }
 static const QString kHardwareFlag = QStringLiteral("/etc/ferrix/devboards");
 
@@ -127,9 +131,10 @@ Boxes::Boxes(QObject *parent) : QObject(parent), m_apps(new ferrix::RowsModel(ap
         QDir().mkpath(dir);
         m_hwWatch.addPath(dir);
     }
-    connect(&m_hwWatch, &QFileSystemWatcher::directoryChanged, this, [this] { readHardware(); emit x11Changed(); });
+    connect(&m_hwWatch, &QFileSystemWatcher::directoryChanged, this, [this] { readHardware(); readIdle(); emit x11Changed(); });
     connect(&m_hwWatch, &QFileSystemWatcher::fileChanged, this, [this] { readHardware(); });
     readHardware();
+    readIdle();
     readLevel();
     QDBusConnection::systemBus().connect("org.ferrix.Security", "/org/ferrix/Security", "org.ferrix.Security1", "Changed", this, SLOT(securityChanged()));
 }
@@ -148,6 +153,58 @@ void Boxes::readLevel()
         m_strict = strict;
         readHardware();
     });
+}
+
+// ---------------------------------------------------------------- stopping by themselves
+
+void Boxes::readIdle()
+{
+    auto object = [](const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.read(1 << 20)).object() : QJsonObject();
+    };
+    QVariantMap idle;
+    if (const QString sample = qEnvironmentVariable("FERRIX_LOCKERS_SAMPLE"); !sample.isEmpty()) {
+        idle = object(sample).value("idle").toObject().toVariantMap();
+        QVariantMap stopped;   // in the sample: minutes ago
+        for (const auto &[box, ago] : idle.value("stopped").toMap().asKeyValueRange()) stopped.insert(box, QDateTime::currentMSecsSinceEpoch() - ago.toDouble() * 60000);
+        idle.insert("stopped", stopped);
+    } else {
+        // The agent's report (boxidle.cpp); none while it isn't running
+        idle = object(idleStateFile()).toVariantMap();
+        idle.insert("minutes", object(idleFile()).value("boxes").toObject().toVariantMap());
+    }
+    if (idle == m_idle) return;
+    m_idle = idle;
+    emit idleChanged();
+}
+
+void Boxes::lookIdle()
+{
+    // A file beside the agent's report, touched: the agent watches the folder.
+    // Both its times, as touch does: with one alone (QFile::setFileTime) the
+    // kernel calls it a write, which Qt's folder watching doesn't listen for
+    const QString path = runtimePath() + "/ferrix-lockers/box-idle.look";
+    if (utimensat(AT_FDCWD, QFile::encodeName(path).constData(), nullptr, 0) != 0) QFile(path).open(QIODevice::WriteOnly);
+}
+
+void Boxes::setStopIdle(const QString &name, int minutes)
+{
+    QVariantMap boxes = m_idle.value("minutes").toMap();
+    if (minutes > 0) boxes.insert(name, minutes); else boxes.remove(name);
+    // No box with the switch on: no file (the agent ends; its path unit starts
+    // it again when there is one)
+    if (boxes.isEmpty()) {
+        QFile::remove(idleFile());
+    } else {
+        QDir().mkpath(QFileInfo(idleFile()).path());
+        QSaveFile f(idleFile());
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write(QJsonDocument(QJsonObject{{"boxes", QJsonObject::fromVariantMap(boxes)}}).toJson());
+            f.commit();
+        }
+    }
+    readIdle();
 }
 
 // ---------------------------------------------------------------- USB and serial devices
@@ -1176,6 +1233,7 @@ void Boxes::removeBox(const QString &name, bool withHome)
         }
         if (withHome) QDir(homeOf(name)).removeRecursively();
         if (switches().contains(name)) setDevices(name, false);
+        if (m_idle.value("minutes").toMap().contains(name)) setStopIdle(name, 0);
         if (x11Boxes().contains(name)) {
             QStringList x = x11Boxes();
             x.removeAll(name);

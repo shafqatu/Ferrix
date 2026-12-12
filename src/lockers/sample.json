@@ -766,5 +766,24 @@
   },
   "x11Boxes": [
     "electronics"
-  ]
+  ],
+  "idle": {
+    "minutes": {
+      "electronics": 15,
+      "fedora-45": 30
+    },
+    "boxes": {
+      "electronics": {
+        "programs": [
+          "kicad",
+          "python3"
+        ],
+        "terminals": 1,
+        "minutesLeft": 15
+      }
+    },
+    "stopped": {
+      "fedora-45": 42
+    }
+  }
 }
