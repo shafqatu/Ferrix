@@ -67,7 +67,7 @@ fi
 # while a serial console is active, unless told to ignore serial consoles.
 GUI_ARGS=(-smbios "type=11,value=io.systemd.stub.kernel-cmdline-extra=console=tty0 quiet splash plymouth.ignore-serial-consoles" -serial mon:stdio)
 
-COMMON=(-smp 4 -m 4G
+COMMON=(-smp 4 -m 8G
   -device qemu-xhci,id=xhci
   -drive "if=none,id=disk0,format=raw,file=$DISKFILE" "${DISK[@]}"
   -netdev user,id=net0
