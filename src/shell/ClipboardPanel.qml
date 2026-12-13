@@ -73,7 +73,7 @@ Window {
         if (s < 60) return qsTr("just now")
         if (s < 3600) return qsTr("%1 min ago").arg(Math.floor(s / 60))
         if (s < 86400) return qsTr("%1 h ago").arg(Math.floor(s / 3600))
-        return new Date(ms).toLocaleDateString(Qt.locale(), "d MMM")
+        return Say.date(new Date(ms), "d MMM")
     }
     function pasteCurrent(plain) {
         const it = shownItems[current]

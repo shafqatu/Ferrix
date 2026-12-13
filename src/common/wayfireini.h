@@ -52,6 +52,7 @@ inline QString builtinDefault(const QString &key)
         {QStringLiteral("ferrix-input/mac_keyboards"), QString()},
         {QStringLiteral("ferrix-input/gestures"), QStringLiteral("true")},
         {QStringLiteral("ferrix-input/three_finger_drag"), QStringLiteral("false")},
+        {QStringLiteral("ferrix-input/hold_delay"), QStringLiteral("0")},
     };
     return d.value(key);
 }

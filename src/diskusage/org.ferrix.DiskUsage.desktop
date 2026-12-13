@@ -1,9 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Disk Usage
-GenericName=Disk Usage Analyzer
-Comment=See what fills your disk and free up space
-Keywords=storage;space;full;drive;cleanup;du;
+Name=Disks
+Name[ur]=ڈسکیں
+Name[ps]=ډسکونه
+GenericName=Disk Manager
+Comment=See what fills your disks, free up space, and change their parts
+Keywords=storage;space;full;drive;cleanup;du;disk usage;partition;format;erase;resize;windows;usb;
 Exec=ferrix-disk-usage
 Icon=baobab
 Terminal=false

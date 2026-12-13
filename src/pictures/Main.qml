@@ -154,6 +154,7 @@ Window {
         switch (id) {
         case "with": { const p = moreMenu.mapToItem(frame, moreMenu.width, 0); withMenu.openAt(p.x - 6, moreMenu.y + 4, PicturesApp.openWithApps().map((a) => ({ id: "app:" + a.id, label: a.name }))); break }
         case "files": PicturesApp.showInFiles(); break
+        case "versions": PicturesApp.olderVersions(); break
         case "copy": PicturesApp.copyPicture(stage.view.currentImage()); break
         case "path": PicturesApp.copyPath(); break
         case "rename": renameSheet.open(); break
@@ -172,6 +173,7 @@ Window {
         moreMenu.openAt(p.x - 250, p.y, [
             { id: "with", label: qsTr("Open with") + "  ›" },
             { id: "files", label: qsTr("Show in Files") },
+            { id: "versions", label: qsTr("Older Versions…") },
             { separator: true },
             { id: "copy", label: qsTr("Copy the picture"), shortcut: "Ctrl+C" },
             { id: "path", label: qsTr("Copy its path"), shortcut: "Ctrl+Shift+C" },

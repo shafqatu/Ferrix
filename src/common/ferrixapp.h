@@ -61,8 +61,16 @@ class Appearance : public QObject
     QVariantMap topBar() const { return m_topBar; }
     QVariantMap prefs() const { return m_prefs; }
 
+    /** The professor's ring around the first of these words in this app's own windows
+     *  (helpmark.h, Files' guide), for a minute at most; an empty list takes it away. */
+    Q_INVOKABLE void point(const QStringList &words) { emit pointAsked(words); }
+    /** Ferrix Help: "app:org.ferrix.Files", "page:displays", "find:rename", or "". */
+    Q_INVOKABLE void openHelp(const QString &about);
+
   signals:
     void changed();
+    void pointAsked(const QStringList &words);
+    void folderRead();   // something in ~/.config/ferrix changed (helpmark.h follows it too)
 
   private:
     void load();
@@ -112,6 +120,7 @@ class Clipboard : public QObject
  */
 void snapshotIfAsked();
 
-/** Make Appearance, WindowControl and Clipboard available to QML as module Ferrix.App. */
+/** Make Appearance, WindowControl and Clipboard available to QML as module Ferrix.App;
+ *  F1 and the rings of "Show me on my screen" come with it (helpmark.h). */
 void registerAppTypes(QQmlApplicationEngine &engine);
 }

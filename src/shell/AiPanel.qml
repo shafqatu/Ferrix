@@ -5,7 +5,7 @@ import Ferrix.Shell
 
 // The AI light's panel (canvas board AIDesktop "Panel"): what the assistant
 // is doing and for whom, what it was given (the service shows that only to
-// whoever asked), Stop, Ask Ferrix…, today's answers and its memory as small
+// whoever asked), Stop, Ask Professor…, today's answers and its memory as small
 // graphs, Pause for an hour, Put to sleep now, History and settings, and the
 // line saying it has no internet. Read from Ai (src/common/aiclient.h), which
 // follows the service's Changed signal: nothing here polls.
@@ -54,7 +54,7 @@ Item {
     property real now: Date.now()
     Timer { interval: 1000; repeat: true; running: panel.working && Shell.openPanel === "ai"; onTriggered: panel.now = Date.now() }
 
-    // Ask Ferrix keeps answers in its own process: read the history's count again when the panel opens
+    // Ask Professor keeps answers in its own process: read the history's count again when the panel opens
     Connections {
         target: Shell
         function onOpenPanelChanged() { if (Shell.openPanel === "ai") AiHistory.reload() }
@@ -84,12 +84,12 @@ Item {
         if (h.length === 0) return qsTr("It was given only what was typed")
         const x = h[0]
         if (x.kind === "text") return qsTr("It was given: %1 you selected%2").arg(x.size === 1 ? qsTr("1 character") : qsTr("%1 characters").arg(x.size))
-                                                                         .arg(w.source && w.source !== "Ask Ferrix" ? qsTr(" in %1").arg(w.source) : "")
+                                                                         .arg(w.source && w.source !== "Ask Professor" ? qsTr(" in %1").arg(w.source) : "")
         if (x.kind === "file") return qsTr("It was given: %1, %2").arg(x.label).arg(Ai.bytes(x.size))
         return qsTr("It was given: %1").arg(x.label)
     }
     function stop() {
-        // An explanation the shell asked for stops here; Ask Ferrix stops its own
+        // An explanation the shell asked for stops here; Ask Professor stops its own
         if (SecurityExplain.busy) SecurityExplain.stop()
         else AiShell.stopAsk()
     }
@@ -235,7 +235,7 @@ Item {
             color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12)
         }
 
-        // ---- Ask Ferrix… ----
+        // ---- Ask Professor… ----
         Rectangle {
             visible: !["off", "absent", "nomodel", "broken"].includes(panel.state)
             width: parent.width; height: 36
@@ -245,11 +245,11 @@ Item {
             border.color: askMouse.containsMouse ? panel.aiLine : panel.t.fieldBorder
             PathIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 16; lineWidth: 1.9; color: panel.aiInk
                        path: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" }
-            Text { x: 34; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Ask Ferrix…"); color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12.5) }
+            Text { x: 34; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Ask Professor…"); color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12.5) }
             Text { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
                    text: qsTr("Super+Shift+Space"); color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11) }
             MouseArea { id: askMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Ask Ferrix…"); onClicked: AiShell.open() }
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Ask Professor…"); onClicked: AiShell.open() }
         }
 
         // ---- today, and the memory it holds ----
@@ -327,7 +327,7 @@ Item {
                 width: parent.width - 20
                 wrapMode: Text.Wrap
                 text: (panel.s.wallsChecked || 0) > 0
-                      ? qsTr("No internet, checked %1 · nothing it sees leaves this computer").arg(Qt.formatTime(new Date(panel.s.wallsChecked * 1000), "hh:mm"))
+                      ? qsTr("No internet, checked %1 · nothing it sees leaves this computer").arg(Say.date(new Date(panel.s.wallsChecked * 1000), "hh:mm"))
                       : qsTr("No internet: the system cuts it off · nothing it sees leaves this computer")
                 color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11.5)
             }

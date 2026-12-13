@@ -49,10 +49,16 @@ inline const QList<Entry> &all()
         {"screenshot-window-copy", "apps", "Window, copied without saving", "", "<ctrl> <alt> KEY_SYSRQ", "systemd-cat -t ferrix-screenshot ferrix-screenshot --window --copy", true},
         {"record", "apps", "Record the screen", "", "<super> <shift> KEY_R", "systemd-cat -t ferrix-screenshot ferrix-screenshot --record", true},
         {"colour", "apps", "Pick a colour from the screen", "", "<super> <shift> KEY_C", "systemd-cat -t ferrix-screenshot ferrix-screenshot --colour", true},
-        // Ask Ferrix about the selected text (the built-in assistant). Ask Ferrix
+        // Ask Professor about the selected text (the built-in assistant). Ask Professor
         // reads the selection once its window has the keyboard (or what was
         // copied, when nothing is selected): Wayland gives it to the window in front
-        {"ask", "apps", "Ask Ferrix about the selected text", "", "<super> <shift> KEY_SPACE", "ferrix-ask --selection", true},
+        {"ask", "apps", "Ask Professor about the selected text", "", "<super> <shift> KEY_SPACE", "ferrix-ask --selection", true},
+        // His card under the top bar; with the tour's or Show me's card on the screen, the
+        // keyboard goes to that card (GuideHost.qml)
+        {"professor", "apps", "Ask Professor", "", "<super> KEY_F1", "ferrix-shell --professor", true},
+        // The shortcut sheet (keysheet.h): hold Super and a drawn keyboard shows what each
+        // key does; this keeps it open without holding
+        {"sheet", "apps", "Keep the shortcut sheet open", "", "<super> KEY_SLASH", "ferrix-shell --input-action shortcuts", true},
         // Ferrix Dictionary's Look up card for the selected word (src/shell/lookup.h).
         // Super+D is Show desktop, so Shift is added
         {"lookup", "apps", "Look up the selected word", "", "<super> <shift> KEY_D", "ferrix-shell --look-up", true},

@@ -1,9 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Ask Ferrix
+Name=Ask Professor
+Name[ur]=پروفیسر سے پوچھیں
+Name[ps]=د پروفېسر نه تپوس وکړئ
 GenericName=Assistant
 Comment=Ask the assistant on this computer: answers, steps and suggestions, with nothing leaving it
-Keywords=ai;assistant;ask;help;question;explain;chat;
+Keywords=ai;assistant;ask;professor;ferrix;help;question;explain;chat;
 Exec=ferrix-ask
 Icon=help-browser
 Terminal=false

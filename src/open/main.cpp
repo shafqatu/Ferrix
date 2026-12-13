@@ -4,6 +4,7 @@
 //   ferrix-open url URL             a web or email link, in its default app
 //   ferrix-open file PATH           a document, in its default app
 //   ferrix-open folder PATH [ITEM]  Files at a folder (with ITEM in it selected)
+//   ferrix-open versions PATH       Files at a document's older versions (src/versions)
 //   ferrix-open edit PATH           a text file, in Notes
 //   ferrix-open share PATH          a file, to Nearby Share (which asks who to send it to)
 //   ferrix-open with APP PATH       a document, in an app the person picked ("Open with"): an
@@ -19,6 +20,8 @@
 //                                   whose card asks whether to join (the password is never shown)
 //   ferrix-open contact VCARD       a contact card from a code: Contacts opens with it to check
 //   ferrix-open event ICS           an event from a code: Ferrix Calendar opens with it to check
+//   ferrix-open help ABOUT          Ferrix Help, at the pages about an app ("app:org.ferrix.Mail"), a page
+//                                   of Control Panel ("page:printers") or one of its own ("find:rename"); "" its first page
 //   ferrix-open privacy             Control Panel › Privacy › Camera (Ferrix Camera's "Open Privacy…")
 //   ferrix-open --dry-run …         check, and print the app and its command instead of starting it
 //   ferrix-open --serve             (systemd --user, ferrix-open@.service) one request from a sealed app
@@ -46,6 +49,7 @@
 // Exit status: 0 started (or would be, with --dry-run), 1 refused, 2 wrong
 // use, 3 no app for it, or it couldn't be started. The reason is one line on
 // stderr, in words for the person: the caller shows it as it is.
+#include "askopener.h"
 #include "launch.h"
 #include "relay.h"
 #include "launchtoken.h"
@@ -115,7 +119,7 @@ void cleanEnvironment()
 
 Outcome usage()
 {
-    return say(WrongUse, QStringLiteral("usage: ferrix-open [--dry-run] url URL | file PATH | folder PATH [ITEM] | edit PATH | share PATH | with APP PATH | printers | language | wallpaper PATH | wifi CODE | contact VCARD | event ICS | privacy"));
+    return say(WrongUse, QStringLiteral("usage: ferrix-open [--dry-run] url URL | file PATH | folder PATH [ITEM] | versions PATH | edit PATH | share PATH | with APP PATH | printers | language | wallpaper PATH | wifi CODE | contact VCARD | event ICS | privacy | help ABOUT"));
 }
 
 QString programPath(const QString &program)
@@ -154,7 +158,7 @@ Outcome handle(QStringList args, const QString &activationToken)
     const ferrixopen::Places places = ferrixopen::Places::forUser();
     if (places.home.isEmpty()) return say(NotStarted, tr("Ferrix's opener can't tell where your home folder is."));
 
-    QString appId, target, label;
+    QString appId, target, label, older;
     if (what == QLatin1String("url") && args.size() == 2) {
         const ferrixopen::Verdict v = ferrixopen::checkUrl(args.at(1));
         if (!v.ok()) return say(Refused, v.error);
@@ -188,6 +192,13 @@ Outcome handle(QStringList args, const QString &activationToken)
         target = v.target;
         label = QFileInfo(target).fileName();
         appId = QStringLiteral("org.ferrix.Nearby");
+    } else if (what == QLatin1String("versions") && args.size() == 2) {
+        // "Older Versions…" in an app's menu: Files shows them, and the person
+        // decides there; the app that asked gets nothing back
+        const ferrixopen::Verdict v = ferrixopen::checkFile(args.at(1), places);
+        if (!v.ok()) return say(Refused, v.error);
+        older = v.target;
+        appId = QStringLiteral("org.ferrix.Files");
     } else if (what == QLatin1String("with") && args.size() == 3) {
         // "Open with" (Ferrix Pictures): the document checked as for "file"; the app must be
         // installed and say it opens this kind of file (picture editors take any picture),
@@ -253,6 +264,11 @@ Outcome handle(QStringList args, const QString &activationToken)
     } else if (what == QLatin1String("privacy") && args.size() == 1) {
         // Ferrix Camera's "Open Privacy…": one fixed page of Control Panel
         appId = QStringLiteral("org.ferrix.ControlPanel");
+    } else if (what == QLatin1String("help") && args.size() == 2) {
+        // F1 and the question marks: Ferrix Help, at the pages about an app or a page of
+        // Control Panel. Only a name of that form goes on, and Help only looks it up
+        if (!ferrix::plausibleHelpAbout(args.at(1))) return say(Refused, tr("That isn't a page of Ferrix Help."));
+        appId = QStringLiteral("org.ferrix.Help");
     } else {
         return usage();
     }
@@ -260,7 +276,9 @@ Outcome handle(QStringList args, const QString &activationToken)
     QStringList command = ferrix::appCommand(appId, target);
     if (what == QLatin1String("printers") && !command.isEmpty()) command << QStringLiteral("--page") << QStringLiteral("printers");
     if (what == QLatin1String("language") && !command.isEmpty()) command << QStringLiteral("--page") << QStringLiteral("language/fonts");
+    if (!older.isEmpty() && !command.isEmpty()) command << QStringLiteral("--older-versions") << older;
     if (what == QLatin1String("privacy") && !command.isEmpty()) command << QStringLiteral("--page") << QStringLiteral("privacy/camera");
+    if (what == QLatin1String("help") && !command.isEmpty() && !args.at(1).isEmpty()) command << QStringLiteral("--for") << args.at(1);
     const QString name = ferrix::appName(appId);
     if (command.isEmpty()) return say(NotStarted, tr("%1 isn't installed, or can't start.").arg(name));
     // The program by its full path (systemd wants one), found in the system's own folders

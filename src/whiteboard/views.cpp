@@ -22,7 +22,7 @@ namespace Wb
 BoardThumb::BoardThumb(QQuickItem *parent) : QQuickPaintedItem(parent)
 {
     setAntialiasing(true);
-    connect(this, &BoardThumb::changed, this, [this] { update(); });
+    connect(this, &BoardThumb::changed, this, [this] { polish(); update(); });
 }
 
 void BoardThumb::setBoard(Board *b)
@@ -50,20 +50,10 @@ void BoardThumb::setMermaid(const QString &text)
     emit changed();
 }
 
-void BoardThumb::paint(QPainter *p)
+// The thumbnail's own board, made before the frame and on the app's thread:
+// with a GPU paint() runs on Qt's render thread, where a Board can't be our child
+void BoardThumb::updatePolish()
 {
-    p->setRenderHint(QPainter::Antialiasing);
-    const QRectF room = QRectF(0, 0, width(), height()).adjusted(m_padding, m_padding, -m_padding, -m_padding);
-    if (m_paper) p->fillRect(QRectF(0, 0, width(), height()), Renderer::paperColour(m_dark));
-    // A library shape
-    if (!m_symbol.isEmpty()) {
-        QPainterPath path;
-        Rough::symbol(path, m_symbol, room, 400 + quint32(qHash(m_symbol) % 97), m_sketchy ? 0.6 : 0);
-        p->setPen(QPen(m_ink, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p->drawPath(path);
-        return;
-    }
-    const Board *board = m_board;
     if (!m_mermaid.isEmpty()) {
         // Drawn again when the text, the style or the type changes
         const QString key = m_mermaid + QChar(0) + (m_sketchy ? "s" : "n") + m_handFont + m_normalFont;
@@ -81,7 +71,6 @@ void BoardThumb::paint(QPainter *p)
             st.hand = m_sketchy;
             placeDiagram(*m_own, m_mermaid, Mermaid::parse(m_mermaid.left(200000), o), QPointF(), st);
         }
-        board = m_own;
     } else if (!m_template.isEmpty()) {
         if (!m_own) {
             m_own = new Board(this);
@@ -89,8 +78,23 @@ void BoardThumb::paint(QPainter *p)
             style.sketchy = m_sketchy;
             m_own->applyTemplate(m_template, style);
         }
-        board = m_own;
     }
+}
+
+void BoardThumb::paint(QPainter *p)
+{
+    p->setRenderHint(QPainter::Antialiasing);
+    const QRectF room = QRectF(0, 0, width(), height()).adjusted(m_padding, m_padding, -m_padding, -m_padding);
+    if (m_paper) p->fillRect(QRectF(0, 0, width(), height()), Renderer::paperColour(m_dark));
+    // A library shape
+    if (!m_symbol.isEmpty()) {
+        QPainterPath path;
+        Rough::symbol(path, m_symbol, room, 400 + quint32(qHash(m_symbol) % 97), m_sketchy ? 0.6 : 0);
+        p->setPen(QPen(m_ink, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p->drawPath(path);
+        return;
+    }
+    const Board *board = !m_mermaid.isEmpty() || !m_template.isEmpty() ? m_own : m_board.data();
     if (!board) return;
     Look look;
     look.darkPaper = m_dark;

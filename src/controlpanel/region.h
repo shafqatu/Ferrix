@@ -26,6 +26,9 @@ class Region : public QObject
     // {zone, city, country, abbreviation, offset, x, y, ntp, canNtp}
     Q_PROPERTY(QVariantMap clock READ clock NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    // The first language of this session (LANGUAGE, else LANG): "ur_PK". A
+    // language chosen now is spoken from the next sign-in (signOut())
+    Q_PROPERTY(QString sessionLanguage READ sessionLanguage CONSTANT)
     Q_PROPERTY(QString error READ error NOTIFY changed)
 
 public:
@@ -50,6 +53,9 @@ public:
     Q_INVOKABLE void setTimeZone(const QString &zone);
     Q_INVOKABLE void setNtp(bool on);
     Q_INVOKABLE void refresh();
+    /** Sign out, as the power menu asks it (apps with unsaved work ask first). */
+    Q_INVOKABLE void signOut();
+    QString sessionLanguage() const;
 
 signals:
     void changed();

@@ -9,6 +9,8 @@ import Ferrix.Shell
 Window {
     id: win
     visible: false
+    // (its side is where it is on the screen: Layer doesn't swap it in a language read from the right)
+    property bool keepSides: true
     color: "transparent"
     flags: Qt.FramelessWindowHint
     readonly property var t: Theme.t
@@ -20,6 +22,20 @@ Window {
         if (!vertical) return { x: Math.round((screenW - win.width) / 2) + x, y: screenH - win.height + y }
         const top = Shell.barHeight + Math.round((screenH - Shell.barHeight - win.height) / 2)
         return { x: (edge === "left" ? 0 : screenW - win.width) + x, y: top + y }
+    }
+    // Where a tile is on the screen, for the professor's ring (GuideHost.qml): an
+    // app's id, "trash" or "all". Null when the app isn't in the dock.
+    function guideItem(what) {
+        if (what === "trash") return trashItem
+        if (what === "all") return allItem
+        const i = win.shownItems.findIndex(a => a.id === what)
+        return i >= 0 ? tiles.itemAt(i) : null
+    }
+    function guideRect(what) {
+        const item = guideItem(what)
+        if (!item) return null
+        const p = item.mapToItem(null, 0, 0), at = win.screenPoint(p.x, p.y)
+        return Qt.rect(Math.round(at.x), Math.round(at.y), Math.round(item.width), Math.round(item.height))
     }
     property bool dropping: false       // an app is being dragged over the Trash
     // Control Panel › Desktop & Dock: the tiles' size (46 at the middle of the
@@ -39,6 +55,8 @@ Window {
     // (and room for a tile grown past a thin plate)
     readonly property int depth: Math.max(plateSize, tile + grow + 10) + (vertical ? 168 : 48)
     property bool shown: true
+    property bool held: false           // the professor shows something in it (GuideHost.qml): it stays up
+    onHeldChanged: if (held) shown = true
     property bool pointerInside: false
     // Along the dock: a slot per app, one for All apps and one for the Trash
     // (the tile and 12 around it), the separator, the plate's margins, and
@@ -182,7 +200,7 @@ Window {
         id: hideTimer
         interval: win.hideMode === "always" ? 700 : 350
         running: win.hideMode !== "never" && (win.hideMode === "always" || Shell.dockCovered)
-                 && !win.pointerInside && win.shown && Shell.openPanel !== "launcher"
+                 && !win.pointerInside && !win.held && win.shown && Shell.openPanel !== "launcher"
         onTriggered: win.shown = false
     }
     onHideModeChanged: if (hideMode === "never") shown = true
@@ -272,6 +290,7 @@ Window {
                 width: win.vertical ? win.plateSize : parent.width
                 height: win.vertical ? parent.height : win.plateSize
                 Repeater {
+                    id: tiles
                     model: win.shownItems
                     delegate: DockItem {
                         required property var modelData
@@ -281,7 +300,9 @@ Window {
                             if (!win.overlay) return
                             const p = win.screenPoint(x, y)
                             // Above the dock, or beside it on a side
-                            win.overlay.openAppMenu(modelData.id, win.vertical ? (win.edge === "left" ? p.x + 30 : p.x - 250) : p.x - 20,
+                            // (a turned-round menu grows to the left of its point: src/language)
+                            const rtl = Say.rightToLeft
+                            win.overlay.openAppMenu(modelData.id, win.vertical ? (win.edge === "left" ? p.x + (rtl ? 280 : 30) : p.x - (rtl ? 30 : 250)) : p.x + (rtl ? 20 : -20),
                                                     win.vertical ? p.y - 20 : p.y - 150, "dock")
                         }
                         edge: win.edge

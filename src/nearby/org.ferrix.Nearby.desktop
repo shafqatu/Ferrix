@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Nearby Share
+Name[ur]=قریبی شیئر
+Name[ps]=نزدې شېئر
 GenericName=Send files nearby
 Comment=Send files, links and text to phones and computers nearby, with the LocalSend app
 Exec=ferrix-nearby %F

@@ -70,7 +70,7 @@ Item {
                     }
                     Text {
                         width: parent.width; elide: Text.ElideRight
-                        text: row.modelData.sub
+                        text: Tokens.keys(row.modelData.sub)
                         color: row.on ? Tokens.toolOnFg : Tokens.text; opacity: 0.8
                         font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
                     }
@@ -79,7 +79,7 @@ Item {
                     id: keyText
                     anchors.right: parent.right; anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
-                    text: row.modelData.key
+                    text: Tokens.keys(row.modelData.key)
                     color: row.on ? Tokens.toolOnFg : Tokens.text; opacity: 0.8
                     font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
                 }

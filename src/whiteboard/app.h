@@ -6,7 +6,9 @@
 #include "board.h"
 #include "canvas.h"
 
+#ifdef QT_DBUS_LIB
 #include <QDBusContext>
+#endif
 #include <QObject>
 #include <QPointer>
 #include <QQmlEngine>
@@ -48,7 +50,8 @@ class WhiteboardApp : public QObject
     Q_INVOKABLE QVariantList allBoards() const;
     Q_INVOKABLE bool addPicture(const QString &path);       // to the open board, in the middle of the view
     Q_INVOKABLE bool pictureHasBoard(const QString &path) const;
-    Q_INVOKABLE void showInFiles(const QString &path) const;
+    Q_INVOKABLE void showInFiles(const QString &path) const;      // Files; the Finder in the Mac app
+    Q_INVOKABLE void olderVersions(const QString &path) const;   // Files, at this board's older versions
     Q_INVOKABLE QVariantList pictureFolders() const;
     Q_INVOKABLE QVariantList picturesIn(const QString &folder) const;
     Q_INVOKABLE QVariantMap exportInfo(const QVariantMap &options) const;
@@ -78,6 +81,7 @@ class WhiteboardApp : public QObject
     QString m_settingsPath;
 };
 
+#ifdef QT_DBUS_LIB   // not in the Mac app, which has no session bus
 // org.ferrix.Whiteboard on the session bus
 class Service : public QObject, protected QDBusContext
 {
@@ -97,4 +101,5 @@ class Service : public QObject, protected QDBusContext
   private:
     WhiteboardApp *m_app;
 };
+#endif
 }

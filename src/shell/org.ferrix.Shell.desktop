@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Ferrix Shell
+Name[ur]=‏Ferrix شیل
+Name[ps]=‏Ferrix شېل
 Comment=The Ferrix desktop's top bar, dock and launcher
 Exec=ferrix-shell
 Icon=ferrix

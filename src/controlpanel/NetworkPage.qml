@@ -18,7 +18,8 @@ import "Paint.js" as Paint
 // Its own pages open from the command line too: --page network/vpn,
 // network/vpn/<id>, network/vpn/new, network/vpn/add, network/vpn/qr,
 // network/hotspot, network/hotspot/settings, network/metered,
-// network/metered/guesses, network/data, network/details; a WireGuard VPN's
+// network/metered/guesses, network/data, network/details, network/saved
+// (the list of saved networks open); a WireGuard VPN's
 // post-quantum keys (the board "Rosenpass"): network/vpn/<id>/pq, and its
 // sheets network/vpn/<id>/pq-setup, …/pq-server, …/pq-keys; Tailscale (the
 // board "Tailscale"): network/vpn/add/tailscale, network/tailscale,
@@ -43,6 +44,7 @@ Column {
     property var info: ({})
     property bool showAll: false
     property bool askingHidden: false
+    property bool showSaved: false            // the saved networks, in range or not, each with Forget
     // What the network services say (one place to read them)
     readonly property bool wifi: Network.wifiPresent
     readonly property bool powered: Network.powered
@@ -106,6 +108,7 @@ Column {
         else if (parts[0] === "metered") { anchor = parts[1] || ""; go("metered") }
         else if (parts[0] === "data") go("data")
         else if (parts[0] === "details") go("details")
+        else if (parts[0] === "saved") { showSaved = true; go("") }
     }
     function addVpn() { vpnSheets.openAdd(false) }
     // Tailscale: Add a VPN with its add-on picked; signing in
@@ -143,6 +146,17 @@ Column {
         if (n.connected) return qsTr("Connected · %1").arg(n.security)
         if (n.known) return qsTr("Saved · %1").arg(n.autoConnect ? qsTr("joins by itself") : qsTr("joins when you choose it"))
         return n.security + (n.bars <= 1 ? " · " + qsTr("weak signal") : "")
+    }
+    // "Connected", "In range", "Last used 3 Dec 2026", then how it joins
+    function subForSaved(n) {
+        const where = n.connected ? qsTr("Connected") : n.inRange ? qsTr("In range")
+                    : n.lastUsed > 0 ? qsTr("Last used %1").arg(new Date(n.lastUsed).toLocaleDateString(Qt.locale(), "d MMM yyyy")) : qsTr("Not used yet")
+        return where + (n.type === "open" ? " · " + qsTr("no password") : "") + " · " + (n.autoConnect ? qsTr("joins by itself") : qsTr("joins when you choose it"))
+    }
+    function forgetSaved(n) {
+        host.confirm.ask(qsTr("Forget %1?").arg(n.name),
+                         n.type === "open" ? qsTr("This computer won’t join it by itself any more.") : qsTr("Removes the saved password. Joining again asks for it."),
+                         qsTr("Forget"), () => Network.forgetSaved(n.path))
     }
     function speed(mbps) { return mbps >= 1000 ? qsTr("%1 Gb/s").arg(mbps / 1000) : qsTr("%1 Mb/s").arg(mbps) }
     // Where a network sits on the radar: nearer the middle, stronger (the
@@ -586,8 +600,49 @@ Column {
                     LinkText { text: qsTr("Other network…"); onClicked: { page.askingHidden = true; hiddenName.text = ""; hiddenName.input.forceActiveFocus() } }
                     LinkText { text: Network.scanning ? qsTr("Looking…") : qsTr("Scan again"); onClicked: Network.scan() }
                 }
-                Text { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 4
-                       text: qsTr("Saved networks join by themselves"); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                LinkText { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 4
+                           visible: Network.saved.length > 0
+                           text: page.showSaved ? qsTr("Hide saved networks") : qsTr("Saved networks (%1)").arg(Network.saved.length)
+                           onClicked: page.showSaved = !page.showSaved }
+            }
+            // Every network this computer keeps, also the ones far away
+            Column {
+                visible: page.showSaved && Network.saved.length > 0
+                width: parent.width
+                topPadding: 4
+                Small { x: 10; width: parent.width - 20; bottomPadding: 6
+                        text: qsTr("This computer keeps these networks and their passwords. Forget the ones you don’t use any more.") }
+                Repeater {
+                    model: Network.saved
+                    delegate: Item {
+                        id: savedRow
+                        required property var modelData
+                        width: parent.width; height: 48
+                        Line { opacity: 0.7 }
+                        PathIcon {
+                            x: 18; anchors.verticalCenter: parent.verticalCenter
+                            size: 16; lineWidth: 2; path: page.wifiPath
+                            color: savedRow.modelData.inRange ? page.hue.ink : page.c.muted
+                        }
+                        Column {
+                            x: 56; anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - 56 - savedForget.width - 32
+                            spacing: 1
+                            Text { width: parent.width; elide: Text.ElideRight; text: savedRow.modelData.name; color: page.c.text
+                                   font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                            Text { width: parent.width; elide: Text.ElideRight; text: page.subForSaved(savedRow.modelData)
+                                   color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                        }
+                        LinkText {
+                            id: savedForget
+                            anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                            danger: true
+                            text: qsTr("Forget")
+                            Accessible.name: qsTr("Forget %1").arg(savedRow.modelData.name)
+                            onClicked: page.forgetSaved(savedRow.modelData)
+                        }
+                    }
+                }
             }
         }
 

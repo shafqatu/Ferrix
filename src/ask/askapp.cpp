@@ -108,11 +108,11 @@ QVariantMap AskApp::peekFile(const QString &pathOrUrl) const
 {
     const QFileInfo fi(pathOf(pathOrUrl));
     QVariantMap out{{"name", fi.fileName()}, {"bytes", double(fi.size())}, {"folder", folderWords(fi)}, {"why", QString()}};
-    if (fi.isDir()) out.insert("why", tr("%1 is a folder. Ask Ferrix takes one text file at a time.").arg(fi.fileName()));
+    if (fi.isDir()) out.insert("why", tr("%1 is a folder. Ask Professor takes one text file at a time.").arg(fi.fileName()));
     else if (!fi.isFile() || !fi.isReadable()) out.insert("why", tr("%1 can’t be read.").arg(fi.fileName()));
-    else if (fi.size() > kFileLimit) out.insert("why", tr("%1 is %2. Ask Ferrix takes text files up to 1 MB.").arg(fi.fileName(), bytes(fi.size())));
+    else if (fi.size() > kFileLimit) out.insert("why", tr("%1 is %2. Ask Professor takes text files up to 1 MB.").arg(fi.fileName(), bytes(fi.size())));
     else if (!looksLikeText(fi))
-        out.insert("why", tr("%1 isn’t a text file. Ask Ferrix reads text, Markdown and code; for a PDF or a picture, copy the words you need and paste them here.")
+        out.insert("why", tr("%1 isn’t a text file. Ask Professor reads text, Markdown and code; for a PDF or a picture, copy the words you need and paste them here.")
                               .arg(fi.fileName()));
     return out;
 }
@@ -256,7 +256,7 @@ QString AskApp::applySetting(const QString &key, const QString &value) const
         return shellCall(QStringLiteral("SetPref"), {QStringLiteral("a11y.solid"), on ? QStringLiteral("true") : QStringLiteral("false")});
     if (key == QLatin1String("doNotDisturb"))
         return shellCall(QStringLiteral("SetNotificationSetting"), {QStringLiteral("doNotDisturb"), on ? QStringLiteral("on") : QStringLiteral("off")});
-    return tr("Ask Ferrix can’t change that setting.");
+    return tr("Ask Professor can’t change that setting.");
 }
 
 QString AskApp::chars(int n) const

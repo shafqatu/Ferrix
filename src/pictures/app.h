@@ -79,6 +79,7 @@ class PicturesApp : public QObject
     Q_INVOKABLE void copyPath();
     Q_INVOKABLE QString setWallpaper();
     Q_INVOKABLE void showInFiles(const QString &path = QString());
+    Q_INVOKABLE void olderVersions();   // Files, at this picture's older versions
     Q_INVOKABLE QVariantList openWithApps() const;       // [{id, name, icon}]
     Q_INVOKABLE QString openWith(const QString &appId);
     Q_INVOKABLE QString openInPaint();

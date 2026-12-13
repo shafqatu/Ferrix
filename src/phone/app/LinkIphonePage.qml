@@ -14,6 +14,12 @@ Flickable {
     readonly property var st: Phone.status
     readonly property var ph: Phone.phone
     readonly property var iphones: (st.iphones || []).filter(d => !d.linked)
+    // This computer's Bluetooth as BlueZ has it now: {} until it answered, then
+    // present, on, visible (others can find it) and notes (false: it can't have
+    // Secure Connections; BlueZ never says that an adapter has them)
+    readonly property var bt: st.bluetooth || ({})
+    readonly property bool shown: bt.visible === true
+    readonly property string able: bt.present === undefined ? "" : !bt.present ? "none" : !bt.on ? "off" : bt.notes ? "yes" : "texts"
     readonly property int secsLeft: Math.max(0, Math.round(((st.visibleUntil || 0) - page.win.now) / 1000))
     contentHeight: col.implicitHeight + 40
     clip: true
@@ -71,13 +77,17 @@ Flickable {
                                 PathIcon { anchors.centerIn: parent; size: 22; lineWidth: 2.2; path: G.bluetooth; color: page.win.tone("accent") } }
                     Column {
                         x: 72; anchors.verticalCenter: parent.verticalCenter
-                        Text { text: page.secsLeft > 0 ? qsTr("Visible as") : qsTr("Not visible now"); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10.5) }
-                        Text { text: page.st.btName || page.st.name || ""; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
-                        Text { text: page.secsLeft > 0 ? qsTr("for %1 more").arg(Math.floor(page.secsLeft / 60) + ":" + String(page.secsLeft % 60).padStart(2, "0")) : ""
+                        width: parent.width - x - 12 - (again.visible ? again.width + 8 : 0)
+                        Text { text: page.shown ? qsTr("Visible as") : qsTr("Not visible now"); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10.5) }
+                        Text { width: parent.width; elide: Text.ElideRight
+                               text: page.st.btName || page.st.name || ""; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                        Text { visible: text !== ""
+                               text: page.shown && page.secsLeft > 0 ? qsTr("for %1 more").arg(Math.floor(page.secsLeft / 60) + ":" + String(page.secsLeft % 60).padStart(2, "0")) : ""
                                color: page.win.tone("accent"); font.family: page.t.font; font.pixelSize: Theme.fs(10.5) }
                     }
-                    FButton { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; visible: page.secsLeft === 0
-                              text: qsTr("Show it again"); onClicked: Phone.visible() }
+                    FButton { id: again; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                              visible: !page.shown && page.able !== "none" && page.able !== ""
+                              text: page.able === "off" ? qsTr("Turn on Bluetooth") : qsTr("Show it again"); onClicked: Phone.visible() }
                 }
                 Repeater {
                     model: [qsTr("On the iPhone, open Settings › Bluetooth."), qsTr("Tap “%1” under Other Devices.").arg(page.st.btName || page.st.name || ""),
@@ -110,15 +120,26 @@ Flickable {
                         }
                     }
                 }
+                // What this computer's Bluetooth can do for an iPhone
                 Rectangle {
+                    id: ableBox
+                    readonly property string hue: page.able === "yes" ? "ok" : page.able === "none" ? "bad" : "warn"
+                    visible: page.able !== ""
                     width: Math.min(parent.width, 420); height: an.implicitHeight + 18; radius: page.c.square ? 0 : 9
-                    color: page.win.soft("ok", 0.12); border.width: 1; border.color: page.win.soft("ok", 0.4)
+                    color: page.win.soft(hue, 0.12); border.width: 1; border.color: page.win.soft(hue, 0.4)
                     Column {
                         id: an
                         x: 12; y: 9; width: parent.width - 24; spacing: 2
-                        Text { text: qsTr("This computer’s Bluetooth can do it."); color: page.win.tone("ok"); font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold }
+                        Text { width: parent.width; wrapMode: Text.Wrap; color: page.win.tone(ableBox.hue); font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold
+                               text: page.able === "yes" ? qsTr("This computer’s Bluetooth can link an iPhone.")
+                                   : page.able === "texts" ? qsTr("Only texts will work with this computer’s Bluetooth.")
+                                   : page.able === "off" ? qsTr("Bluetooth is off.")
+                                   : qsTr("No Bluetooth found on this computer.") }
                         Text { width: parent.width; wrapMode: Text.Wrap; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(10.5)
-                               text: qsTr("Notifications need an adapter with Secure Connections; many cheap USB dongles can’t, and then only texts work.") }
+                               text: page.able === "yes" ? qsTr("Notifications also need Secure Connections. Ferrix can’t tell if this adapter has it; many cheap USB dongles don’t, and then only texts work.")
+                                   : page.able === "texts" ? qsTr("Notifications need a newer adapter, one with Secure Connections.")
+                                   : page.able === "off" ? qsTr("Turn it on to link an iPhone. If it stays off, look for a wireless switch or key on this computer.")
+                                   : qsTr("An iPhone links over Bluetooth. Plug in a USB Bluetooth adapter to link one.") }
                     }
                 }
             }

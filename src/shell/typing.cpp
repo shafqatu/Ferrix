@@ -246,9 +246,16 @@ void Typing::writeConfig()
     if (!QFile::exists(profile)) {
         QString layout = ShellController::instance() ? ShellController::instance()->keyboardLayout().toLower() : QString();
         if (layout.isEmpty()) layout = QStringLiteral("us");
-        const QByteArray text = QStringLiteral("[Groups/0]\nName=Default\nDefault Layout=%1\nDefaultIM=\n\n"
-                                               "[Groups/0/Items/0]\nName=keyboard-%1\nLayout=\n\n"
-                                               "[GroupOrder]\n0=Default\n").arg(layout).toUtf8();
+        // Someone who reads Urdu or Pashto first (Welcome): its keyboard second,
+        // Ctrl+Space away; passwords are typed on the first (docs/design.md)
+        QString second;
+        const QString first = qEnvironmentVariable("LANGUAGE", qEnvironmentVariable("LANG")).section(u':', 0, 0).section(u'_', 0, 0).section(u'.', 0, 0);
+        if (first == QLatin1String("ur")) second = QStringLiteral("keyboard-pk-urd-crulp");
+        else if (first == QLatin1String("ps")) second = QStringLiteral("keyboard-af-ps");
+        const QByteArray text = (QStringLiteral("[Groups/0]\nName=Default\nDefault Layout=%1\nDefaultIM=\n\n"
+                                                "[Groups/0/Items/0]\nName=keyboard-%1\nLayout=\n\n")
+                                 + (second.isEmpty() ? QString() : QStringLiteral("[Groups/0/Items/1]\nName=%1\nLayout=\n\n").arg(second))
+                                 + QStringLiteral("[GroupOrder]\n0=Default\n")).arg(layout).toUtf8();
         writeFile(profile, text);
     }
     writeLook();
@@ -478,6 +485,9 @@ static QVariantMap methodFrom(const QString &entry)
         if (name.startsWith(QLatin1String("Keyboard - "))) name = name.mid(11);
         sub = QObject::tr("Keyboard layout");
         shortName = (lang.isEmpty() ? id.mid(9) : lang).left(2).toUpper();
+        // Urdu and Pashto say their own names in the top bar
+        if (id == QLatin1String("keyboard-pk-urd-crulp")) shortName = QStringLiteral("اردو");
+        else if (id == QLatin1String("keyboard-af-ps")) shortName = QStringLiteral("پښتو");
     } else {
         const QString l = lang.toLower();
         const bool traditional = l.startsWith(QLatin1String("zh_tw")) || l.startsWith(QLatin1String("zh_hk")) || id == QLatin1String("cangjie");

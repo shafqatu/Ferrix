@@ -58,9 +58,58 @@ Item {
         PushButton { text: qsTr("Remove…"); danger: true; onClicked: win.askRemove(page.row) }
     }
 
+    // Tabs: its apps (and the rest of the page), its copies in Ferrix Backup
+    Item {
+        id: tabs
+        anchors.top: head.bottom; anchors.topMargin: 10
+        x: 18; width: parent.width - 36; height: 32
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Look.line }
+        Row {
+            height: parent.height
+            spacing: 4
+            Repeater {
+                model: [["overview", qsTr("Apps")], ["copies", qsTr("Copies")]]
+                delegate: Item {
+                    required property var modelData
+                    readonly property bool on: win.tab === modelData[0] || (modelData[0] === "overview" && win.tab !== "copies")
+                    width: tabText.implicitWidth + 24; height: parent.height
+                    Text {
+                        id: tabText
+                        anchors.centerIn: parent
+                        text: modelData[1]
+                        color: parent.on ? Theme.c.text : Theme.c.muted
+                        font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: parent.on ? Font.DemiBold : Font.Normal
+                    }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: parent.on ? Look.accent : "transparent" }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.tab = modelData[0] }
+                    Accessible.role: Accessible.PageTab; Accessible.name: modelData[1]
+                }
+            }
+        }
+    }
+
+    Flickable {
+        id: copyFlick
+        visible: win.tab === "copies"
+        anchors.top: tabs.bottom; anchors.topMargin: 12
+        anchors.left: parent.left; anchors.leftMargin: 18
+        anchors.right: parent.right; anchors.rightMargin: 18
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 16
+        contentHeight: copyLoader.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        Loader {
+            id: copyLoader
+            active: win.tab === "copies"
+            width: copyFlick.width
+            sourceComponent: CopiesTab { width: copyFlick.width; name: page.name; kind: "box" }
+        }
+    }
+
     Item {
         id: body
-        anchors.top: head.bottom; anchors.topMargin: 12
+        visible: win.tab !== "copies"
+        anchors.top: tabs.bottom; anchors.topMargin: 12
         anchors.left: parent.left; anchors.leftMargin: 18
         anchors.right: parent.right; anchors.rightMargin: 18
         anchors.bottom: term.visible ? term.top : parent.bottom

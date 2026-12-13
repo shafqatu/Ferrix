@@ -62,6 +62,11 @@ void writePrivate(const QString &path, const QByteArray &data)
     f.write(data);
     if (f.commit()) ::chmod(QFile::encodeName(path).constData(), 0600);
 }
+// Answers kept before 12 December 2026 say they came from "Ask Ferrix"
+void renamed(QVariantMap &e)
+{
+    if (e.value(QStringLiteral("source")).toString() == QLatin1String("Ask Ferrix")) e.insert(QStringLiteral("source"), QStringLiteral("Ask Professor"));
+}
 }   // namespace
 
 AiHistory::AiHistory(QObject *parent)
@@ -103,6 +108,11 @@ void AiHistory::reload()
     QFile i(dir() + QStringLiteral("/index.json"));
     m_index.clear();
     if (i.open(QIODevice::ReadOnly)) m_index = QJsonDocument::fromJson(i.readAll()).array().toVariantList();
+    for (QVariant &v : m_index) {
+        QVariantMap e = v.toMap();
+        renamed(e);
+        v = e;
+    }
     prune();
     emit changed();
 }
@@ -307,6 +317,7 @@ QVariantMap AiHistory::open(const QString &id)
         QFile f(dir() + QLatin1Char('/') + id + QStringLiteral(".bin"));
         if (!f.open(QIODevice::ReadOnly)) return {};
         e = QJsonDocument::fromJson(unseal(f.readAll(), id.toUtf8())).object().toVariantMap();
+        renamed(e);
     }
     if (e.isEmpty()) return {};
     for (const QVariant &v : std::as_const(m_index))

@@ -21,6 +21,19 @@
 //       which opens the encrypted data partition read-only and is never kept.
 //       Lines {"stage":"unlock|measure|copy|done",…}, then {"ok":true,"files":N,
 //       "bytes":N,"skipped":N,"folder":"…"} or {"error":"…","kind":"wrongkey"|…}
+//   files-room DISK
+//       Repair's "Make Your files smaller" (what Disks' "Make smaller…" sends
+//       people to): how small Your files on DISK may become. Standard input:
+//       the key, as for copy-files; opened read-only. {"ok":true,"size":N,
+//       "used":N,"min":N,"max":N,"names":[…]} (bytes; names: places it has)
+//   shrink-files DISK BYTES ferrix|shared NAME
+//       Your files made BYTES big (its file system, then its partition), and
+//       the freed space given a partition of its own at once, so the installed
+//       Ferrix's systemd-repart doesn't grow Your files back into it at the
+//       next start. That Ferrix makes it a place for files called NAME before
+//       anyone logs in (ferrix-parts-helper open-places, from the note this
+//       leaves in /var/lib/ferrix/disk/pending.json). Standard input: the key.
+//       Lines {"stage":"unlock|check|shrink|table|done",…}, then {"ok":true}
 //
 // Every final line (install, repair) also says what happened to Ferrix's
 // Secure Boot key: "mok":"queued" (MokManager asks at the next start),
@@ -66,6 +79,7 @@
 #include <signal.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
+#include <sys/random.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/sysmacros.h>
@@ -561,6 +575,16 @@ void readTable(Disk &d)
 }
 
 // What's in a partition, probed from the device itself (not a cache)
+// blkid -o export writes values as the shell would read them: "Sam\ Photos"
+std::string unshell(const std::string &v)
+{
+    std::string out;
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (v[i] == '\\' && i + 1 < v.size()) ++i;
+        out += v[i];
+    }
+    return out;
+}
 void probe(Part &p)
 {
     const std::string bl = tool("blkid");
@@ -573,7 +597,7 @@ void probe(Part &p)
         const std::string line = r.out.substr(pos, nl - pos);
         pos = nl + 1;
         if (line.rfind("TYPE=", 0) == 0) p.fs = line.substr(5);
-        else if (line.rfind("LABEL=", 0) == 0) p.fsLabel = line.substr(6);
+        else if (line.rfind("LABEL=", 0) == 0) p.fsLabel = unshell(line.substr(6));
     }
 }
 
@@ -1712,7 +1736,7 @@ void wipe(std::string &s)
 // What the person typed: the recovery key (as systemd makes it: 8 groups of
 // 8 letters, joined by "-"; typed in any case, with spaces or without the
 // dashes) or the start-up password, as typed. Tried, then wiped.
-std::string unlockData(const Part &data, std::string &secret)
+std::string unlockData(const Part &data, std::string &secret, bool readOnly = true)
 {
     void *lib = dlopen("libcryptsetup.so.12", RTLD_NOW | RTLD_LOCAL);
     if (!lib) { wipe(secret); fail("libcryptsetup isn’t on this system, so the encrypted files can’t be opened."); }
@@ -1742,7 +1766,7 @@ std::string unlockData(const Part &data, std::string &secret)
     const std::string name = "ferrix-files-" + std::to_string(getpid());
     int r = -EPERM;
     for (std::string &t : tries) {
-        if (r == -EPERM) r = activate(cd, name.c_str(), -1 /* any keyslot */, t.data(), t.size(), 1u /* read-only */);
+        if (r == -EPERM) r = activate(cd, name.c_str(), -1 /* any keyslot */, t.data(), t.size(), readOnly ? 1u /* read-only */ : 0u);
         wipe(t);
     }
     if (r == -EPERM) failKind("wrongkey", "That isn’t this disk’s recovery key or start-up password. Check it and try again; nothing was changed.");
@@ -1965,6 +1989,262 @@ int copyFiles(const std::string &diskPath, const std::string &targetPath)
          ",\"skippedNames\":" + skipped + "],\"folder\":" + q(folder) + ",\"people\":" + num(people.size()) + "}");
     return 0;
 }
+
+// ---- Make Your files smaller ----
+
+// The key from standard input (wiped by the caller's Wiper)
+std::string readSecret()
+{
+    std::string secret;
+    char buf[4096];
+    ssize_t n;
+    while (secret.size() < 4096 && (n = read(STDIN_FILENO, buf, sizeof buf)) > 0) secret.append(buf, size_t(n));
+    explicit_bzero(buf, sizeof buf);
+    while (!secret.empty() && (secret.back() == '\n' || secret.back() == '\r')) secret.pop_back();
+    return secret;
+}
+
+// Where the files begin inside the encrypted partition, and whether its
+// encryption follows the partition's size (LUKS2 "dynamic"): only then can
+// the partition get smaller under it
+struct LuksFacts { u64 offset = 0; bool dynamic = false; };
+LuksFacts luksFacts(const Part &data)
+{
+    LuksFacts lf;
+    void *lib = dlopen("libcryptsetup.so.12", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) fail("libcryptsetup isn’t on this system, so the encrypted files can’t be opened.");
+    using Init = int (*)(void **, const char *);
+    using Load = int (*)(void *, const char *, void *);
+    using Offset = uint64_t (*)(void *);
+    using DumpJson = int (*)(void *, const char **, uint32_t);
+    using Free = void (*)(void *);
+    auto init = reinterpret_cast<Init>(dlsym(lib, "crypt_init"));
+    auto load = reinterpret_cast<Load>(dlsym(lib, "crypt_load"));
+    auto offset = reinterpret_cast<Offset>(dlsym(lib, "crypt_get_data_offset"));
+    auto dump = reinterpret_cast<DumpJson>(dlsym(lib, "crypt_dump_json"));
+    auto release = reinterpret_cast<Free>(dlsym(lib, "crypt_free"));
+    void *cd = nullptr;
+    if (init && load && offset && init(&cd, data.path.c_str()) == 0 && load(cd, nullptr, nullptr) == 0) {
+        lf.offset = offset(cd) * 512;
+        const char *json = nullptr;
+        if (dump && dump(cd, &json, 0) == 0 && json) {
+            const J segs = parseJson(json)["segments"];
+            for (const auto &kv : segs.o)
+                if (kv.second["size"].str() == "dynamic") lf.dynamic = true;
+        }
+    }
+    if (cd && release) release(cd);
+    dlclose(lib);
+    return lf;
+}
+
+// Your files on DISK, with checks: the disk isn't the one running, Ferrix's
+// files partition is there, and its encryption can follow a smaller partition
+struct FilesHere { Disk disk; Part data; LuksFacts luks; bool encrypted = false; };
+FilesHere filesOn(const std::string &diskPath)
+{
+    static const std::regex shape("^/dev/[A-Za-z0-9]+$");
+    if (!std::regex_match(diskPath, shape)) fail("That isn’t a disk’s name.");
+    FilesHere h;
+    h.disk = findDisk(diskPath);
+    if (bootDisks().count(h.disk.path)) fail("Ferrix runs from " + h.disk.path + "; Your files can only get smaller from the Ferrix USB stick.");
+    for (Part &p : h.disk.parts) probe(p);
+    const FerrixOnDisk f = findFerrix(h.disk);
+    if (!f.hasData) fail("There’s no Your files partition on " + (h.disk.model.empty() ? h.disk.path : h.disk.model) + ".");
+    h.data = f.data;
+    probe(h.data);
+    h.encrypted = h.data.fs == "crypto_LUKS";
+    if (h.encrypted) {
+        h.luks = luksFacts(h.data);
+        if (!h.luks.dynamic) fail("Your files’ encryption has a fixed size, so its partition can’t get smaller.");
+    } else if (h.data.fs != "ext4") {
+        fail("Your files’ partition isn’t ext4 (" + (h.data.fs.empty() ? std::string("nothing found") : h.data.fs) + "), so it can’t get smaller here.");
+    }
+    return h;
+}
+// How small: what's used (the file system's own estimate, from resize2fs -P),
+// room to breathe (10% of it, at least 4 GiB), and the encryption's header
+struct Room { u64 size = 0, used = 0, min = 0, max = 0, block = 4096; uid_t owner = 0; std::vector<std::string> names; };
+Room measureFiles(const FilesHere &h, const std::string &dev, const std::string &mounted)
+{
+    Room r;
+    r.size = h.data.size;
+    struct statvfs sv{};
+    if (statvfs(mounted.c_str(), &sv) != 0) fail("Your files’ free space couldn’t be read.");
+    r.block = sv.f_frsize ? sv.f_frsize : 4096;
+    r.used = u64(sv.f_blocks - sv.f_bfree) * r.block;
+    // Whose they are: the first home folder's owner gets the new place
+    const std::string home = mounted + "/home";
+    std::vector<std::string> people;
+    if (DIR *dd = opendir(home.c_str())) {
+        while (dirent *e = readdir(dd)) {
+            const std::string n = e->d_name;
+            if (n != "." && n != ".." && n != "lost+found" && isDir(home + "/" + n)) people.push_back(n);
+        }
+        closedir(dd);
+    }
+    std::sort(people.begin(), people.end());
+    struct stat st{};
+    if (!people.empty() && stat((home + "/" + people[0]).c_str(), &st) == 0) r.owner = st.st_uid;
+    // Its places, so the new one's name isn't taken
+    const J places = parseJson(readFile(mounted + "/var/lib/ferrix/disk/places.json", 1 << 20));
+    for (const J &p : places["places"].a) r.names.push_back(p["name"].str());
+    std::set<std::string> here;
+    for (const Part &p : h.disk.parts) here.insert(p.uuid);
+    const J pending = parseJson(readFile(mounted + "/var/lib/ferrix/disk/pending.json", 1 << 16));
+    for (const J &p : pending["pending"].a)
+        if (here.count(lower(p["uuid"].str()))) r.names.push_back(p["name"].str());
+    (void)dev;
+    return r;
+}
+void finishRoom(Room &r, const FilesHere &h, const std::string &dev)
+{
+    u64 estimate = r.used;
+    const Result p = run({need("resize2fs", "e2fsprogs"), "-P", dev});
+    std::smatch m;
+    if (std::regex_search(p.out, m, std::regex("minimum size of the filesystem: ([0-9]+)")))
+        estimate = std::max(estimate, u64(std::strtoull(m[1].str().c_str(), nullptr, 10)) * r.block);
+    const u64 breathe = std::max<u64>(4 * GiB, r.used / 10);
+    r.min = ((estimate + breathe + h.luks.offset + GiB - 1) / GiB) * GiB;
+    r.max = h.data.size > GiB ? ((h.data.size - GiB) / MiB) * MiB : 0;
+}
+std::string roomJson(const Room &r)
+{
+    std::string names = "[";
+    for (size_t i = 0; i < r.names.size(); ++i) names += (i ? "," : "") + q(r.names[i]);
+    return "\"size\":" + num(r.size) + ",\"used\":" + num(r.used) + ",\"min\":" + num(r.min) + ",\"max\":" + num(r.max) + ",\"names\":" + names + "]";
+}
+
+int filesRoom(const std::string &diskPath)
+{
+    std::string secret = readSecret();
+    struct Wiper { std::string &s; ~Wiper() { wipe(s); } } wiper{secret};
+    progress("unlock", 0, 0, "Looking at the disk");
+    const FilesHere h = filesOn(diskPath);
+    std::string dev = h.data.path;
+    if (h.encrypted) {
+        progress("unlock", 20, 20, "Opening your files with the key");
+        dev = unlockData(h.data, secret);
+    } else {
+        wipe(secret);
+    }
+    const std::string dir = newDir("files");
+    if (!mountFs(dev, dir, "ext4", true) && !mountFs(dev, dir, "ext4", true, "noload"))
+        fail("Your files couldn’t be read (the partition didn’t mount, even read-only).");
+    Room r = measureFiles(h, dev, dir);
+    unmount(dir);
+    finishRoom(r, h, dev);
+    lockAgain();
+    progress("done", 100, 100, "Measured");
+    emit("{\"ok\":true," + roomJson(r) + "}");
+    return 0;
+}
+
+int shrinkFiles(const std::string &diskPath, const std::string &bytesArg, const std::string &kind, const std::string &nameArg)
+{
+    std::string secret = readSecret();
+    struct Wiper { std::string &s; ~Wiper() { wipe(s); } } wiper{secret};
+    if (kind != "ferrix" && kind != "shared") { wipe(secret); fail("The new place is “ferrix” (encrypted) or “shared” (exFAT)."); }
+    // Its name: shown in Files, and its folder there
+    const std::string name = trim(nameArg);
+    if (name.empty() || name.size() > 64 || name[0] == '.') { wipe(secret); fail("Give the new place a name of up to 40 letters, not starting with a dot."); }
+    for (unsigned char c : name)
+        if (c < 0x20 || c == '/' || c == '"' || c == '\\' || c == 0x7F) { wipe(secret); fail("A name can’t have / \\ or \" in it."); }
+    if (!std::regex_match(bytesArg, std::regex("^[0-9]{1,16}$"))) { wipe(secret); fail("A size must be a number of bytes."); }
+    const u64 bytes = std::strtoull(bytesArg.c_str(), nullptr, 10) / MiB * MiB;
+
+    progress("unlock", 0, 0, "Looking at the disk");
+    FilesHere h = filesOn(diskPath);
+    const u64 newEnd = h.data.start + bytes, oldEnd = h.data.start + h.data.size;
+    if (bytes >= h.data.size || oldEnd - newEnd < GiB) { wipe(secret); fail("That doesn’t free at least 1 GB."); }
+    std::string dev = h.data.path;
+    if (h.encrypted) {
+        progress("unlock", 4, 30, "Opening your files with the key");
+        dev = unlockData(h.data, secret, false);
+    } else {
+        wipe(secret);
+    }
+
+    // Checked first, as resize2fs wants
+    progress("check", 8, 0, "Checking Your files");
+    const Result fsck = run({need("e2fsck", "e2fsprogs"), "-f", "-y", dev}, {}, {}, [] { progress("check", 10, 50, "Checking Your files"); });
+    if (fsck.status < 0 || fsck.status >= 4) fail("Checking Your files found something it couldn’t fix (" + lastWords(fsck) + "). Nothing was changed.");
+
+    // How small it may be, and whose it is; refused before anything is written
+    const std::string dir = newDir("files");
+    if (!mountFs(dev, dir, "ext4", true)) fail("Your files couldn’t be opened after the check.");
+    Room r = measureFiles(h, dev, dir);
+    unmount(dir);
+    // (a note of an earlier try whose partition never came is no one's)
+    std::set<std::string> here;
+    for (const Part &p : h.disk.parts) here.insert(p.uuid);
+    for (const std::string &n : r.names)
+        if (lower(n) == lower(name)) fail("There’s already a place called “" + name + "”.");
+    finishRoom(r, h, dev);
+    if (bytes < r.min) fail("Your files needs at least " + gb(r.min) + ": what’s in it, and room to breathe.");
+
+    // The note for the next start, with the new partition's ID, chosen here so the note can name it
+    if (!mountFs(dev, dir, "ext4", false)) fail("Your files couldn’t be opened to write a note in them.");
+    unsigned char raw[16];
+    if (getrandom(raw, sizeof raw, 0) != sizeof raw) { unmount(dir); fail("No random numbers for the new part’s ID."); }
+    raw[6] = (raw[6] & 0x0F) | 0x40;
+    raw[8] = (raw[8] & 0x3F) | 0x80;
+    char uuid[40];
+    std::snprintf(uuid, sizeof uuid, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", raw[0], raw[1], raw[2], raw[3], raw[4], raw[5],
+                  raw[6], raw[7], raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15]);
+    {
+        const std::string diskDir = dir + "/var/lib/ferrix/disk";
+        mkdir((dir + "/var/lib/ferrix").c_str(), 0755);
+        mkdir(diskDir.c_str(), 0700);
+        const J old = parseJson(readFile(diskDir + "/pending.json", 1 << 16));
+        std::string list;
+        for (const J &p : old["pending"].a)
+            if (here.count(lower(p["uuid"].str())))
+                list += "{\"uuid\":" + q(p["uuid"].str()) + ",\"name\":" + q(p["name"].str()) + ",\"kind\":" + q(p["kind"].str()) +
+                    ",\"owner\":" + num(u64(p["owner"].num())) + "},";
+        list += "{\"uuid\":" + q(uuid) + ",\"name\":" + q(name) + ",\"kind\":" + q(kind) + ",\"owner\":" + num(r.owner) + "}";
+        if (!writeText(diskDir + "/pending.json", "{\"pending\":[" + list + "]}\n")) { unmount(dir); fail("The note for the next start couldn’t be written."); }
+        chmod((diskDir + "/pending.json").c_str(), 0600);
+    }
+    unmount(dir);
+
+    // The file system first, to fit inside the smaller partition (after the encryption's header)
+    progress("shrink", 15, 0, "Making Your files smaller: moving files from its end");
+    const u64 fsKiB = (bytes - h.luks.offset) / 1024 / 4 * 4;
+    auto started = std::chrono::steady_clock::now();
+    const Result rs = run({need("resize2fs", "e2fsprogs"), dev, std::to_string(fsKiB) + "K"}, {}, {}, [&] {
+        const int secs = int(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count());
+        progress("shrink", 15 + std::min(60, secs / 10), std::min(95, secs / 6), "Making Your files smaller: moving files from its end");
+    });
+    if (rs.status != 0) fail("Your files couldn’t be made that small (" + lastWords(rs) + "). Its partition wasn’t changed; Ferrix grows it back at its next start.");
+    sync();
+    lockAgain();
+
+    // Then the partition, and the freed space's own
+    progress("table", 80, 0, "Making its partition smaller");
+    const u64 sector = h.disk.sector ? h.disk.sector : 512;
+    const std::string sf = need("sfdisk", "fdisk");
+    Result t = run({sf, "--no-reread", "--no-tell-kernel", "-N", std::to_string(h.data.number), h.disk.path}, "," + num(bytes / sector) + "\n");
+    if (t.status != 0) fail("Its partition couldn’t be made smaller (" + lastWords(t) + "). Ferrix grows Your files back at its next start.");
+    progress("table", 88, 50, "Keeping the freed space for the new place");
+    const std::string type = kind == "ferrix" ? "0FC63DAF-8483-4772-8E79-3D69D8477DE4" : "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7";
+    t = run({sf, "--no-reread", "--no-tell-kernel", "--append", h.disk.path},
+            "start=" + num(newEnd / sector) + ", size=" + num((oldEnd - newEnd) / sector) + ", type=" + type + ", uuid=" + uuid + ", name=\"" + name + "\"\n");
+    if (t.status != 0) fail("The freed space couldn’t get a partition of its own (" + lastWords(t) + "). Ferrix grows Your files back at its next start.");
+    run({need("partx", "util-linux"), "-u", h.disk.path});
+    settle();
+    // Read back
+    Disk after = findDisk(h.disk.path);
+    bool shrunk = false, made = false;
+    for (const Part &p : after.parts) {
+        if (p.uuid == h.data.uuid && p.size == bytes) shrunk = true;
+        if (p.uuid == uuid && p.start == newEnd) made = true;
+    }
+    if (!shrunk || !made) fail("The partition table doesn’t read back as written. Start Ferrix: it checks its disk itself.");
+    progress("done", 100, 100, "Your files is " + gb(bytes) + "; “" + name + "” is made at the next start");
+    emit("{\"ok\":true,\"size\":" + num(bytes) + ",\"freed\":" + num(oldEnd - newEnd) + ",\"name\":" + q(name) + "}");
+    return 0;
+}
 }   // namespace
 
 
@@ -2006,8 +2286,10 @@ int main(int argc, char **argv)
         else if (a.size() == 5 && a[0] == "install") code = install(a[1], a[2], a[3], a[4]);
         else if ((a.size() == 2 || a.size() == 3) && a[0] == "repair") code = repair(a[1], a.size() == 3 ? a[2] : "");
         else if (a.size() == 3 && a[0] == "copy-files") code = copyFiles(a[1], a[2]);
+        else if (a.size() == 2 && a[0] == "files-room") code = filesRoom(a[1]);
+        else if (a.size() == 5 && a[0] == "shrink-files") code = shrinkFiles(a[1], a[2], a[3], a[4]);
         else {
-            emit("{\"error\":" + q("usage: ferrix-install-helper list-disks | install DISK erase|beside BYTES MOKCODE | repair DISK [MOKCODE] | copy-files DISK PARTITION") + "}");
+            emit("{\"error\":" + q("usage: ferrix-install-helper list-disks | install DISK erase|beside BYTES MOKCODE | repair DISK [MOKCODE] | copy-files DISK PARTITION | files-room DISK | shrink-files DISK BYTES ferrix|shared NAME") + "}");
             code = 2;
         }
     } catch (const Failure &f) {

@@ -52,6 +52,7 @@ class Bridge : public QObject, protected QDBusContext
     void startEngine();
     void engineConnected();
     void engineFrame(const QJsonObject &f);
+    void tellBluetooth();   // the devices and the adapter, to the engine
     bool inObexFolder(const QString &path) const;
 
     QString m_run;

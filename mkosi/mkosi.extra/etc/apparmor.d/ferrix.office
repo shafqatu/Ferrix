@@ -88,6 +88,8 @@ profile ferrix-office /usr/libexec/ferrix-office-edit {
   owner /run/media/*/** rwk,
   # Attachments Mail opened, to read
   owner @{run}/user/@{uid}/ferrix-mail/{,**} r,
+  # An older version of a document, opened from Files to look at
+  owner @{HOME}/.cache/ferrix/versions/look/{,**} r,
 
   # ---- Its own files -------------------------------------------------------
 

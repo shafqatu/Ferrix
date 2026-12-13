@@ -15,8 +15,11 @@
 //   screen.png     its screen when it last ran (Lockers' card)
 //   qemu.log       what QEMU said the last time it started
 // While it runs, $XDG_RUNTIME_DIR/ferrix-vm/NAME/ holds QEMU's control
-// sockets (qmp-app.sock for Lockers, qmp-win.sock for its window), the
-// helpers' sockets (swtpm, virtiofsd per shared folder) and its pid.
+// sockets (qmp-app.sock for Lockers, qmp-win.sock for its window,
+// qmp-copy.sock for its copies), the guest agent's (qga.sock), the helpers'
+// sockets (swtpm, virtiofsd per shared folder) and its pid. While a copy is
+// made as it runs, .copy-fleece.qcow2 in its folder holds what the disk had
+// before it changed (src/lockers/copy).
 //
 // No libvirt: QEMU runs as the person, under the AppArmor profile
 // ferrix-qemu (/etc/apparmor.d/ferrix.qemu), with its own seccomp sandbox

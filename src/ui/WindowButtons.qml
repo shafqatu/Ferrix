@@ -12,6 +12,9 @@ Row {
     signal minimizeClicked()
     signal maximizeClicked()
     readonly property var t: Theme.t
+    // Close at the outer end (on the right in an English app on an Urdu desktop: TitleBar.qml)
+    property bool reversed: false
+    layoutDirection: reversed ? Qt.RightToLeft : Qt.LeftToRight
     spacing: t.wbGap
 
     component WinButton: Item {

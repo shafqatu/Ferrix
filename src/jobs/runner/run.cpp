@@ -19,6 +19,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStandardPaths>
 
 #include <cerrno>
@@ -43,6 +44,13 @@ namespace
 qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
 
 void say(const QString &s) { std::fprintf(stderr, "%s\n", s.toUtf8().constData()); std::fflush(stderr); }
+
+// A "Back up lockers" job, as Ferrix Jobs writes it
+bool lockersBackup(const QString &command)
+{
+    static const QRegularExpression re(QStringLiteral("^\\s*(?:/usr/bin/)?ferrix-lockers\\s+backup(?:\\s|$)"));
+    return re.match(command).hasMatch();
+}
 
 bool metered()
 {
@@ -142,6 +150,9 @@ int main(int argc, char **argv)
         }
         args = {QStringLiteral("podman"), QStringLiteral("exec"), job.target, QStringLiteral("/bin/sh"), QStringLiteral("-c"), job.command};
     } else args = {QStringLiteral("/bin/sh"), QStringLiteral("-c"), job.command};
+
+    // The job's id, for programs that note which job ran them (ferrix-lockers backup)
+    qputenv("FERRIX_JOB_ID", id.toUtf8());
 
     // A person's own programs first, as in Ferrix Terminal
     if (!system) {
@@ -265,7 +276,13 @@ int main(int argc, char **argv)
     if (stopped) { run.result = QStringLiteral("stopped"); say(QStringLiteral("Ferrix: stopped after %1.").arg(took)); }
     else if (limited) { run.result = QStringLiteral("limit"); run.code = 124; code = 1; }
     else if (WIFEXITED(status) && WEXITSTATUS(status) == 0) { run.result = QStringLiteral("ok"); say(QStringLiteral("Ferrix: finished after %1.").arg(took)); }
-    else {
+    else if (WIFEXITED(status) && WEXITSTATUS(status) == 75 && !system && lockersBackup(job.command)) {
+        // ferrix-lockers backup: the backup drive wasn't plugged in. It backs
+        // them up itself once the drive is back (ferrix-lockers-wait.timer).
+        run.result = QStringLiteral("skipped");
+        run.why = QStringLiteral("drive");
+        say(QStringLiteral("Ferrix: skipped: the backup drive isn't plugged in."));
+    } else {
         run.result = QStringLiteral("failed");
         run.code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
         code = std::clamp(run.code, 1, 255);

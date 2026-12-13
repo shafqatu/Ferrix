@@ -1,0 +1,138 @@
+comment_char %
+escape_char /
+
+% Pashto as written in Pakistan, for Ferrix (src/language, docs/design.md
+% "Urdu and Pashto"). Its days are the ones people in Peshawar and Mardan say,
+% its months those of Pakistan's calendar; numbers and money are Pakistan's
+% as in ur_PK, with "." and "," (the digits a person reads, 123 or ۱۲۳, are
+% Ferrix's own choice, in Control Panel › Language & Region). The rest is
+% glibc's ps_AF. In the public domain, like glibc's locale data.
+
+LC_IDENTIFICATION
+title      "Pashto locale for Pakistan"
+source     "Ferrix"
+address    ""
+contact    ""
+email      ""
+tel        ""
+fax        ""
+language   "Pashto"
+territory  "Pakistan"
+revision   "1.0"
+date       "2026-12-13"
+
+category "i18n:2012";LC_IDENTIFICATION
+category "i18n:2012";LC_CTYPE
+category "i18n:2012";LC_COLLATE
+category "i18n:2012";LC_TIME
+category "i18n:2012";LC_NUMERIC
+category "i18n:2012";LC_MONETARY
+category "i18n:2012";LC_MESSAGES
+category "i18n:2012";LC_MEASUREMENT
+category "i18n:2012";LC_PAPER
+category "i18n:2012";LC_NAME
+category "i18n:2012";LC_ADDRESS
+category "i18n:2012";LC_TELEPHONE
+END LC_IDENTIFICATION
+
+LC_CTYPE
+copy "ps_AF"
+END LC_CTYPE
+
+LC_COLLATE
+copy "ps_AF"
+END LC_COLLATE
+
+LC_TIME
+abday	"اتوار";/
+	"ګل";/
+	"نهه";/
+	"شورو";/
+	"زيارت";/
+	"جمعه";/
+	"خالي"
+day	"اتوار";/
+	"ګل";/
+	"نهه";/
+	"شورو";/
+	"زيارت";/
+	"جمعه";/
+	"خالي"
+abmon	"جنوري";/
+	"فبروري";/
+	"مارچ";/
+	"اپرېل";/
+	"مئ";/
+	"جون";/
+	"جولائي";/
+	"اګست";/
+	"سېپټمبر";/
+	"اکتوبر";/
+	"نومبر";/
+	"دسمبر"
+mon	"جنوري";/
+	"فبروري";/
+	"مارچ";/
+	"اپرېل";/
+	"مئ";/
+	"جون";/
+	"جولائي";/
+	"اګست";/
+	"سېپټمبر";/
+	"اکتوبر";/
+	"نومبر";/
+	"دسمبر"
+d_t_fmt	"%A، %e %B %Y، %H:%M:%S"
+date_fmt	"%A، %e %B %Y، %H:%M:%S %Z"
+d_fmt	"%d//%m//%Y"
+t_fmt	"%H:%M:%S"
+am_pm	"AM";"PM"
+t_fmt_ampm	"%I:%M:%S %p"
+week	7;19971130;1
+cal_direction	3
+END LC_TIME
+
+LC_NUMERIC
+copy "ur_PK"
+END LC_NUMERIC
+
+LC_MONETARY
+copy "ur_PK"
+END LC_MONETARY
+
+LC_MESSAGES
+yesexpr "^[+1yYآ]"
+noexpr  "^[-0nNن]"
+yesstr "آو"
+nostr "نه"
+END LC_MESSAGES
+
+LC_MEASUREMENT
+copy "ur_PK"
+END LC_MEASUREMENT
+
+LC_PAPER
+copy "ur_PK"
+END LC_PAPER
+
+LC_NAME
+copy "ps_AF"
+END LC_NAME
+
+LC_ADDRESS
+postal_fmt	"%a%N%f%N%d%N%b%N%s %h %e %r%N%T %z%N%c%N"
+country_name	"پاکستان"
+country_post	"PK"
+country_ab2	"PK"
+country_ab3	"PAK"
+country_num	586
+country_car	"PK"
+lang_name	"پښتو"
+lang_ab	"ps"
+lang_term	"pus"
+lang_lib	"pus"
+END LC_ADDRESS
+
+LC_TELEPHONE
+copy "ur_PK"
+END LC_TELEPHONE

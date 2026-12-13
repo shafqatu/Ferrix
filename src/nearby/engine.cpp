@@ -178,7 +178,11 @@ void Engine::followNetwork()
         w->deleteLater();
         const QDBusPendingReply<QString> reply = *w;
         if (reply.isError()) {
-            if (qEnvironmentVariableIsSet("FERRIX_NEARBY_ANY_NETWORK")) { applyNetwork(QStringLiteral("test"), QStringLiteral("this network"), true, anyAddress()); return; }
+            // Tests: any network is trusted, or (=untrusted) none is
+            if (const QByteArray any = qgetenv("FERRIX_NEARBY_ANY_NETWORK"); !any.isEmpty()) {
+                applyNetwork(QStringLiteral("test"), QStringLiteral("this network"), any != "untrusted", anyAddress());
+                return;
+            }
             // One slow answer (the security service is busy just after login) isn't
             // leaving the network: keep the network, a door opened for a while and
             // what's coming in. Shut only when it stays silent (about 15 s).
@@ -307,8 +311,11 @@ void Engine::tick()
     // A network opened for a while shuts again (and others' times that ran out go)
     bool shut = false;
     for (auto it = m_hereUntil.begin(); it != m_hereUntil.end();) {
-        if (it.value() <= now()) { shut = shut || it.key() == m_netId; it = m_hereUntil.erase(it); }
-        else ++it;
+        if (it.value() <= now()) {
+            shut = shut || it.key() == m_netId;
+            if (it.key() == m_everyoneHere) m_everyoneHere.clear();
+            it = m_hereUntil.erase(it);
+        } else ++it;
     }
     if (shut && !m_netId.isEmpty()) applyNetwork(m_netId, m_netName, m_trusted, m_address);
     // Devices not heard from for 3 minutes leave the list (unless something is going to them)
@@ -325,8 +332,19 @@ void Engine::tick()
 void Engine::setMode(const QString &mode)
 {
     if (mode != QLatin1String("off") && mode != QLatin1String("known") && mode != QLatin1String("everyone")) return;
-    if (mode == QLatin1String("everyone")) newCode();
-    m_store.setMode(mode, mode == QLatin1String("everyone") ? now() + kEveryoneSeconds : 0);
+    const bool everyone = mode == QLatin1String("everyone");
+    if (everyone) newCode();
+    m_store.setMode(mode, everyone ? now() + kEveryoneSeconds : 0);
+    // "Everyone here" says anyone on this network may send (with the code), so
+    // on a network that isn't trusted it opens the door as "Use here" does, for
+    // the same 10 minutes. Choosing something else shuts what it opened.
+    if (!everyone && !m_everyoneHere.isEmpty()) {
+        m_hereUntil.remove(m_everyoneHere);
+        m_everyoneHere.clear();
+    } else if (everyone && !m_trusted && !m_netId.isEmpty()) {
+        openHere(kEveryoneSeconds);
+        m_everyoneHere = m_netId;
+    }
     if (mode == QLatin1String("off")) closeDoor();
     else if (!visible()) m_announceTimer.stop();
     applyNetwork(m_netId, m_netName, m_trusted, m_address);
@@ -336,9 +354,16 @@ void Engine::setMode(const QString &mode)
 void Engine::useHere(int seconds)
 {
     if (m_netId.isEmpty()) return;
-    seconds = qBound(60, seconds, 3600);
-    m_hereUntil.insert(m_netId, now() + seconds);
     newCode();
+    openHere(qBound(60, seconds, 3600));
+    if (m_everyoneHere == m_netId) m_everyoneHere.clear();   // asked for by itself now
+    if (m_store.mode() == QLatin1String("off")) m_store.setMode(QStringLiteral("known"));
+    applyNetwork(m_netId, m_netName, m_trusted, m_address);
+}
+
+void Engine::openHere(int seconds)
+{
+    m_hereUntil.insert(m_netId, now() + seconds);
     // The security service opens the door on this network for the same time
     QDBusConnection bus = QDBusConnection::systemBus();
     if (bus.isConnected()) {
@@ -347,8 +372,6 @@ void Engine::useHere(int seconds)
         call << seconds;
         bus.asyncCall(call, 8000);
     }
-    if (m_store.mode() == QLatin1String("off")) m_store.setMode(QStringLiteral("known"));
-    applyNetwork(m_netId, m_netName, m_trusted, m_address);
 }
 
 void Engine::setLooking(bool on)

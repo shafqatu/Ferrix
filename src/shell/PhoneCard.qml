@@ -34,7 +34,7 @@ Rectangle {
 
     // Words from the phone: never rich text
     function initials(s) { const w = String(s || "").trim().split(/\s+/); return w[0] ? (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase() : "#" }
-    readonly property string what: kind === "text" ? (iphone ? qsTr("iMessage or text") : qsTr("Text"))
+    readonly property string what: kind === "text" ? (iphone ? qsTr("iMessage or text") : qsTr("Text", "a text message"))
                                  : kind === "note" ? (item.app || qsTr("Notification"))
                                  : kind === "call" ? qsTr("Call") : kind === "missed" ? qsTr("Missed call")
                                  : kind === "pair" ? qsTr("Link a phone") : kind === "hotspot" ? qsTr("Phone’s hotspot")
@@ -130,7 +130,7 @@ Rectangle {
             PushButton { visible: card.kind === "note" && !!card.item.iphone && !!card.item.positiveLabel; text: card.item.positiveLabel || ""; onClicked: PhoneLink.act(card.item.id, "positive") }
             PushButton { visible: card.kind === "call" && !!card.item.canMute; text: qsTr("Mute ringer"); onClicked: PhoneLink.mute(card.item.phone) }
             PushButton { visible: card.kind === "call" && !!card.item.decline; text: qsTr("Decline"); onClicked: PhoneLink.act(card.item.id, "negative") }
-            PushButton { visible: card.kind === "call" && !!card.item.answer; primary: true; text: qsTr("Answer"); onClicked: PhoneLink.act(card.item.id, "positive") }
+            PushButton { visible: card.kind === "call" && !!card.item.answer; primary: true; text: qsTr("Answer", "a phone call"); onClicked: PhoneLink.act(card.item.id, "positive") }
             PushButton { visible: card.kind === "missed" || card.kind === "text"; text: qsTr("Open Phone"); onClicked: { PhoneLink.openApp(card.kind === "missed" ? "calls" : "messages", card.item.phone); PhoneLink.dismiss(card.item.id) } }
             PushButton { visible: card.kind === "pair"; text: qsTr("Don’t pair"); onClicked: PhoneLink.answerPair(card.item.id, false) }
             PushButton { visible: card.kind === "pair"; primary: true; text: qsTr("Pair"); onClicked: PhoneLink.answerPair(card.item.id, true) }

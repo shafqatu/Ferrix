@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Ferrix Jobs
+Name[ur]=‏Ferrix جابز
+Name[ps]=‏Ferrix جابز
 GenericName=Scheduled Jobs
 Comment=What runs when, how it went, and its log: your cron jobs and timers in plain words
 Keywords=cron;crontab;jobs;schedule;scheduler;timer;timers;systemd;task;tasks;automation;

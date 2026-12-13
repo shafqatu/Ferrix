@@ -48,6 +48,14 @@ const Offer kOffers[] = {
     {"hangul", "한", "Hangul", "ko", "Korean", "",
      QT_TRANSLATE_NOOP("TypingSettings", "Letters join into syllables as you type; Hanja gives Chinese characters."),
      "gksrmf → 한글", "", ""},
+    // Urdu and Pashto: Linux's own keyboards (docs/design.md, "Urdu and Pashto"),
+    // added beside English when the language is (LanguagePage.qml)
+    {"keyboard-pk-urd-crulp", "اردو", "Urdu (CRULP phonetic)", "ur", "Urdu", "",
+     QT_TRANSLATE_NOOP("TypingSettings", "Each letter on the key that sounds like it: ک on K, ب on B. Shift and Right Alt give the rest."),
+     "ktab → کتاب", "", ""},
+    {"keyboard-af-ps", "پښتو", "Pashto", "ps", "Pashto", "",
+     QT_TRANSLATE_NOOP("TypingSettings", "The Pashto keyboard; ے, ٹ, ڈ, ڑ, ں and گ are on Right Alt."),
+     "", "", ""},
 };
 
 const char *kUpdates = "org.ferrix.Updates";

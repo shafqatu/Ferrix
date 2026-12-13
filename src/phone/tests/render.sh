@@ -1,7 +1,8 @@
 #!/bin/bash
 # render.sh THEME OUTDIR PAGE… : the Phone window from made-up data (sample.py), headless
 # (build VM), on USB Maker's backdrop pictures, for the design checks.
-# PAGE: answer works android-app android-key android-allow iphone-pair iphone-switches
+# PAGE: answer works android-app android-key android-allow iphone-pair iphone-pair-texts
+#       iphone-pair-hidden iphone-pair-off iphone-pair-none iphone-pair-asking iphone-switches
 #       messages group iphone-messages iphone-away new notifications calls phone ringing
 set -u
 T="$1"; O="$2"; shift 2

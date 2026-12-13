@@ -627,7 +627,7 @@ QString FolderModel::originOf(const QString &path) const
     else if (!via.isEmpty() && via != QLatin1String("you") && via != QLatin1String("test")) parts << tr("by %1").arg(via);
     const QString sum = attr("user.ferrix.checksum");
     const QString algo = sum.startsWith("sha512") ? QStringLiteral("SHA-512") : QStringLiteral("SHA-256");
-    if (sum.endsWith(" match")) parts << tr("%1 matches").arg(algo);
+    if (sum.endsWith(" match")) parts << tr("%1 matches", "a checksum").arg(algo);
     else if (sum.endsWith(" kept")) parts << tr("%1 didn’t match, kept anyway").arg(algo);
     return parts.join(" · ");
 }

@@ -58,13 +58,31 @@ Row {
     }
     function capRadius() { return square ? 0 : mono ? 3 : sz.cap / 2 }
 
+    // The items that open `action` ("quick": the network, sound and battery
+    // signs; "clock", "power"), as one box in the row: those next to each other
+    function cellRect(action) {
+        let l = 1e9, r = -1, top = 0, high = 0
+        for (let i = 0; i < groups.count; ++i) {
+            const g = groups.itemAt(i)
+            if (!g) continue
+            for (const c of g.cells()) {
+                if (c.action !== action) { if (r > 0 && action === "quick") break; continue }
+                const p = c.item.mapToItem(area, 0, 0)
+                l = Math.min(l, p.x); r = Math.max(r, p.x + c.item.width); top = p.y; high = c.item.height
+            }
+        }
+        return r > 0 ? Qt.rect(l, top, r - l, high) : null
+    }
+
     Repeater {
+        id: groups
         model: area.built.groups
         delegate: Item {
             id: grp
             required property var modelData
             required property int index
             readonly property var g: modelData
+            function cells() { const l = []; for (let i = 0; i < cellList.count; ++i) { const c = cellList.itemAt(i); if (c) l.push({ item: c, action: c.modelData.action }) } return l }
             readonly property bool isPlain: g.kind === "plain"
             readonly property int padH: isPlain ? 0 : (g.kind === "island" ? 6 : 4)
             readonly property int ml: index === 0 ? 0 : (isPlain ? 4 : 5)
@@ -99,6 +117,7 @@ Row {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
                 Repeater {
+                    id: cellList
                     model: grp.g.cells
                     delegate: Cell { inCapsule: !grp.isPlain }
                 }
@@ -153,7 +172,7 @@ Row {
                     y: Math.round(parent.height * 0.3)
                     height: parent.height - y
                     verticalAlignment: Text.AlignVCenter
-                    text: cell.c.day; color: "#111111"
+                    text: Say.digits(cell.c.day); color: "#111111"
                     font.family: area.t.font; font.pixelSize: area.sz.small; font.weight: Font.Bold
                 }
             }
@@ -225,7 +244,7 @@ Row {
             Text {
                 visible: cell.c.text !== ""
                 anchors.verticalCenter: parent.verticalCenter
-                text: cell.c.text
+                text: Say.digits(cell.c.text)
                 color: cell.c.fg
                 font.family: area.t.font; font.pixelSize: Theme.fs(area.sz.font)
                 font.weight: cell.c.bold ? Font.DemiBold : Font.Medium
@@ -247,7 +266,7 @@ Row {
                 id: badgeText
                 anchors.centerIn: parent
                 visible: !cell.c.badgeDot
-                text: cell.c.badge; color: "#FFFFFF"
+                text: Say.digits(String(cell.c.badge)); color: "#FFFFFF"
                 font.family: area.t.font; font.pixelSize: 9; font.weight: Font.Bold
             }
         }

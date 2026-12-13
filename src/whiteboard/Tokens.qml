@@ -6,6 +6,15 @@ import Ferrix.Ui
 // the cards that float over the board, the accent for selections, chips.
 QtObject {
     readonly property var t: Theme.t
+    // Keys and places as this computer names them: "Ctrl+Shift+Z" is ⇧⌘Z on a
+    // Mac (Qt's Ctrl is its ⌘ there), and Files is the Finder
+    readonly property bool mac: Qt.platform.os === "osx"
+    function keys(text) {
+        if (!mac) return text
+        return text.replace(/((?:Ctrl|Shift|Alt)\+)+/g, (m) => (m.indexOf("Alt") >= 0 ? "⌥" : "") + (m.indexOf("Shift") >= 0 ? "⇧" : "") + (m.indexOf("Ctrl") >= 0 ? "⌘" : ""))
+                   .replace(/\bDel\b/, "⌫")
+    }
+    readonly property string showInFiles: mac ? qsTr("Show in Finder") : qsTr("Show in Files")
     readonly property var c: Theme.c
     readonly property bool mono: t.style === "mono"
     readonly property bool glass: t.style === "glass"

@@ -133,6 +133,9 @@ Column {
                     onClicked: if (page.host) page.host.picker.open(qsTr("Add a language"), Region.languageChoices().filter((l) => page.codes().indexOf(l.value) < 0), "",
                                                                     (v) => {
                                                                         Region.setLanguages(page.codes().concat([v]))
+                                                                        // Urdu and Pashto: their keyboard beside the others (Ctrl+Space)
+                                                                        const kb = { ur: "keyboard-pk-urd-crulp", ps: "keyboard-af-ps" }[String(v).split("_")[0]]
+                                                                        if (kb && TypingSettings.ready) TypingSettings.add(kb)
                                                                         // Chinese, Japanese, Korean: their fonts come in the background (the Typing
                                                                         // card shows how), after the language's own password if it asks one
                                                                         if (TypingSettings.needsCjkFonts(v)) { if (Region.busy) page.fontsAfterLanguage = v; else TypingSettings.getFonts() }
@@ -143,7 +146,90 @@ Column {
         Small { width: parent.width
                 text: Region.busy ? qsTr("Adding it to this computer…")
                     : TypingSettings.fontsState === "getting" ? qsTr("The fonts for Chinese, Japanese and Korean are on their way; Typing below shows how far.")
-                    : qsTr("Ferrix itself speaks English for now, and follows as it’s translated.") }
+                    : page.newFirst ? qsTr("Ferrix speaks it from your next sign-in. An app that isn’t translated yet stays whole in English.")
+                    : qsTr("An app that isn’t translated yet stays whole in English, never half in one language and half in another.") }
+        PushButton { visible: page.newFirst && !Region.busy; text: qsTr("Sign out now"); onClicked: Region.signOut() }
+    }
+    // The first language isn't the one this session started with
+    readonly property bool newFirst: page.langs.length > 0 && Region.sessionLanguage !== "" && page.langs[0].code !== Region.sessionLanguage
+
+    // ---- Urdu and Pashto: their letters, digits and the Islamic date ----------
+    // (src/language; the canvas board "Urdu and Pashto")
+    readonly property var scriptLangs: page.langs.map((l) => String(l.code).split("_")[0]).filter((c) => ["ur", "ps", "ar", "fa", "sd"].indexOf(c) >= 0)
+    readonly property string scriptFirst: scriptLangs.length ? scriptLangs[0] : ""
+    function prefOf(key, fallback) { const v = Appearance.prefs[key]; return v === undefined ? fallback : v }
+    Card {
+        id: scriptCard
+        visible: page.scriptFirst !== ""
+        width: parent.width
+        padding: 16
+        spacing: 12
+        readonly property string letters: page.prefOf("region.letters", "auto")
+        readonly property string shown: letters !== "auto" ? letters : page.scriptFirst === "ur" ? "nastaliq" : "naskh"
+        readonly property string digits: page.prefOf("region.digits", "auto")
+        readonly property string digitsShown: digits !== "auto" ? digits : page.scriptFirst === "ps" ? "eastern" : "latin"
+        // A sentence in the reader's own language, written in each hand
+        readonly property string sample: page.scriptFirst === "ps" ? "ژبه بدله کړئ، هر څۀ به بدل شي." : "زبان بدلیں، سب کچھ بدل جائے گا۔"
+        Text { text: qsTr("Letters"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+        Small { width: parent.width; text: qsTr("How Urdu and Pashto are written in Ferrix’s windows, from the next time an app opens. Web pages and documents keep their own.") }
+        Row {
+            width: parent.width
+            spacing: 10
+            Repeater {
+                model: [{ v: "nastaliq", name: qsTr("Nastaliq"), sub: qsTr("The flowing hand of Urdu books and newspapers"), font: "Ferrix Nastaliq" },
+                        { v: "naskh", name: qsTr("Naskh"), sub: qsTr("Even and upright, the usual print of Pashto; clear when small"), font: "Ferrix Naskh" }]
+                delegate: Tile {
+                    id: hand
+                    required property var modelData
+                    readonly property bool on: scriptCard.shown === modelData.v
+                    width: (parent.width - 10) / 2
+                    height: handCol.implicitHeight + 24
+                    border.width: on ? 2 : 1
+                    border.color: on ? page.c.accent : (page.c.mono ? page.c.text : page.c.cardBorder)
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: modelData.name
+                    Accessible.checked: on
+                    Column {
+                        id: handCol
+                        x: 12; y: 12
+                        width: parent.width - 24
+                        spacing: 6
+                        Text { width: parent.width; text: scriptCard.sample; color: page.c.text; font.family: hand.modelData.font; font.pixelSize: Theme.fs(19); wrapMode: Text.Wrap; horizontalAlignment: Text.AlignRight; textFormat: Text.PlainText }
+                        Text { text: hand.modelData.name; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                        Small { width: parent.width; text: hand.modelData.sub }
+                    }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: ControlPanel.setPref("region.letters", hand.modelData.v) }
+                }
+            }
+        }
+        Line {}
+        Item {
+            width: parent.width; height: 46
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - numbersSeg.width - 16
+                Text { text: qsTr("Numbers"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                Small { width: parent.width; text: qsTr("In dates, times, sizes and everything Ferrix counts") }
+            }
+            Segmented {
+                id: numbersSeg
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                options: [{ value: "latin", label: "123" }, { value: "eastern", label: "۱۲۳" }]
+                current: scriptCard.digitsShown
+                onPicked: (v) => ControlPanel.setPref("region.digits", v)
+            }
+        }
+        Line {}
+        Item {
+            width: parent.width; height: 46
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 70
+                Text { text: qsTr("Show the Islamic date too"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                Small { width: parent.width; text: qsTr("Beside the day’s date when you click the clock: %1").arg(Say.islamicDate(new Date(), 0)) }
+            }
+            Toggle { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; name: qsTr("Show the Islamic date too"); checked: page.prefOf("clock.islamic", false) === true; onToggled: (on) => ControlPanel.setPref("clock.islamic", on) }
+        }
     }
     // A Chinese, Japanese or Korean language's fonts, once the language is made
     property string fontsAfterLanguage: ""

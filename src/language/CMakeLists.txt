@@ -1,0 +1,26 @@
+# The language Ferrix speaks (docs/design.md, "Urdu and Pashto"): part of every
+# program with windows, through ferrixuiplugin (src/ui), which puts these
+# objects into each of them, so their start-up function runs by itself.
+add_library(ferrixlanguage OBJECT
+    language.cpp language.h
+    languagegui.cpp
+    turner.cpp turner.h
+)
+target_include_directories(ferrixlanguage PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ferrixlanguage PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PRIVATE Qt6::QuickPrivate)
+target_sources(ferrixuiplugin INTERFACE $<TARGET_OBJECTS:ferrixlanguage>)
+target_include_directories(ferrixuiplugin INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+
+# The words in Urdu and Pashto: ferrix_ur.qm, ferrix_ps.qm and programs.txt
+# (which programs speak them), made from translations/ by words.py, into /usr/share/ferrix/translations
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+file(GLOB FERRIX_WORDS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/translations/*/*.json)
+set(FERRIX_WORDS_OUT ${CMAKE_CURRENT_BINARY_DIR}/translations)
+add_custom_command(
+    OUTPUT ${FERRIX_WORDS_OUT}/ferrix_ur.qm ${FERRIX_WORDS_OUT}/ferrix_ps.qm ${FERRIX_WORDS_OUT}/programs.txt
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/words.py build ${FERRIX_WORDS_OUT}
+    DEPENDS ${FERRIX_WORDS} ${CMAKE_CURRENT_SOURCE_DIR}/translations/programs.txt ${CMAKE_CURRENT_SOURCE_DIR}/words.py
+    COMMENT "Ferrix's words in Urdu and Pashto"
+    VERBATIM)
+add_custom_target(ferrixwords ALL DEPENDS ${FERRIX_WORDS_OUT}/ferrix_ur.qm)
+install(DIRECTORY ${FERRIX_WORDS_OUT}/ DESTINATION share/ferrix/translations)

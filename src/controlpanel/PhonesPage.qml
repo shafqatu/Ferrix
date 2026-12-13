@@ -33,7 +33,9 @@ Column {
     function sizeWords(b) { return !b ? "0 KB" : b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB" }
 
     readonly property Component headerTools: Component {
-        PushButton { primary: true; text: qsTr("+ Link a phone"); onClicked: Phones.openApp("link") }
+        // The first phone: the Phone window's page with both kinds side by side, each with
+        // its own Link button. Another one: the steps, with Android or iPhone to pick there
+        PushButton { primary: true; text: qsTr("+ Link a phone"); onClicked: Phones.openApp(page.phones.length > 0 ? "link" : "answer") }
     }
 
     component Card: Rectangle {
@@ -125,7 +127,7 @@ Column {
                 Text {
                     visible: page.phones.length === 0
                     anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom
-                    text: qsTr("No phone linked yet: Link a phone (top right) opens the Phone window’s steps.")
+                    text: qsTr("No phone linked yet. Press Link a phone (top right) and pick Android phone or iPhone.")
                     color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12)
                 }
             }

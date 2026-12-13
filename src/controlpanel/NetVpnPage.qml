@@ -620,7 +620,7 @@ Column {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
                     NetPill { visible: oRow.o.all === true; text: qsTr("Carries everything"); tone: "info" }
-                    NetPill { text: oRow.o.up ? qsTr("Up") : qsTr("Down"); tone: oRow.o.up ? "ok" : "" }
+                    NetPill { text: oRow.o.up ? qsTr("Up", "VPN state: running") : qsTr("Down", "VPN state: not running"); tone: oRow.o.up ? "ok" : "" }
                 }
             }
         }

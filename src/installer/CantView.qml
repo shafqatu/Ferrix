@@ -50,7 +50,7 @@ FocusScope {
         winStore: { d: Look.icons.apps, title: qsTr("Ferrix Store"), button: qsTr("Open Ferrix Store"),
                     text: qsTr("Many apps from the Microsoft Store have a Ferrix version, walled and updated by itself. Search for it there.") },
         virt: { d: Look.icons.box, title: qsTr("Lockers"), button: qsTr("Open Lockers"),
-                text: qsTr("Lockers runs containers and Linux boxes today; virtual machines come later.") },
+                text: qsTr("Lockers runs virtual machines, Linux boxes and containers.") },
         containers: { d: Look.icons.box, title: qsTr("Lockers"), button: qsTr("Open Lockers"),
                       text: qsTr("Lockers runs Docker images and compose files with Podman, walled, without a service run as administrator.") },
         server: { d: Look.icons.box, title: qsTr("A Linux box in Lockers"), button: qsTr("Open Lockers"),
@@ -221,7 +221,7 @@ FocusScope {
             Repeater {
                 model: [{ d: Look.icons.printer, what: qsTr("Printer drivers"), go: qsTr("most need none") },
                         { d: Look.icons.drivers, what: qsTr("Graphics drivers"), go: qsTr("Drivers’ add-ons") },
-                        { d: Look.icons.box, what: qsTr("Virtual machines"), go: qsTr("Lockers, later") },
+                        { d: Look.icons.box, what: qsTr("Virtual machines"), go: qsTr("Lockers") },
                         { d: Look.icons.box, what: qsTr("Server tools"), go: qsTr("a box in Lockers") }]
                 delegate: Item {
                     required property var modelData

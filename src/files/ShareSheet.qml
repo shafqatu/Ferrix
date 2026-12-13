@@ -142,7 +142,7 @@ Item {
                 Text { visible: sheet.nextcloud; text: qsTr("They can"); color: sheet.t.text; font.family: sheet.t.font; font.pixelSize: Theme.fs(12.5) }
                 Segmented {
                     visible: sheet.nextcloud
-                    options: [{ label: qsTr("View"), value: "view" }, { label: qsTr("Edit"), value: "edit" }]
+                    options: [{ label: qsTr("View", "permission: can view"), value: "view" }, { label: qsTr("Edit"), value: "edit" }]
                     current: sheet.can
                     onPicked: (v) => sheet.can = v
                 }

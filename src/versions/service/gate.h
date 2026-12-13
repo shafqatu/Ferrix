@@ -1,0 +1,143 @@
+#pragma once
+// The gate: every file opened in a watched folder waits here for a moment
+// (fanotify's permission events), so that what's in it can be set aside
+// before a program changes it.
+//
+//   opened to read    let through at once; the file is remembered by an
+//                     O_PATH descriptor, which keeps its bytes on the disk if
+//                     a program then puts a new file in its place
+//   opened to write   copied first, then let through (or after three
+//                     seconds, whichever comes first)
+//
+// Nothing here may ever hold up the desktop: one thread answers and never
+// opens, reads or waits for anything in a watched folder itself; a few others
+// copy. If the whole service hangs, systemd ends it (the watchdog is fed from
+// the answering thread) and the kernel lets everyone through.
+#include <QByteArray>
+#include <QHash>
+#include <QSet>
+#include <QString>
+
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <sys/stat.h>
+#include <thread>
+#include <vector>
+
+namespace versions
+{
+struct FileKey
+{
+    quint64 dev = 0, ino = 0;
+    bool operator==(const FileKey &) const = default;
+};
+inline size_t qHash(const FileKey &k, size_t seed = 0) { return qHashMulti(seed, k.dev, k.ino); }
+FileKey keyOf(const struct stat &st);
+/** A file's time in milliseconds. */
+qint64 timeOf(const struct stat &st);
+
+/** What a file says, in 32 bytes. */
+QByteArray hashOf(int fd, qint64 size);
+/** A file handle as fanotify's events carry it: its type, then its bytes. */
+QByteArray handleOf(int fd);
+/** The file a handle names, as a place only (O_PATH), found through `mount`'s file system. */
+int openHandle(int mount, const QByteArray &handle);
+/** Where a descriptor's file is, in this service's view (" (deleted)" taken off). */
+QByteArray pathOf(int fd, bool *deleted = nullptr);
+
+/** A copy that was made (or not: `copy` empty). */
+struct Copied
+{
+    int held = -1;       // the file, O_PATH: the receiver closes it
+    QByteArray path;     // where it was when the copy began; for copyHeld(), what was asked
+    FileKey key;
+    struct stat st{};
+    QString copy;
+    QByteArray hash;
+    bool slow = false;   // opened only to add to its end
+    bool before = false; // made before a change (the gate), not by copyHeld()
+    quint64 tag = 0;
+};
+
+class Gate
+{
+  public:
+    /** Called from the gate's threads. `opened` gets an O_PATH descriptor to keep or close. */
+    struct Calls
+    {
+        std::function<void(int held, FileKey key)> opened;
+        std::function<void(const Copied &)> copied;
+        std::function<void()> alive;   // about once a second, while the answering thread answers
+    };
+    Gate(const QString &newFolder, Calls calls);
+    ~Gate();
+    bool start(QString *why);
+    /** Before start(). */
+    void setAlive(std::function<void()> alive) { m_calls.alive = std::move(alive); }
+
+    bool mark(const QByteArray &folder);
+    void unmark(const QByteArray &folder);
+    /** Before sleep: no marks at all, so nothing can be waiting while programs are frozen. */
+    void unmarkAll();
+
+    /** A file system whose files may be asked about; `fd` is any folder on it (the gate keeps it). */
+    void addMount(quint64 dev, int fd);
+    /** Bigger files than this go through without a copy. */
+    void setBiggest(qint64 bytes) { m_biggest = bytes; }
+
+    /** Copy a held file (replaced, or kept on purpose); takes the descriptor. The result comes to `copied`. */
+    void copyHeld(int held, const QByteArray &path, quint64 tag);
+
+    /** Already held by the service: no need to hand it over again. */
+    void setHeld(const FileKey &key, bool held);
+    /** A writer closed the file. Returns how many are left. */
+    int closed(const FileKey &key);
+    int writers(const FileKey &key);
+    /** The copy made of this state was thrown away: the next writer needs a new one. */
+    void uncopied(const FileKey &key);
+
+  private:
+    struct Job
+    {
+        std::vector<int> waiting;   // the events' descriptors; the first one is read from
+        int held = -1;
+        QByteArray path;
+        FileKey key;
+        struct stat st{};
+        qint64 until = 0;           // the programs are let through by then
+        bool slow = false, before = false, answered = false;
+        quint64 tag = 0;
+    };
+    struct Before { qint64 sec = 0, nsec = 0, size = 0, at = 0; };
+
+    void answerLoop();
+    void copyLoop();
+    void decide(int fd, int thread);
+    void allow(int fd);
+    void release(Job &job);          // with m_lock held
+    int placeOf(int fd, const FileKey &key);
+    void copy(Job &job);
+
+    QString m_newFolder;
+    Calls m_calls;
+    int m_fd = -1, m_wake = -1;
+    std::atomic<bool> m_stop{false};
+    std::atomic<qint64> m_biggest{0};
+    std::thread m_answers;
+    std::vector<std::thread> m_copiers;
+
+    std::mutex m_lock;
+    std::condition_variable m_work;
+    std::deque<std::shared_ptr<Job>> m_jobs;
+    QHash<FileKey, std::shared_ptr<Job>> m_copying;
+    QHash<FileKey, Before> m_before;   // what was copied last of each file
+    QHash<FileKey, int> m_writers;
+    QSet<FileKey> m_held;
+    QHash<quint64, int> m_mounts;
+    quint64 m_number = 0;
+};
+}

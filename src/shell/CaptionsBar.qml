@@ -13,6 +13,10 @@ import Ferrix.Shell
 // apart, so there are no speakers' names.
 Window {
     id: win
+    // (its side is where it is on the screen: Layer doesn't swap it in a language read from the right)
+    property bool keepSides: true
+    // (drawn where things are on the screen: never turned round)
+    property bool upright: true
     color: "transparent"
     flags: Qt.FramelessWindowHint
     visible: false

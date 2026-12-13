@@ -31,16 +31,26 @@ Item {
         "org.ferrix.ControlPanel": "controlpanel", "org.ferrix.TaskManager": "taskmanager", "org.ferrix.Console": "console",
         "org.ferrix.DiskUsage": "diskusage", "org.ferrix.Calculator": "calculator", "org.ferrix.Mail": "mail",
         "org.ferrix.Passwords": "passwords", "org.ferrix.Reader": "reader", "org.ferrix.PDF": "reader", "org.ferrix.Installer": "installer",
-        "org.ferrix.NetworkMonitor": "netmonitor", "org.ferrix.Downloads": "downloadmanager", "org.ferrix.Screenshot": "screenshot", "org.ferrix.Whiteboard": "whiteboard", "org.ferrix.Paint": "paint", "org.ferrix.Lockers": "containers", "org.ferrix.Pictures": "imageviewer", "org.ferrix.Video": "videoplayer", "org.ferrix.Audio": "audioplayer", "org.ferrix.Recorder": "recorder", "org.ferrix.Camera": "camera", "org.ferrix.Nearby": "nearby", "org.ferrix.Store": "store", "org.ferrix.Jobs": "jobs", "org.ferrix.Workflows": "workflows", "org.ferrix.Calendar": "calendar", "org.ferrix.Office": "office", "org.ferrix.Contacts": "contacts", "org.ferrix.Ask": "ai", "org.ferrix.Phone": "phone", "org.ferrix.Clocks": "clocks", "org.ferrix.Weather": "weather", "org.ferrix.Dictionary": "dictionary","org.ferrix.FilePicker": "files", "user-trash": "trash", "user-trash-full": "trash", "trash": "trash"
+        "org.ferrix.NetworkMonitor": "netmonitor", "org.ferrix.Downloads": "downloadmanager", "org.ferrix.Screenshot": "screenshot", "org.ferrix.Whiteboard": "whiteboard", "org.ferrix.Paint": "paint", "org.ferrix.Lockers": "containers", "org.ferrix.Pictures": "imageviewer", "org.ferrix.Video": "videoplayer", "org.ferrix.Audio": "audioplayer", "org.ferrix.Recorder": "recorder", "org.ferrix.Camera": "camera", "org.ferrix.Nearby": "nearby", "org.ferrix.Store": "store", "org.ferrix.Jobs": "jobs", "org.ferrix.Workflows": "workflows", "org.ferrix.Calendar": "calendar", "org.ferrix.Office": "office", "org.ferrix.Contacts": "contacts", "org.ferrix.Ask": "ai", "org.ferrix.Phone": "phone", "org.ferrix.Clocks": "clocks", "org.ferrix.Weather": "weather", "org.ferrix.Dictionary": "dictionary", "org.ferrix.Help": "help", "org.ferrix.FilePicker": "files", "user-trash": "trash", "user-trash-full": "trash", "trash": "trash"
     })
     readonly property string drawing: drawings[appId.replace(/\.desktop$/, "")] || drawings[icon] || ""
     // True when the illustrated drawing shows (a Ferrix app, and the picture is installed)
-    readonly property bool illustrated: fx.available
+    readonly property bool illustrated: fx.available || professor
+    // Ask Professor: his own face (branding/professor), in pen and ink in Mono
+    readonly property bool professor: appId.replace(/\.desktop$/, "") === "org.ferrix.Ask" && face.status === Image.Ready
     readonly property bool site: appId.replace(/\.desktop$/, "").startsWith("org.ferrix.Site.")
     readonly property bool siteLetter: site && icon.endsWith("/letter.svg")
 
+    Image {
+        id: face
+        anchors.fill: parent
+        source: tile.appId.startsWith("org.ferrix.Ask") ? "file:///usr/share/ferrix/professor/face-" + (tile.t.style === "mono" ? "pen" : "ink") + ".webp" : ""
+        sourceSize: Qt.size(Math.max(tile.size, tile.maxSize) * Screen.devicePixelRatio, Math.max(tile.size, tile.maxSize) * Screen.devicePixelRatio)
+        smooth: true; mipmap: true
+    }
     FxIcon {
         id: fx
+        visible: !tile.professor && available
         anchors.fill: parent
         size: tile.size
         maxSize: tile.maxSize
@@ -56,7 +66,7 @@ Item {
     }
     Item {
         anchors.fill: parent
-        visible: !fx.available
+        visible: !fx.available && !tile.professor
         Rectangle {
             visible: !tile.site
             anchors.fill: parent
@@ -92,7 +102,8 @@ Item {
             smooth: true
             asynchronous: true
             readonly property bool toned: (tile.t.style === "mono" || tile.t.style === "unix") && (!tile.site || tile.siteLetter)
-            layer.enabled: toned
+            // Drawn without a graphics chip, effects leave nothing at all: its own colours then
+            layer.enabled: toned && GraphicsInfo.api !== GraphicsInfo.Software
             layer.effect: MultiEffect {
                 saturation: tile.t.style === "mono" ? -1 : -0.45
                 contrast: tile.t.style === "mono" ? 0.55 : 0

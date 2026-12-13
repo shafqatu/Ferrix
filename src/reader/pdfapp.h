@@ -48,6 +48,7 @@ class PdfApp : public QObject
     /** A name in folder that isn't taken yet: "Report (shared).pdf", "Report (shared 2).pdf". */
     Q_INVOKABLE QString freeName(const QString &folder, const QString &name) const;
     Q_INVOKABLE void showInFiles(const QString &path) const;
+    Q_INVOKABLE QString olderVersions(const QString &path) const;   // Files, at this document's older versions; "" or why not
     /** Open a text file (Markdown) in Notes, to edit it. */
     Q_INVOKABLE bool editInNotes(const QString &path) const;
     /** Open a web link in the default browser. Returns "" or a message. */

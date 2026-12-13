@@ -4,7 +4,7 @@ import Ferrix.Ui
 import Ferrix.App
 import Ferrix.Ask
 
-// Ask Ferrix, as on the boards: one panel floating on the theme's backdrop
+// Ask Professor, as on the boards: one panel floating on the theme's backdrop
 // like USB Maker, with the conversation (ChatView) or the past answers
 // (HistoryView); New and History in the title bar.
 Window {
@@ -14,7 +14,7 @@ Window {
     visible: true
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
-    title: page === "history" ? qsTr("Ask Ferrix · Past answers") : qsTr("Ask Ferrix")
+    title: page === "history" ? qsTr("Ask Professor · Past answers") : qsTr("Ask Professor")
 
     Binding { target: Theme; property: "name"; value: Appearance.theme }
     Binding { target: Theme; property: "night"; value: Appearance.dark }
@@ -193,7 +193,7 @@ Window {
             else if (step === "handing" || step === "drop") { chat.hand(win.demoNote); chat.send(qsTr("Is anything missing from this list for two nights of camping?")) }
             else if (step === "handed") { chat.hand(win.demoNote); chat.setQuestion("") }
             else if (step === "waking") { chat.demoWaking(qsTr("How do I share my screen in a Huddle Meet call?")) }
-            else if (step === "refused") chat.dragInfo = { name: "beach.jpg", why: qsTr("beach.jpg isn’t a text file. Ask Ferrix reads text, Markdown and code; for a PDF or a picture, copy the words you need and paste them here.") }
+            else if (step === "refused") chat.dragInfo = { name: "beach.jpg", why: qsTr("beach.jpg isn’t a text file. Ask Professor reads text, Markdown and code; for a PDF or a picture, copy the words you need and paste them here.") }
             else if (step === "picker") chat.openPicker()
             else if (step === "error") chat.demoFailed(qsTr("Why does my laptop get warm?"), qsTr("The assistant stopped before answering: the model ran out of memory. Close a few apps, or choose a smaller model in Control Panel › AI Assistant."))
             else if (step === "history") win.page = "history"

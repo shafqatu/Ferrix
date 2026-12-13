@@ -421,6 +421,12 @@ void PicturesApp::showInFiles(const QString &path)
     if (!why.isEmpty()) emit toast(tr("Files didn't open"), why, QString());
 }
 
+void PicturesApp::olderVersions()
+{
+    if (m_path.isEmpty()) return;
+    if (const QString why = ferrix::askOlderVersions(m_path); !why.isEmpty()) emit toast(tr("Files didn't open"), why, QString());
+}
+
 QVariantList PicturesApp::openWithApps() const
 {
     QVariantList out;

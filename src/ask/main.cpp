@@ -1,4 +1,4 @@
-// ferrix-ask: Ask Ferrix, the window where a person asks Ferrix's built-in
+// ferrix-ask: Ask Professor, the window where a person asks Ferrix's built-in
 // assistant (canvas boards AIDesktop "An answer" and "Handing it things",
 // AIRecords "Past answers"). The assistant runs in ferrix-aid on this
 // computer only; this window hands it what the person types, selects or
@@ -39,7 +39,7 @@ QString focusedApp()
     const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 1500);
     if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) return {};
     const QString name = r.arguments().first().toString();
-    return name == QLatin1String("Ask Ferrix") ? QString() : name;
+    return name == QLatin1String("Ask Professor") ? QString() : name;
 }
 
 void raise(QQmlApplicationEngine *engine)
@@ -61,7 +61,7 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("ferrix-ask"));
     app.setOrganizationName(QStringLiteral("Ferrix"));
-    app.setApplicationDisplayName(QObject::tr("Ask Ferrix"));
+    app.setApplicationDisplayName(QObject::tr("Ask Professor"));
     // The app id Wayfire sees: the frame plugin gives org.ferrix.* windows their outline and shadow
     app.setDesktopFileName(QStringLiteral("org.ferrix.Ask"));
     QIcon::setFallbackThemeName(QStringLiteral("Adwaita"));
@@ -70,7 +70,7 @@ int main(int argc, char *argv[])
     ferrix::useActivationTokens();
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QObject::tr("Ask Ferrix: the assistant on this computer"));
+    parser.setApplicationDescription(QObject::tr("Ask Professor: the assistant on this computer"));
     parser.addHelpOption();
     const QCommandLineOption selectionOpt(QStringLiteral("selection"), QObject::tr("Hand it the selected text (or what was copied)"));
     const QCommandLineOption historyOpt(QStringLiteral("history"), QObject::tr("Show past answers"));
@@ -95,7 +95,7 @@ int main(int argc, char *argv[])
     const QString demo = parser.value(demoOpt);
     if (!demo.isEmpty() && !qEnvironmentVariableIsEmpty("FERRIX_AI_SAMPLE")) ask->setDemo(demo);
 
-    // One window: a later start (the launcher's Ask Ferrix row, the shortcut)
+    // One window: a later start (the launcher's Ask Professor row, the shortcut)
     // hands its request over and ends
     ferrix::InstanceSocket instance(QStringLiteral("ferrix-ask"));
     QQmlApplicationEngine *enginePtr = nullptr;

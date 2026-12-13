@@ -7,6 +7,10 @@
 //   ferrix-lockers NAME          … showing a container, box or VM by name
 //   ferrix-lockers --page images all, containers, boxes, projects, images, data, newBox, newContainer, vms, newVm, discs
 //   ferrix-lockers --vm NAME     a virtual machine's own window (one per VM)
+//   ferrix-lockers backup|copies|copy-settings|restore …
+//                                Lockers' copies in Ferrix Backup, without a
+//                                window (copy/copytool.h; /usr/libexec/ferrix/
+//                                ferrix-lockers-copy does them)
 #include "appactivation.h"
 #include "boxes.h"
 #include "engine.h"
@@ -24,6 +28,11 @@
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
+
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <unistd.h>
 
 // org.ferrix.Lockers on the session bus: Show("NAME") from another start
 class LockersBus : public QObject
@@ -54,6 +63,19 @@ class VmWindowBus : public QObject
 
 int main(int argc, char *argv[])
 {
+    // Copies (from a Jobs job, a terminal or this window): no window, no
+    // display needed, so before anything graphical starts
+    if (argc >= 2) {
+        static const char *const copyCommands[] = {"backup", "copies", "copy-settings", "restore"};
+        for (const char *c : copyCommands)
+            if (std::strcmp(argv[1], c) == 0) {
+                static char program[] = "/usr/libexec/ferrix/ferrix-lockers-copy";
+                argv[0] = program;
+                ::execv(program, argv);
+                std::fprintf(stderr, "ferrix-lockers: %s: %s\n", program, std::strerror(errno));
+                return 127;
+            }
+    }
     ferrix::prepareRendering();
     QGuiApplication app(argc, argv);
     app.setApplicationName("ferrix-lockers");

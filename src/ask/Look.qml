@@ -2,7 +2,7 @@ pragma Singleton
 import QtQuick
 import Ferrix.Ui
 
-// Ask Ferrix's colours in each theme, from the boards (AIDesktop, AIRecords;
+// Ask Professor's colours in each theme, from the boards (AIDesktop, AIRecords;
 // ai-common.js): the assistant's purple (#9333EA, FxIcon "ai") as ink, a soft
 // wash and a line; the question bubble in the theme's main button colour; the
 // dashed suggestion box; the amber warning. Mono stays one bit: black, white

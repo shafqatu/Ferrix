@@ -747,7 +747,8 @@ Window {
             { id: "save", label: bookMode ? qsTr("Save All Chapters") : qsTr("Save"), shortcut: "Ctrl+S" },
             { id: "saveAs", label: qsTr("Save As…"), shortcut: "Ctrl+Shift+S", enabled: !bookMode },
             { separator: true },
-            { id: "showInFiles", label: qsTr("Show in Files"), enabled: bookMode || doc.exists } ]
+            { id: "showInFiles", label: qsTr("Show in Files"), enabled: bookMode || doc.exists },
+            { id: "olderVersions", label: qsTr("Older Versions…"), enabled: doc.exists } ]
         if (bookMode && !book.summary) list.push({ id: "makeSummary", label: qsTr("Make SUMMARY.md") })
         if (isMarkdown) list.push({ separator: true },
             { id: "exportPdf", label: qsTr("Export as PDF…") },
@@ -845,6 +846,7 @@ Window {
         case "save": save(null); break
         case "saveAs": saveAs(null); break
         case "showInFiles": NotesApp.showInFiles(bookMode ? book.folder : doc.path); break
+        case "olderVersions": NotesApp.olderVersions(doc.path); break
         case "makeSummary": makeSummary(); break
         case "exportPdf": exportAs("pdf"); break
         case "exportHtml": exportAs("html"); break

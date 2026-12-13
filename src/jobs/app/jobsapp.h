@@ -108,6 +108,10 @@ class JobsApp : public QObject
     Q_INVOKABLE void copy(const QString &text) const;
     Q_INVOKABLE void openConsole() const;
     Q_INVOKABLE void openWorkflow(const QString &workflowId) const;
+    // A "Back up lockers" job: Lockers' last run, locker by locker
+    // (~/.local/state/ferrix/lockers-copies.json lastRun), and its Copies page
+    Q_INVOKABLE QVariantMap lockersRun() const;
+    Q_INVOKABLE void openLockersCopies() const;
     // Ferrix's file picker (the desktop portal) → fileChosen(purpose, path)
     Q_INVOKABLE void chooseFile(const QString &purpose, const QString &title);
     void setBusy(const QString &key, bool on);

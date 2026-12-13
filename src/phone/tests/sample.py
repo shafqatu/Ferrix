@@ -35,15 +35,24 @@ iphone = {"id": "bt:A4:83:E7:12:34:56", "kind": "iphone", "name": "Alex’s iPho
 if page == "iphone-away":
     iphone["iphone"]["gone"] = today0 + 14 * H + 5 * 60_000
 phones = [android, iphone]
+# This computer's Bluetooth on "Link an iPhone": iphone-pair is on and visible;
+# -texts too old for notifications, -hidden on but not visible (its two minutes
+# ran out), -off, -none (no adapter), -asking (BlueZ hasn't answered yet)
+pairing = page.startswith("iphone-pair")
+bluetooth = {"iphone-pair-texts": {"present": True, "on": True, "visible": True, "notes": False},
+             "iphone-pair-hidden": {"present": True, "on": True, "visible": False, "notes": True},
+             "iphone-pair-off": {"present": True, "on": False, "visible": False, "notes": True},
+             "iphone-pair-none": {"present": False, "on": False, "visible": False, "notes": False},
+             "iphone-pair-asking": {}}.get(page, {"present": True, "on": True, "visible": pairing, "notes": True})
 status = {"name": "Alex’s Ferrix", "btName": "Alex’s Ferrix", "id": "c04d1e77a9f02b637f3a91c24b0ed512", "port": 1716, "keep": "30days", "store": "keyring",
           "kept": {"messages": 412, "pictures": 24, "names": 212, "bytes": 3_100_000, "pictureBytes": 1_400_000, "oldest": now - 29 * D},
-          "looking": page.startswith("android"), "visibleUntil": now + 112_000 if page == "iphone-pair" else 0,
+          "looking": page.startswith("android"), "bluetooth": bluetooth, "visibleUntil": now + 112_000 if bluetooth.get("visible") else 0,
           "heard": [{"id": "e6cfbf7960d240a68c074cf5f3cd0f00", "name": "Alex’s phone", "address": "192.168.1.24", "connected": True}] if page == "android-app" else [],
           "pending": [{"id": "e6cfbf7960d240a68c074cf5f3cd0f00", "name": "Alex’s phone", "key": "4F9AC21E", "theyAsked": True, "at": now}] if page == "android-key" else [],
-          "iphones": [{"address": "A4:83:E7:12:34:57", "name": "Sam’s iPhone", "paired": True, "connected": True, "apple": True}] if page == "iphone-pair" else [],
+          "iphones": [{"address": "A4:83:E7:12:34:57", "name": "Sam’s iPhone", "paired": True, "connected": True, "apple": True}] if pairing and bluetooth.get("on") else [],
           "network": {"id": "wlan0/aa", "name": "Home", "trusted": True, "open": True, "why": "trusted"},
           "hotspots": [{"network": "wlan0/ph", "phone": "a1", "name": "Alex’s phone", "at": int((now - 2 * D) / 1000)}],
-          "phones": [] if page in ("answer", "works-before", "android-app", "android-key", "iphone-pair") else phones}
+          "phones": [] if page in ("answer", "works-before", "android-app", "android-key") or pairing else phones}
 if page in ("android-allow",):
     status["phones"] = [android]
 
@@ -112,9 +121,9 @@ if page.startswith("shell"):
     status["phones"] = phones
 current = {"iphone-messages": iphone["id"], "iphone-away": iphone["id"], "iphone-switches": iphone["id"], "iphone-done": iphone["id"]}.get(page, android["id"])
 pg = {"answer": "answer", "works": "works", "works-before": "works", "android-app": "link", "android-key": "link", "android-allow": "link",
-      "iphone-pair": "link", "iphone-switches": "link", "iphone-done": "link", "messages": "messages", "group": "messages", "iphone-messages": "messages",
-      "iphone-away": "messages", "new": "messages", "notifications": "notifications", "calls": "calls", "phone": "phone", "ringing": "phone"}.get(page, "messages")
-step = page if page.startswith("android-") or page.startswith("iphone-pair") or page in ("iphone-switches", "iphone-done") else ""
+      "iphone-switches": "link", "iphone-done": "link", "messages": "messages", "group": "messages", "iphone-messages": "messages",
+      "iphone-away": "messages", "new": "messages", "notifications": "notifications", "calls": "calls", "phone": "phone", "ringing": "phone"}.get(page, "link" if pairing else "messages")
+step = "iphone-pair" if pairing else page if page.startswith("android-") or page in ("iphone-switches", "iphone-done") else ""
 print(json.dumps({
     "status": status, "current": current, "page": pg, "step": step, "sheet": "new" if page == "new" else "",
     "threadId": {"group": "2", "iphone-messages": "i900123", "iphone-away": "i900123"}.get(page, "1"),

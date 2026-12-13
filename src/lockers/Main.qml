@@ -54,14 +54,14 @@ Window {
     property string filter: ""              // the sidebar's search
     readonly property string section: ({ item: "containers", box: "boxes", project: "projects", newContainer: "containers", newBox: "boxes", vm: "vms", newVm: "vms" })[page] || page
     // Virtual machines don't need Podman
-    readonly property bool vmPage: ["vms", "vm", "newVm", "discs"].includes(page)
+    readonly property bool vmPage: ["vms", "vm", "newVm", "discs", "copies"].includes(page)
     property string newVmSource: ""         // New virtual machine: where it starts from
     property string newVmDisc: ""
 
     function go(p, name) {
         page = p
         selected = name || ""
-        if (p === "item" || p === "vm") tab = "overview"
+        if (p === "item" || p === "vm" || p === "box") tab = "overview"
         if (p !== "newVm") { newVmSource = ""; newVmDisc = "" }
         if (p === "box") Boxes.current = selected
     }
@@ -70,6 +70,19 @@ Window {
         const it = Lockers.item(name)
         if (!it.name) return
         go(it.kind === "box" ? "box" : "item", it.name)
+    }
+    // A locker's Copies tab (a project's copies are on the Copies page)
+    function openCopies(name, kind) {
+        if (kind === "project") { go("copies"); return }
+        go(kind === "vm" ? "vm" : kind === "box" ? "box" : "item", name)
+        tab = "copies"
+    }
+    function askPutBack(name, copy) { putBackSheet.open(name, copy) }
+    // Pictures with the sample: --page copies --tab putback[:NAME] shows the Put back sheet
+    Timer {
+        running: Copies.sample && win.tab.startsWith("putback")
+        interval: 400
+        onTriggered: { const n = win.tab.split(":")[1] || "fedora-45"; win.askPutBack(n, Copies.locker(n).copies.find(c => c.complete)) }
     }
     function newContainer(image) { startImage = image || ""; go("newContainer") }
     function newVmFrom(source, disc) { newVmSource = source || ""; newVmDisc = disc || ""; go("newVm") }
@@ -98,6 +111,10 @@ Window {
         target: Machines
         function onDone(what, ok, text) { if (text !== "") win.toast(text) }
         function onMade(name) { win.toast(qsTr("%1 is made.").arg(name)); if (win.page === "newVm") win.go("vm", name) }
+    }
+    Connections {
+        target: Copies
+        function onDone(what, ok, text) { win.toast(text) }
     }
     Connections {
         target: Boxes
@@ -185,7 +202,7 @@ Window {
                 sourceComponent: ({
                     all: listPage, containers: listPage, boxes: listPage, images: imagesPage, data: dataPage, projects: projectsPage,
                     project: projectsPage, item: detailPage, box: boxPage, newContainer: newContainerPage, newBox: newBoxPage,
-                    vms: vmsComp, vm: vmComp, newVm: newVmComp, discs: discsComp
+                    vms: vmsComp, vm: vmComp, newVm: newVmComp, discs: discsComp, copies: copiesComp
                 })[win.page] || listPage
             }
             Component { id: listPage; AllPage { kind: win.page; filter: win.filter } }
@@ -200,6 +217,7 @@ Window {
             Component { id: vmComp; VmPage { name: win.selected } }
             Component { id: newVmComp; NewVm { startSource: win.newVmSource; startDisc: win.newVmDisc } }
             Component { id: discsComp; DiscsPage {} }
+            Component { id: copiesComp; CopiesPage {} }
         }
 
         Glass {
@@ -233,7 +251,8 @@ Window {
         }
 
         ContextMenu { id: menu; z: 70 }
-        ConfirmDialog { id: confirmDialog; z: 80 }
+        PutBackSheet { id: putBackSheet; confirm: confirmDialog }
+        ConfirmDialog { id: confirmDialog; z: 90 }
     }
 
     // For pages: the window's menu and question

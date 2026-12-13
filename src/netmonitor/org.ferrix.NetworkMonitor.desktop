@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Network Monitor
+Name[ur]=نیٹ ورک مانیٹر
+Name[ps]=نېټ ورک مانيټر
 GenericName=Network Activity
 Comment=See which apps go online, how much they use, and where they connect
 Keywords=network;traffic;bandwidth;connections;firewall;sites;internet;data;usage;block;quiet;

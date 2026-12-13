@@ -50,6 +50,12 @@ grep -v '^#' "$SRCDIR/branding/wallpapers/photos/photos.txt" | while read -r fil
 done
 install -m 0644 "$SRCDIR/branding/wallpapers/CREDITS.md" "$WALLS/CREDITS.md"
 
+# The helper (branding/professor, drawn by its draw/): his moves as animated
+# WebP, in colour and in black and white for Mono, and his head for the top bar
+# (Professor.qml; about 15 MB)
+install -d -m 0755 "$DESTDIR/usr/share/ferrix/professor"
+install -m 0644 "$SRCDIR/branding/professor/"*.webp "$DESTDIR/usr/share/ferrix/professor/"
+
 # Ferrix's illustrated icons, one set per theme (branding/icons, generated
 # from the design canvas's icon component), rendered here to PNG: Qt's SVG
 # support lacks the filters and patterns the drawings use. 256 pixels, so a

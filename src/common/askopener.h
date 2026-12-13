@@ -8,16 +8,20 @@
 //   askOpener({"url", url})               a web or email link
 //   askOpener({"file", path})             a document, in its default app
 //   askOpener({"folder", folder, item})   Files at a folder, the item selected
+//   askOpener({"versions", path})          Files at the file's older versions
 //   askOpener({"share", path})            a file, to Nearby Share (Ferrix Recorder)
 //   askOpener({"edit", path})             a text file, in Notes
 //   askOpener({"with", appId, path})      a document, in an app the person picked (Open with)
+//   openHelp("app:org.ferrix.Mail")       Ferrix Help, at the pages about an app or a page
 //
 // FERRIX_OPEN names another ferrix-open, for builds that aren't installed.
 // (Installed and confined, the apps can only run /usr/libexec/ferrix-open.)
 #include "launchtoken.h"
 
 #include <QCoreApplication>
+#include <QObject>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 
@@ -55,5 +59,32 @@ inline QString askOpener(const QStringList &request)
     // Its reason is one line on stderr
     const QString why = QString::fromUtf8(p.readAllStandardError()).trimmed().section(u'\n', 0, 0).simplified().left(300);
     return why.isEmpty() ? tr("That couldn't be opened.") : why;
+}
+
+/** "Older Versions…" in an app's menu: Files, at the shelf with this file's older ones. */
+inline QString askOlderVersions(const QString &path) { return askOpener({QStringLiteral("versions"), path}); }
+
+/** What Ferrix Help opens for (ferrix-open and the shell check it before passing it on). */
+inline bool plausibleHelpAbout(const QString &about)
+{
+    static const QRegularExpression form(QStringLiteral("^((app:org\\.ferrix\\.[A-Za-z]{1,40})|(page:[a-z]{1,30}(/[a-z]{1,30})?)|(find:[a-z0-9-]{1,40}))?$"));
+    return form.match(about).hasMatch();
+}
+
+/** Ferrix Help (F1, the question marks): "app:org.ferrix.Files", "page:displays", a page
+ *  of Help by its id ("find:rename"), or "" for its first page. Doesn't wait. */
+inline void openHelp(const QString &about)
+{
+    auto *p = new QProcess(QCoreApplication::instance());
+    p->setProgram(openerProgram());
+    p->setArguments({QStringLiteral("help"), about});
+    p->setStandardInputFile(QProcess::nullDevice());
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("XDG_ACTIVATION_TOKEN"));
+    if (const QString token = launchToken(); !token.isEmpty()) env.insert(QStringLiteral("XDG_ACTIVATION_TOKEN"), token);
+    p->setProcessEnvironment(env);
+    QObject::connect(p, &QProcess::finished, p, &QObject::deleteLater);
+    QObject::connect(p, &QProcess::errorOccurred, p, &QObject::deleteLater);
+    p->start();
 }
 }

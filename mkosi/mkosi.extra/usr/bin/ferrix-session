@@ -23,14 +23,15 @@ export QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=3000
 # The pointer is the graphics' own (a cursor plane) except where that one is
 # known to go missing (ferrix-software-cursor): moving it then redraws nothing.
 ferrix-software-cursor && export WLR_NO_HARDWARE_CURSORS=1
-# This person's languages, formats and pointer size (Control Panel › Language
-# & Region, › Accessibility), which the shell keeps in this file. Only plain
+# This person's languages, formats, digits, letters (Urdu's Nastaliq or Naskh)
+# and pointer size (Control Panel › Language & Region, › Accessibility), which
+# the shell keeps in this file. Only plain
 # KEY=VALUE lines for these variables are taken.
 SESSION_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/session.env"
 if [ -r "$SESSION_ENV" ]; then
     while IFS='=' read -r key value; do
         case "$key" in
-            LANG|LANGUAGE|LC_TIME|LC_NUMERIC|LC_MONETARY|LC_PAPER|LC_MEASUREMENT|LC_ADDRESS|LC_TELEPHONE|LC_NAME|XCURSOR_SIZE)
+            LANG|LANGUAGE|LC_TIME|LC_NUMERIC|LC_MONETARY|LC_PAPER|LC_MEASUREMENT|LC_ADDRESS|LC_TELEPHONE|LC_NAME|XCURSOR_SIZE|FERRIX_LETTERS)
                 case "$value" in *[!A-Za-z0-9_.:@-]*|'') ;; *) export "$key=$value" ;; esac ;;
         esac
     done < "$SESSION_ENV"
@@ -44,7 +45,8 @@ export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNT
 # early would otherwise start it without Ferrix's. (Wayfire's autostart adds
 # the display's variables once it is up.)
 dbus-update-activation-environment --systemd XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE \
-    XCURSOR_SIZE ${LANG:+LANG} ${LANGUAGE:+LANGUAGE} ${LC_TIME:+LC_TIME LC_NUMERIC LC_MONETARY LC_PAPER LC_MEASUREMENT LC_ADDRESS LC_TELEPHONE LC_NAME} >/dev/null 2>&1 || :
+    XCURSOR_SIZE ${LANG:+LANG} ${LANGUAGE:+LANGUAGE} ${LC_TIME:+LC_TIME LC_MONETARY LC_PAPER LC_MEASUREMENT LC_ADDRESS LC_TELEPHONE LC_NAME} \
+    ${LC_NUMERIC:+LC_NUMERIC} ${FERRIX_LETTERS:+FERRIX_LETTERS} >/dev/null 2>&1 || :
 
 # Wayfire looks for a plugin in WAYFIRE_PLUGIN_PATH first, then in
 # ~/.local/share/wayfire/plugins, then in its own folder; the same for their

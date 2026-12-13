@@ -71,7 +71,10 @@ Window {
     function setMode(m) { prefs.mode = m; Qt.callLater(() => { win.revealCurrent(); win.focusView() }) }
     property bool detailsOn: prefs.details
     onDetailsOnChanged: prefs.details = detailsOn
-    readonly property bool detailsShown: detailsOn && frame.width >= 860 && !sideBySide && cloudPage === ""
+    // The guide (GuidePane.qml) takes the details' place
+    property bool guideOn: false
+    readonly property bool guideShown: guideOn && !sideBySide && cloudPage === "" && versionsPath === ""
+    readonly property bool detailsShown: detailsOn && !guideOn && frame.width >= 860 && !sideBySide && cloudPage === "" && versionsPath === ""
 
     // ---- tabs: several folders in one window, each with its own history ----
     property var tabs: [({})]
@@ -111,6 +114,21 @@ Window {
         tabs = list
         tab = i < tab ? tab - 1 : Math.min(tab, list.length - 1)
         if (wasOpen) folder.restoreState(list[tab].state)
+        focusView()
+    }
+
+    // ---- older versions of a file, in the folder's place (VersionsView.qml) ----
+    property string versionsPath: ""
+    property string versionsKey: ""
+    // In the home folder; the Trash, cloud drives and other disks have none
+    function hasVersions(path) { return path.startsWith(FileOps.homePath + "/") && !folder.isTrash && !folder.isApps && !inCloud }
+    function showVersions(path, key) { versionsKey = key || ""; versionsPath = path }
+    function hideVersions() {
+        const path = versionsPath
+        versionsPath = ""
+        folder.refresh()
+        const row = folder.indexOfPath(path)
+        if (row >= 0 && !isSelected(path)) selectRow(row, 0)
         focusView()
     }
 
@@ -179,6 +197,7 @@ Window {
         lockedSeen = locked
         drivesListed = true
         const args = Qt.application.arguments
+        const older = args.indexOf("--older-versions") > 0   // (the other apps' File menus)
         let search = ""
         for (const a of args) if (a.startsWith("--search=")) search = a.slice(9)
         if (search) Qt.callLater(() => toolbar.searchText = search)
@@ -191,6 +210,7 @@ Window {
             const slash = a.lastIndexOf("/")
             pendingSelect = a
             folder.path = slash > 0 ? a.substring(0, slash) : "/"
+            if (older) showVersions(a, "")
             return
         }
         folder.path = FileOps.homePath
@@ -436,7 +456,7 @@ Window {
                     () => { const msg = FileOps.deleteForever(list); setSelection([]); folder.refresh(); if (msg) toast(msg) })
     }
     function emptyTrash() {
-        confirm.ask(qsTr("Empty the Trash?"), qsTr("Everything in it is deleted for good."), qsTr("Empty Trash"),
+        confirm.ask(qsTr("Empty the Trash?"), qsTr("Everything in it is deleted for good, older versions too."), qsTr("Empty Trash"),
                     () => { const msg = FileOps.emptyTrash(); folder.refresh(); if (msg) toast(msg) })
     }
     function finishRename(path, name) {
@@ -698,6 +718,7 @@ Window {
         const list = [
             { id: "open", label: qsTr("Open"), shortcut: "Enter", enabled: one },
             { id: "quicklook", label: qsTr("Quick Look"), shortcut: "Space", enabled: one } ]
+        if (one && item && !item.isDir && hasVersions(selection[0])) list.push({ id: "versions", label: qsTr("Older Versions…") })
         if (one && item && item.where) list.push({ id: "reveal", label: qsTr("Show in Folder") })
         list.push({ id: "rename", label: one ? qsTr("Rename…") : qsTr("Rename %1 Items…").arg(selection.length), shortcut: "F2" })
         if (pkg) list.splice(1, 0, { id: "install", label: qsTr("Install…") })
@@ -743,7 +764,7 @@ Window {
             { separator: true },
             { id: "tag", swatches: tagSwatches(selection) },
             { separator: true },
-            { id: "details", label: qsTr("Show Details"), shortcut: "Ctrl+I", checked: win.detailsOn },
+            { id: "details", label: qsTr("Show Details"), shortcut: "Ctrl+I", checked: win.detailsOn && !win.guideOn },
             { separator: true },
             trashItem ]))
     }
@@ -788,6 +809,23 @@ Window {
         folder.refresh()
         if (why) toast(why)
     }
+    // ---- the guide, and "Show me on my screen" (GuidePane.qml, src/common/helpmark.h) ----
+    // The file his ring goes around: the chosen one, else the first that isn't a folder
+    readonly property int guideRow: {
+        modelRevision
+        if (selection.length === 1) return selectedRow
+        for (let i = 0; i < Math.min(60, folder.count); ++i) if (!(folder.itemAt(i) || {}).isDir) return i
+        return folder.count > 0 ? 0 : -1
+    }
+    // The right-click menu, at the chosen file or at an empty place, as a right click opens it
+    function guideMenu(empty) {
+        // (beside the guide, not over it)
+        const most = guidePanel.mapToItem(menu, 0, 0).x - menu.menuWidth - 12
+        if (empty) { const e = emptySpot.mapToItem(menu, 20, 10); backgroundMenu(Math.min(e.x, most), e.y); return }
+        const it = (listMode ? listView : gridView).view.itemAtIndex(selectedRow)
+        const p = it ? it.mapToItem(menu, Math.min(it.width * 0.62, 260), it.height * 0.5) : viewArea.mapToItem(menu, 60, 60)
+        itemMenu(Math.min(p.x, most), p.y)
+    }
     function backgroundMenu(x, y) {
         if (folder.isApps) return
         if (folder.isRecent) {
@@ -813,7 +851,7 @@ Window {
             { id: "list", label: qsTr("As List"), shortcut: "Ctrl+2", checked: win.listMode },
             { separator: true },
             { id: "hidden", label: qsTr("Show Hidden Files"), shortcut: "Ctrl+H", checked: folder.showHidden },
-            { id: "details", label: qsTr("Show Details"), shortcut: "Ctrl+I", checked: win.detailsOn } ]))
+            { id: "details", label: qsTr("Show Details"), shortcut: "Ctrl+I", checked: win.detailsOn && !win.guideOn } ]))
     }
     function sortMenu(x, y) {
         const key = prefs.sortKey
@@ -832,6 +870,7 @@ Window {
         else { prefs.sortKey = key; prefs.sortDescending = key === "modified" || key === "size" }
     }
     function run(id) {
+        if (id.startsWith("size:")) { const s = id.slice(5).split("x"); win.width = s[0]; win.height = s[1]; return }   // (tests)
         if (id.startsWith("sort:")) { prefs.sortKey = id.slice(5); return }
         if (id.startsWith("crumb:")) { toolbar.clearSearch(); folder.path = id.slice(6); return }
         if (id.startsWith("drive:")) { driveAction(id, menuDrive); return }
@@ -846,6 +885,10 @@ Window {
         switch (id) {
         case "open": openRow(selectedRow); break
         case "reveal": showInFolder(selection[0]); break
+        case "versions": showVersions(selection[0], ""); break
+        case "versions:put": if (versionsView.item) versionsView.item.old.putBack(); break        // (these three for tests)
+        case "versions:first": if (versionsView.item) versionsView.item.old.index = 0; break
+        case "versions:now": if (versionsView.item) versionsView.item.old.index = 999; break
         case "rename": startRename(); break
         case "copy": FileOps.copy(selection); toast(selection.length === 1 ? qsTr("Copied. Paste it into another folder.") : qsTr("%1 items copied.").arg(selection.length)); break
         case "cut": FileOps.cut(selection); toast(qsTr("Ready to move. Paste it into another folder.")); break
@@ -878,7 +921,9 @@ Window {
         case "hidden": folder.showHidden = !folder.showHidden; break
         case "uninstall": uninstallSelection(); break
         case "install": installPackages(selection); break
-        case "details": detailsOn = !detailsOn; break
+        case "details": guideOn = false; detailsOn = !detailsOn; break
+        case "guide": guideOn = true; break
+        case "guide:0": case "guide:1": case "guide:2": guideOn = true; guidePane.show(Number(id.slice(6))); break   // (tests)
         case "grid": setMode("grid"); break
         case "list": setMode("list"); break
         case "order:asc": prefs.sortDescending = false; break
@@ -911,6 +956,7 @@ Window {
         Panel {
             id: sidePanel
             kind: "side"
+            visible: win.versionsPath === ""
             x: frame.gap; y: titleBar.height + (win.t.titleClear ? 0 : frame.gap)
             width: Math.round(Math.min(228, Math.max(192, frame.width * 0.175)))
             height: frame.height - y - frame.gap
@@ -925,9 +971,10 @@ Window {
 
         Panel {
             id: contentPanel
+            visible: win.versionsPath === ""
             anchors.left: sidePanel.right; anchors.leftMargin: frame.gap
-            anchors.right: win.sideBySide ? splitPanel.left : detailsPanel.left
-            anchors.rightMargin: win.sideBySide ? frame.gap : Math.min(frame.gap, detailsPanel.width)
+            anchors.right: win.sideBySide ? splitPanel.left : guidePanel.visible ? guidePanel.left : detailsPanel.left
+            anchors.rightMargin: win.sideBySide ? frame.gap : Math.min(frame.gap, Math.max(detailsPanel.width, guidePanel.width))
             y: sidePanel.y; height: sidePanel.height
 
             Toolbar {
@@ -963,6 +1010,8 @@ Window {
                 width: parent.width
                 clip: true
 
+                // An empty place, for his ring ("right-click an empty place")
+                Item { id: emptySpot; objectName: "guideRoom"; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 26; width: 92; height: 60 }
                 FileGrid {
                     id: gridView
                     anchors.fill: parent
@@ -1209,7 +1258,7 @@ Window {
         Panel {
             id: splitPanel
             kind: "content"
-            visible: win.sideBySide
+            visible: win.sideBySide && win.versionsPath === ""
             anchors.right: parent.right; anchors.rightMargin: frame.gap
             y: sidePanel.y; height: sidePanel.height
             width: visible ? Math.round((frame.width - sidePanel.width - frame.gap * 4) * 0.42) : 0
@@ -1237,6 +1286,40 @@ Window {
                 width: detailsPanel.full - 2
                 height: parent.height
                 host: win
+            }
+        }
+
+        // The guide: what can be done with what's chosen
+        Panel {
+            id: guidePanel
+            kind: "side"
+            anchors.right: parent.right; anchors.rightMargin: frame.gap
+            y: sidePanel.y; height: sidePanel.height
+            readonly property real full: Math.round(Math.min(304, Math.max(232, frame.width * 0.26)))
+            width: win.guideShown ? full : 0
+            visible: width > 1
+            Behavior on width { enabled: win.settled; NumberAnimation { duration: Theme.dur; easing.type: Easing.OutCubic } }
+            GuidePane {
+                id: guidePane
+                anchors.right: parent.right
+                width: guidePanel.full - 2
+                height: parent.height
+                host: win
+            }
+        }
+
+        // Older versions of a file: the whole window until Back
+        Loader {
+            id: versionsView
+            y: sidePanel.y
+            width: parent.width; height: parent.height - y
+            active: win.versionsPath !== ""
+            focus: active
+            sourceComponent: VersionsView {
+                host: win
+                path: win.versionsPath
+                startAt: win.versionsKey
+                onClosed: win.hideVersions()
             }
         }
 
@@ -1284,7 +1367,8 @@ Window {
         }
 
         // Keys go back to the files when a menu or dialog closes.
-        ContextMenu { id: menu; onChosen: (id) => win.run(id); onClosed: win.focusView() }
+        // (a press on the guide goes through the menu it opened)
+        ContextMenu { id: menu; passThrough: win.guideShown ? guidePanel : null; onChosen: (id) => win.run(id); onClosed: win.focusView() }
         ConfirmDialog { id: confirm; onClosed: win.focusView() }
         FormatDialog { id: formatDialog; onClosed: win.focusView() }
         QuickLook { id: quickLook; host: win; onClosed: win.focusView() }

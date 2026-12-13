@@ -163,7 +163,7 @@ class decoration_layout_t
     bool double_click_at_release = false;
 
     /** Create the buttons, left to right from @origin of the title bar */
-    void create_buttons(wf::point_t origin);
+    void create_buttons(wf::point_t origin, int width);
 
     /** Calculate resize edges based on @current_input */
     uint32_t calculate_resize_edges() const;

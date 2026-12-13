@@ -299,7 +299,7 @@ private:
     qint64 m_quietUntil = 0;                // 0 off; -1 until turned off
     QJsonObject m_blocklists;               // id → on
     QString m_engineVersion;
-    qint64 m_engineSeen = 0;
+    qint64 m_engineSeen = 0;     // (these three in awake() seconds)
     qint64 m_startedAt = 0;      // when start() ran (the engine gets a moment to dial)
     qint64 m_nudgedAt = 0;       // nudgeEngine(): at most every 20 s
     void nudgeEngine();

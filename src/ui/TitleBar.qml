@@ -5,18 +5,23 @@ import Ferrix.Ui
 // window buttons on the left, the title in the middle (between pinstripes in
 // the classic themes) and an optional slot on the right, as wide as the
 // buttons so the title stays centred. The app wires the signals to its window.
+// On a desktop read from the right (Urdu, Pashto) the buttons are on the
+// right: turned round with the window in an app that speaks the language,
+// put there in one that doesn't yet (src/language).
 Item {
     id: bar
     property string title: ""
     property bool active: true
     property bool maximized: false
     property real radius: 0                 // top corners, 0 when maximized
+    property bool windowButtons: true       // false: the window has its system's own (the Mac Whiteboard)
     default property alias trailing: trailingSlot.data
     signal closeClicked()
     signal minimizeClicked()
     signal maximizeClicked()
     signal dragStarted()                    // start a system move
     readonly property var t: Theme.t
+    readonly property bool buttonsRight: Say.desktopRightToLeft && !Say.rightToLeft
     height: 40
 
     // Background, rounded at the top only. Over a WindowBackdrop in the glassy
@@ -61,7 +66,9 @@ Item {
 
     WindowButtons {
         id: buttons
-        x: 12; anchors.verticalCenter: parent.verticalCenter
+        visible: bar.windowButtons
+        x: bar.buttonsRight ? bar.width - 12 - width : 12; anchors.verticalCenter: parent.verticalCenter
+        reversed: bar.buttonsRight
         active: bar.active
         maximized: bar.maximized
         onCloseClicked: bar.closeClicked()
@@ -105,7 +112,8 @@ Item {
 
     Item {
         id: trailingSlot
-        anchors.right: parent.right; anchors.rightMargin: 12
+        anchors.right: bar.buttonsRight ? undefined : parent.right; anchors.rightMargin: 12
+        anchors.left: bar.buttonsRight ? parent.left : undefined; anchors.leftMargin: 12
         anchors.top: parent.top; anchors.bottom: parent.bottom
         width: childrenRect.width
     }

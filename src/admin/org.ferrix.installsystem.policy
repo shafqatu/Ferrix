@@ -52,4 +52,26 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/ferrix/ferrix-install-helper</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">copy-files</annotate>
   </action>
+  <action id="org.ferrix.installsystem.files-room">
+    <description>See how small Your files on a disk with Ferrix on it may become</description>
+    <message>Opening the files on another disk needs an administrator.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/ferrix/ferrix-install-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">files-room</annotate>
+  </action>
+  <action id="org.ferrix.installsystem.shrink-files">
+    <description>Make Your files smaller on a disk with Ferrix on it</description>
+    <message>Making Your files smaller needs an administrator.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/ferrix/ferrix-install-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">shrink-files</annotate>
+  </action>
 </policyconfig>

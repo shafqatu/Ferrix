@@ -12,7 +12,7 @@ Item {
     height: col.implicitHeight + 32
     focus: true
 
-    function since(secs) { return Qt.formatTime(new Date(secs * 1000), "hh:mm") }
+    function since(secs) { return Say.date(new Date(secs * 1000), "hh:mm") }
 
     Column {
         id: col
@@ -58,7 +58,7 @@ Item {
         }
         Text {
             width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.15
-            text: RemoteDesktop.sessions.length
+            text: Say.digits(String(RemoteDesktop.sessions.length))
                   ? qsTr("Stop ends it at once. Remote desktop stays on for the next connection, which asks first; turn it off in Sharing.")
                   : qsTr("Nobody is connected now.")
             color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12)

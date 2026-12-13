@@ -6,7 +6,8 @@
 // (by their key), or everyone on this network for 10 minutes with a code.
 // The door (port 53317) is open only on networks the person trusts (the
 // security service's list, src/securityd), or on another one for 10 minutes
-// when they choose so, and then always with the code. Before anything is
+// when they choose so ("Use here", or "Everyone here"), and then always with
+// the code. Before anything is
 // saved, the desktop's own card asks (the shell, src/shell/nearby.cpp);
 // "Accept without asking" is per device, for devices you know. Files go to
 // Downloads › Nearby, marked with where they came from.
@@ -60,7 +61,7 @@ public:
     QString code() const { return m_code; }   // the code senders must type (only for Ferrix's own parts)
 
     // ---- choices
-    void setMode(const QString &mode);        // off | known | everyone (10 minutes)
+    void setMode(const QString &mode);        // off | known | everyone (10 minutes, also on a network you don't trust)
     void useHere(int seconds);                // a network you don't trust: open for a while, with the code
     void setLooking(bool on);                 // the Send page is open
     void lookHarder();                        // ask every address on this network
@@ -140,6 +141,7 @@ private:
     bool visible() const;
     bool needsCode() const;
     void newCode();
+    void openHere(int seconds);               // this network, not trusted: the firewall too
     void tick();
 
     // finding each other
@@ -192,6 +194,7 @@ private:
     bool m_trusted = false, m_listening = false, m_looking = false;
     QHostAddress m_address;
     QHash<QString, qint64> m_hereUntil;       // network id → until
+    QString m_everyoneHere;                   // the one "Everyone here" opened: shut again with it
     QString m_code;
     QHash<QString, Peer> m_peers;
     QList<InSession *> m_sessions;

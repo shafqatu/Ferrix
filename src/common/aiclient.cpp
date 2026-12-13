@@ -27,13 +27,13 @@ const Page kPages[] = {
     {"network", "Network", "network"}, {"bluetooth", "Bluetooth", "bluetooth"}, {"input", "Keyboard & Mouse", "input"},
     {"printers", "Printers & Scanners", "printers"}, {"power", "Power & Battery", "power"}, {"hardware", "Hardware", "hardware"},
     {"drivers", "Drivers", "drivers"}, {"sharing", "Sharing & Casting", "cast"}, {"tasks", "Task Manager", "taskmanager"},
-    {"disks", "Disk Usage", "diskusage"}, {"env", "Environment & Aliases", "env"}, {"software", "Software", "software"},
+    {"disks", "Disks", "diskusage"}, {"env", "Environment & Aliases", "env"}, {"software", "Software", "software"},
     {"updates", "Updates & Recovery", "updates"}, {"backup", "Backup", "backup"}, {"about", "About", "about"},
     {"security", "Security Center", "security"}, {"netmonitor", "Network Monitor", "netmonitor"}, {"certificates", "Certificates", "certificates"},
     {"privacy", "Privacy", "privacy"}, {"ai", "AI Assistant", "ai"}};
 
 // The settings the assistant may offer to change: comfort only, never
-// security, sharing or anything that needs an administrator. Ask Ferrix
+// security, sharing or anything that needs an administrator. Ask Professor
 // applies them (each after a confirm box saying what changes).
 struct Setting { const char *key, *label; QStringList values; };
 const QList<Setting> &settings()
@@ -206,7 +206,7 @@ void AiClient::stop(const QString &id)
 
 void AiClient::used(const QString &id, const QString &what)
 {
-    // The service id is gone once the answer is done; Ask Ferrix passes the one done() gave
+    // The service id is gone once the answer is done; Ask Professor passes the one done() gave
     if (!m_sample.isEmpty()) return;
     QDBusMessage m = QDBusMessage::createMethodCall(kService, kPath, kIface, QStringLiteral("Used"));
     m.setArguments({id, what});

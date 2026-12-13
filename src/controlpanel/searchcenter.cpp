@@ -179,11 +179,11 @@ void SearchCenter::takeBack(const QString &folder)
     set(QStringLiteral("leftOut"), list);
 }
 
-QVariantList SearchCenter::folderChoices() const
+QVariantList SearchCenter::folderChoices(bool all) const
 {
     QVariantList out;
     const QDir home(QDir::homePath());
-    const QStringList taken = settings().value(QStringLiteral("leftOut")).toStringList();
+    const QStringList taken = all ? QStringList() : settings().value(QStringLiteral("leftOut")).toStringList();
     for (const QFileInfo &top : home.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase)) {
         if (top.isSymLink()) continue;
         const QString s = shorten(top.absoluteFilePath());

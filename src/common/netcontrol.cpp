@@ -4,6 +4,7 @@
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusVariant>
+#include <QDateTime>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -12,6 +13,8 @@
 #include <QProcess>
 #include <QSocketNotifier>
 #include <QStandardPaths>
+
+#include <algorithm>
 
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
@@ -124,7 +127,8 @@ void NetControl::readObjects(const QByteArray &json)
 {
     const QJsonObject objects = QJsonDocument::fromJson(json).object().value(QLatin1String("data")).toArray().first().toObject();
     m_device.clear(); m_station.clear(); m_iface.clear(); m_connectedPath.clear();
-    m_networkInfo.clear(); m_known.clear();
+    m_networkInfo.clear(); m_known.clear(); m_saved.clear();
+    QHash<QString, bool> here;   // saved networks in range (their paths) → connected
     m_powered = false; m_scanning = false; m_state = QStringLiteral("off");
     for (auto it = objects.begin(); it != objects.end(); ++it) {
         const QJsonObject ifaces = it.value().toObject();
@@ -142,13 +146,33 @@ void NetControl::readObjects(const QByteArray &json)
             m_connectedPath = prop(st, "ConnectedNetwork").toString();
         }
         const QJsonObject net = ifaces.value(QLatin1String("net.connman.iwd.Network")).toObject();
-        if (!net.isEmpty())
+        if (!net.isEmpty()) {
+            const QString saved = prop(net, "KnownNetwork").toString();
+            const bool connected = prop(net, "Connected").toBool();
             m_networkInfo.insert(it.key(), QVariantMap{{"name", prop(net, "Name").toString()}, {"type", prop(net, "Type").toString()},
-                                                       {"known", !prop(net, "KnownNetwork").toString().isEmpty()}, {"connected", prop(net, "Connected").toBool()}});
+                                                       {"known", !saved.isEmpty()}, {"connected", connected}});
+            if (!saved.isEmpty()) here[saved] = here.value(saved) || connected;
+        }
         const QJsonObject kn = ifaces.value(QLatin1String("net.connman.iwd.KnownNetwork")).toObject();
-        if (!kn.isEmpty())
+        if (!kn.isEmpty()) {
             m_known.insert(prop(kn, "Name").toString(), QVariantMap{{"path", it.key()}, {"autoConnect", prop(kn, "AutoConnect").toBool()}, {"type", prop(kn, "Type").toString()}});
+            const QDateTime last = QDateTime::fromString(prop(kn, "LastConnectedTime").toString(), Qt::ISODate);
+            m_saved << QVariantMap{{"path", it.key()}, {"name", prop(kn, "Name").toString()}, {"type", prop(kn, "Type").toString()},
+                                   {"autoConnect", prop(kn, "AutoConnect").toBool()}, {"lastUsed", last.isValid() ? double(last.toMSecsSinceEpoch()) : 0.0}};
+        }
     }
+    for (QVariant &v : m_saved) {
+        QVariantMap s = v.toMap();
+        const QString path = s.value(QStringLiteral("path")).toString();
+        s.insert(QStringLiteral("inRange"), here.contains(path));
+        s.insert(QStringLiteral("connected"), here.value(path));
+        v = s;
+    }
+    std::stable_sort(m_saved.begin(), m_saved.end(), [](const QVariant &a, const QVariant &b) {
+        const QVariantMap x = a.toMap(), y = b.toMap();
+        const bool xc = x.value(QStringLiteral("connected")).toBool(), yc = y.value(QStringLiteral("connected")).toBool();
+        return xc != yc ? xc : x.value(QStringLiteral("lastUsed")).toDouble() > y.value(QStringLiteral("lastUsed")).toDouble();
+    });
     if (m_device.isEmpty()) m_station.clear();
     if (!m_powered) m_state = QStringLiteral("off");
     if (m_station.isEmpty() || !m_powered) {
@@ -300,6 +324,23 @@ void NetControl::forget(const QString &name)
     const QString path = knownPath(name);
     if (path.isEmpty()) return;
     QDBusConnection::systemBus().asyncCall(QDBusMessage::createMethodCall(kIwd, path, QStringLiteral("net.connman.iwd.KnownNetwork"), QStringLiteral("Forget")));
+}
+
+void NetControl::forgetSaved(const QString &path)
+{
+    QString name;
+    for (const QVariant &v : std::as_const(m_saved))
+        if (v.toMap().value(QStringLiteral("path")).toString() == path) name = v.toMap().value(QStringLiteral("name")).toString();
+    if (path.isEmpty() || name.isEmpty()) return;
+    m_error.clear();
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(QDBusMessage::createMethodCall(
+                  kIwd, path, QStringLiteral("net.connman.iwd.KnownNetwork"), QStringLiteral("Forget"))), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, name](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        const QDBusMessage r = w->reply();
+        if (r.type() == QDBusMessage::ErrorMessage) setError(tr("Couldn’t forget %1: %2").arg(name, r.errorMessage()));
+        refresh();
+    });
 }
 
 void NetControl::setAutoConnect(const QString &name, bool on)

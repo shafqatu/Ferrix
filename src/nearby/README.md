@@ -36,7 +36,8 @@ on the canvas board "Nearby Share" (3 Dec 2026).
 `off` | `known` (proven keys kept in `~/.config/ferrix/nearby.json`) |
 `everyone` (10 minutes, then `known`). The code (PIN, 6 digits, new each time)
 is asked of everyone but known devices while `everyone` is on, and always on a
-network that isn't trusted. Three wrong codes from an address within 10 minutes
+network that isn't trusted, where `everyone` opens the door (here and in the
+firewall) for its 10 minutes, as "Use here" does. Three wrong codes from an address within 10 minutes
 → 429. Known devices may be set to "Accept without asking"; programs never are.
 
 Before anything is saved the shell's card asks (60 s, then declined). Only the

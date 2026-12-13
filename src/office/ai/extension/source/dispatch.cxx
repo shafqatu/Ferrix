@@ -7,6 +7,9 @@
 #include "dispatch.hxx"
 #include "panel.hxx"
 
+#include <com/sun/star/awt/MessageBoxButtons.hpp>
+#include <com/sun/star/awt/Toolkit.hpp>
+#include <com/sun/star/awt/XMessageBoxFactory.hpp>
 #include <com/sun/star/beans/NamedValue.hpp>
 #include <com/sun/star/container/XIndexAccess.hpp>
 #include <com/sun/star/container/XIndexContainer.hpp>
@@ -35,6 +38,8 @@
 #include <cppuhelper/implbase3.hxx>
 #include <cppuhelper/implbase4.hxx>
 #include <cppuhelper/supportsservice.hxx>
+#include <osl/file.hxx>
+#include <osl/process.h>
 
 #include <set>
 
@@ -52,6 +57,31 @@ void openDeck(const Reference<uno::XComponentContext> &ctx, const Reference<fram
         Reference<frame::XDispatchHelper> h = frame::DispatchHelper::create(ctx);
         Reference<frame::XDispatchProvider> p(frame, UNO_QUERY);
         if (p.is()) h->executeDispatch(p, S(".uno:SidebarDeck.FerrixAIDeck"), S(""), 0, Sequence<beans::PropertyValue>());
+    } catch (...) {
+    }
+}
+
+// "Older versions": Files shows this document's (src/versions). The editor can't
+// start it from behind its walls: ferrix-office-link asks ferrix-open.
+void showVersions(const Reference<uno::XComponentContext> &ctx, const Reference<frame::XFrame> &frame)
+{
+    try {
+        Reference<frame::XController> c(frame.is() ? frame->getController() : nullptr);
+        Reference<frame::XModel> doc(c.is() ? c->getModel() : nullptr);
+        OUString path;
+        if (doc.is() && doc->getURL().startsWith("file:") && osl::FileBase::getSystemPathFromFileURL(doc->getURL(), path) == osl::FileBase::E_None) {
+            OUString program = S("file:///usr/libexec/ferrix-office-link"), verb = S("--versions");
+            rtl_uString *args[] = {verb.pData, path.pData};
+            oslProcess process = nullptr;
+            if (osl_executeProcess(program.pData, args, 2, osl_Process_DETACHED, nullptr, nullptr, nullptr, 0, &process) == osl_Process_E_None)
+                osl_freeProcessHandle(process);
+            return;
+        }
+        Reference<awt::XWindowPeer> parent(frame.is() ? frame->getContainerWindow() : nullptr, UNO_QUERY);
+        Reference<awt::XMessageBoxFactory> boxes(awt::Toolkit::create(ctx), UNO_QUERY_THROW);
+        Reference<awt::XMessageBox> box(boxes->createMessageBox(parent, awt::MessageBoxType_INFOBOX, awt::MessageBoxButtons::BUTTONS_OK, S("Older versions"),
+                                                                S("This document hasn’t been saved yet. Once it has, each save keeps the one before it.")));
+        box->execute();
     } catch (...) {
     }
 }
@@ -83,6 +113,7 @@ public:
     void SAL_CALL dispatch(const util::URL &url, const Sequence<beans::PropertyValue> &) override
     {
         const OUString action = url.Complete.copy(rtl_str_getLength(kProtocol));
+        if (action == "versions") return showVersions(m_ctx, m_frame);
         openDeck(m_ctx, m_frame);
         if (action != "open") Panel::runOn(m_frame, action);
     }

@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Screenshot
+Name[ur]=اسکرین شاٹ
+Name[ps]=سکرين شاټ
 GenericName=Screenshot and Screen Recording
 Comment=Take a picture of an area, a window or the screen; record it; copy its text or a colour
 Exec=ferrix-screenshot --bar

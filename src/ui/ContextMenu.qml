@@ -30,6 +30,7 @@ Item {
     signal chosen(string id)
     signal closed()
     signal sideways(int step)
+    readonly property bool helpFirst: true    // open, it comes first when Help looks for its words (helpmark.h)
     readonly property var t: Theme.t
     readonly property alias cardX: card.x
     readonly property bool icons: entries.some(e => !!e && !!e.icon)
@@ -64,6 +65,10 @@ Item {
         current = fromKeyboard ? step(-1, 1) : -1
         visible = true
         col.forceLayout()   // the real height, before placing the card
+        // x and y are the window's (mapToItem(null, ...)). In a window turned
+        // round for Urdu or Pashto (src/language) that is the other end of the
+        // menu's own row, so the menu opens to the left of the pointer
+        if (Say.rightToLeft) x = mapFromItem(null, x, y).x
         card.x = Math.max(4, Math.min(x, width - card.width - 4))
         card.y = Math.max(4, Math.min(y, height - card.height - 4))
         card.forceActiveFocus()

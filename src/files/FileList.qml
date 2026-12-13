@@ -172,6 +172,7 @@ Item {
 
         delegate: Item {
             id: row
+            objectName: index === root.host.guideRow ? "guideFile" : ""      // (his ring goes here)
             required property int index
             required property string name
             required property string path

@@ -315,7 +315,7 @@ Item {
                     Item {
                         visible: !compose.noAccount || !compose.started
                         width: parent.width; height: visible ? 44 : 0
-                        Text { x: 14; width: 56; anchors.verticalCenter: parent.verticalCenter; text: qsTr("From"); color: compose.c.muted; font.family: compose.t.font; font.pixelSize: Theme.fs(13) }
+                        Text { x: 14; width: 56; anchors.verticalCenter: parent.verticalCenter; text: qsTr("From", "the sender"); color: compose.c.muted; font.family: compose.t.font; font.pixelSize: Theme.fs(13) }
                         Text {
                             visible: Mail.accounts.length < 2
                             x: 80; width: parent.width - x - 14

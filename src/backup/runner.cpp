@@ -340,8 +340,11 @@ void Runner::thinOut()
     // Forgetting old backups is quick; freeing their space (prune) reads and
     // rewrites the index, so that's once a day
     const bool prune = !pruned.isValid() || pruned.secsTo(t) >= 23 * 3600;
-    QStringList args{QStringLiteral("forget"), QStringLiteral("--keep-hourly"), QStringLiteral("24"), QStringLiteral("--keep-daily"),
-                     QStringLiteral("30"), QStringLiteral("--keep-weekly"), QStringLiteral("520")};
+    // Only Ferrix Backup's own backups (tag "ferrix"): Lockers' copies of
+    // containers, boxes and VMs (tag "ferrix-locker") are thinned by Lockers,
+    // a whole copy at a time. Prune frees what either let go.
+    QStringList args{QStringLiteral("forget"), QStringLiteral("--tag"), QStringLiteral("ferrix"), QStringLiteral("--keep-hourly"), QStringLiteral("24"),
+                     QStringLiteral("--keep-daily"), QStringLiteral("30"), QStringLiteral("--keep-weekly"), QStringLiteral("520")};
     if (prune) args << QStringLiteral("--prune");
     args += extraOptions(m_config);
     m_status.insert(QStringLiteral("phase"), prune ? QStringLiteral("prune") : QStringLiteral("thin"));
@@ -356,8 +359,8 @@ void Runner::thinOut()
 
 void Runner::rememberSnapshots()
 {
-    // The page draws what you can go back to from these while the drive is away
-    const Result r = restic(QStringList{QStringLiteral("snapshots"), QStringLiteral("--json")} + extraOptions(m_config));
+    // The page draws what you can go back to from these while the drive is away (your files', not Lockers' copies)
+    const Result r = restic(QStringList{QStringLiteral("snapshots"), QStringLiteral("--json"), QStringLiteral("--tag"), QStringLiteral("ferrix")} + extraOptions(m_config));
     if (r.code != 0) return;
     QList<qint64> times;
     for (const QJsonValue &v : QJsonDocument::fromJson(r.out).array()) {
@@ -381,7 +384,8 @@ void Runner::makeRoom(bool urgent)
     };
     int removed = 0;
     for (int round = 0; round < 3 && !g_stop && ((urgent && round == 0) || low()); ++round) {
-        const Result list = restic(QStringList{QStringLiteral("snapshots"), QStringLiteral("--json")} + extraOptions(m_config));
+        // Your files' backups; Lockers makes room among its copies itself
+        const Result list = restic(QStringList{QStringLiteral("snapshots"), QStringLiteral("--json"), QStringLiteral("--tag"), QStringLiteral("ferrix")} + extraOptions(m_config));
         if (list.code != 0) break;
         QList<QPair<QDateTime, QString>> snapshots;
         for (const QJsonValue &v : QJsonDocument::fromJson(list.out).array()) {

@@ -233,6 +233,8 @@ int cleanup(const QString &name)
     }
     QDir(rt).removeRecursively();
     QFile::remove(vm::passtSocket(name));
+    // A copy made while it ran that didn't finish (ferrix-lockers backup)
+    QFile::remove(dir + QStringLiteral("/.copy-fleece.qcow2"));
     return 0;
 }
 }   // namespace

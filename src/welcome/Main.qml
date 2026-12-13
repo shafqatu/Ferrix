@@ -108,7 +108,7 @@ Window {
     // Encrypted, but no security chip unlocks it: a start-up password at every start, whatever the level
     readonly property bool needsPassword: encrypted && Welcome.disk.chip !== true
     readonly property string nameProblem: fullName.trim() === "" ? qsTr("Your name is needed.")
-                                        : /[:,\\]/.test(fullName) ? qsTr("A name can’t have : , or \\ in it.")
+                                        : /[:,\\]/.test(fullName) ? qsTr("A name can’t have a colon, a comma or a backslash in it.")
                                         : fullName.length > 64 ? qsTr("That’s too long for a name.") : ""
     readonly property string userProblem: Welcome.checkUserName(userName)
     readonly property string passwordProblem: password.length < 8 ? qsTr("At least 8 characters.")

@@ -1,0 +1,9 @@
+# Programs that speak a language other than English, and which
+# (scripts/translations.py; only when all of a program is translated)
+#
+# Stage 2 (13 Dec 2026): the desktop
+ferrix-shell ur ps
+ferrix-files ur ps
+ferrix-greeter ur ps
+ferrix-lock ur ps
+ferrix-welcome ur ps

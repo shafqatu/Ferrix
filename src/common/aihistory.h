@@ -1,6 +1,6 @@
 #pragma once
 // Each person's AI history (docs/design.md, "Built-in AI"), as the QML
-// singleton AiHistory: Ask Ferrix writes and reads it; Control Panel ›
+// singleton AiHistory: Ask Professor writes and reads it; Control Panel ›
 // AI Assistant › History shows the counts, how long answers are kept, and
 // deletes them.
 //

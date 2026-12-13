@@ -143,6 +143,15 @@ QString SessionSettings::effective(const QString &key) const
     return m_options.contains(key) ? m_options.value(key).toString() : WayfireIni::shipped(key);
 }
 
+QString SessionSettings::keysOf(const QString &id) const
+{
+    const Shortcuts::Entry *e = Shortcuts::byId(id);
+    if (!e) return {};
+    const QString keys = *e->option ? effective(QString::fromLatin1(e->option))
+                       : m_shortcuts.contains(id) ? m_shortcuts.value(id).toString() : QString::fromLatin1(e->keys);
+    return keys == QLatin1String("none") ? QString() : keys;
+}
+
 void SessionSettings::applyOption(const QString &key, const QString &value)
 {
     if (!m_ipc->connected()) return;

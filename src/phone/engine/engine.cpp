@@ -593,7 +593,8 @@ QJsonValue Engine::status(const QString &who)
         bt.append(d);
     }
     return QJsonObject{{"name", m_name}, {"btName", m_btName.isEmpty() ? m_name : m_btName}, {"id", m_me.id()}, {"port", int(m_lan.tcpPort())}, {"keep", m_store.keep()}, {"store", m_keyState},
-                       {"kept", m_store.stats()}, {"looking", m_lan.looking()}, {"lookingUntil", m_lookingUntil}, {"visibleUntil", m_visibleUntil},
+                       {"kept", m_store.stats()}, {"looking", m_lan.looking()}, {"lookingUntil", m_lookingUntil},
+                       {"bluetooth", m_bt}, {"visibleUntil", m_bt.value(QLatin1String("visible")).toBool() ? m_visibleUntil : 0},
                        {"heard", heard}, {"pending", pending}, {"iphones", bt}, {"network", m_net}, {"hotspots", m_hotspots},
                        {"phones", phones}, {"cards", m_cards.size()}};
 }

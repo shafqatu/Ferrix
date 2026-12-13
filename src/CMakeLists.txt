@@ -20,7 +20,11 @@ set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml")
 # (for working on some apps while others are half-written); empty builds them
 # all. A folder not on the list yet (still being written) builds only this way.
 set(FERRIX_ONLY "" CACHE STRING "Build only these program folders (and src/ui)")
-set(FERRIX_PROGRAMS shell greeter lock decoration desktop-plugin a11y-plugin input-plugin files notes terminal controlpanel taskmanager console diskusage
+set(FERRIX_PROGRAMS
+                    # Older versions of people's files: the service (ferrix-versiond) and its
+                    # client, before Files and Control Panel, which show them
+                    versions
+                    shell greeter lock decoration desktop-plugin a11y-plugin input-plugin files notes terminal controlpanel taskmanager console diskusage
                     calculator reader mail open admin keyring passwords passwords-firefox installer securityd netmonitor
                     # ferrix-seal: the walls Ferrix Reader, Mail and Pictures start behind (src/common/seal.h)
                     seal
@@ -82,8 +86,10 @@ set(FERRIX_PROGRAMS shell greeter lock decoration desktop-plugin a11y-plugin inp
                     store
                     # Built-in AI: the AI service (ferrix-aid), the engine's wall check and
                     # the engine itself (Debian's llama-server, built from Debian's source);
-                    # Ask Ferrix, the window people ask it in (ferrix-ask)
+                    # Ask Professor, the window people ask it in (ferrix-ask)
                     ai ask
+                    # Ferrix Help (ferrix-help): the pages, "Show me on my screen" and the tour
+                    help
                     # Live captions: whisper.cpp built from Debian's source on the same ggml as
                     # the AI's llama.cpp, its walled engine, the model download and the listener
                     captions
@@ -116,6 +122,8 @@ set(FERRIX_PROGRAMS shell greeter lock decoration desktop-plugin a11y-plugin inp
                     # app's walls (ferrix-windows-wall); the runtime is its own package (mkosi/wine)
                     windows)
 add_subdirectory(ui)
+# The language each of them speaks, and windows read from the right
+add_subdirectory(language)
 foreach(extra IN LISTS FERRIX_ONLY)
     if(NOT extra IN_LIST FERRIX_PROGRAMS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${extra}/CMakeLists.txt")
         list(APPEND FERRIX_EXTRA ${extra})

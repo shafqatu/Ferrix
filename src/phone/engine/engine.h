@@ -138,6 +138,7 @@ class Engine : public QObject
     QJsonObject m_net;
     QJsonObject m_btDevices;   // address → {name, paired, connected, apple}
     QString m_btName;          // this computer's Bluetooth name
+    QJsonObject m_bt;          // its adapter: {} (not known yet) or {present, on, visible, notes}
     QJsonArray m_hotspots;     // {network, phone, name, at}
     QStringList m_hotspotAsked;
     QHash<QString, int> m_hotspotTries;

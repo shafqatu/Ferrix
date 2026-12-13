@@ -66,6 +66,17 @@ endif()
 qt_add_executable(ferrix-phone-unit tests/unit.cpp)
 target_link_libraries(ferrix-phone-unit PRIVATE ferrix-phone-core)
 
+# Also not installed, run by scripts/dev.sh tests: what the engine's Status says
+# about this computer's Bluetooth, from a pretend BlueZ on a private bus
+qt_add_executable(ferrix-phone-tests EXCLUDE_FROM_ALL
+    tests/bluetooth.cpp
+    bridge/bluez.cpp bridge/bluez.h
+    engine/engine.cpp engine/engine.h engine/android.cpp engine/iphone.cpp engine/lan.cpp engine/lan.h engine/store.cpp engine/store.h
+)
+target_include_directories(ferrix-phone-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/bridge ${CMAKE_CURRENT_SOURCE_DIR}/engine ${CMAKE_SOURCE_DIR}/common)
+target_link_libraries(ferrix-phone-tests PRIVATE ferrix-phone-core Qt6::DBus Qt6::Gui)
+target_compile_options(ferrix-phone-tests PRIVATE -Wall -Wextra)
+
 if(FERRIX_PHONE_ENGINE_ONLY)
     return()
 endif()

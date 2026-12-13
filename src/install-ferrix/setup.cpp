@@ -189,6 +189,24 @@ void Setup::copyFiles(const QString &disk, const QString &partition, const QStri
     input.fill('\0');
 }
 
+void Setup::filesRoom(const QString &disk, const QString &secret)
+{
+    if (m_running) return;
+    m_room.clear();
+    QByteArray input = secret.toUtf8() + '\n';
+    startHelper(QStringLiteral("room"), {disk}, input);
+    input.fill('\0');
+}
+
+void Setup::shrinkFiles(const QString &disk, double bytes, const QString &kind, const QString &name, const QString &secret)
+{
+    if (m_running) return;
+    m_shrunk.clear();
+    QByteArray input = secret.toUtf8() + '\n';
+    startHelper(QStringLiteral("shrink"), {disk, QString::number(qint64(bytes)), kind, name.simplified()}, input);
+    input.fill('\0');
+}
+
 void Setup::reset()
 {
     if (m_running) return;
@@ -197,6 +215,8 @@ void Setup::reset()
     m_error.clear();
     m_errorKind.clear();
     m_copied.clear();
+    m_room.clear();
+    m_shrunk.clear();
     m_stage.clear();
     m_pct = m_stagePct = 0;
     emit runChanged();
@@ -211,7 +231,8 @@ void Setup::startHelper(const QString &kind, const QStringList &args, const QByt
     m_errorKind.clear();
     m_copied.clear();
     m_mok.clear();
-    m_stage = kind == QLatin1String("copy") ? QStringLiteral("unlock") : QStringLiteral("prepare");
+    const bool keyFirst = kind == QLatin1String("copy") || kind == QLatin1String("room") || kind == QLatin1String("shrink");
+    m_stage = keyFirst ? QStringLiteral("unlock") : QStringLiteral("prepare");
     m_pct = m_stagePct = 0;
     m_message = tr("Waiting for an administrator");
     m_clock.start();
@@ -219,6 +240,16 @@ void Setup::startHelper(const QString &kind, const QStringList &args, const QByt
     m_tick.start();
     emit runChanged();
     if (s_demo) {
+        // Pictures: Your files measured at once, as the board's computer has it
+        if (kind == QLatin1String("room")) {
+            m_room = QVariantMap{{"size", 276e9}, {"used", 182e9}, {"min", 205e9}, {"max", 275e9}, {"names", QStringList{QStringLiteral("Archive")}}};
+            m_running = false;
+            m_finished = true;
+            m_stage = QStringLiteral("done");
+            m_tick.stop();
+            emit runChanged();
+            return;
+        }
         // Pictures: copying runs a few seconds and ends as the board draws it
         if (kind == QLatin1String("copy")) {
             m_message = tr("Copying your files: 12.4 GB of 38.2 GB");
@@ -236,8 +267,10 @@ void Setup::startHelper(const QString &kind, const QStringList &args, const QByt
     connect(m_helper, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
         if (e == QProcess::FailedToStart) helperDone(127);
     });
-    // The helper's own word for copying files off
-    startHelperProcess(m_helper, QStringList{kind == QLatin1String("copy") ? QStringLiteral("copy-files") : kind} + args);
+    // The helper's own words for copying files off, and for making Your files smaller
+    const QString command = kind == QLatin1String("copy") ? QStringLiteral("copy-files") : kind == QLatin1String("room") ? QStringLiteral("files-room")
+                          : kind == QLatin1String("shrink") ? QStringLiteral("shrink-files") : kind;
+    startHelperProcess(m_helper, QStringList{command} + args);
     if (!input.isEmpty()) {
         m_helper->write(input);
         m_helper->closeWriteChannel();
@@ -262,6 +295,8 @@ void Setup::readHelper()
             m_version = o.value("version").toString();
             m_mok = o.value("mok").toString();
             if (m_runKind == QLatin1String("copy")) m_copied = o.toVariantMap();
+            if (m_runKind == QLatin1String("room")) m_room = o.toVariantMap();
+            if (m_runKind == QLatin1String("shrink")) m_shrunk = o.toVariantMap();
             m_stage = QStringLiteral("done");
             m_pct = m_stagePct = 100;
         } else if (o.contains("stage")) {
@@ -288,6 +323,7 @@ void Setup::helperDone(int exitCode)
     if (!m_finished && m_error.isEmpty())
         m_error = exitCode == 126 || exitCode == 127
                       ? (m_runKind == QLatin1String("copy") ? tr("Copying files needs an administrator’s permission, and it wasn’t given.")
+                         : m_runKind == QLatin1String("room") || m_runKind == QLatin1String("shrink") ? tr("Making Your files smaller needs an administrator’s permission, and it wasn’t given.")
                                                             : tr("Installing needs an administrator’s permission, and it wasn’t given."))
                       : tr("The helper stopped without saying why.");
     emit runChanged();

@@ -259,6 +259,11 @@ class Response : public QQuickImageResponse
 };
 }
 
+QImage drawPreview(const QString &path, int edge)
+{
+    return make(path, edge, nullptr);
+}
+
 QQuickImageResponse *ThumbnailProvider::requestImageResponse(const QString &id, const QSize &requestedSize)
 {
     // "<mtime>[g]/<percent-encoded path>": the mtime only tells QML a changed

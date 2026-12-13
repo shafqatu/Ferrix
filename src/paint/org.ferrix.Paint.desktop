@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Paint
+Name[ur]=پینٹ
+Name[ps]=پېنټ
 GenericName=Painting
 Comment=Paint in layers, with brushes, selections, adjustments and filters
 Keywords=paint;draw;brush;picture;layers;sketch;ora;openraster;

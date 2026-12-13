@@ -154,7 +154,7 @@ Column {
                 }
                 Text {
                     width: parent.width; wrapMode: Text.Wrap
-                    text: qsTr("No banners: notifications wait quietly in the clock’s list. Security questions still come through.")
+                    text: qsTr("No banners: notifications wait quietly in the clock’s list. Security questions and the last battery warnings still come through.")
                     color: night.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12)
                 }
                 // The 24 hours, with the quiet ones lit
@@ -287,6 +287,40 @@ Column {
                     current: appRow.modelData.mode
                     onPicked: (v) => NotifySettings.setAppMode(appRow.modelData.key, v)
                 }
+            }
+        }
+    }
+
+    // ---- The helper: the professor (src/shell/warnings.h, ProfessorPanel.qml) ---
+    // Warnings come with him or without; only he goes when this is off
+    Card {
+        id: helper
+        readonly property bool on: Appearance.prefs["professor.show"] !== false
+        width: parent.width
+        Item {
+            x: 16; width: parent.width - 32; height: 92
+            Professor {
+                x: -6; anchors.verticalCenter: parent.verticalCenter
+                width: 84; height: 84
+                move: "hello"
+                opacity: helper.on ? 1 : 0.35
+                clickable: helper.on
+            }
+            Column {
+                x: 92; anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 92 - 70
+                spacing: 3
+                Text { text: qsTr("The professor"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: qsTr("He tells you when an app stops or freezes, the battery runs low or the disk fills up, and answers questions from the top bar. Without him the warnings still come.")
+                    color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+                }
+            }
+            Toggle {
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                name: qsTr("The professor"); checked: helper.on
+                onToggled: (on) => ControlPanel.setPref("professor.show", on)
             }
         }
     }

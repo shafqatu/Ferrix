@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Files
+Name[ur]=فائلیں
+Name[ps]=فائلونه
 GenericName=Choose Files
 Comment=Ferrix's Open and Save windows for other apps
 Exec=/usr/libexec/xdg-desktop-portal-ferrix-apps

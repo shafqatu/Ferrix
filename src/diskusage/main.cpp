@@ -1,4 +1,5 @@
-// ferrix-disk-usage: what fills the disk, and ways to free space.
+// ferrix-disk-usage (Disks): what fills the disk, ways to free space, and its parts.
+// --parts [/dev/DISK] opens on the Parts tab.
 #include "appactivation.h"
 #include "ferrixapp.h"
 #include "fullframes.h"
@@ -14,7 +15,7 @@ int main(int argc, char *argv[])
     QGuiApplication app(argc, argv);
     app.setApplicationName("ferrix-disk-usage");
     app.setOrganizationName("Ferrix");
-    app.setApplicationDisplayName(QObject::tr("Disk Usage"));
+    app.setApplicationDisplayName(QObject::tr("Disks"));
     app.setDesktopFileName("org.ferrix.DiskUsage");
     QIcon::setFallbackThemeName("Adwaita");
     QIcon::setThemeName("Papirus");
@@ -25,6 +26,13 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     ferrix::registerAppTypes(engine);
+    // --parts [/dev/DISK]: open on the Parts tab, at that disk
+    const QStringList args = app.arguments();
+    const int partsAt = args.indexOf(QStringLiteral("--parts"));
+    QVariantMap initial{{QStringLiteral("tab"), partsAt > 0 ? QStringLiteral("parts") : QStringLiteral("space")}};
+    if (partsAt > 0 && partsAt + 1 < args.size() && args.at(partsAt + 1).startsWith(QLatin1String("/dev/")))
+        initial.insert(QStringLiteral("partsPath"), args.at(partsAt + 1));
+    engine.setInitialProperties(initial);
     engine.loadFromModule("Ferrix.DiskUsage", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     ferrix::paintWholeFramesForAllWindows();

@@ -51,7 +51,9 @@ Window {
         updateInput()
         presence.ready = true
     }
-    Presence { id: presence; window: win; shown: win.open; onBeforeShow: win.grow() }
+    Presence { id: presence; window: win; shown: win.open
+        // (while the professor shows someone around, his card stays in front of what opens: GuideCard.qml)
+        onBeforeShow: { Layer.setLayer(win, Guide.busy ? Layer.Top : Layer.Overlay); win.grow() } }
     function updateInput() {
         // Right-hung panels keep their card at the right edge of the surface.
         const x0 = edge === "right" ? width - contentW : 0

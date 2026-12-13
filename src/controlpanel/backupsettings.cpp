@@ -462,7 +462,8 @@ void BackupSettings::loadSnapshots()
     m_loadingSnapshots = true;
     m_snapshotsError.clear();
     emit snapshotsChanged();
-    m_snapProc = tool({QStringLiteral("restic"), QStringLiteral("snapshots"), QStringLiteral("--json")},
+    // Your files' backups only: Lockers' copies (tag ferrix-locker) are in Lockers › Copies
+    m_snapProc = tool({QStringLiteral("restic"), QStringLiteral("snapshots"), QStringLiteral("--json"), QStringLiteral("--tag"), QStringLiteral("ferrix")},
                       [this](int code, const QByteArray &out, const QByteArray &err) {
         m_loadingSnapshots = false;
         if (code != 0) {

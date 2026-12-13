@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Ferrix Camera
+Name[ur]=‏Ferrix کیمرا
+Name[ps]=‏Ferrix کېمره
 GenericName=Camera
 Comment=Take photos and films, read QR codes, check how you look before a call
 Exec=ferrix-camera

@@ -131,7 +131,7 @@ Item {
                     readonly property string kind: modelData[0]
                     readonly property bool on: page.choice === kind
                     width: (ways.width - 24) / 3
-                    height: 250
+                    height: 232
                     clip: true
                     opacity: page.disk ? 1 : 0.55
                     color: on ? page.k.accSoft : page.k.card
@@ -139,7 +139,7 @@ Item {
                     edgeWidth: on ? 2 : kind === "erase" ? 1.5 : 1
                     TopRounded {
                         x: Math.ceil(way.edgeWidth); y: x
-                        width: parent.width - 2 * x; height: 104 - x
+                        width: parent.width - 2 * x; height: 90 - x
                         radius: Math.max(0, way.radius - way.edgeWidth)
                         color: Look.mono ? Look.paper : Look.dk ? Qt.rgba(1, 1, 1, 0.04) : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.035)
                         // Reinstall: both places written again, the files untouched
@@ -233,7 +233,7 @@ Item {
                         }
                     }
                     Column {
-                        x: 15; y: 104 + 13
+                        x: 15; y: 90 + 12
                         width: parent.width - 30
                         spacing: 6
                         Row {
@@ -257,7 +257,7 @@ Item {
                         }
                     }
                     Pill {
-                        x: 15; anchors.bottom: parent.bottom; anchors.bottomMargin: 15
+                        x: 15; anchors.bottom: parent.bottom; anchors.bottomMargin: 13
                         kind: way.modelData[3]
                         text: way.modelData[4]
                     }
@@ -327,6 +327,23 @@ Item {
                     }
                 }
             }
+        }
+
+        // Disks' "Make smaller…" sends people here: Your files only shrinks while it's closed
+        Tile {
+            visible: !!page.disk && page.fx.dataBytes > 0
+            big: true
+            width: parent.width
+            height: 52
+            PathIcon { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 22; lineWidth: 1.8; color: Look.mono ? Look.ink : page.k.acc; path: "M3 7h18v10H3z M14 7v10 M18.5 10l-2.5 2l2.5 2" }
+            Column {
+                x: 52; anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 52 - smallerBtn.width - 30
+                spacing: 1
+                Text { width: parent.width; elide: Text.ElideRight; text: qsTr("Make Your files smaller"); color: page.k.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                Text { width: parent.width; elide: Text.ElideRight; text: qsTr("For a place for files of its own beside it. Only from the stick, while Your files is closed."); color: page.k.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(12) }
+            }
+            Btn { id: smallerBtn; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Make smaller…"); onClicked: page.host.go("smaller") }
         }
     }
 

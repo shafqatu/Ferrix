@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Calculator
+Name[ur]=کیلکولیٹر
+Name[ps]=کيلکولېټر
 GenericName=Calculator
 Comment=Sums, science, graphs and unit conversions
 Keywords=calculator;calc;maths;math;sum;percent;units;convert;currency;graph;plot;solve;equation;scientific;programmer;hex;binary;

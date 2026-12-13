@@ -178,7 +178,7 @@ static void testFiles(const QString &root)
     REFUSED(checkFile(docs + "/Files.desktop", p), "is a program");
     REFUSED(checkFile(docs + "/readme-entry.txt", p), "is a program");
     REFUSED(checkFile(docs + "/photo.jpg", p), "is a program");
-    REFUSED(checkFile(docs + "/setup.exe", p), "is a program");
+    REFUSED(checkFile(docs + "/setup.exe", p), "is a Windows program");
     REFUSED(checkFile(docs + "/app.jar", p), "is a program");
     REFUSED(checkFile(docs + "/Main.class", p), "is a program");
     REFUSED(checkFile(docs + "/runnable.pdf", p), "marked as a program");
@@ -307,6 +307,19 @@ static void testProgram()
     RUN_ALLOWED(QStringList({"--dry-run", "file", shown.filePath("report.pdf")}));
     RUN_ALLOWED(QStringList({"--dry-run", "folder", shown.path()}));
     RUN_ALLOWED(QStringList({"--dry-run", "folder", shown.path(), "report.pdf"}));
+    RUN_ALLOWED(QStringList({"--dry-run", "versions", shown.filePath("report.pdf")}));
+    RUN_REFUSED(QStringList({"--dry-run", "versions", hidden.filePath("report.pdf")}), "isn't in your own folders");
+    RUN_REFUSED(QStringList({"--dry-run", "versions", "--new-window"}), "full path");
+    CHECK(run({"versions", "a", "b"}).code == 2);
+
+    // Ferrix Help: only a name of the known forms goes on
+    for (const char *about : {"app:org.ferrix.Mail", "page:printers", "page:network/vpn", "find:phone-file", ""}) {
+        RUN_ALLOWED(QStringList({"--dry-run", "help", QString::fromLatin1(about)}));
+    }
+    RUN_REFUSED(QStringList({"--dry-run", "help", "app:org.example.Other"}), "isn't a page of Ferrix Help");
+    RUN_REFUSED(QStringList({"--dry-run", "help", "--platform"}), "isn't a page of Ferrix Help");
+    RUN_REFUSED(QStringList({"--dry-run", "help", "find:a b"}), "isn't a page of Ferrix Help");
+    CHECK(run({"help"}).code == 2);
 
     // The caller's environment changes nothing: not where home is, not which
     // apps there are (a desktop entry of its own claiming web links), not PATH

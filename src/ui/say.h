@@ -1,0 +1,35 @@
+#pragma once
+// Say: words, dates and numbers as the person reads them (src/language), in QML.
+//
+//   Say.date(new Date(), "dddd d MMMM")   in place of Qt.formatDate(…), which
+//                                          writes English whatever the language
+//   Say.number(8), Say.digits("12:30")    in the digits the person reads
+//   Say.rightToLeft                       this program's windows are turned round
+//   Say.desktopRightToLeft                the desktop's are (Urdu, Pashto)
+//   Say.language                          "en", "ur", "ps"
+#include "language.h"
+#include <QDateTime>
+#include <QObject>
+#include <QtQml/qqmlregistration.h>
+
+class Say : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+    Q_PROPERTY(QString language READ language CONSTANT)
+    Q_PROPERTY(bool rightToLeft READ rightToLeft CONSTANT)
+    // The desktop's language is read from the right (Urdu, Pashto), whether or
+    // not this app speaks it yet: its window buttons stand where the others' do
+    Q_PROPERTY(bool desktopRightToLeft READ desktopRightToLeft CONSTANT)
+
+public:
+    using QObject::QObject;
+    QString language() const { return ferrix::language::current(); }
+    bool rightToLeft() const { return ferrix::language::rightToLeft(); }
+    bool desktopRightToLeft() const { return ferrix::language::desktopRightToLeft(); }
+    Q_INVOKABLE QString date(const QDateTime &when, const QString &format) const { return ferrix::language::date(when, format); }
+    Q_INVOKABLE QString number(double n) const { return ferrix::language::number(qint64(n)); }
+    Q_INVOKABLE QString digits(const QString &text) const { return ferrix::language::digits(text); }
+    Q_INVOKABLE QString islamicDate(const QDateTime &day, int shift = 0) const { return ferrix::language::islamicDate(day.date(), shift); }
+};

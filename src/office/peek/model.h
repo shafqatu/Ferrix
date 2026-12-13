@@ -82,6 +82,12 @@ Doc read(const QByteArray &bytes, const QString &name);
 /** The facts, as JSON for Ferrix Office and Files. */
 QJsonObject facts(const Doc &doc);
 
+/** Read far more of a file than the first pages (whole long documents, big sheets); before read(). */
+void readMore();
+
+/** All its words in their order, and a workbook's cells: what Files compares two versions of a file by. */
+QJsonObject words(const Doc &doc);
+
 /** True for the zip kinds whose macros can be taken out (strip.h) */
 bool canStrip(const Doc &doc);
 }

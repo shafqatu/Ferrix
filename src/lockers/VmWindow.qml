@@ -15,6 +15,8 @@ Window {
     width: 1100; height: 760
     minimumWidth: 640; minimumHeight: 460
     visible: true
+    // F1 belongs to the machine while its screen has the keyboard (src/common/helpmark.h)
+    readonly property bool helpOff: vmScreen.activeFocus
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
     title: vmName + (v.os ? " — " + v.os : "")

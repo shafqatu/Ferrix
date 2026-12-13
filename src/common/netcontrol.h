@@ -29,6 +29,9 @@ class NetControl : public QObject
     Q_PROPERTY(QVariantList networks READ networks NOTIFY changed)
     // The connected network (empty when none): {name, type, bars, security, autoConnect}
     Q_PROPERTY(QVariantMap current READ current NOTIFY changed)
+    // Every network this computer keeps, in range or not, the last used first:
+    // [{path, name, type, autoConnect, inRange, connected, lastUsed (ms, 0 = never)}]
+    Q_PROPERTY(QVariantList saved READ saved NOTIFY changed)
     // Wired: {present, connected, iface, speed (Mb/s), address}
     Q_PROPERTY(QVariantMap wired READ wired NOTIFY changed)
     // Why the last join failed, in plain words ("" if it didn't)
@@ -45,6 +48,7 @@ public:
     bool scanning() const { return m_scanning; }
     QString state() const { return m_state; }
     QVariantList networks() const { return m_networks; }
+    QVariantList saved() const { return m_saved; }
     QVariantMap current() const;
     QVariantMap wired() const { return m_wired; }
     QString error() const { return m_error; }
@@ -59,6 +63,8 @@ public:
     // Saved networks, by name
     Q_INVOKABLE void forget(const QString &name);
     Q_INVOKABLE void setAutoConnect(const QString &name, bool on);
+    // One of `saved`, by its path: two can have the same name (one open, one not)
+    Q_INVOKABLE void forgetSaved(const QString &path);
     // Everything about the connected network: signal, security, mode, rate,
     // address, router, names, hardware address
     Q_INVOKABLE QVariantMap details();
@@ -86,7 +92,7 @@ private:
     bool m_powered = false, m_scanning = false;
     QVariantMap m_networkInfo;            // path → {name, type, known, connected}
     QVariantMap m_known;                  // name → {path, autoConnect, type}
-    QVariantList m_networks;
+    QVariantList m_networks, m_saved;
     QVariantMap m_wired;
     QString m_error, m_joining;
 };

@@ -45,6 +45,8 @@ Item {
     Lazy { when: Clocks.timerRings.length > 0; sourceComponent: Component { TimerBanner { id: timerBanner; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(timerBanner) } } }
     Lazy { when: Clocks.alarmRing.key !== undefined; sourceComponent: Component { AlarmCard { id: alarmCard; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(alarmCard) } } }
     Popup { id: p13; name: "ai";      edge: "right"; margin: 6;   screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p13); AiPanel {} }
+    // The professor's card under his face in the top bar (ProfessorPanel.qml)
+    Popup { id: p50; name: "professor"; edge: "right"; margin: 14; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p50); ProfessorPanel {} }
     Popup { id: p9; name: "appmenu";  edge: "left";  margin: 72;  screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p9); AppMenu {} }
     // Security questions (apps going online, USB devices), top right; they never take the keyboard
     SecurityPrompts { id: prompts; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(prompts) }
@@ -66,6 +68,16 @@ Item {
     Lazy { when: Emoji.open; sourceComponent: Component { EmojiPicker { id: emojiPicker; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(emojiPicker) } } }
     // Ferrix Dictionary's Look up card (Super+Shift+D, lookup.h): takes the keyboard while open
     Lazy { when: LookUp.open; sourceComponent: Component { LookUpCard { id: lookUpCard; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(lookUpCard) } } }
+    // The shortcut sheet (hold Super; Super+/ keeps it open, keysheet.h)
+    Lazy { when: KeySheet.up !== ""; sourceComponent: Component { ShortcutSheet { id: shortcutSheet; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(shortcutSheet) } } }
+    // The tour and Help's "Show me on my screen" (GuideHost.qml, guide.h): his card in the
+    // middle (the question), beside the dock (along the way) or under his face (the end),
+    // and his pen's ring. None takes the keyboard by itself (Super+F1 gives it)
+    GuideHost { id: guide; bar: bar; dock: dock; launcher: launcher; quick: p1; screenSize: Qt.size(parts.host.screen ? parts.host.screen.width : 1280, parts.host.screen ? parts.host.screen.height : 800) }
+    Lazy { when: guide.middle !== null; sourceComponent: Component { GuideCard { id: guideMiddle; spot: "mid"; host: guide; card: guide.middle; onPressed: (key) => guide.pressed(key); screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(guideMiddle) } } }
+    Lazy { when: guide.corner !== null; sourceComponent: Component { GuideCard { id: guideCorner; spot: "corner"; host: guide; atLeft: guide.cardLeft; screenWidth: guide.screenSize.width; card: guide.corner; onPressed: (key) => guide.pressed(key); screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(guideCorner) } } }
+    Lazy { when: guide.up !== null; sourceComponent: Component { GuideCard { id: guideUp; spot: "up"; host: guide; card: guide.up; onPressed: (key) => guide.pressed(key); screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(guideUp) } } }
+    Lazy { when: guide.aim !== null; sourceComponent: Component { GuideMark { id: guideMark; target: guide.aim ? guide.aim.rect : Qt.rect(0, 0, 0, 0); kind: guide.aim ? guide.aim.kind : "ring"; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(guideMark) } } }
     // Dialogs (uninstall, administrator's password) and the app menus, above everything
     Overlay { id: overlay; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(overlay) }
 }

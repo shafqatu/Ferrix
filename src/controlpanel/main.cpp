@@ -8,6 +8,7 @@
 #include "fullframes.h"
 #include "pimclient.h"
 #include "cloudsclient.h"
+#include "versionsclient.h"
 #include "themeicon.h"
 
 #include <QCommandLineParser>
@@ -76,6 +77,7 @@ int main(int argc, char *argv[])
     // Accounts: Ferrix's calendars and contacts service (ferrix-pim), over its socket
     registerPim(engine, true);
     registerClouds(engine);   // Accounts' Files part: cloud drives (src/clouds)
+    registerVersions(engine); // Backup's older versions card (src/versions)
     engine.loadFromModule("Ferrix.ControlPanel", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     // Pictures of a whole page (with FERRIX_SNAPSHOT, offscreen): a taller

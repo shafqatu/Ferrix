@@ -67,7 +67,17 @@ void Engine::bridgeFrame(const QJsonObject &f)
                                          {"connected", d.value(QLatin1String("connected")).toBool()}, {"apple", d.value(QLatin1String("apple")).toBool()}});
         }
         m_btDevices = all;
-        m_btName = f.value(QLatin1String("adapter")).toString().left(64);
+        // The adapter: {} until BlueZ answered. The two minutes asked for count
+        // only while the computer really is visible, and end with it
+        const QJsonObject a = f.value(QLatin1String("adapter")).toObject();
+        const bool wasVisible = m_bt.value(QLatin1String("visible")).toBool(), visible = a.value(QLatin1String("visible")).toBool();
+        m_bt = {};
+        if (a.contains(QLatin1String("present"))) {
+            m_bt = {{"present", a.value(QLatin1String("present")).toBool()}, {"on", a.value(QLatin1String("on")).toBool()}, {"visible", visible},
+                    {"notes", a.value(QLatin1String("notes")).toBool()}};
+        }
+        if (wasVisible && !visible) m_visibleUntil = 0;
+        m_btName = a.value(QLatin1String("name")).toString().left(64);
         for (Phone &p : m_phones) {
             if (p.kind != QLatin1String("iphone")) continue;
             const QJsonObject d = all.value(p.address).toObject();

@@ -299,6 +299,8 @@ QVariantMap explain(const Run &run, const Job &job)
     if (run.result == QLatin1String("skipped")) {
         if (run.why == QLatin1String("metered")) return out(tr("Skipped: the network was metered"), tr("This job waits for a network that isn’t metered. It runs again at its next time."), tr("Skipped (metered)"));
         if (run.why == QLatin1String("network")) return out(tr("Skipped: there was no network"), tr("It waited two minutes for the network, then left this run. It runs again at its next time."), tr("Skipped (no network)"));
+        if (run.why == QLatin1String("drive"))
+            return out(tr("Skipped: the backup drive wasn’t plugged in"), tr("Lockers backs them up as soon as the drive is back, without waiting for the next night."), tr("Skipped (drive away)"));
         return out(tr("Skipped"), tr("Something it waits for wasn’t there."), tr("Skipped"));
     }
     if (run.result == QLatin1String("limit"))
@@ -355,7 +357,7 @@ QVariantMap explain(const Run &run, const Job &job)
                         : tr("The server refused the request.");
     } else if (low.contains(QLatin1String("no space left"))) {
         title = tr("A disk was full");
-        text = tr("There was no room left to write. Disk Usage shows what takes the space.");
+        text = tr("There was no room left to write. Disks shows what takes the space.");
     } else if (low.contains(QLatin1String("permission denied"))) {
         title = tr("Permission was refused");
         text = job.system ? tr("Even as the system it wasn’t allowed. Something it writes may be read-only.")

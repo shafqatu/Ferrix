@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Ferrix Office
+Name[ur]=‏Ferrix آفس
+Name[ps]=‏Ferrix آفس
 GenericName=Documents, spreadsheets and presentations
 Comment=Word, Excel, PowerPoint and OpenDocument files: look safely, edit in LibreOffice walled by Ferrix
 Exec=ferrix-office %F

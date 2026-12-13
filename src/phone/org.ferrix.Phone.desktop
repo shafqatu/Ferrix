@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Phone
+Name[ur]=فون
+Name[ps]=فون
 GenericName=Phone link
 Comment=Your phone’s texts, notifications and battery on this computer: Android with KDE Connect, iPhone over Bluetooth
 Exec=ferrix-phone

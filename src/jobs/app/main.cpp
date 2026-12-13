@@ -4,7 +4,8 @@
 //
 //   ferrix-jobs                     the window (one per session)
 //   ferrix-jobs --job KEY           … on a job's page (KEY: an id, or system:ID)
-//   ferrix-jobs --page PAGE         next, week, yours, system, failed, paused, new, import
+//   ferrix-jobs --page PAGE         next, week, yours, system, failed, paused, new, import,
+//                                   new-lockers (a "Back up lockers" job; --lockers A,B ticks those)
 //   ferrix-jobs --demo WHAT         with the sample, for pictures (see Main.qml's demo())
 //
 // Session bus: org.ferrix.Jobs /org/ferrix/Jobs, interface org.ferrix.Jobs:
@@ -21,6 +22,7 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
+#include <QRegularExpression>
 #include <QTimer>
 #include <QWindow>
 
@@ -67,10 +69,15 @@ int main(int argc, char *argv[])
     parser.setApplicationDescription("Your scheduled jobs, in plain words");
     parser.addHelpOption();
     parser.addOptions({{"job", "Open this job's page", "key"}, {"page", "Open this page", "page"},
+                       {"lockers", "With --page new-lockers: the lockers to tick (a,b,…)", "names"},
                        {"demo", "With the sample: pictures of a state", "what"}});
     parser.process(app);
     const QString jobKey = keyFrom(parser.value("job"));
-    const QString page = parser.value("page");
+    QString page = parser.value("page");
+    // The lockers go with the page, so a running Jobs gets them over D-Bus too
+    static const QRegularExpression namesRe(QStringLiteral("^[A-Za-z0-9:][A-Za-z0-9_.:-]*(,[A-Za-z0-9:][A-Za-z0-9_.:-]*)*$"));
+    if (page == QLatin1String("new-lockers") && namesRe.match(parser.value("lockers")).hasMatch())
+        page += u'=' + parser.value("lockers");
 
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (bus.isConnected() && bus.interface()->isServiceRegistered("org.ferrix.Jobs")) {

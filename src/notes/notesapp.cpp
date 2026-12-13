@@ -201,3 +201,9 @@ void NotesApp::showInFiles(const QString &path) const
     const QString files = QStandardPaths::findExecutable("ferrix-files");
     if (!files.isEmpty()) QProcess::startDetached(files, {folder});
 }
+
+void NotesApp::olderVersions(const QString &path) const
+{
+    const QString files = QStandardPaths::findExecutable("ferrix-files");
+    if (!files.isEmpty()) QProcess::startDetached(files, {QStringLiteral("--older-versions"), path});
+}

@@ -79,7 +79,7 @@ body{margin:0}
   </svg>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"iconId":{"editor":"enum","options":["files","allapps","notes","terminal","controlpanel","taskmanager","console","diskusage","software","store","trash","nearby","cast","home","documents","downloads","pictures","mail","calculator","passwords","pdf","paint","installer","netmonitor","downloadmanager","screenshot","whiteboard","jobs","workflows","calendar","contacts","accounts","reader","book","phone","clocks","weather","dictionary","office","doctext","docsheet","docslides"],"default":"files"},"theme":{"editor":"enum","options":["Frosted","Glass","Gel","Unix Classic","Gray Classic","Mono"],"default":"Frosted"},"size":{"editor":"int","min":16,"max":256,"default":128},"$preview":{"width":160,"height":160}}'>
+<script type="text/x-dc" data-dc-script data-props='{"iconId":{"editor":"enum","options":["files","allapps","notes","terminal","controlpanel","taskmanager","console","diskusage","software","store","trash","nearby","cast","home","documents","downloads","pictures","mail","calculator","passwords","pdf","paint","installer","netmonitor","downloadmanager","screenshot","whiteboard","jobs","workflows","calendar","contacts","accounts","reader","book","phone","clocks","weather","dictionary","help","office","doctext","docsheet","docslides"],"default":"files"},"theme":{"editor":"enum","options":["Frosted","Glass","Gel","Unix Classic","Gray Classic","Mono"],"default":"Frosted"},"size":{"editor":"int","min":16,"max":256,"default":128},"$preview":{"width":160,"height":160}}'>
 class Component extends DCLogic {
   mix(hex, other, amount) {
     const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -480,6 +480,13 @@ class Component extends DCLogic {
         ['line', 'M16 51.5h28 M16 55h24', 1.6],
         ['body2', 'M10 6a4 4 0 0 1 4-4h2v45h-2a4 4 0 0 0-4 4z'],
         ['markLine', 'M23.5 37.5l8.5-24 8.5 24 M26.8 29.5h10.4', 3.6]] },
+      // Ferrix Help (12 Dec 2026): a page with a question mark and the professor's pen-blue ring around it,
+      // the one he draws on the screen
+      help: { label: 'Ferrix Help', hue: '#1C4FD6', accent: '#1C4FD6', gloss: 'M10 6h44v5H10z', layers: [
+        ['body', 'M5 12a7 7 0 0 1 7-7h40a7 7 0 0 1 7 7v40a7 7 0 0 1-7 7H12a7 7 0 0 1-7-7z'],
+        ['paper', 'M10 14a4 4 0 0 1 4-4h36a4 4 0 0 1 4 4v36a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4z'],
+        ['accentLine', 'M20 21.5C26.5 14 41 14 46.5 23.5C52 34 44.500 48.500 31.500 48.500C19 48.500 12 37 16.500 26.500C18.600 21.600 23 18.200 28.500 17', 3.6],
+        ['line', 'M26.600 27.400c.2-6.900 10.900-6.700 10.600-.2c-.2 4.200-5.200 4.200-5.300 8.200 M31.900 40.900v.2', 4.2]] },
       // Ferrix Office (6 Dec 2026, canvas v176, the DocumentsIcon board): a page of writing in front of a
       // tilted sheet, with a little bar chart, in steel blue (the vault door's colour) with amber bars
       office: { label: 'Ferrix Office', hue: '#1D4ED8', accent: '#F59E0B', gloss: 'M9 15h28v4H9z', layers: [

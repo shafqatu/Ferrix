@@ -1,5 +1,6 @@
 import QtQuick
 import Ferrix.Ui
+import Ferrix.App
 
 // The top of a page: its tile, its name and what it's for.
 Item {
@@ -13,7 +14,7 @@ Item {
     Column {
         id: texts
         anchors.left: tile.right; anchors.leftMargin: 14
-        anchors.right: toolsLoader.left; anchors.rightMargin: toolsLoader.item ? 14 : 0
+        anchors.right: toolsLoader.left; anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter
         spacing: 2
         Text {
@@ -35,9 +36,28 @@ Item {
     }
     Loader {
         id: toolsLoader
-        anchors.right: parent.right
+        anchors.right: help.left; anchors.rightMargin: item ? 10 : 0
         anchors.verticalCenter: parent.verticalCenter
         width: item ? item.implicitWidth : 0
         sourceComponent: header.tools
+    }
+    // Ferrix Help about this page, as F1 opens it
+    Rectangle {
+        id: help
+        visible: header.item !== null
+        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+        width: 32; height: 32; radius: header.c.square ? 0 : 16
+        color: helpMouse.pressed ? Theme.t.press : helpMouse.containsMouse ? header.c.hover : "transparent"
+        border.width: activeFocus ? 2 : 1
+        border.color: activeFocus ? header.c.accent : header.c.sBorder
+        activeFocusOnTab: true
+        function open() { Appearance.openHelp("page:" + header.item.id) }
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Help about this page")
+        Accessible.onPressAction: open()
+        Keys.onReturnPressed: open()
+        Keys.onSpacePressed: open()
+        Text { anchors.centerIn: parent; text: "?"; color: header.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold }
+        MouseArea { id: helpMouse; anchors.fill: parent; hoverEnabled: true; onClicked: help.open() }
     }
 }

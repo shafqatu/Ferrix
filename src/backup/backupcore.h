@@ -89,6 +89,10 @@ QStringList extraOptions(const Config &c);
 /** restic backup's arguments for what is left out. */
 QStringList leaveOutArgs(const Config &c);
 QStringList defaultLeaveOut();
+/** Virtual machines Lockers copied this past week (ferrix-lockers backup): their folders are left out. */
+QStringList lockerKeptMachines();
+/** Tags on Lockers' copies in the backup (ferrix-backup locker put): Ferrix Backup's own thinning leaves them alone. */
+inline constexpr char kLockerTag[] = "ferrix-locker";
 /** restic's environment: the repository and the password, nothing of the person's own RESTIC_* settings. */
 QProcessEnvironment resticEnvironment(const QString &repository, const QByteArray &password);
 /** RESTIC_* variables that would override ours (a password file, another repository). */

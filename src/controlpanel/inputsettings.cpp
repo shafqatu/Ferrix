@@ -1,5 +1,6 @@
 #include "inputsettings.h"
 
+#include "keynames.h"
 #include "shortcuts.h"
 #include "wayfireini.h"
 
@@ -22,49 +23,6 @@ namespace {
 QString sessionPath()
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/ferrix/session.json");
-}
-
-// evdev key codes and Wayfire's names for them
-const QHash<int, QString> &keyNames()
-{
-    static const QHash<int, QString> names = [] {
-        QHash<int, QString> n;
-#define K(x) n.insert(KEY_##x, QStringLiteral("KEY_" #x));
-        K(A) K(B) K(C) K(D) K(E) K(F) K(G) K(H) K(I) K(J) K(K) K(L) K(M) K(N) K(O) K(P) K(Q) K(R) K(S) K(T) K(U) K(V) K(W) K(X) K(Y) K(Z)
-        K(1) K(2) K(3) K(4) K(5) K(6) K(7) K(8) K(9) K(0)
-        K(F1) K(F2) K(F3) K(F4) K(F5) K(F6) K(F7) K(F8) K(F9) K(F10) K(F11) K(F12)
-        K(LEFT) K(RIGHT) K(UP) K(DOWN) K(HOME) K(END) K(PAGEUP) K(PAGEDOWN) K(INSERT) K(DELETE)
-        K(SPACE) K(TAB) K(ENTER) K(BACKSPACE) K(MINUS) K(EQUAL) K(LEFTBRACE) K(RIGHTBRACE) K(SEMICOLON)
-        K(APOSTROPHE) K(GRAVE) K(BACKSLASH) K(COMMA) K(DOT) K(SLASH) K(SYSRQ) K(PAUSE)
-        K(KP0) K(KP1) K(KP2) K(KP3) K(KP4) K(KP5) K(KP6) K(KP7) K(KP8) K(KP9) K(KPPLUS) K(KPMINUS) K(KPENTER)
-        // The media and special keys (a Mac keyboard's top row, a laptop's fn keys)
-        K(VOLUMEUP) K(VOLUMEDOWN) K(MUTE) K(MICMUTE) K(BRIGHTNESSUP) K(BRIGHTNESSDOWN) K(SCALE) K(DASHBOARD) K(SEARCH)
-        K(PLAYPAUSE) K(NEXTSONG) K(PREVIOUSSONG) K(STOPCD)
-#undef K
-        return n;
-    }();
-    return names;
-}
-
-// How a key shows on a key cap
-QString capFor(const QString &token)
-{
-    static const QHash<QString, QString> special{
-        {"<super>", "Super"}, {"<ctrl>", "Ctrl"}, {"<alt>", "Alt"}, {"<shift>", "Shift"},
-        {"KEY_LEFT", "←"}, {"KEY_RIGHT", "→"}, {"KEY_UP", "↑"}, {"KEY_DOWN", "↓"}, {"KEY_SPACE", "Space"}, {"KEY_TAB", "Tab"},
-        {"KEY_ENTER", "Enter"}, {"KEY_BACKSPACE", "Backspace"}, {"KEY_DELETE", "Delete"}, {"KEY_INSERT", "Insert"},
-        {"KEY_PAGEUP", "Page Up"}, {"KEY_PAGEDOWN", "Page Down"}, {"KEY_GRAVE", "`"}, {"KEY_MINUS", "-"}, {"KEY_EQUAL", "="},
-        {"KEY_LEFTBRACE", "["}, {"KEY_RIGHTBRACE", "]"}, {"KEY_SEMICOLON", ";"}, {"KEY_APOSTROPHE", "'"}, {"KEY_BACKSLASH", "\\"},
-        {"KEY_COMMA", ","}, {"KEY_DOT", "."}, {"KEY_SLASH", "/"}, {"KEY_SYSRQ", "Print"}, {"BTN_LEFT", "drag"}, {"BTN_RIGHT", "right-drag"},
-        {"KEY_POWER", "Power"},
-        {"KEY_VOLUMEUP", "Volume +"}, {"KEY_VOLUMEDOWN", "Volume −"}, {"KEY_MUTE", "Mute"}, {"KEY_MICMUTE", "Mic off"},
-        {"KEY_BRIGHTNESSUP", "Brighter"}, {"KEY_BRIGHTNESSDOWN", "Dimmer"}, {"KEY_SCALE", "Overview key"}, {"KEY_DASHBOARD", "Apps key"},
-        {"KEY_SEARCH", "Search key"}, {"KEY_PLAYPAUSE", "Play/Pause"}, {"KEY_NEXTSONG", "Next track"}, {"KEY_PREVIOUSSONG", "Previous track"},
-        {"KEY_STOPCD", "Stop"}};
-    if (special.contains(token)) return special.value(token);
-    if (token.startsWith(QLatin1String("KEY_KP"))) return QStringLiteral("Num ") + token.mid(6);
-    if (token.startsWith(QLatin1String("KEY_"))) return token.mid(4);
-    return token;
 }
 
 // Wayfire options that hold key bindings but aren't in the table, by section
@@ -392,7 +350,7 @@ QString InputSettings::shortcutValue(const QString &id) const
 QStringList InputSettings::labelsFor(const QString &binding) const
 {
     QStringList out;
-    for (const QString &tok : binding.section(u'|', 0, 0).split(u' ', Qt::SkipEmptyParts)) out << capFor(tok);
+    for (const QString &tok : binding.section(u'|', 0, 0).split(u' ', Qt::SkipEmptyParts)) out << KeyNames::capFor(tok);
     return out;
 }
 
@@ -411,7 +369,7 @@ QVariantList InputSettings::shortcutGroups() const
             QString also;
             if (alts.size() > 1) {
                 QStringList caps;
-                for (const QString &tok : alts.at(1).split(u' ', Qt::SkipEmptyParts)) caps << capFor(tok);
+                for (const QString &tok : alts.at(1).split(u' ', Qt::SkipEmptyParts)) caps << KeyNames::capFor(tok);
                 also = tr("or %1").arg(caps.join(u'+'));
             }
             const QString shipped = *e.option ? WayfireIni::shipped(QString::fromLatin1(e.option)) : QString::fromLatin1(e.keys);
@@ -447,7 +405,7 @@ QString InputSettings::normalized(const QString &binding)
 
 QString InputSettings::bindingFor(int nativeScanCode, int modifiers) const
 {
-    const QString key = keyNames().value(nativeScanCode - 8);   // XKB keycodes are evdev's plus 8
+    const QString key = KeyNames::all().value(nativeScanCode - 8);   // XKB keycodes are evdev's plus 8
     if (key.isEmpty()) return {};
     QStringList parts;
     if (modifiers & Qt::MetaModifier) parts << QStringLiteral("<super>");

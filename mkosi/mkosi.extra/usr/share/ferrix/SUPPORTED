@@ -1,0 +1,6 @@
+# Languages Ferrix offers beside glibc's own list (/usr/share/i18n/SUPPORTED,
+# which has Urdu only as "ur_PK UTF-8" and no Pakistani Pashto): read by
+# Control Panel, Welcome, ferrix-settings-helper and the sealed image's build.
+# ps_PK is Ferrix's own (/usr/share/i18n/locales/ps_PK).
+ur_PK.UTF-8 UTF-8
+ps_PK.UTF-8 UTF-8

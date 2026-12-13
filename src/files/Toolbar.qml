@@ -466,7 +466,7 @@ Item {
         }
         ToolButton {
             anchors.verticalCenter: parent.verticalCenter
-            visible: bar.width >= 600 && !bar.picker
+            visible: bar.width >= 640 && !bar.picker
             icon: "M4 5h7v14H4z M13 5h7v14h-7z"
             label: qsTr("Side by Side (F3)")
             checkable: true; checked: bar.host.sideBySide
@@ -474,19 +474,63 @@ Item {
         }
         ToolButton {
             anchors.verticalCenter: parent.verticalCenter
-            visible: !bar.host.sideBySide && !bar.picker
+            visible: !bar.host.sideBySide && !bar.picker && (!bar.host.guideOn || bar.width >= 700)   // (the guide has its place)
             icon: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M14.5 5v14"
             label: qsTr("Details")
-            checkable: true; checked: bar.host.detailsOn
-            onClicked: bar.host.detailsOn = !bar.host.detailsOn
+            checkable: true; checked: bar.host.detailsOn && !bar.host.guideOn
+            onClicked: { if (bar.host.guideOn) { bar.host.guideOn = false; bar.host.detailsOn = true } else bar.host.detailsOn = !bar.host.detailsOn }
+        }
+        // What you can do with what's chosen, beside the files (GuidePane.qml)
+        Rectangle {
+            id: guide
+            visible: !bar.host.sideBySide && !bar.picker && bar.width >= 390
+            anchors.verticalCenter: parent.verticalCenter
+            readonly property bool on: bar.host.guideOn
+            readonly property bool him: Appearance.prefs["professor.show"] !== false
+            width: guideRow.width + 14; height: 32
+            radius: bar.square ? 0 : 9
+            color: on ? (bar.mono ? bar.t.cText : Qt.rgba(Qt.color(bar.t.accent).r, Qt.color(bar.t.accent).g, Qt.color(bar.t.accent).b, bar.t.dark ? 0.24 : 0.14))
+                 : guideMouse.containsMouse ? bar.c.hover : "transparent"
+            border.width: activeFocus ? 2 : bar.mono || bar.t.bevel ? 1 : 0
+            border.color: activeFocus ? (bar.mono ? bar.t.cText : bar.t.accent) : bar.mono ? bar.t.cText : bar.c.divider
+            activeFocusOnTab: true
+            function toggle() { bar.host.guideOn = !bar.host.guideOn }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Guide")
+            Accessible.checkable: true
+            Accessible.checked: on
+            Accessible.onPressAction: toggle()
+            Keys.onReturnPressed: toggle()
+            Keys.onSpacePressed: toggle()
+            Row {
+                id: guideRow
+                x: 7; anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+                Image {
+                    visible: guide.him
+                    width: 26; height: 26; anchors.verticalCenter: parent.verticalCenter
+                    source: guide.him ? "file:///usr/share/ferrix/professor/face-" + (bar.t.style === "mono" ? "pen" : "ink") + ".webp" : ""
+                    sourceSize: Qt.size(96, 96); smooth: true; mipmap: true
+                }
+                PathIcon { visible: !guide.him; size: 17; anchors.verticalCenter: parent.verticalCenter; color: guide.on && bar.mono ? bar.t.cBg : bar.c.text; path: "M9 9.5a3 3 0 1 1 4.2 2.8c-.8.4-1.2 1-1.2 2 M12 17.5v.01 M12 3a9 9 0 1 0 0.01 0" }
+                Text {
+                    visible: bar.width >= 700 || !guide.him
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Guide")
+                    color: guide.on && bar.mono ? bar.t.cBg : bar.c.text
+                    font.family: bar.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+                }
+            }
+            MouseArea { id: guideMouse; anchors.fill: parent; hoverEnabled: true; onClicked: guide.toggle() }
         }
 
         // Search: this folder at once, then the folders inside it
         Rectangle {
             id: search
+            objectName: "guideSearch"      // (GuidePane.qml rings it)
             anchors.verticalCenter: parent.verticalCenter
             readonly property bool open: input.activeFocus || input.text !== ""
-            width: open ? (bar.narrow ? 190 : 240) : (bar.width >= 760 ? 190 : (bar.width >= 560 ? 150 : 112))
+            width: open ? (bar.narrow ? 190 : 240) : (bar.width >= 760 ? 190 : (bar.width >= 560 ? 130 : 112))
             Behavior on width { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
             height: 32
             radius: bar.square ? 0 : 9

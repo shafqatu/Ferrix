@@ -1,3 +1,4 @@
+#include "language.h"
 #include "apps.h"
 
 #include "launchtoken.h"
@@ -25,7 +26,10 @@ Apps::Apps(QObject *parent) : QObject(parent) { reload(); }
 
 static QString localized(const QHash<QString, QString> &kv, const QString &key)
 {
-    const QString lang = QLocale::system().name();          // en_US
+    // The shell's own language when it speaks one (Urdu, Pashto: src/language),
+    // so the names match the rest of the desktop; otherwise the system's
+    const QString own = ferrix::language::current();
+    const QString lang = own.isEmpty() || own == u"en" ? QLocale::system().name() : own;   // en_US, ur
     const QString shortLang = lang.section('_', 0, 0);       // en
     for (const QString &k : {key + "[" + lang + "]", key + "[" + shortLang + "]", key})
         if (kv.contains(k)) return kv.value(k);

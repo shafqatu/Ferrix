@@ -98,9 +98,7 @@ QString Bridge::start()
 
     m_bluez = new Bluez(this);
     m_obex = new Obex(m_run, this);
-    connect(m_bluez, &Bluez::devicesChanged, this, [this](const QJsonArray &list) {
-        if (m_link) m_link->send({{"t", "bt"}, {"e", "devices"}, {"list", list}, {"adapter", m_bluez->adapterName()}});
-    });
+    connect(m_bluez, &Bluez::changed, this, &Bridge::tellBluetooth);
     connect(m_bluez, &Bluez::gatt, this, [this](const QString &a, const QString &ch, const QByteArray &b) {
         if (m_link) m_link->send({{"t", "gatt"}, {"dev", a}, {"ch", ch}, {"b", QString::fromLatin1(b.toBase64())}});
     });
@@ -165,12 +163,17 @@ void Bridge::engineConnected()
         }
         m_link = new FrameLink(s, this);
         connect(m_link, &FrameLink::frame, this, &Bridge::engineFrame);
-        m_link->send({{"t", "bt"}, {"e", "devices"}, {"list", m_bluez->devices()}, {"adapter", m_bluez->adapterName()}});
+        tellBluetooth();
         m_net = {};
         network();
         // The windows and the shell ask again (a call made while it started was refused)
         emit Changed();
     }
+}
+
+void Bridge::tellBluetooth()
+{
+    if (m_link) m_link->send({{"t", "bt"}, {"e", "devices"}, {"list", m_bluez->devices()}, {"adapter", m_bluez->adapter()}});
 }
 
 bool Bridge::inObexFolder(const QString &path) const

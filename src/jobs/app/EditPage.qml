@@ -6,11 +6,15 @@ import Ferrix.Jobs
 // it runs (pictures: your account, a Linux box, a container, the system), when
 // in plain words, cron or systemd text with a live preview (what Ferrix
 // understood, the month with its run days, the next runs and the same as
-// text), and a second tab for what happens if things go wrong.
+// text), and a second tab for what happens if things go wrong. What to run
+// is a command or script, or "Back up lockers": Lockers' boxes, containers,
+// projects and VMs into Ferrix Backup (ferrix-lockers backup NAME…).
 Item {
     id: page
     property string key: ""            // empty: a new job
     property string startAs: "yours"   // a new job: yours or system
+    property string startWhat: ""      // a new job: "lockers" for Back up lockers
+    property var startLockers: []      // … with these ticked
     readonly property var t: Theme.t
     readonly property real now: Jobs.nowMs
     readonly property bool system: kind === "system"
@@ -37,6 +41,8 @@ Item {
     property string scriptFrom: ""
     property string source: "app"
     property string sourceDetail: ""
+    property string what: "command"    // command, lockers
+    property var lockerNames: []       // Back up lockers: names; a project as project:NAME
     readonly property var parsed: typed.trim() === "" ? ({ ok: false, error: "" }) : Jobs.parse(typed, mode)
 
     function load() {
@@ -45,6 +51,8 @@ Item {
             kind = startAs; name = ""; command = ""; where = startAs === "system" ? "system" : "ferrix"; target = ""
             mode = "words"; typed = ""; catchUp = true; keepLoggedOut = true; limitMinutes = 60; waitNetwork = false; needPower = false
             avoidMetered = false; notify = "first"; wake = false; paused = false; script = ""; scriptFrom = ""; source = "app"; sourceDetail = ""
+            what = "command"; lockerNames = []
+            if (startWhat === "lockers" && startAs !== "system") { useLockers(); lockerNames = (startLockers || []).slice() }
             return
         }
         kind = j.kind; name = j.name; command = j.command; where = j.where; target = j.target || ""
@@ -54,6 +62,47 @@ Item {
         catchUp = j.catchUp; limitMinutes = j.limitMinutes; waitNetwork = j.waitNetwork; needPower = j.needPower; avoidMetered = j.avoidMetered
         notify = j.notify || "first"; wake = j.wake === true; paused = j.paused; source = j.source || "app"; sourceDetail = j.sourceDetail || ""
         keepLoggedOut = Jobs.linger
+        const m = /^\s*(?:\/usr\/bin\/)?ferrix-lockers\s+backup((?:\s+\S+)*)\s*$/.exec(command || "")
+        what = m && kind !== "system" ? "lockers" : "command"
+        lockerNames = m ? m[1].trim().split(/\s+/).filter(n => n !== "") : []
+    }
+    // Back up lockers: a new job starts as the board has it (every night at 2:00,
+    // up to 6 hours, on mains power, run when the computer's back)
+    function useLockers() {
+        what = "lockers"; where = "ferrix"; target = ""; kind = "yours"
+        if (key) return
+        if (name === "" || name === command) name = qsTr("Back up lockers")
+        if (typed.trim() === "") { mode = "words"; typed = qsTr("every night at 2:00") }
+        limitMinutes = 360; needPower = true; catchUp = true; notify = "first"
+    }
+    function toggleLocker(entry) {
+        const l = lockerNames.slice(), i = l.indexOf(entry)
+        if (i >= 0) l.splice(i, 1); else l.push(entry)
+        lockerNames = l
+    }
+    // What Lockers has here: boxes, containers (not those of a project), projects, VMs
+    readonly property var lockerChoices: {
+        const out = [], projects = {}
+        for (const b of Jobs.boxes || []) {
+            if (b.kind === "box") out.push({ entry: b.name, name: b.name, kind: "box", sub: b.system ? qsTr("Linux box · %1").arg(b.system) : qsTr("Linux box"), bytes: b.copyBytes || 0 })
+            else if (b.kind === "vm") out.push({ entry: b.name, name: b.name, kind: "vm", sub: b.system ? qsTr("VM · %1").arg(b.system) : qsTr("VM"), bytes: b.copyBytes || 0 })
+            else if (b.kind === "container" && b.project) {
+                const p = projects[b.project] || (projects[b.project] = { n: 0, bytes: b.projectBytes || 0 })
+                p.n++
+            } else if (b.kind === "container") out.push({ entry: b.name, name: b.name, kind: "container", sub: b.running ? qsTr("Container · running") : qsTr("Container · stopped"), bytes: b.copyBytes || 0 })
+        }
+        for (const p in projects) out.push({ entry: "project:" + p, name: p, kind: "project", sub: (projects[p].n === 1 ? qsTr("Project · 1 container") : qsTr("Project · %1 containers").arg(projects[p].n)), bytes: projects[p].bytes })
+        // Ticked but not here now: still listed, so they can be unticked
+        for (const n of lockerNames) if (!out.some(o => o.entry === n)) out.push({ entry: n, name: n.replace(/^project:/, ""), kind: "gone", sub: qsTr("Not on this computer now"), bytes: 0 })
+        const order = { box: 0, container: 1, project: 2, vm: 3, gone: 4 }
+        return out.sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name))
+    }
+    function sizeWords(b) {
+        if (!b) return ""
+        const u = [qsTr("B"), qsTr("KB"), qsTr("MB"), qsTr("GB"), qsTr("TB")]
+        let i = 0
+        while (b >= 1000 && i < 4) { b /= 1000; i++ }
+        return (b >= 10 || i === 0 ? Math.round(b) : b.toFixed(1)) + " " + u[i]
     }
     // The boxes and containers it can run in, asked of podman as the editor opens
     Component.onCompleted: { load(); Jobs.refreshBoxes() }
@@ -67,6 +116,12 @@ Item {
     }
     function save() {
         if (!parsed.ok) { win.toast(parsed.error || qsTr("Say when it runs first.")); tab = "when"; return }
+        if (what === "lockers") {
+            if (!lockerNames.length) { win.toast(qsTr("Tick the lockers to back up first.")); tab = "when"; return }
+            command = "ferrix-lockers backup " + lockerNames.join(" ")
+            where = "ferrix"; target = ""; kind = "yours"
+            if (name.trim() === "") name = qsTr("Back up lockers")
+        }
         Jobs.save({ key: key, kind: kind, name: name.trim() || command.trim().slice(0, 48), command: command, where: where, target: target,
                     schedule: parsed.schedule, typed: typed, typedAs: mode, catchUp: catchUp, keepLoggedOut: keepLoggedOut, limitMinutes: limitMinutes,
                     waitNetwork: waitNetwork, needPower: needPower, avoidMetered: avoidMetered, notify: notify, wake: wake, paused: paused,
@@ -184,10 +239,35 @@ Item {
                         Row {
                             spacing: 6
                             Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("What to run"); color: Theme.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
-                            // A choice, so a workflow can be added here later; one kind for now
-                            Tag { anchors.verticalCenter: parent.verticalCenter; height: 18; kind: "plain"; fontSize: 11; text: page.source === "workflow" ? qsTr("A workflow") : (page.system ? qsTr("A script, kept by Ferrix") : qsTr("A command or script")) }
+                            Tag { visible: page.system || page.source === "workflow"; anchors.verticalCenter: parent.verticalCenter; height: 18; kind: "plain"; fontSize: 11; text: page.source === "workflow" ? qsTr("A workflow") : qsTr("A script, kept by Ferrix") }
+                            // A command or script, or Back up lockers
+                            Segmented {
+                                visible: !page.system && page.source !== "workflow"
+                                anchors.verticalCenter: parent.verticalCenter
+                                options: [{ label: qsTr("A command or script"), value: "command" }, { label: qsTr("Back up lockers"), value: "lockers" }]
+                                current: page.what
+                                itemHeight: 20; fontSize: 11
+                                onPicked: (v) => { if (v === "lockers") page.useLockers(); else page.what = "command" }
+                            }
+                        }
+                        // Back up lockers: where they go, in the command's place
+                        Rectangle {
+                            visible: page.what === "lockers"
+                            width: parent.width; height: chooseBtn.height
+                            radius: Look.ir
+                            color: Look.mono ? Look.paper : Look.rgba("#0F766E", Look.dark ? 0.16 : 0.07)
+                            border.width: 1; border.color: Look.mono ? Look.ink : Look.rgba("#0F766E", 0.28)
+                            PathIcon { id: intoIcon; x: 10; anchors.verticalCenter: parent.verticalCenter; path: Look.icons.lock; size: 14; lineWidth: 2.2; color: Look.mono ? Look.ink : (Look.dark ? "#5EEAD4" : "#0F766E") }
+                            Text {
+                                anchors.left: intoIcon.right; anchors.leftMargin: 8; anchors.right: parent.right; anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                elide: Text.ElideRight; textFormat: Text.StyledText
+                                text: qsTr("<b>Into Ferrix Backup</b>, encrypted, on its drive")
+                                color: Theme.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+                            }
                         }
                         Row {
+                            visible: page.what === "command"
                             width: parent.width
                             spacing: 6
                             Field {
@@ -204,8 +284,90 @@ Item {
                     }
                 }
                 // Where it runs
-                Text { text: page.system || page.where === "system" ? qsTr("Run it as, or in") : qsTr("Run it in"); color: Theme.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                Text { visible: page.what === "command"; text: page.system || page.where === "system" ? qsTr("Run it as, or in") : qsTr("Run it in"); color: Theme.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                // Back up lockers: which ones
+                Item {
+                    visible: page.what === "lockers"
+                    width: parent.width; height: 16
+                    Text { text: qsTr("Which lockers"); color: Theme.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                    Text {
+                        anchors.right: parent.right
+                        text: {
+                            const on = page.lockerChoices.filter(c => page.lockerNames.includes(c.entry))
+                            const bytes = on.reduce((a, c) => a + c.bytes, 0)
+                            return qsTr("%1 of %2").arg(on.length).arg(page.lockerChoices.length) + (bytes ? " · " + qsTr("%1 at their last copies; each night stores only what changed").arg(page.sizeWords(bytes)) : "")
+                        }
+                        color: Theme.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+                    }
+                }
+                Flow {
+                    id: lockerFlow
+                    visible: page.what === "lockers"
+                    width: parent.width
+                    spacing: 8
+                    readonly property int across: width > 620 ? 3 : 2
+                    Repeater {
+                        model: page.lockerChoices
+                        delegate: Rectangle {
+                            id: lk
+                            required property var modelData
+                            readonly property bool on: page.lockerNames.includes(modelData.entry)
+                            readonly property color hue: ({ box: "#8B5CF6", container: "#0EA5E9", project: "#16A34A", vm: "#0E7490" })[modelData.kind] || "#64748B"
+                            width: (lockerFlow.width - 8 * (lockerFlow.across - 1)) / lockerFlow.across; height: 46
+                            radius: Look.ir
+                            color: on ? Look.accentSoft : Look.card
+                            border.width: on && Look.mono ? 2 : 1
+                            border.color: on ? (Look.mono ? Look.ink : Look.rgba(Look.accentFill, 0.5)) : Look.cardBorder
+                            Rectangle {
+                                id: lkBox
+                                x: 10; anchors.verticalCenter: parent.verticalCenter
+                                width: 15; height: 15; radius: Look.square ? 0 : 3
+                                color: lk.on ? (Look.mono ? Look.ink : Look.accentFill) : "transparent"
+                                border.width: lk.on ? 0 : 1.5; border.color: Look.mono ? Look.ink : Theme.c.muted
+                                PathIcon { visible: lk.on; anchors.centerIn: parent; path: Look.icons.check; size: 10; lineWidth: 3.4; color: Look.mono ? Look.paper : "#FFFFFF" }
+                            }
+                            Rectangle {
+                                id: lkIcon
+                                anchors.left: lkBox.right; anchors.leftMargin: 9; anchors.verticalCenter: parent.verticalCenter
+                                width: 28; height: 28; radius: Look.square ? 0 : 7
+                                color: Look.mono ? Look.paper : Look.rgba(lk.hue, Look.dark ? 0.24 : 0.13)
+                                border.width: Look.mono ? 1 : 0; border.color: Look.ink
+                                PathIcon {
+                                    anchors.centerIn: parent; size: 16; lineWidth: 2
+                                    path: ({ box: Look.icons.terminal, container: Look.icons.box, project: Look.icons.layers, vm: Look.icons.window })[lk.modelData.kind] || Look.icons.warn
+                                    color: Look.mono ? Look.ink : (Look.dark ? Qt.lighter(lk.hue, 1.5) : Qt.darker(lk.hue, 1.3))
+                                }
+                            }
+                            // Name and its last copy's size; what it is below, the whole width
+                            Column {
+                                anchors.left: lkIcon.right; anchors.leftMargin: 9
+                                anchors.right: parent.right; anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                Item {
+                                    width: parent.width; height: lkName.implicitHeight
+                                    Text { id: lkName; width: parent.width - lkSize.implicitWidth - 6; elide: Text.ElideRight; text: lk.modelData.name; color: Theme.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                                    Text {
+                                        id: lkSize
+                                        anchors.right: parent.right; anchors.baseline: lkName.baseline
+                                        text: page.sizeWords(lk.modelData.bytes)
+                                        color: lk.on ? Theme.c.text : Theme.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold
+                                    }
+                                }
+                                Text { width: parent.width; elide: Text.ElideRight; text: lk.modelData.sub; color: Theme.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11) }
+                            }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.toggleLocker(lk.modelData.entry) }
+                            Accessible.role: Accessible.CheckBox; Accessible.name: lk.modelData.name; Accessible.checked: lk.on
+                        }
+                    }
+                    Text {
+                        visible: page.lockerChoices.length === 0
+                        width: lockerFlow.width
+                        text: qsTr("No boxes, containers or virtual machines yet: make them in Lockers.")
+                        color: Theme.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                }
                 Row {
+                    visible: page.what === "command"
                     width: parent.width
                     spacing: 8
                     Repeater {

@@ -10,6 +10,8 @@ Rectangle {
     id: card
     property var note: ({})
     property bool banner: false
+    // One of the helper's warnings instead (Warnings' id): its buttons and × go there
+    property string warningId: ""
     readonly property var t: Theme.t
     readonly property bool urgent: note.urgency === 2
     height: body.implicitHeight + 24
@@ -24,7 +26,7 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: card.note.hasDefault ? Qt.PointingHandCursor : Qt.ArrowCursor
-        onClicked: Notifications.activate(card.note.id)
+        onClicked: if (card.warningId === "") Notifications.activate(card.note.id)
     }
 
     Row {
@@ -94,7 +96,7 @@ Rectangle {
                         fontSize: 12
                         padding: 12
                         text: modelData.label
-                        onClicked: Notifications.invoke(card.note.id, modelData.key)
+                        onClicked: card.warningId !== "" ? Warnings.press(card.warningId, modelData.key) : Notifications.invoke(card.note.id, modelData.key)
                     }
                 }
             }
@@ -112,7 +114,7 @@ Rectangle {
             hoverEnabled: true
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Dismiss")
-            onClicked: card.banner ? Notifications.hideBanner(card.note.id) : Notifications.dismiss(card.note.id)
+            onClicked: card.warningId !== "" ? Warnings.dismiss(card.warningId) : card.banner ? Notifications.hideBanner(card.note.id) : Notifications.dismiss(card.note.id)
         }
     }
 }

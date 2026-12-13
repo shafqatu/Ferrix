@@ -35,7 +35,7 @@ struct Result
     QString error;            // why there's no answer (timeout, crash, too big)
 };
 
-/** Run the reader: mode is facts, pages, thumbnail or strip. */
+/** Run the reader: mode is facts, words, pages, thumbnail or strip. */
 Result run(const QString &mode, const QString &path, const QStringList &args = {}, int timeoutMs = 20000,
            const std::atomic_bool *cancel = nullptr);
 

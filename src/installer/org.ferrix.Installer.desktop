@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Installer
+Name[ur]=انسٹالر
+Name[ps]=انسټالر
 Comment=Install an app from a software package or a Windows program
 Exec=ferrix-installer %f
 Icon=system-software-install

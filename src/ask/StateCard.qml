@@ -1,5 +1,6 @@
 import QtQuick
 import Ferrix.Ui
+import Ferrix.App
 
 // When the assistant can't answer at all: not installed, off, no model yet,
 // or broken. The assistant's drawing, what's going on in plain words, and the
@@ -28,7 +29,17 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(parent.width - 40, 420)
         spacing: 12
+        // The professor, asleep while the assistant is off (Control Panel ›
+        // Notifications switches him off: its own drawing then)
+        Professor {
+            id: him
+            visible: Appearance.prefs["professor.show"] !== false
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 176; height: 176
+            move: card.kind === "broken" ? "sad" : card.kind === "nomodel" ? "books" : "sleepy"
+        }
         Item {
+            visible: !him.visible
             anchors.horizontalCenter: parent.horizontalCenter
             width: 112; height: 112
             Rectangle {

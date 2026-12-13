@@ -40,11 +40,11 @@ Window {
     readonly property real radius: maximized ? 0 : t.appRadius
 
     // ---- where we are ----------------------------------------------------------
-    property string step: "before"         // before, where, secureboot, installing, done, repair, copy
+    property string step: "before"         // before, where, secureboot, installing, done, repair, copy, smaller
     property string mode: "erase"          // erase: the whole disk; beside: beside Windows
     property string diskPath: ""
     property real ferrixBytes: 0
-    readonly property int stepNumber: ({ before: 1, where: 2, secureboot: 3, installing: 4, done: 5, repair: 0, copy: 0 })[step] ?? 1
+    readonly property int stepNumber: ({ before: 1, where: 2, secureboot: 3, installing: 4, done: 5, repair: 0, copy: 0, smaller: 0 })[step] ?? 1
     // The disks Ferrix could go on (not the stick, big enough), the chosen one, the stick
     readonly property var candidates: (Setup.disks || []).filter(d => !d.isBootDisk && d.canInstall)
     readonly property var disk: {
@@ -73,8 +73,8 @@ Window {
         if (Setup.running || Setup.finished) return s === step
         const order = { before: 1, where: 2, secureboot: 3 }
         if (s === "repair") return true
-        if (s === "copy") return step === "repair" || step === "copy"
-        if (step === "repair" || step === "copy") return s === "before"
+        if (s === "copy" || s === "smaller") return step === "repair" || step === s
+        if (step === "repair" || step === "copy" || step === "smaller") return s === "before"
         return order[s] !== undefined && order[s] <= stepNumber
     }
     function go(s) { if (canGoTo(s) || s === step) step = s }
@@ -97,6 +97,7 @@ Window {
         if (s === "whole" || s === "where") { step = "where"; mode = "erase" }
         else if (s === "beside") { step = "where"; mode = "beside" }
         else if (s === "copy" || s === "copying" || s === "copied") step = "copy"
+        else if (s === "smaller") { step = "smaller"; if (Setup.demo) Setup.filesRoom("", "") }
         else if (["before", "secureboot", "installing", "done", "repair"].indexOf(s) >= 0) step = s
     }
     Connections {
@@ -158,7 +159,7 @@ Window {
                 width: parent.width - 48; height: parent.height - 36
                 source: ({ before: "BeforePage.qml", where: "WherePage.qml", secureboot: "SecureBootPage.qml",
                            installing: "InstallingPage.qml", done: "DonePage.qml", repair: "RepairPage.qml",
-                           copy: "CopyPage.qml" })[win.step] ?? "BeforePage.qml"
+                           copy: "CopyPage.qml", smaller: "ShrinkPage.qml" })[win.step] ?? "BeforePage.qml"
                 onLoaded: item.host = win
             }
         }

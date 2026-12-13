@@ -91,7 +91,7 @@ Window {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: Greeter.battery.present === true
-                text: (Greeter.battery.percent || 0) + "%"
+                text: Say.digits((Greeter.battery.percent || 0) + "%")
                 color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(13)
             }
             Text {
@@ -120,14 +120,14 @@ Window {
         radius: 16
         color: Qt.rgba(0.95, 0.96, 0.97, 0.97)
         Accessible.role: Accessible.AlertMessage
-        Accessible.name: qsTr("Alarm %1").arg(Qt.formatTime(new Date((due.at || 0) * 1000), "HH:mm"))
+        Accessible.name: qsTr("Alarm %1").arg(Say.date(new Date((due.at || 0) * 1000), "HH:mm"))
         Column {
             id: alarmCol
             x: 16; y: 15; width: parent.width - 32
             spacing: 10
             Row {
                 spacing: 10
-                Text { text: Qt.formatTime(new Date((alarmCard.due.at || 0) * 1000), "HH:mm"); color: "#111827"; font.family: win.t.font; font.pixelSize: Theme.fs(30); font.weight: Font.Bold }
+                Text { text: Say.date(new Date((alarmCard.due.at || 0) * 1000), "HH:mm"); color: "#111827"; font.family: win.t.font; font.pixelSize: Theme.fs(30); font.weight: Font.Bold }
                 Text { anchors.verticalCenter: parent.verticalCenter; text: alarmCard.due.timer ? qsTr("A timer is ringing") : qsTr("An alarm is ringing"); color: "#4B5563"; font.family: win.t.font; font.pixelSize: Theme.fs(13) }
             }
             Row {

@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Lockers
+Name[ur]=لاکرز
+Name[ps]=لاکرونه
 GenericName=Containers, Linux Boxes and Virtual Machines
 Comment=Run containers, other Linux systems' apps and whole other systems (Windows too), each walled off from the rest
 Keywords=containers;podman;docker;compose;images;linux;box;toolbox;distrobox;ubuntu;fedora;virtual machine;vm;qemu;windows;iso;

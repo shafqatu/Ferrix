@@ -363,12 +363,17 @@ QStringList qemuArgs(const QString &name, const QJsonObject &cfg, const Firmware
         a << QStringLiteral("-audiodev") << QStringLiteral("dbus,id=snd0");
         a << QStringLiteral("-device") << QStringLiteral("intel-hda,id=hda") << QStringLiteral("-device") << QStringLiteral("hda-output,audiodev=snd0,bus=hda.0");
     }
-    // Copy and paste with the system inside (its spice-vdagent)
+    // Copy and paste with the system inside (its spice-vdagent), and QEMU's
+    // guest agent (qemu-guest-agent, or the drivers disc's on Windows): when
+    // Lockers copies the VM while it runs (ferrix-lockers backup), the system
+    // inside finishes writing first, so the copy is clean (qga.sock)
+    a << QStringLiteral("-device") << QStringLiteral("virtio-serial-pci,id=vser0");
     if (cfg.value(QLatin1String("clipboard")).toBool(true)) {
-        a << QStringLiteral("-device") << QStringLiteral("virtio-serial-pci,id=vser0");
         a << QStringLiteral("-chardev") << QStringLiteral("qemu-vdagent,id=vdagent,clipboard=on,mouse=off");
         a << QStringLiteral("-device") << QStringLiteral("virtserialport,bus=vser0.0,chardev=vdagent,name=com.redhat.spice.0");
     }
+    a << QStringLiteral("-chardev") << QStringLiteral("socket,id=qga,path=%1/qga.sock,server=on,wait=off").arg(rt);
+    a << QStringLiteral("-device") << QStringLiteral("virtserialport,bus=vser0.0,chardev=qga,name=org.qemu.guest_agent.0");
 
     // Network: passt, as the person, so the app firewall sees it (and names
     // it after the VM); nothing comes in unless a port is added
@@ -399,11 +404,14 @@ QStringList qemuArgs(const QString &name, const QJsonObject &cfg, const Firmware
 
     if (!windows) a << QStringLiteral("-device") << QStringLiteral("virtio-rng-pci");
 
-    // Control: one socket for Lockers, one for the VM's window
+    // Control: one socket for Lockers, one for the VM's window, one for its
+    // copies (ferrix-lockers backup; each socket serves one at a time)
     a << QStringLiteral("-chardev") << QStringLiteral("socket,id=qmp-app,path=%1/qmp-app.sock,server=on,wait=off").arg(rt)
       << QStringLiteral("-mon") << QStringLiteral("chardev=qmp-app,mode=control");
     a << QStringLiteral("-chardev") << QStringLiteral("socket,id=qmp-win,path=%1/qmp-win.sock,server=on,wait=off").arg(rt)
       << QStringLiteral("-mon") << QStringLiteral("chardev=qmp-win,mode=control");
+    a << QStringLiteral("-chardev") << QStringLiteral("socket,id=qmp-copy,path=%1/qmp-copy.sock,server=on,wait=off").arg(rt)
+      << QStringLiteral("-mon") << QStringLiteral("chardev=qmp-copy,mode=control");
 
     const QString loadvm = cfg.value(QLatin1String("loadOnStart")).toString();
     if (!loadvm.isEmpty()) a << QStringLiteral("-loadvm") << loadvm;

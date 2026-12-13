@@ -26,7 +26,7 @@ Rectangle {
         }
         Text {
             visible: chip.sub !== ""
-            text: chip.sub
+            text: Tokens.keys(chip.sub)
             color: Tokens.chipText; opacity: 0.8
             font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
         }

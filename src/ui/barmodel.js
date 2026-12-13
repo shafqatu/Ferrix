@@ -187,40 +187,41 @@ function build(d) {
     function more() { return [lit("M6.5 7l5 5-5 5 M12.5 7l5 5-5 5", ink)]; }
 
     // ---- words ----
-    var sigWord = ["no signal", "weak signal", "good signal", "strong signal"][signal] || "";
-    var netName = d.net.ssid || (wired ? "Wired" : "Wi-Fi");
+    var sigWord = [qsTr("no signal"), qsTr("weak signal"), qsTr("good signal"), qsTr("strong signal")][signal] || "";
+    var netName = d.net.ssid || (wired ? qsTr("Wired") : "Wi-Fi");
     var tips = {
-        sec: checks === 0 ? "Security: everything checks out" : "Security: " + checks + (checks === 1 ? " thing" : " things") + " to check",
-        net: blockedAll ? "All network blocked. Quick settings turns it back on" : !online ? "Network: offline" : (wired ? "Wired network" : "Wi-Fi: " + netName + ", " + sigWord) + (d.net.vpn || vpnOn ? ", through a VPN" : "") + (metered ? ", metered" : ""),
-        sound: muted ? "Sound: muted" : "Sound: " + vol + "%",
-        bt: btOn ? "Bluetooth: " + (d.bt.names && d.bt.names.length ? d.bt.names.join(", ") : d.bt.connected + " connected") : "Bluetooth: nothing connected",
-        bat: charging ? (d.bat.full ? "Battery: full" : "Battery: " + pct + "%, charging" + (d.bat.left ? ", full in " + d.bat.left : ""))
-                      : "Battery: " + pct + "%" + (d.bat.left ? ", about " + d.bat.left + " left" : ""),
-        bell: notes > 0 ? notes + " notifications" : "No notifications",
-        upd: upd + " updates ready to install"
+        sec: checks === 0 ? qsTr("Security: everything checks out") : qsTr("Security: %n thing(s) to check", "", checks),
+        net: blockedAll ? qsTr("All network blocked. Quick settings turns it back on") : !online ? qsTr("Network: offline")
+           : (wired ? qsTr("Wired network") : qsTr("Wi-Fi: %1, %2").arg(netName).arg(sigWord)) + (d.net.vpn || vpnOn ? qsTr(", through a VPN") : "") + (metered ? qsTr(", metered") : ""),
+        sound: muted ? qsTr("Sound: muted") : qsTr("Sound: %1%").arg(vol),
+        bt: btOn ? qsTr("Bluetooth: %1").arg(d.bt.names && d.bt.names.length ? d.bt.names.join(", ") : qsTr("%n connected", "", d.bt.connected || 0)) : qsTr("Bluetooth: nothing connected"),
+        bat: charging ? (d.bat.full ? qsTr("Battery: full") : qsTr("Battery: %1%, charging").arg(pct) + (d.bat.left ? qsTr(", full in %1").arg(d.bat.left) : ""))
+                      : qsTr("Battery: %1%").arg(pct) + (d.bat.left ? qsTr(", about %1 left").arg(d.bat.left) : ""),
+        bell: notes > 0 ? qsTr("%n notification(s)", "", notes) : qsTr("No notifications"),
+        upd: qsTr("%n update(s) ready to install", "", upd)
     };
     // The camera, a microphone, or what the computer plays (d.privacy.sound:
     // something records the speakers' sound, e.g. Ferrix Recorder's "computer sound")
     var priv = d.privacy.camera === true || d.privacy.mic === true || d.privacy.sound === true;
     var privC = d.privacy.mic || d.privacy.sound ? P.mic : P.cam;
-    var privWho = d.privacy.by || "an app";
-    var privWhat = [d.privacy.camera ? "Camera" : "", d.privacy.mic ? "Microphone" : "", d.privacy.sound ? "Computer sound" : ""].filter(function (x) { return x; });
-    tips.priv = (privWhat.length > 1 ? privWhat.slice(0, -1).join(", ") + " and " + privWhat[privWhat.length - 1].toLowerCase() : privWhat[0] || "Microphone")
-              + (d.privacy.sound && !d.privacy.camera && !d.privacy.mic ? " recorded by " : " in use by ") + privWho;
+    var privWho = d.privacy.by || qsTr("an app");
+    var privWhat = [d.privacy.camera ? qsTr("Camera") : "", d.privacy.mic ? qsTr("Microphone") : "", d.privacy.sound ? qsTr("Computer sound") : ""].filter(function (x) { return x; });
+    var privAll = privWhat.length > 1 ? qsTr("%1 and %2").arg(privWhat.slice(0, -1).join(", ")).arg(privWhat[privWhat.length - 1].toLowerCase()) : privWhat[0] || qsTr("Microphone");
+    tips.priv = d.privacy.sound && !d.privacy.camera && !d.privacy.mic ? qsTr("%1 recorded by %2").arg(privAll).arg(privWho) : qsTr("%1 in use by %2").arg(privAll).arg(privWho);
     // Remote access (Control Panel > Sharing): amber "Remote · 2" while it's on
     // (with how many are connected), red "Screen shared" while someone sees the
     // screen, like the camera. Always in words, in every style.
     var rem = d.remote || {};
-    tips.remote = rem.on ? (rem.count > 0 ? "Remote access is on · " + rem.count + " connected" : "Remote access is on") : "";
-    tips.shared = rem.shared > 0 ? "Someone is seeing your screen (remote desktop)" : "";
+    tips.remote = rem.on ? (rem.count > 0 ? qsTr("Remote access is on · %n connected", "", rem.count) : qsTr("Remote access is on")) : "";
+    tips.shared = rem.shared > 0 ? qsTr("Someone is seeing your screen (remote desktop)") : "";
     function remoteGroups() {
         var out = [];
         if (rem.shared > 0)
-            out.push(solid(P.red, [cell({ parts: white([lit("M3 4h18v12H3z M8 20h8 M12 16v4", P.red)], onHue(P.red)), text: level < 3 ? "Screen shared" : "",
+            out.push(solid(P.red, [cell({ parts: white([lit("M3 4h18v12H3z M8 20h8 M12 16v4", P.red)], onHue(P.red)), text: level < 3 ? qsTr("Screen shared") : "",
                                          fg: onHue(P.red), bold: true, action: "screenshared", tip: tips.shared })]));
         if (rem.on)
             out.push(solid(P.warn, [cell({ parts: white([lit("M4 5h16v14H4z M7.5 9.5l3 2.5-3 2.5 M12.5 15h4", P.warn)], onHue(P.warn)),
-                                          text: level < 2 ? "Remote" + (rem.count > 0 ? " · " + rem.count : "") : "",
+                                          text: level < 2 ? qsTr("Remote", "remote access is on") + (rem.count > 0 ? " · " + rem.count : "") : "",
                                           fg: onHue(P.warn), bold: true, action: "sharing", tip: tips.remote })]));
         return out;
     }
@@ -233,20 +234,20 @@ function build(d) {
     // The bar is dark in Glass and in the dark versions
     var barDark = d.themeStyle === "glass" || d.night === true;
     var aiWorking = ai.state === "working" || ai.state === "starting";
-    tips.ai = ai.state === "working" ? "AI assistant: answering" + (ai.who ? " for " + ai.who : "")
-            : ai.state === "starting" ? "AI assistant: waking up"
-            : ai.state === "paused" ? (ai.pausedMin > 0 ? "AI assistant: paused for " + ai.pausedMin + " more min" : "AI assistant: paused")
-            : ai.state === "nomodel" ? "AI assistant: no model yet"
-            : ai.state === "broken" ? "AI assistant: can’t start"
-            : "AI assistant: ready";
-    tips.ai += " (click for its panel)";
+    tips.ai = ai.state === "working" ? (ai.who ? qsTr("AI assistant: answering for %1").arg(ai.who) : qsTr("AI assistant: answering"))
+            : ai.state === "starting" ? qsTr("AI assistant: waking up")
+            : ai.state === "paused" ? (ai.pausedMin > 0 ? qsTr("AI assistant: paused for %n more min", "", ai.pausedMin) : qsTr("AI assistant: paused"))
+            : ai.state === "nomodel" ? qsTr("AI assistant: no model yet")
+            : ai.state === "broken" ? qsTr("AI assistant: can’t start")
+            : qsTr("AI assistant: ready");
+    tips.ai += qsTr(" (click for its panel)");
     function aiGroups() {
         if (!ai.show) return [];
         if (aiWorking) {
             var lit = d.themeStyle === "mono" ? (d.night ? "#000000" : "#FFFFFF")
                     : barDark ? "#F3E8FF" : d.themeStyle === "unix" || d.themeStyle === "gray" ? "#FFFFFF" : "#7E22CE";
-            var who = ai.state === "starting" ? "waking up" : (ai.who || "");
-            var words = level >= 3 ? "" : level >= 2 || who === "" ? "AI" : "AI · " + who;
+            var who = ai.state === "starting" ? qsTr("waking up") : (ai.who || "");
+            var words = level >= 3 ? "" : level >= 2 || who === "" ? qsTr("AI", "the assistant on the top bar") : qsTr("AI", "the assistant on the top bar") + " · " + who;
             var c = cell({ parts: [part(SPARK, lit, { f: lit, w: sw })], text: words, fg: lit, bold: true, action: "ai", tip: tips.ai });
             var g = solid(AI_HUE, [c]);
             // Each theme's own lit capsule (the board's lightOf; colours as #AARRGGBB)
@@ -258,7 +259,7 @@ function build(d) {
         }
         var faded = ai.state === "broken" || ai.state === "nomodel";
         var mark = part(SPARK, ink, faded ? (d.themeStyle === "mono" ? { dash: true } : { o: 0.5 }) : {});
-        var text = ai.state === "paused" && level < 3 ? (ai.pausedMin > 0 && level < 2 ? "Paused · " + ai.pausedMin + " min" : "Paused") : "";
+        var text = ai.state === "paused" && level < 3 ? (ai.pausedMin > 0 && level < 2 ? qsTr("Paused · %1 min").arg(ai.pausedMin) : qsTr("Paused")) : "";
         return [plain([cell({ parts: [mark], text: text, bold: true, action: "ai", tip: tips.ai })])];
     }
 
@@ -283,18 +284,20 @@ function build(d) {
                 part("M6 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M18 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4z M18 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4z", c, { f: c, w: 1 })];
     }
     function gaugeGlyph(c) { return [lit("M3.5 17a8.5 8.5 0 0 1 17 0", c), lit("M12 17l4-5.5", c), lit("M6.5 17h.01 M17.5 17h.01", c, { w: sw + 0.6 })]; }
-    var devWord = hotCount === 1 ? "1 device" : hotCount + " devices";
-    tips.hotspot = hotOn ? "Hotspot on: " + (hotCount === 0 ? "no devices yet" : devWord + " joined") : "";
-    tips.vpn = vpnHeld ? (vpnName ? vpnName + " is down. " : "No VPN is on. ") + "The kill switch blocks the internet until it’s back"
-             : vpnState === "signin" ? "VPN: waiting for you to sign in" + (vpnName ? " to " + vpnName : "")
-             : vpnState === "trying" ? "VPN: " + (vpnName || "the VPN") + " dropped, trying again"
-             : vpnPq === "waiting" ? "VPN: " + (vpnName || "the VPN") + " waits for its post-quantum key (Rosenpass doesn’t answer)"
-             : vpnBusy ? "VPN: connecting" + (vpnName ? " to " + vpnName : "")
-             : vpnPlain ? "VPN on" + (vpnName ? ": " + vpnName : "") + ", not post-quantum right now (Rosenpass doesn’t answer)"
-             : vpnOn ? "VPN on" + (vpnName ? ": " + vpnName : "") + (vpnPq === "on" ? ", post-quantum" : "") : "";
-    tips.tailscale = !tsOn ? "" : tsExit ? "Tailscale: everything goes through " + tsExit : "Tailscale on" + (d.net.tsTailnet ? ": " + d.net.tsTailnet : "");
-    if (vpnBusy && d.net.vpnBlocked === true) tips.vpn += ". The kill switch lets nothing out meanwhile";
-    tips.metered = (d.net.meteredName || "This network") + " is metered: updates, downloads and backups wait";
+    var theVpn = vpnName || qsTr("the VPN");
+    var vpnOnWords = vpnName ? qsTr("VPN on: %1").arg(vpnName) : qsTr("VPN on");
+    tips.hotspot = hotOn ? (hotCount === 0 ? qsTr("Hotspot on: no devices yet") : qsTr("Hotspot on: %n device(s) joined", "", hotCount)) : "";
+    tips.vpn = vpnHeld ? (vpnName ? qsTr("%1 is down.").arg(vpnName) : qsTr("No VPN is on.")) + " " + qsTr("The kill switch blocks the internet until it’s back")
+             : vpnState === "signin" ? (vpnName ? qsTr("VPN: waiting for you to sign in to %1").arg(vpnName) : qsTr("VPN: waiting for you to sign in"))
+             : vpnState === "trying" ? qsTr("VPN: %1 dropped, trying again").arg(theVpn)
+             : vpnPq === "waiting" ? qsTr("VPN: %1 waits for its post-quantum key (Rosenpass doesn’t answer)").arg(theVpn)
+             : vpnBusy ? (vpnName ? qsTr("VPN: connecting to %1").arg(vpnName) : qsTr("VPN: connecting"))
+             : vpnPlain ? vpnOnWords + qsTr(", not post-quantum right now (Rosenpass doesn’t answer)")
+             : vpnOn ? vpnOnWords + (vpnPq === "on" ? qsTr(", post-quantum") : "") : "";
+    tips.tailscale = !tsOn ? "" : tsExit ? qsTr("Tailscale: everything goes through %1").arg(tsExit)
+                   : d.net.tsTailnet ? qsTr("Tailscale on: %1").arg(d.net.tsTailnet) : qsTr("Tailscale on");
+    if (vpnBusy && d.net.vpnBlocked === true) tips.vpn += qsTr(". The kill switch lets nothing out meanwhile");
+    tips.metered = qsTr("%1 is metered: updates, downloads and backups wait").arg(d.net.meteredName || qsTr("This network"));
     function signGroups() {
         var out = [];
         var acc = P.acc || P.wifi;
@@ -304,7 +307,7 @@ function build(d) {
             out.push(capsule(acc, [cell({ parts: hotspotGlyph(acc), text: hotCount > 0 && level < 3 ? String(hotCount) : "", fg: accInk, bold: true,
                                           action: "quick", tip: tips.hotspot })]));
         if (vpnHeld)
-            out.push(solid(P.red, [cell({ parts: white(lockGlyph(P.red), onHue(P.red)), text: level < 3 ? "Blocked" : "",
+            out.push(solid(P.red, [cell({ parts: white(lockGlyph(P.red), onHue(P.red)), text: level < 3 ? qsTr("Blocked", "the VPN's kill switch holds") : "",
                                           fg: onHue(P.red), bold: true, action: "quick", tip: tips.vpn })]));
         else if (vpnBusy)
             out.push(solid(P.warn, [cell({ parts: white(vpnGlyph(P.warn, true), onHue(P.warn)), text: level < 2 ? "VPN…" : "",
@@ -316,7 +319,7 @@ function build(d) {
             out.push(capsule(acc, [cell({ parts: vpnGlyph(acc), text: level < 2 ? "VPN" : "", fg: accInk, bold: true, action: "quick", tip: tips.vpn })]));
         // Tailscale: a small mesh; "Exit" while an exit node carries everything
         if (tsOn)
-            out.push(capsule(acc, [cell({ parts: meshGlyph(acc), text: tsExit && level < 2 ? "Exit" : "", fg: accInk, bold: true,
+            out.push(capsule(acc, [cell({ parts: meshGlyph(acc), text: tsExit && level < 2 ? qsTr("Exit", "a Tailscale exit node") : "", fg: accInk, bold: true,
                                           pad: tsExit ? 3 : 1, action: "quick", tip: tips.tailscale })]));
         if (metered)
             out.push(solid(P.warn, [cell({ parts: white(gaugeGlyph(P.warn), onHue(P.warn)), pad: 1, action: "quick", tip: tips.metered })]));
@@ -383,10 +386,10 @@ function build(d) {
         return d.meters[m.k] !== false && m.v !== undefined && m.v >= 0 && (level < 2 || m.k === "cpu" || m.k === "mem");
     });
     function hot(m) { return m.k === "net" ? m.c : m.v >= 90 ? P.crit : m.v >= 75 ? P.low : m.c; }
-    var actTip = "Processor " + (a.cpu || 0) + "%" + (a.gpu >= 0 ? " · Graphics " + a.gpu + "%" : "")
-               + " · Memory " + (a.memText || (a.mem || 0) + "%") + (a.swap >= 0 ? " · Swap " + (a.swapText || a.swap + "%") : "")
-               + " (click for Task Manager)";
-    var netTip = "Network " + (a.netText || "") + " (click for Network Monitor)";
+    var actTip = qsTr("Processor %1%").arg(a.cpu || 0) + (a.gpu >= 0 ? " · " + qsTr("Graphics %1%").arg(a.gpu) : "")
+               + " · " + qsTr("Memory %1").arg(a.memText || (a.mem || 0) + "%") + (a.swap >= 0 ? " · " + qsTr("Swap %1").arg(a.swapText || a.swap + "%") : "")
+               + qsTr(" (click for Task Manager)");
+    var netTip = qsTr("Network %1").arg(a.netText || "") + qsTr(" (click for Network Monitor)");
     var mode = d.activity || "off";
     if (level >= 1 && mode === "graphs") mode = "bars";
     if (level >= 3) mode = "off";
@@ -411,18 +414,18 @@ function build(d) {
     var hasBell = d.notesPresent === true;
     var item = {
         sec: { sym: function () { return cell(merge({ parts: shield(), action: "security", tip: tips.sec }, badge(checks, P.warn))); },
-               read: function () { return capsule(secC, [cell({ parts: shield(), text: checks === 0 ? "Protected" : checks + " to check", action: "security", tip: tips.sec })]); } },
+               read: function () { return capsule(secC, [cell({ parts: shield(), text: checks === 0 ? qsTr("Protected") : qsTr("%1 to check").arg(checks), action: "security", tip: tips.sec })]); } },
         upd: { sym: function () { return cell(merge({ parts: updates(), action: "updates", tip: tips.upd }, badge(upd, P.upd))); },
-               read: function () { return capsule(P.upd, [cell({ parts: updates(), text: upd + " updates", action: "updates", tip: tips.upd })]); } },
+               read: function () { return capsule(P.upd, [cell({ parts: updates(), text: qsTr("%n update(s)", "", upd), action: "updates", tip: tips.upd })]); } },
         net: { sym: function () { return cell({ parts: network(), action: "quick", tip: tips.net }); },
-               read: function () { return capsule(online ? P.wifi : P.red, [cell({ parts: network(), text: level < 2 ? (online ? netName + (d.net.vpn && !vpnSign && level < 1 ? " · VPN" : "") : "Offline") : "", action: "quick", tip: tips.net })]); } },
+               read: function () { return capsule(online ? P.wifi : P.red, [cell({ parts: network(), text: level < 2 ? (online ? netName + (d.net.vpn && !vpnSign && level < 1 ? " · VPN" : "") : qsTr("Offline")) : "", action: "quick", tip: tips.net })]); } },
         sound: { sym: function () { return cell({ parts: speaker(), action: "quick", tip: tips.sound }); },
-                 read: function () { return capsule(muted ? P.red : P.sound, [cell({ parts: speaker(), text: level < 2 ? (muted ? "Muted" : vol + "%") : "", action: "quick", tip: tips.sound })]); } },
+                 read: function () { return capsule(muted ? P.red : P.sound, [cell({ parts: speaker(), text: level < 2 ? (muted ? qsTr("Muted") : vol + "%") : "", action: "quick", tip: tips.sound })]); } },
         bt: { sym: function () { return cell({ parts: bluetooth(), action: "quick", tip: tips.bt }); },
               read: function () { return capsule(P.bt, [cell({ parts: bluetooth(), text: btOn && level < 2 ? String(d.bt.connected) : "", action: "quick", tip: tips.bt })]); } },
-        bat: { sym: function () { return cell({ parts: battery(), size: z.big, text: charging && d.bat.full ? "Full" : pct + "%", action: "quick", tip: tips.bat }); },
+        bat: { sym: function () { return cell({ parts: battery(), size: z.big, text: charging && d.bat.full ? qsTr("Full", "battery") : pct + "%", action: "quick", tip: tips.bat }); },
                read: function () {
-                   var words = charging ? (d.bat.full ? "Full" : "Charging") : (level < 1 && d.bat.left ? pct + "% · " + d.bat.left : pct + "%");
+                   var words = charging ? (d.bat.full ? qsTr("Full", "battery") : qsTr("Charging")) : (level < 1 && d.bat.left ? pct + "% · " + d.bat.left : pct + "%");
                    return capsule(batC, [cell({ parts: battery(), size: z.big, text: words, action: "quick", tip: tips.bat })]);
                } },
         alarm: { sym: function () { return cell({ parts: alarmSign(), action: "clock", tip: al.tip || "" }); },
@@ -451,10 +454,10 @@ function build(d) {
         return solid(privC, c);
     }
     if (style === "C") {
-        if (priv) groups.push(privRead((d.privacy.camera ? "Camera" : d.privacy.mic && d.privacy.sound ? "Mic + sound" : d.privacy.mic ? "Mic" : "Sound") + " · " + privWho));
+        if (priv) groups.push(privRead((d.privacy.camera ? qsTr("Camera") : d.privacy.mic && d.privacy.sound ? qsTr("Mic + sound") : d.privacy.mic ? qsTr("Mic") : qsTr("Sound")) + " · " + privWho));
         groups = groups.concat(remoteGroups());
         groups = groups.concat(aiGroups());
-        groups.push(solid(secC, [cell({ parts: white(shield(), onHue(secC)), text: level < 2 ? (checks === 0 ? "Secure" : "Check " + checks) : "", fg: onHue(secC), bold: true, action: "security", tip: tips.sec })]));
+        groups.push(solid(secC, [cell({ parts: white(shield(), onHue(secC)), text: level < 2 ? (checks === 0 ? qsTr("Secure") : qsTr("Check %1").arg(checks)) : "", fg: onHue(secC), bold: true, action: "security", tip: tips.sec })]));
         if (shown("upd")) groups.push(plain([item.upd.sym()]));
         if (act.length && shown("act")) groups.push(island(act));
         groups = groups.concat(signGroups());
@@ -506,7 +509,7 @@ function build(d) {
     if (overflowKeys.length) {
         var hidden = (hasBt ? 1 : 0) + (upd > 0 ? 1 : 0) + (mode !== "off" || d.activity !== "off" ? 1 : 0);
         if (hidden > 0) {
-            var moreCell = cell({ parts: more(), action: "more", tip: "More" });
+            var moreCell = cell({ parts: more(), action: "more", tip: qsTr("More") });
             if (upd > 0) { moreCell.badgeDot = true; moreCell.badgeColor = P.upd; moreCell.pad = 6; }
             groups.splice(groups.length - 1, 0, plain([moreCell]));
         }
@@ -517,6 +520,6 @@ function build(d) {
     // The power button: always the last thing on the bar, at every width
     // (lock, sleep, log out, restart, shut down; the canvas board "Power menu")
     groups.push(plain([cell({ parts: [lit("M12 3v8 M6.4 6.4a8 8 0 1 0 11.2 0", ink, { w: sw + 0.3 })], action: "power", pad: 4,
-                              tip: "Power: lock, sleep, log out, restart, shut down" })]));
+                              tip: qsTr("Power: lock, sleep, log out, restart, shut down") })]));
     return { groups: groups, overflow: overflow, z: z, palette: P };
 }

@@ -151,7 +151,7 @@ Column {
             else if (++tries > 60) stop()
         }
     }
-    property bool askingBack: false        // Updated: "Go back to …?" is open
+    property bool askingBack: false        // "Go back to …?" is open
 
     // none (no update service), loading, uptodate, downloading, ready, wentback, updated
     readonly property string mode: {
@@ -167,7 +167,7 @@ Column {
     }
     readonly property string view: showHistory && UpdatesInfo.service ? "history" : mode
     onModeChanged: {
-        if (mode !== "updated") askingBack = false
+        if (mode !== "updated" && mode !== "uptodate") askingBack = false
         if (mode !== "downloading") dlFrom = 0
         else if (dlFrom === 0) { dlFrom = Date.now(); dlFromPct = progress }
     }
@@ -1637,7 +1637,9 @@ Column {
     }
     Card {
         id: goBackCard
-        visible: page.view === "updated" && page.previous !== ""
+        // The first days after an update (updated), and on until the next one
+        // takes the second copy (uptodate): the version before is still there
+        visible: (page.view === "updated" || page.view === "uptodate") && page.previous !== ""
         width: parent.width
         padding: 14
         spacing: 12

@@ -65,3 +65,14 @@ install(TARGETS ferrix-pass-tpm RUNTIME DESTINATION libexec/ferrix)
 install(TARGETS ferrix-welcome-helper ferrix-disk-helper RUNTIME DESTINATION libexec/ferrix)
 install(FILES org.ferrix.welcome.policy org.ferrix.disk.policy DESTINATION share/polkit-1/actions)
 install(FILES 50-ferrix-welcome.rules DESTINATION share/polkit-1/rules.d)
+
+# Disks (src/diskusage): the disk's parts. Looking needs no password; shrinking
+# Windows, new places for files, setting up and erasing a disk inside the
+# computer, growing Your files and "restart from the stick" need an
+# administrator's (org.ferrix.disks.*). Its places open at every start
+# (ferrix-places.service). libcryptsetup is loaded with dlopen, as above.
+add_executable(ferrix-parts-helper parts-helper.cpp)
+target_link_libraries(ferrix-parts-helper PRIVATE ${CMAKE_DL_LIBS})
+install(TARGETS ferrix-parts-helper RUNTIME DESTINATION libexec/ferrix)
+install(FILES org.ferrix.disks.policy DESTINATION share/polkit-1/actions)
+install(FILES ferrix-places.service DESTINATION lib/systemd/system)

@@ -99,7 +99,7 @@ Item {
         if (!canAsk) { toast(paused ? qsTr("The assistant is paused. Resume it to ask.") : qsTr("The assistant can’t answer now.")); return }
         const items = handed
         const fromSelection = items.some(h => h.kind === "text" && h.from === "selection")
-        const source = fromSelection && Ask.fromApp !== "" ? Ask.fromApp : "Ask Ferrix"
+        const source = fromSelection && Ask.fromApp !== "" ? Ask.fromApp : "Ask Professor"
         const kind = items.some(h => h.kind === "file") ? "file" : (items.length ? "text" : "typed")
         live = { question: question, handed: items, source: source, kind: kind }
         liveText = ""
@@ -492,12 +492,12 @@ Item {
     function openPicker() { if (canAsk) picker.open() }
     // Pictures only (--demo): a question still loading the model, and one that failed
     function demoWaking(question) {
-        live = { question: question, handed: [], source: "Ask Ferrix", kind: "typed" }
+        live = { question: question, handed: [], source: "Ask Professor", kind: "typed" }
         liveText = ""; liveWaking = true; liveId = "demo"
     }
     function demoFailed(question, why) {
         turns = turns.concat([{ question: question, handed: [], answer: "", status: "failed", why: why, stopped: false,
-                                suggestions: [], meta: "", ref: "", histId: "", source: "Ask Ferrix", kind: "typed" }])
+                                suggestions: [], meta: "", ref: "", histId: "", source: "Ask Professor", kind: "typed" }])
     }
 
     // ---- what to ask, before the first question ----
@@ -508,7 +508,17 @@ Item {
             anchors.centerIn: parent
             width: Math.min(parent.width, 500)
             spacing: 14
+            // The professor, saying hello; the assistant's sparkle when he's switched
+            // off (Control Panel › Notifications)
+            Professor {
+                id: him
+                visible: Appearance.prefs["professor.show"] !== false
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 176; height: 176
+                move: "hello"
+            }
             Item {
+                visible: !him.visible
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 84; height: 84
                 Rectangle {
@@ -647,7 +657,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 readonly property var i: dropCard.info || ({})
-                text: dropCard.refused ? qsTr("Ask Ferrix can’t take that")
+                text: dropCard.refused ? qsTr("Ask Professor can’t take that")
                     : i.text ? qsTr("Hand it the dropped text?")
                     : i.extra ? (i.extra === 1 ? qsTr("Hand it %1 and 1 more?").arg(i.name) : qsTr("Hand it %1 and %2 more?").arg(i.name).arg(i.extra))
                     : qsTr("Hand it %1?").arg(i.name || "")

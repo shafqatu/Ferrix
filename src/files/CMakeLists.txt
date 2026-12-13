@@ -21,6 +21,7 @@ qt_add_qml_module(ferrix-files
         FileList.qml
         ItemIcon.qml
         DetailsPane.qml
+        GuidePane.qml
         EmptyState.qml
         ToolButton.qml
         FormatDialog.qml
@@ -44,6 +45,15 @@ qt_add_qml_module(ferrix-files
         CloudBin.qml
         ShareSheet.qml
         CloudParts.js
+        # Older versions (src/versions)
+        VersionsView.qml
+        VersionsShelf.qml
+        VersionsSection.qml
+        VersionPage.qml
+        VersionTable.qml
+        VersionWipe.qml
+        VersionPdf.qml
+        LittlePage.qml
     SOURCES
         folder.cpp folder.h
         fileops.cpp fileops.h fileops-drives.cpp
@@ -59,9 +69,13 @@ qt_add_qml_module(ferrix-files
         pdfpreview.cpp pdfpreview.h
         ${CMAKE_SOURCE_DIR}/common/officepeek.cpp ${CMAKE_SOURCE_DIR}/common/officepeek.h
         fileworkflows.cpp fileworkflows.h
+        # Older versions of a file (src/versions)
+        oldfile.cpp oldfile.h
+        olderversions.cpp olderversions.h
+        ${CMAKE_SOURCE_DIR}/backup/backupcore.cpp ${CMAKE_SOURCE_DIR}/backup/backupcore.h
 )
 # (healthwords.h: each drive's health, from Ferrix's disk watcher)
-target_include_directories(ferrix-files PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/diskhealth ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ferrix-files PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/diskhealth ${CMAKE_SOURCE_DIR}/backup ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ferrix-files PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::Concurrent Qt6::DBus
     ferrixuiplugin
@@ -75,6 +89,11 @@ if(NOT TARGET ferrix-clouds-client)
     add_subdirectory(${CMAKE_SOURCE_DIR}/clouds ${CMAKE_BINARY_DIR}/clouds)
 endif()
 target_link_libraries(ferrix-files PRIVATE ferrix-clouds-client)
+# Older versions: the Versions singleton and the comparing of two of them
+if(NOT TARGET ferrix-versions-client)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/versions ${CMAKE_BINARY_DIR}/versions)
+endif()
+target_link_libraries(ferrix-files PRIVATE ferrix-versions-client ferrix-versions-compare)
 # (folder.cpp is built by the file picker portal and Pictures too, without them)
 target_compile_definitions(ferrix-files PRIVATE FERRIX_FILES_CLOUDS=1)
 # PDF previews (a PDF's first page, Quick Look's pages, page counts) come

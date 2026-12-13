@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Ferrix Office, read-only
+Name[ur]=‏Ferrix آفس، صرف پڑھنے کے لیے
+Name[ps]=‏Ferrix آفس، يوازې د لوستلو دپاره
 Comment=The safe viewer: pages drawn by Ferrix's sealed reader, nothing in the file runs
 Exec=ferrix-office --read-only %F
 Icon=org.ferrix.Office

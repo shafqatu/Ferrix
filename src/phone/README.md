@@ -45,8 +45,24 @@ hex of SHA-256(larger public key DER, smaller, timestamp); requests older than
 30 minutes are refused; a linked phone's certificate is pinned. Unknown phones
 are connected to only while someone links one (Look, 10 minutes).
 
+## What "Link an iPhone" says about this computer's Bluetooth
+
+The bridge passes on BlueZ's `Adapter1` properties, never a guess: is there an
+adapter, is it on (`Powered`), can others find it now (`Discoverable`). The
+window shows "Visible as" only while it really is visible, and the time left only
+when Ferrix asked for the two minutes. No adapter, or no bluetoothd: "No Bluetooth
+found on this computer".
+
+**BlueZ's D-Bus API doesn't say whether an adapter has Secure Connections**, so
+the page never promises notifications. It rules them out ("Only texts will work")
+when `Version` is below 7 (Bluetooth 4.1, where Secure Connections began) or
+`Roles` has no `peripheral` (no Bluetooth LE).
+
 ## Tests
 
+* `scripts/dev.sh tests phone` (`ferrix-phone-tests`, `tests/bluetooth.cpp`): the
+  states above, from a pretend BlueZ on a private bus through the bridge's
+  Bluetooth side and the engine to `Status`.
 * `tests/run-tests.sh` (build VM, a `-DFERRIX_PHONE_TESTING=ON` build): the unit
   checks (`ferrix-phone-unit`: ANCS, bMessages, vCards, the key, the vault,
   packets) and `test_phone.py`, the bridge and the engine on a private session bus
@@ -61,6 +77,7 @@ are connected to only while someone links one (Look, 10 minutes).
   fetches the phone's payloads from 10.0.2.2), so the sealed engine, the
   bridge, the firewall's door, the shell's cards and the window meet it for
   real. Without Python's `cryptography` it uses the `openssl` command.
-* No Bluetooth in QEMU: the iPhone half is tested only as bytes (units). A real
+* No Bluetooth in QEMU: the iPhone half is tested only as bytes (units) and
+  against the pretend BlueZ (the adapter's states). A real
   iPhone and a PC with a Secure Connections adapter are needed for MAP, ANCS,
   PBAP and pairing.

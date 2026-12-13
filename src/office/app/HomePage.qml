@@ -40,7 +40,7 @@ Item {
         Column {
             x: 24; y: 16
             Text { text: home.heading; color: home.t.text; font.family: home.t.font; font.pixelSize: Theme.fs(20); font.weight: Font.DemiBold }
-            Text { text: home.filter === "" ? Office.today() : qsTr("%n files", "", home.shown.length); color: home.t.muted; font.family: home.t.font; font.pixelSize: Theme.fs(12) }
+            Text { text: home.filter === "" ? Office.today() : home.shown.length === 1 ? qsTr("1 file") : qsTr("%1 files").arg(home.shown.length); color: home.t.muted; font.family: home.t.font; font.pixelSize: Theme.fs(12) }
         }
         Field {
             anchors.right: parent.right; anchors.rightMargin: 20

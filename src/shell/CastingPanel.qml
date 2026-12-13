@@ -28,7 +28,7 @@ Item {
         const h = Math.floor(secs / 3600), m = Math.floor(secs / 60) % 60, x = secs % 60
         return (h > 0 ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0")
     }
-    function since(secs) { return Qt.formatTime(new Date(secs * 1000), "hh:mm") }
+    function since(secs) { return Say.date(new Date(secs * 1000), "hh:mm") }
     readonly property string headline: !s ? qsTr("Nothing is cast now")
         : s.phase === "pin" ? qsTr("Type the number %1 shows").arg(s.screenName)
         : s.phase === "connecting" || s.phase === "launching" || s.phase === "negotiating" || s.phase === "wants-picture" ? qsTr("Connecting to %1…").arg(s.screenName)

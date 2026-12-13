@@ -51,7 +51,7 @@ Item {
         Text {
             id: tipText
             anchors.centerIn: parent
-            text: button.key ? qsTr("%1 (%2)").arg(button.tip).arg(button.key) : button.tip
+            text: button.key ? qsTr("%1 (%2)").arg(button.tip).arg(Tokens.keys(button.key)) : button.tip
             color: Theme.t.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
         }
     }

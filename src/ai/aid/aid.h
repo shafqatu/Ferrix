@@ -48,7 +48,7 @@ public:
     void stop();
 
 public slots:
-    // Everything Control Panel, Welcome, the shell and Ask Ferrix show, as one
+    // Everything Control Panel, Welcome, the shell and Ask Professor show, as one
     // JSON object (keys in docs/design.md); anyone may read it
     QString Status();
     // On or off for this computer (off stops the engine and keeps the models)

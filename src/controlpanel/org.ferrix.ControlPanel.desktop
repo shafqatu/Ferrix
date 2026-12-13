@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Control Panel
+Name[ur]=کنٹرول پینل
+Name[ps]=کنټرول پېنل
 GenericName=Settings
 Comment=Everything about this computer, in one place
 Keywords=settings;preferences;configuration;system;theme;fonts;drivers;hardware;security;

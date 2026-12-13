@@ -29,6 +29,7 @@
 #include <climits>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 namespace {
@@ -57,6 +58,14 @@ const QString kPhoneBridge = QStringLiteral("/usr/libexec/ferrix-phone-bridge");
 const QString kPhoneHotspots = QStringLiteral("/var/lib/ferrix-security/phone-hotspots.json");
 
 qint64 now() { return QDateTime::currentSecsSinceEpoch(); }
+// Seconds that only go by while the computer is awake: a corrected clock or a
+// night asleep doesn't count (never below 1000, so 0 stays "not yet")
+qint64 awake()
+{
+    timespec t{};
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return 1000 + qint64(t.tv_sec);
+}
 
 QString compact(const QJsonObject &o) { return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)); }
 QString compact(const QJsonArray &a) { return QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact)); }
@@ -345,7 +354,7 @@ bool Service::start()
     // this service started (Type=dbus) when the name is there, and starts
     // opensnitch.service (After= this) then, which dials at once; a dial
     // that finds no socket can leave it idle for good (see nudgeEngine())
-    m_startedAt = now();
+    m_startedAt = awake();
     QDir().mkpath(QFileInfo(kSocket).path());
     if (!m_server.start(kSocket.toStdString())) {
         qCritical("ferrix-securityd: can't listen on %s", qPrintable(kSocket));
@@ -1513,7 +1522,7 @@ void Service::engineSeen(const QString &version)
 {
     QMetaObject::invokeMethod(this, [this, version] {
         if (!version.isEmpty()) m_engineVersion = version;
-        m_engineSeen = now();
+        m_engineSeen = awake();
     }, Qt::QueuedConnection);
 }
 
@@ -1528,7 +1537,7 @@ void Service::engineSeen(const QString &version)
 // engine runs (seen in QEMU: back within about 8 s of a crash).
 void Service::nudgeEngine()
 {
-    const qint64 t = now();
+    const qint64 t = awake();
     if (t - m_engineSeen < 6 || t - m_startedAt < 6 || t - m_nudgedAt < 20) return;
     bool running = false;
     for (const QString &pid : QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
@@ -1541,16 +1550,22 @@ void Service::nudgeEngine()
     const QString path = QStringLiteral("/etc/opensnitchd/default-config.json");
     QFile f(path);
     if (!f.open(QIODevice::ReadWrite)) return;
-    QJsonObject config = QJsonDocument::fromJson(f.readAll()).object();
+    const QByteArray before = f.readAll();
+    QJsonObject config = QJsonDocument::fromJson(before).object();
     QJsonObject server = config.value(QLatin1String("Server")).toObject();
     const QString address = server.value(QLatin1String("Address")).toString();
     const QString longForm = QStringLiteral("unix://") + kSocket, shortForm = QStringLiteral("unix:") + kSocket;
     if (config.isEmpty() || (address != longForm && address != shortForm)) return;   // (someone else's setting)
     server.insert(QStringLiteral("Address"), address == longForm ? shortForm : longForm);
     config.insert(QStringLiteral("Server"), server);
-    // Written in place: the engine watches this file
-    f.resize(0);
-    f.write(QJsonDocument(config).toJson(QJsonDocument::Indented));
+    // Written in place, since the engine watches this file, and in one go: it
+    // loads its settings anew at every change, and twice at once has left it
+    // stuck with no new connection getting through (seen in QEMU, 12 December).
+    // So no emptying first; spaces at the end keep the length.
+    QByteArray after = QJsonDocument(config).toJson(QJsonDocument::Indented);
+    while (after.size() < before.size()) after += ' ';
+    f.seek(0);
+    f.write(after);
     f.close();
     log(QStringLiteral("engine"), QStringLiteral("The firewall engine hadn't reported for %1 s; it was asked to connect again.").arg(m_engineSeen ? t - m_engineSeen : t - m_startedAt));
 }
@@ -1590,7 +1605,7 @@ QString Service::Status()
         {"phone", phone}, {"nearby", nearby}, {"phoneLink", phoneLink},
         {"level", m_level}, {"offline", m_offline},
         {"quiet", QJsonObject{{"on", quietOn()}, {"until", m_quietUntil < 0 ? qint64(0) : m_quietUntil}, {"forever", m_quietUntil < 0}}},
-        {"engine", QJsonObject{{"connected", now() - m_engineSeen < 10}, {"version", m_engineVersion}}},
+        {"engine", QJsonObject{{"connected", awake() - m_engineSeen < 10}, {"version", m_engineVersion}}},
         {"blockedIn", m_blockedIn}, {"blocklists", lists}, {"asking", asking}, {"later", m_later.size()},
         {"network", net.second}, {"firewall", m_firewallOn}, {"remote", m_remote.status(net.first, net.second)},
         {"usb", QDBusConnection::systemBus().interface()->isServiceRegistered(QStringLiteral("org.usbguard1")).value()}});

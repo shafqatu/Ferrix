@@ -396,6 +396,7 @@ Window {
         case "save": save(null); break
         case "print": if (pdf) printDocument(); break
         case "saveAs": if (pdf) saveAs(null); else exportMarkdown(); break
+        case "versions": if (p && p.path !== "") { const why = PdfApp.olderVersions(p.path); if (why !== "") toast(why) } break
         case "close": if (current >= 0) closeTab(current); break
         case "undo": if (pdf && p.doc.canUndo) { p.selectedAnnot = ""; p.doc.undo(); note(qsTr("Undone")) } break
         case "redo": if (pdf && p.doc.canRedo) { p.selectedAnnot = ""; p.doc.redo() } break
@@ -586,6 +587,7 @@ Window {
             { id: "readText", label: qsTr("Make Text Searchable"), enabled: pane !== null && pane.isPdf && pane.ready && pane.doc.reading < 0 },
             { separator: true },
             { id: "saveAs", label: qsTr("Save a Copy As…"), enabled: pane !== null && pane.isPdf && pane.ready },
+            { id: "versions", label: qsTr("Older Versions…"), enabled: pane !== null && pane.path !== "" },
             { id: "print", label: qsTr("Print…"), shortcut: "Ctrl+P", enabled: pane !== null && pane.isPdf && pane.ready }
         ])
     }

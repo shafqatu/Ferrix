@@ -199,7 +199,7 @@ Item {
                             let up = 0, down = 0
                             const t = traffic[key] || ({})
                             for (const id in t) { up += t[id].up || 0; down += t[id].down || 0 }
-                            out.push({ name: day.toLocaleDateString(Qt.locale(), "ddd"), up: up, down: down })
+                            out.push({ name: Say.date(day, "ddd"), up: up, down: down })
                         }
                         return out
                     }

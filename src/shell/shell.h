@@ -223,6 +223,7 @@ public:
     Q_INVOKABLE void setDockRect(int x, int y, int w, int h);
     Q_INVOKABLE void togglePanel(const QString &name);
     SessionSettings *session() const { return m_session; }
+    WayfireIpc *ipc() const { return m_ipc; }
     Q_INVOKABLE void closePanels();
     // The emoji picker, clipboard history and the Look up card close when they
     // lose the keyboard; a click on the shell's own windows (the desktop, the
@@ -243,6 +244,8 @@ public:
     Q_INVOKABLE void askPower(const QString &what);
     Q_INVOKABLE void confirmPower();
     Q_INVOKABLE void cancelPower();
+    // Off without the question; apps get limitSeconds to close (0: as long as they need)
+    void turnOffNow(int limitSeconds);
     bool isAdmin() const;
     QString powerAsk() const { return m_powerAsk; }
     int powerSeconds() const { return m_powerSeconds; }
@@ -296,6 +299,7 @@ private:
     void onEvent(const QString &name, const QJsonObject &data);
     void tickClock();
     void refreshFacts();
+    QVariantMap readBattery() const;
     void offerInstalledPackages();
     void refreshSound();
     void refreshWifiName(const QString &iface);
@@ -359,7 +363,7 @@ private:
     QString m_powerAsk, m_powerStage;
     int m_powerSeconds = 0;
     QTimer m_closeTimer;               // waiting for apps to close first
-    int m_closeTicks = 0;
+    int m_closeTicks = 0, m_closeLimit = 0;
     uint m_powerNote = 0;              // the "waiting for an app" notification
     bool m_powerHooked = false;
     void powerNow(const QString &what);

@@ -1,12 +1,28 @@
-# Ferrix's desktop plugin for Wayfire: zoom, inverted colours and hot corners (C++, no Qt).
+# Ferrix's desktop plugin for Wayfire: zoom, inverted colours, hot corners and
+# apps that stop answering (C++, no Qt).
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(WAYFIRE REQUIRED IMPORTED_TARGET wayfire)
 pkg_get_variable(WAYFIRE_PLUGIN_DIR wayfire plugindir)
 pkg_get_variable(WAYFIRE_METADATA_DIR wayfire metadatadir)
 
-add_library(ferrix-desktop MODULE desktop.cpp)
+# frozen.cpp asks apps with xdg-shell's ping: wlroots' header for that needs the
+# protocol's own, made here from wayland-protocols
+pkg_get_variable(FXDESKTOP_PROTOCOLS wayland-protocols pkgdatadir)
+pkg_get_variable(FXDESKTOP_SCANNER wayland-scanner wayland_scanner)
+if(NOT FXDESKTOP_SCANNER)
+    find_program(FXDESKTOP_SCANNER wayland-scanner REQUIRED)
+endif()
+set(FXDESKTOP_GEN ${CMAKE_CURRENT_BINARY_DIR}/protocol)
+file(MAKE_DIRECTORY ${FXDESKTOP_GEN})
+add_custom_command(OUTPUT ${FXDESKTOP_GEN}/xdg-shell-protocol.h
+    COMMAND ${FXDESKTOP_SCANNER} server-header ${FXDESKTOP_PROTOCOLS}/stable/xdg-shell/xdg-shell.xml ${FXDESKTOP_GEN}/xdg-shell-protocol.h
+    DEPENDS ${FXDESKTOP_PROTOCOLS}/stable/xdg-shell/xdg-shell.xml
+    COMMENT "wayland-scanner xdg-shell")
+
+add_library(ferrix-desktop MODULE desktop.cpp frozen.cpp frozen.hpp ${FXDESKTOP_GEN}/xdg-shell-protocol.h)
 set_target_properties(ferrix-desktop PROPERTIES AUTOMOC OFF PREFIX "lib")
 target_compile_definitions(ferrix-desktop PRIVATE WLR_USE_UNSTABLE WAYFIRE_PLUGIN)
+target_include_directories(ferrix-desktop PRIVATE ${FXDESKTOP_GEN})
 target_link_libraries(ferrix-desktop PRIVATE PkgConfig::WAYFIRE)
 
 install(TARGETS ferrix-desktop LIBRARY DESTINATION ${WAYFIRE_PLUGIN_DIR})

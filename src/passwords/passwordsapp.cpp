@@ -304,7 +304,8 @@ void PasswordsApp::reloadList()
 {
     const int generation = ++m_listGeneration;
     if (m_group == "wifi") {
-        // No network settings to read them from yet: honestly empty.
+        // iwd keeps Wi-Fi passwords (root's, /var/lib/iwd) and nothing hands
+        // them to the keyring: honestly empty.
         m_entries.clear();
         m_listed = true;
         buildRows();

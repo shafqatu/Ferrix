@@ -63,8 +63,8 @@ Item {
                 Text { width: parent.width; elide: Text.ElideRight; text: panel.ph.name || ""; color: panel.c.text; font.family: panel.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold }
                 Text {
                     width: parent.width; elide: Text.ElideRight; color: panel.c.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(10.5)
-                    text: panel.iphone ? qsTr("iPhone · Bluetooth · linked since %1").arg(Qt.formatTime(new Date(panel.ph.since || panel.now), "hh:mm"))
-                        : panel.ph.here ? qsTr("Android · %1 · linked since %2").arg((PhoneLink.status.network || {}).name || qsTr("Wi-Fi")).arg(Qt.formatTime(new Date(panel.ph.since || panel.now), "hh:mm"))
+                    text: panel.iphone ? qsTr("iPhone · Bluetooth · linked since %1").arg(Say.date(new Date(panel.ph.since || panel.now), "hh:mm"))
+                        : panel.ph.here ? qsTr("Android · %1 · linked since %2").arg((PhoneLink.status.network || {}).name || qsTr("Wi-Fi")).arg(Say.date(new Date(panel.ph.since || panel.now), "hh:mm"))
                         : qsTr("Android · not here now")
                 }
             }
@@ -89,7 +89,7 @@ Item {
                 border.width: panel.mono ? 1 : 0; border.color: panel.c.text
                 Row {
                     x: 12; y: 10; spacing: 6
-                    Text { text: parent.parent.level >= 0 ? parent.parent.level + "%" : "–"; color: panel.mono ? panel.c.text : "#FFFFFF"
+                    Text { text: parent.parent.level >= 0 ? Say.digits(parent.parent.level + "%") : "–"; color: panel.mono ? panel.c.text : "#FFFFFF"
                            font.family: panel.t.font; font.pixelSize: Theme.fs(20); font.weight: Font.Bold }
                     Text { anchors.baseline: parent.children[0].baseline; text: panel.ph.charging ? qsTr("charging") : qsTr("not charging")
                            color: panel.mono ? panel.c.text : Qt.rgba(1, 1, 1, 0.85); font.family: panel.t.font; font.pixelSize: Theme.fs(10.5) }
@@ -109,7 +109,7 @@ Item {
                 }
                 Row {
                     x: 12; y: parent.height - 16; width: parent.width - 24
-                    Text { width: parent.width / 2; text: line.pts.length ? Qt.formatTime(new Date(line.start), "hh:mm") : ""; color: panel.mono ? panel.c.text : Qt.rgba(1, 1, 1, 0.8); font.family: panel.t.font; font.pixelSize: Theme.fs(9) }
+                    Text { width: parent.width / 2; text: line.pts.length ? Say.date(new Date(line.start), "hh:mm") : ""; color: panel.mono ? panel.c.text : Qt.rgba(1, 1, 1, 0.8); font.family: panel.t.font; font.pixelSize: Theme.fs(9) }
                     Text { width: parent.width / 2; horizontalAlignment: Text.AlignRight; text: qsTr("now"); color: panel.mono ? panel.c.text : Qt.rgba(1, 1, 1, 0.8); font.family: panel.t.font; font.pixelSize: Theme.fs(9) }
                 }
             }
@@ -187,7 +187,7 @@ Item {
                         Text { text: modelData.fromName || modelData.from || ""; color: panel.c.text; font.family: panel.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold }
                         Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: modelData.text || ""; color: panel.c.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(10.5) }
                     }
-                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: Qt.formatTime(new Date(modelData.at), "hh:mm"); color: panel.c.muted
+                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: Say.date(new Date(modelData.at), "hh:mm"); color: panel.c.muted
                            font.family: panel.t.font; font.pixelSize: Theme.fs(10) }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { PhoneLink.openApp("messages", panel.ph.id); Shell.togglePanel("phone") } }
                 }

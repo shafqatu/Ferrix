@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Install Ferrix
+Name[ur]=‏Ferrix انسٹال کریں
+Name[ps]=‏Ferrix انسټال کړئ
 GenericName=System Installer
 Comment=Put Ferrix from this stick onto the computer’s disk, or repair it
 Keywords=install;installer;disk;setup;repair;windows;

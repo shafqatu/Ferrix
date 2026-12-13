@@ -7,7 +7,8 @@
 // bridge → engine
 //   {t:"call", id, m, a:[…], who:"shell"|"own"|"lock"}  a D-Bus call the bridge let through
 //   {t:"net", id, name, trusted, here, gateway}          the network now (from the security service)
-//   {t:"bt", e:"devices", list:[{address, name, paired, connected, apple, le}]}
+//   {t:"bt", e:"devices", list:[{address, name, paired, connected, apple}],
+//    adapter:{present, name, on, visible, notes}}        {} until BlueZ answered (bridge/bluez.h)
 //   {t:"gatt", dev, ch:"ns"|"ds", b}                     an ANCS notification's bytes
 //   {t:"ancs", dev, e:"ready"|"gone"}
 //   {t:"map", dev, e:"ready"|"gone"|"message"|"pushed"|"failed", file?, handle?, id?}

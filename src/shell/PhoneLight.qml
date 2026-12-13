@@ -54,7 +54,7 @@ Row {
             Text {
                 visible: !!light.main && light.main.battery >= 0 && !light.compact
                 anchors.verticalCenter: parent.verticalCenter
-                text: light.main ? light.main.battery + "%" : ""
+                text: light.main ? Say.digits(light.main.battery + "%") : ""
                 color: light.ink
                 font.family: light.t.font; font.pixelSize: Theme.fs(light.sz.font - 1); font.weight: Font.DemiBold
             }
@@ -63,7 +63,7 @@ Row {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(16, n.implicitWidth + 8); height: 16; radius: light.square ? 0 : 8
                 color: light.mono ? (light.night ? "#FFFFFF" : "#000000") : light.teal
-                Text { id: n; anchors.centerIn: parent; text: light.count; color: light.mono ? (light.night ? "#000000" : "#FFFFFF") : "#FFFFFF"
+                Text { id: n; anchors.centerIn: parent; text: Say.digits(String(light.count)); color: light.mono ? (light.night ? "#000000" : "#FFFFFF") : "#FFFFFF"
                        font.family: light.t.font; font.pixelSize: Theme.fs(10); font.weight: Font.Bold }
             }
         }

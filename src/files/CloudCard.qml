@@ -96,7 +96,7 @@ Column {
                     x: 34; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; spacing: 1
                     Text { text: modelData.who; color: card.c.text; font.family: card.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
                     Text {
-                        text: (modelData.when ? new Date(modelData.when * 1000).toLocaleString(Qt.locale(), "d MMM HH:mm") : "") + " · " + P.size(modelData.size)
+                        text: (modelData.when ? Say.date(new Date(modelData.when * 1000), "d MMM HH:mm") : "") + " · " + P.size(modelData.size)
                         color: card.c.muted; font.family: card.t.font; font.pixelSize: Theme.fs(11)
                     }
                 }

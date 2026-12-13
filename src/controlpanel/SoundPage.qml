@@ -399,7 +399,7 @@ Column {
 
     Text {
         width: parent.width; wrapMode: Text.Wrap
-        text: qsTr("Alert sounds, mono audio and a click when the volume changes come next.")
+        text: qsTr("Mono sound is in Accessibility, under Hearing. Alert sounds and a click when the volume changes come next.")
         color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12)
     }
 }

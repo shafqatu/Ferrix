@@ -827,6 +827,9 @@ void Canvas::keyPressEvent(QKeyEvent *e)
         case Qt::Key_L: if (shift) { toggleLock(); return; } break;
         case Qt::Key_BracketRight: shift ? bringToFront() : bringForward(); return;
         case Qt::Key_BracketLeft: shift ? sendToBack() : sendBackward(); return;
+        // (With Shift held, most keyboards send { and } instead)
+        case Qt::Key_BraceRight: bringToFront(); return;
+        case Qt::Key_BraceLeft: sendToBack(); return;
         case Qt::Key_Equal:
         case Qt::Key_Plus: zoomIn(); return;
         case Qt::Key_Minus: zoomOut(); return;

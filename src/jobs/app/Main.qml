@@ -42,6 +42,8 @@ Window {
     property string page: "next"
     property string jobKey: ""
     property string editKey: ""
+    property string newWhat: ""            // a new job: "lockers" for Back up lockers
+    property var newLockers: []
     property string newAs: "yours"
     property string editTab: "when"
     property var trail: []
@@ -62,7 +64,15 @@ Window {
     function push() { const t = trail.slice(); t.push({ page: page, jobKey: jobKey, editKey: editKey, side: sideCurrent }); trail = t }
     function openJob(key) { if (!key) return; if (page !== "job" || jobKey !== key) push(); jobKey = key; page = "job" }
     function editJob(key) { push(); editKey = key; editTab = "when"; page = "edit" }
-    function newJob(as) { push(); editKey = ""; newAs = as || "yours"; editTab = "when"; page = "edit" }
+    function newJob(as) { push(); editKey = ""; newAs = as || "yours"; newWhat = ""; newLockers = []; editTab = "when"; page = "edit" }
+    // A "Back up lockers" job, from Lockers' Copies (ferrix-jobs --page new-lockers --lockers a,b)
+    function newLockersJob(names) {
+        // One such job is enough: its page, if there is one
+        const have = (Jobs.list || []).find(j => j.kind === "yours" && /^\s*(?:\/usr\/bin\/)?ferrix-lockers\s+backup(\s|$)/.test(j.command || ""))
+        if (have && !(names || []).length) { openJob(have.key); return }
+        if (have) { editJob(have.key); demoTimer.addLockers = names; demoTimer.restart(); return }
+        push(); editKey = ""; newAs = "yours"; newWhat = "lockers"; newLockers = names || []; editTab = "when"; page = "edit"
+    }
     function back() {
         if (trail.length === 0) { go("next"); return }
         const t = trail.slice()
@@ -75,6 +85,7 @@ Window {
         if (p === "new") newJob("yours")
         else if (p === "new-system") newJob("system")
         else if (p === "import") { go("yours"); importSheet.open("") }
+        else if (p === "new-lockers" || p.startsWith("new-lockers=")) newLockersJob(p.indexOf("=") > 0 ? p.slice(p.indexOf("=") + 1).split(",").filter(n => n !== "") : [])
         else if (["next", "week", "yours", "system", "failed", "paused"].includes(p)) go(p)
     }
     function bringForward() {
@@ -185,7 +196,7 @@ Window {
             Component { id: weekPage; WeekPage {} }
             Component { id: listPage; ListPage { mode: ["yours", "system", "failed", "paused"].includes(win.page) ? win.page : "yours" } }
             Component { id: jobPage; JobPage { key: win.jobKey } }
-            Component { id: editPage; EditPage { key: win.editKey; startAs: win.newAs; tab: win.editTab; onKindChanged: if (!key) win.newAs = kind } }
+            Component { id: editPage; EditPage { key: win.editKey; startAs: win.newAs; startWhat: win.newWhat; startLockers: win.newLockers; tab: win.editTab; onKindChanged: if (!key) win.newAs = kind } }
         }
 
         Glass {
@@ -232,6 +243,7 @@ Window {
             if (a === "new") { newJob("yours"); demoTimer.fill = ["every weekday at 9:00", "words", "Weekly sales report", "python3 ~/bin/report.py --week", "when", "box", "debian-apps"] }
             else if (a === "cron") { newJob("yours"); demoTimer.fill = ["0 9 1 * 1", "cron", "Send the invoices", "~/bin/invoices.sh --send", "when", "ferrix", ""] }
             else if (a === "system") { newJob("system"); demoTimer.fill = ["every day at 1:30", "words", "Night backup to the USB drive", "~/bin/usb-backup.sh", "when", "system", ""] }
+            else if (a === "lockers") { newLockersJob(["fedora-45", "electronics", "postgres", "project:shop", "win11"]); return }
             else { editJob(a + ":" + b); if (what.endsWith(":wrong")) demoTimer.fill = [undefined, "", undefined, undefined, "wrong"] }
             demoTimer.start()
         } else if (kind === "import") { go("yours"); importSheet.open("MAILTO=alex@example.com\n# m h dom mon dow command\n*/10 * * * * ~/bin/check-site.sh\n0 8 * * 1-5 ~/bin/standup-note.sh\n@reboot ~/bin/start-sync.sh\n30 2 * * 0 /usr/local/bin/backup.sh\n15 3 * * * ~/bin/rotate.sh > /dev/null 2>&1\n0 4 * * 1 sudo apt-get update\n") }
@@ -241,9 +253,15 @@ Window {
     Timer {
         id: demoTimer
         property var fill: []
+        property var addLockers: []     // newLockersJob on a job that's there: tick these too
         interval: 150
         onTriggered: {
             const p = win.findEdit(frame)
+            if (p && addLockers.length) {
+                p.lockerNames = p.lockerNames.concat(addLockers.filter(n => !p.lockerNames.includes(n)))
+                addLockers = []
+                return
+            }
             if (!p || !fill.length) return
             const [typed, mode, name, command, tab, where, target] = fill
             if (name !== undefined) p.name = name

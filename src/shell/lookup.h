@@ -6,7 +6,7 @@
 // computer only, never online. "Open in Dictionary" opens the word there.
 //
 // The selected text (Wayland's primary selection) is read once the card has
-// the keyboard, as Ask Ferrix does; with nothing selected, what was copied.
+// the keyboard, as Ask Professor does; with nothing selected, what was copied.
 // A copy marked secret (Ferrix Passwords, the keyring, KeePassXC) is never
 // read. The card keeps nothing.
 #include <QObject>

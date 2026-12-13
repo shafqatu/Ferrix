@@ -61,7 +61,7 @@ Sheet {
             }
             Text {
                 anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("Show in Files")
+                text: Tokens.showInFiles
                 visible: rowMouse.containsMouse || showMouse.containsMouse
                 color: Tokens.hi; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
                 MouseArea { id: showMouse; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; onClicked: WhiteboardApp.showInFiles(row.modelData.path) }

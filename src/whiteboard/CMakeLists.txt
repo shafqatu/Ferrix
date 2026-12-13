@@ -8,71 +8,29 @@
 #
 # Shape detection and the smoothing of freehand lines come from Ferrix.Draw
 # (src/draw, shared with Screenshot), so draw must be built too.
+#
+# The Mac app (~/work/whiteboard) is built from the same files: the list of
+# them is files.cmake, which both read.
 if(NOT TARGET ferrixdraw)
     message(STATUS "Whiteboard left out: it needs Ferrix.Draw (add draw to FERRIX_ONLY)")
     return()
 endif()
 find_package(Qt6 6.8 REQUIRED COMPONENTS Svg DBus)
 
+include(files.cmake)
 set_source_files_properties(Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_executable(ferrix-whiteboard
     main.cpp
-    selftest.cpp selftest.h uitest.cpp
+    ${WHITEBOARD_TESTS}
     ${CMAKE_SOURCE_DIR}/common/ferrixapp.cpp ${CMAKE_SOURCE_DIR}/common/ferrixapp.h
     ${CMAKE_SOURCE_DIR}/common/appactivation.cpp ${CMAKE_SOURCE_DIR}/common/appactivation.h ${CMAKE_SOURCE_DIR}/common/activation.h ${CMAKE_SOURCE_DIR}/common/launchtoken.h
 )
 qt_add_qml_module(ferrix-whiteboard
     URI Ferrix.Whiteboard
     VERSION 1.0
-    QML_FILES
-        Main.qml
-        WbIcons.js
-        ToolButton.qml
-        Popover.qml
-        StyleRow.qml
-        StylePanel.qml
-        PenCard.qml
-        DetectCard.qml
-        FramesPanel.qml
-        ShapesPanel.qml
-        PictureBar.qml
-        TextEditor.qml
-        Sheet.qml
-        NewBoardSheet.qml
-        OpenSheet.qml
-        ExportSheet.qml
-        PicturePicker.qml
-        PresentWindow.qml
-        BoardChip.qml
-        Choice.qml
-        Tokens.qml
-        CodeArea.qml
-        MermaidPanel.qml
-        MermaidMenu.qml
-        MermaidSheet.qml
-        MermaidFileSheet.qml
-        DiagramBar.qml
-    SOURCES
-        roughpen.cpp roughpen.h
-        element.cpp element.h
-        board.cpp board.h
-        templates.cpp
-        render.cpp render.h
-        canvas.cpp canvas.h
-        canvasedit.cpp
-        canvasmermaid.cpp
-        mermaidedit.cpp mermaidedit.h
-        views.cpp views.h
-        export.cpp export.h
-        app.cpp app.h
-        graphlayout.cpp graphlayout.h
-        mermaid.cpp mermaid.h
-        mermaidboard.cpp mermaidboard.h
-        mm_graph.cpp
-        mm_sequence.cpp
-        mm_charts.cpp
-        mm_plans.cpp
+    QML_FILES ${WHITEBOARD_QML}
+    SOURCES ${WHITEBOARD_SOURCES}
 )
 target_include_directories(ferrix-whiteboard PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
 # Print: Ferrix's one print sheet (src/common/print)

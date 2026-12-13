@@ -10,7 +10,8 @@ import "Paint.js" as Paint
 // hourly ones for a day, daily ones for a month and weekly ones after that.
 // The top card says how it went and how full the drive is, and draws every
 // backup you can go back to by that rule; the tiles say where, what, when
-// and what's kept; the last card is about the password. The backups are made
+// and what's kept; a card about the password, and one for the older versions
+// kept on this computer itself (VersionsCard.qml). The backups are made
 // by ferrix-backup from a user timer (src/backup): this page sets it up,
 // starts and stops it, and shows what it wrote. Restore a file is its own
 // dialog (RestoreDialog.qml).
@@ -1069,6 +1070,9 @@ Column {
             onClicked: page.askReveal()
         }
     }
+
+    // ================= older versions, on this computer =================
+    VersionsCard { width: parent.width; host: page.host }
 
     // ================= Restore a file =================
     RestoreDialog { id: restore; host: page.host }

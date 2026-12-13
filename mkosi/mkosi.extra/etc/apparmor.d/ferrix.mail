@@ -134,6 +134,8 @@ profile ferrix-mail /usr/bin/ferrix-mail {
   # The desktop's look as the shell saved it, the person's own wallpapers,
   # and which app opens what (for "opens in …" beside attachments): read only
   owner @{HOME}/.config/ferrix/shell.json r,
+  # What the professor's pen goes around (src/common/helpmark.h)
+  owner @{HOME}/.config/ferrix/mark.json r,
   owner @{HOME}/.local/share/ferrix/wallpapers/{,**} r,
   owner @{HOME}/.config/ferrix-mimeapps.list r,
 

@@ -16,7 +16,7 @@
 var inPlace = [
     { id: "night", label: "Night light", detail: "Displays · warmer colours after sunset", page: "displays", where: "Control Panel › Displays",
       words: "night light warm warmer colours colors blue light evening sunset eyes", icon: "displays" },
-    { id: "dark", label: "Dark look", detail: "Appearance · from sunset", page: "appearance", where: "Control Panel › Appearance",
+    { id: "dark", label: "Dark look", detail: "Appearance · every look has one", page: "appearance", where: "Control Panel › Appearance",
       words: "dark night mode theme black look appearance", icon: "appearance" },
     { id: "dnd", label: "Do Not Disturb", detail: "Notifications · quiet banners and sounds", page: "notifications", where: "Control Panel › Notifications",
       words: "do not disturb dnd quiet focus silence notifications night", icon: "notifications" },

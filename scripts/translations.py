@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+"""Ferrix's words in Urdu and Pashto: src/language/words.py (see there)."""
+import runpy
+import sys
+from pathlib import Path
+
+sys.argv[0] = str(Path(__file__).resolve().parent.parent / "src/language/words.py")
+runpy.run_path(sys.argv[0], run_name="__main__")

@@ -37,7 +37,7 @@ Item {
         rows.clear()
         for (const e of list) {
             map[e.id] = e
-            rows.append({ entryId: e.id, question: e.question || "", day: dayOf(e.t), sub: timeOf(e.t) + " · " + (e.kind === "file" ? qsTr("a file") : (e.source || qsTr("Ask Ferrix"))),
+            rows.append({ entryId: e.id, question: e.question || "", day: dayOf(e.t), sub: timeOf(e.t) + " · " + (e.kind === "file" ? qsTr("a file") : (e.source || qsTr("Ask Professor"))),
                           source: e.source || "" })
         }
         byId = map
@@ -250,7 +250,7 @@ Item {
                                     width: parent.width; wrapMode: Text.Wrap
                                     text: [view.dayOf(dcol.e.t || 0) === qsTr("Earlier") ? Qt.formatDate(new Date((dcol.e.t || 0) * 1000), "d MMM") + " " + Qt.formatTime(new Date((dcol.e.t || 0) * 1000), "hh:mm")
                                                                                        : view.dayOf(dcol.e.t || 0) + " " + Qt.formatTime(new Date((dcol.e.t || 0) * 1000), "hh:mm"),
-                                           qsTr("from %1").arg(dcol.e.source || qsTr("Ask Ferrix")), dcol.e.modelName || "", view.deletesWords(dcol.e.deletesAt)]
+                                           qsTr("from %1").arg(dcol.e.source || qsTr("Ask Professor")), dcol.e.modelName || "", view.deletesWords(dcol.e.deletesAt)]
                                           .filter(x => x !== "").join(" · ")
                                     color: Look.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
                                 }

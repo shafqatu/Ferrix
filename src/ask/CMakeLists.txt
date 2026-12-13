@@ -1,4 +1,4 @@
-# Ask Ferrix (canvas boards AIDesktop "An answer" and "Handing it things",
+# Ask Professor (canvas boards AIDesktop "An answer" and "Handing it things",
 # AIRecords "Past answers"): the window where a person asks the built-in
 # assistant (src/ai, ferrix-aid on the system bus), hands it selected text or a
 # text file, uses its suggestions and rereads past answers.

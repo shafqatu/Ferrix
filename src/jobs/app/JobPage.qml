@@ -17,6 +17,17 @@ Item {
     readonly property bool failedHero: Look.bad(job.lastResult) && !job.running
     readonly property var history: job.history || []
     readonly property bool busy: (Jobs.busy || []).includes(key)
+    // A "Back up lockers" job: Lockers' last run, locker by locker
+    readonly property bool lockersJob: /^\s*(?:\/usr\/bin\/)?ferrix-lockers\s+backup(\s|$)/.test(job.command || "")
+    readonly property var lockersRun: { job.last; job.running; return lockersJob ? Jobs.lockersRun() : ({}) }
+    readonly property var lockerRows: lockersRun.rows || []
+    function sizeWords(b) {
+        if (!b) return qsTr("0 B")
+        const u = [qsTr("B"), qsTr("KB"), qsTr("MB"), qsTr("GB"), qsTr("TB")]
+        let i = 0
+        while (b >= 1000 && i < 4) { b /= 1000; i++ }
+        return (b >= 10 || i === 0 ? Math.round(b) : b.toFixed(1)) + " " + u[i]
+    }
 
     // The runs to look at: now (when running), the last few, and the newest that didn't finish
     readonly property var tabs: {
@@ -414,10 +425,107 @@ Item {
                     }
                 }
             }
+            // Right, on a "Back up lockers" job: the last run's lockers, one by one
+            Rectangle {
+                id: lockersCard
+                visible: page.lockerRows.length > 0
+                anchors.left: leftCol.right; anchors.leftMargin: 12
+                width: parent.width - leftCol.width - 12; height: visible ? lkCol.height + 18 : 0
+                radius: Look.ir; color: Look.card; border.width: 1; border.color: Look.cardBorder
+                readonly property int kept: page.lockerRows.filter(r => r.result === "ok").length
+                Column {
+                    id: lkCol
+                    x: 13; y: 9; width: parent.width - 26
+                    Item {
+                        width: parent.width; height: 28
+                        Row {
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 8
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: (page.lockersRun.by === "job" ? qsTr("Last run") : qsTr("Back up now")) + " · " + Look.when(page.lockersRun.start, page.now)
+                                      + " · " + qsTr("took %1").arg(Look.took(page.lockersRun.end - page.lockersRun.start))
+                                color: Theme.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+                            }
+                            Tag {
+                                anchors.verticalCenter: parent.verticalCenter
+                                kind: lockersCard.kept === page.lockerRows.length ? "ok" : "warn"
+                                icon: lockersCard.kept === page.lockerRows.length ? "check" : "warn"
+                                text: qsTr("%1 of %2 kept").arg(lockersCard.kept).arg(page.lockerRows.length)
+                            }
+                        }
+                        Text {
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            visible: !Jobs.sample
+                            text: qsTr("Open in Lockers")
+                            color: Look.mono ? Look.ink : Look.accentFill; font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold; font.underline: Look.mono
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Jobs.openLockersCopies() }
+                        }
+                    }
+                    Repeater {
+                        model: page.lockerRows
+                        delegate: Item {
+                            id: lr
+                            required property var modelData
+                            readonly property bool ok: modelData.result === "ok"
+                            readonly property color hue: ({ box: "#8B5CF6", container: "#0EA5E9", project: "#16A34A", vm: "#0E7490" })[modelData.kind] || "#64748B"
+                            width: lkCol.width; height: 34
+                            Rectangle { width: parent.width; height: 1; color: Look.line }
+                            Rectangle {
+                                id: lrIcon
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 24; height: 24; radius: Look.square ? 0 : 6
+                                color: Look.mono ? Look.paper : Look.rgba(lr.hue, Look.dark ? 0.24 : 0.13)
+                                border.width: Look.mono ? 1 : 0; border.color: Look.ink
+                                PathIcon {
+                                    anchors.centerIn: parent; size: 14; lineWidth: 2
+                                    path: ({ box: Look.icons.terminal, container: Look.icons.box, project: Look.icons.layers, vm: Look.icons.window })[lr.modelData.kind] || Look.icons.box
+                                    color: Look.mono ? Look.ink : (Look.dark ? Qt.lighter(lr.hue, 1.5) : Qt.darker(lr.hue, 1.3))
+                                }
+                            }
+                            Text {
+                                id: lrName
+                                anchors.left: lrIcon.right; anchors.leftMargin: 9; anchors.verticalCenter: parent.verticalCenter
+                                width: 104; elide: Text.ElideRight
+                                text: lr.modelData.name
+                                color: Theme.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+                            }
+                            PathIcon {
+                                id: lrMark
+                                anchors.left: lrName.right; anchors.leftMargin: 6; anchors.verticalCenter: parent.verticalCenter
+                                path: lr.ok ? Look.icons.check : Look.icons.warn; size: 13; lineWidth: 2.4
+                                color: Look.tone(lr.ok ? "ok" : (lr.modelData.result === "skipped" ? "warn" : "bad")).ink
+                            }
+                            Text {
+                                anchors.left: lrMark.right; anchors.leftMargin: 6; anchors.right: lrTook.left; anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                elide: Text.ElideRight
+                                text: lr.modelData.why || (lr.ok ? qsTr("Kept") : qsTr("Not kept"))
+                                color: lr.ok ? Theme.c.muted : Theme.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+                            }
+                            Text {
+                                id: lrTook
+                                anchors.right: lrSize.left; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                                width: 70; horizontalAlignment: Text.AlignRight
+                                text: Look.took((lr.modelData.seconds || 0) * 1000)
+                                color: Theme.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
+                            }
+                            Text {
+                                id: lrSize
+                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                width: 84; horizontalAlignment: Text.AlignRight
+                                text: lr.ok ? qsTr("%1 new").arg(page.sizeWords(lr.modelData.added || 0)) : qsTr("not kept")
+                                color: lr.ok ? Theme.c.text : Theme.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold
+                            }
+                        }
+                    }
+                }
+            }
             // Right: the log of one run, from the journal
             Rectangle {
                 anchors.left: leftCol.right; anchors.leftMargin: 12
-                width: parent.width - leftCol.width - 12; height: parent.height
+                y: lockersCard.visible ? lockersCard.height + 11 : 0
+                width: parent.width - leftCol.width - 12; height: parent.height - y
                 radius: Look.ir; color: Look.card; border.width: 1; border.color: Look.cardBorder
                 clip: true
                 Rectangle {

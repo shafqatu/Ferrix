@@ -26,7 +26,7 @@ Item {
     implicitHeight: 200
 
     readonly property var items: [
-        { left: true, row: 0, kind: "ok", label: qsTr("What you type"), sub: qsTr("In Ask Ferrix") },
+        { left: true, row: 0, kind: "ok", label: qsTr("What you type"), sub: qsTr("In Ask Professor") },
         { left: true, row: 1, kind: "ok", label: qsTr("What you hand it"), sub: qsTr("Selected text, a file") },
         { left: true, row: 2, kind: "ok", label: qsTr("Security questions"), sub: qsTr("When you ask why") },
         { left: false, row: 0, kind: "no", label: qsTr("The internet"), sub: qsTr("No network at all") },

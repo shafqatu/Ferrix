@@ -10,6 +10,7 @@
 //   ferrix-office-peek facts      [--name N]                 a JSON line
 //   ferrix-office-peek pages      [--name N] [--width PX] [--pages N]
 //   ferrix-office-peek thumbnail  [--name N] [--edge PX]
+//   ferrix-office-peek words      [--name N]                 all its words and cells, a JSON line
 //   ferrix-office-peek strip      [--name N]                 the copy without macros
 //   ferrix-office-peek --check-sandbox                       seal, try what an attacker would
 //
@@ -43,7 +44,7 @@ constexpr qint64 kDataMB = 1536;
 
 int usage()
 {
-    fprintf(stderr, "usage: ferrix-office-peek facts|pages|thumbnail|strip [--name NAME] [--width PX] [--pages N] [--edge PX] < FILE\n"
+    fprintf(stderr, "usage: ferrix-office-peek facts|words|pages|thumbnail|strip [--name NAME] [--width PX] [--pages N] [--edge PX] < FILE\n"
                     "       ferrix-office-peek --check-sandbox\n");
     return 2;
 }
@@ -130,7 +131,7 @@ int main(int argc, char **argv)
     if (argc < 2) return usage();
     const QByteArray mode = argv[1];
     const bool check = mode == "--check-sandbox";
-    if (!check && mode != "facts" && mode != "pages" && mode != "thumbnail" && mode != "strip") return usage();
+    if (!check && mode != "facts" && mode != "pages" && mode != "thumbnail" && mode != "strip" && mode != "words") return usage();
     QString name;
     int width = 900, pages = 30, edge = 256;
     for (int i = 2; i < argc; ++i) {
@@ -157,11 +158,14 @@ int main(int argc, char **argv)
     if (!sandbox::seal(kDataMB, roots)) return 3;
 
     const QByteArray bytes = readAll(STDIN_FILENO);
+    if (mode == "words") office::readMore();
     const office::Doc doc = office::read(bytes, name);
     QJsonObject facts = office::facts(doc);
     if (mode == "facts") {
         facts["pages"] = office::pageCount(doc);
         out(QJsonDocument(facts).toJson(QJsonDocument::Compact) + '\n');
+    } else if (mode == "words") {
+        out(QJsonDocument(office::words(doc)).toJson(QJsonDocument::Compact) + '\n');
     } else if (mode == "pages") {
         const QList<QImage> drawn = office::drawPages(doc, width, pages);
         facts["pages"] = int(drawn.size());

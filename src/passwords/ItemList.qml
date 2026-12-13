@@ -26,7 +26,7 @@ Item {
         codes: qsTr("Verification codes for two-step sign-in, made on this computer. Add one by pasting the setup key or the link a website shows."),
         security: qsTr("Checked on this computer only: passwords that are weak, easy to guess, or used on more than one website. Nothing is ever sent anywhere."),
         deleted: qsTr("Deleted passwords stay here for 30 days, then they are removed for good."),
-        wifi: qsTr("Wi-Fi passwords arrive with Ferrix’s network settings, which aren’t ready yet. Until then this list stays empty: Passwords doesn’t read your networks.")
+        wifi: qsTr("Wi-Fi passwords aren’t in this list. Ferrix keeps them with your saved networks, and Passwords doesn’t read those.")
     })[group] || ""
     // Passkeys are made on the site, in Firefox: nothing to add here.
     readonly property bool canAdd: group !== "deleted" && group !== "wifi" && group !== "passkeys"

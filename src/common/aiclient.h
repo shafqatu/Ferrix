@@ -1,7 +1,7 @@
 #pragma once
 // Ferrix's AI service (org.ferrix.AI on the system bus, src/ai/aid) for QML,
 // as the singleton Ai: Control Panel › AI Assistant, Security Center, Welcome,
-// the shell's AI light, panel and Explain this request, and Ask Ferrix.
+// the shell's AI light, panel and Explain this request, and Ask Professor.
 //
 //   status (the service's Status(), see docs/design.md "Built-in AI"):
 //     {present, on, level: standard|strict, model (id in use), recommended,

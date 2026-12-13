@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Task Manager
+Name[ur]=ٹاسک مینیجر
+Name[ps]=ټاسک مېنېجر
 GenericName=System Monitor
 Comment=See what runs, how busy the computer is, and end apps that hang
 Keywords=processes;ram;memory;cpu;monitor;performance;kill;services;

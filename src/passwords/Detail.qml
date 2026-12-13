@@ -363,7 +363,7 @@ Item {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
-            text: Passwords.group === "wifi" ? qsTr("Wi-Fi passwords arrive with the network settings")
+            text: Passwords.group === "wifi" ? qsTr("Wi-Fi passwords are kept with your networks")
                   : Passwords.group === "security" && Passwords.search === "" ? qsTr("Your passwords look fine")
                   : qsTr("Nothing selected")
             color: pane.c.text
@@ -374,7 +374,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             text: Passwords.group === "wifi"
-                  ? qsTr("When Ferrix’s network settings are ready, the networks this computer joins keep their passwords here, so you can look one up or share it.")
+                  ? qsTr("This computer remembers the password of each network you join. To see your saved networks or forget one, open Control Panel, then Network.")
                   : Passwords.group === "security" && Passwords.search === ""
                   ? qsTr("None is weak or used twice. The check runs on this computer; nothing is sent anywhere.")
                   : Passwords.group === "passkeys" ? qsTr("Pick a passkey in the list to see it here.")

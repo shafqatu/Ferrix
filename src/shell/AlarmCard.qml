@@ -53,7 +53,7 @@ Window {
         Keys.onSpacePressed: Clocks.snooze(win.ring.key)
         Keys.onEscapePressed: Clocks.stop(win.ring.key)
         Accessible.role: Accessible.AlertMessage
-        Accessible.name: win.shared ? qsTr("Alarm") : qsTr("Alarm %1 %2").arg(Qt.formatTime(new Date(win.ring.at || 0), "HH:mm")).arg(win.ring.name || "")
+        Accessible.name: win.shared ? qsTr("Alarm") : qsTr("Alarm %1 %2").arg(Say.date(new Date(win.ring.at || 0), "HH:mm")).arg(win.ring.name || "")
 
         Column {
             x: 24; y: 20
@@ -81,7 +81,7 @@ Window {
             Row {
                 spacing: 18
                 Text {
-                    text: Qt.formatTime(new Date(win.ring.at || 0), "HH:mm")
+                    text: Say.date(new Date(win.ring.at || 0), "HH:mm")
                     color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(70); font.weight: Font.Bold
                     font.features: { "tnum": 1 }
                 }
@@ -93,7 +93,7 @@ Window {
                         color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(22); font.weight: Font.DemiBold
                     }
                     Text {
-                        text: Qt.formatDate(new Date(win.ring.at || 0), "dddd d MMMM") + (win.ring.snoozes > 0 ? " · " + (win.ring.snoozes === 1 ? qsTr("snoozed once") : qsTr("snoozed %1 times").arg(win.ring.snoozes)) : "")
+                        text: Say.date(new Date(win.ring.at || 0), "dddd d MMMM") + (win.ring.snoozes > 0 ? " · " + (win.ring.snoozes === 1 ? qsTr("snoozed once") : qsTr("snoozed %1 times").arg(win.ring.snoozes)) : "")
                         color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(13)
                     }
                 }
@@ -128,10 +128,10 @@ Window {
                 }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    Text { text: (win.ring.soundName || "") + " · " + Math.round(parent.parent.level * 100) + "%"; color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12) }
+                    Text { text: (win.ring.soundName || "") + " · " + Say.digits(Math.round(parent.parent.level * 100) + "%"); color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12) }
                     Text {
                         visible: (win.ring.rampSec || 0) > 0 && win.now < (win.ring.since || 0) + win.ring.rampSec * 1000
-                        text: qsTr("louder until %1").arg(Qt.formatTime(new Date((win.ring.since || 0) + (win.ring.rampSec || 0) * 1000), "HH:mm:ss"))
+                        text: qsTr("louder until %1").arg(Say.date(new Date((win.ring.since || 0) + (win.ring.rampSec || 0) * 1000), "HH:mm:ss"))
                         color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11.5)
                     }
                 }
@@ -172,7 +172,7 @@ Window {
             Text {
                 width: parent.width; wrapMode: Text.Wrap
                 text: qsTr("Space snoozes, Escape stops. If nobody answers, it stops at %1 and leaves a note: “Missed alarm”.")
-                          .arg(Qt.formatTime(new Date((win.ring.since || 0) + (win.ring.ringSec || 600) * 1000), "HH:mm"))
+                          .arg(Say.date(new Date((win.ring.since || 0) + (win.ring.ringSec || 600) * 1000), "HH:mm"))
                 color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11.5)
             }
         }

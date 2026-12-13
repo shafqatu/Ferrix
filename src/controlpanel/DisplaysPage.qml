@@ -1133,7 +1133,7 @@ Column {
         }
     }
 
-    // ---- Casting: next ------------------------------------------------------------------------
+    // ---- Casting ------------------------------------------------------------------------
     Card {
         width: parent.width
         Item {
@@ -1143,7 +1143,6 @@ Column {
                 width: 40; height: 40; radius: page.c.square ? 0 : 10
                 color: page.c.mono ? page.c.bg : Paint.alpha(page.c.text, 0.06)
                 border.width: page.c.mono ? 1 : 0; border.color: page.c.text
-                opacity: 0.7
                 PathIcon { anchors.centerIn: parent; size: 22; lineWidth: 1.8; color: page.c.text
                            path: "M3 18a3 3 0 0 1 3 3 M3 14a7 7 0 0 1 7 7 M3 10a11 11 0 0 1 11 11 M3 7V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5" }
             }
@@ -1153,14 +1152,13 @@ Column {
                 width: parent.width - 70 - castRow.width - 32
                 spacing: 2
                 Text { text: qsTr("Cast to a screen"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
-                Small { width: parent.width; text: qsTr("TVs with Google Cast and screens with Miracast will show up here. Designed with Sharing & Casting.") }
+                Small { width: parent.width; text: qsTr("Show this screen on a TV with Google Cast, or on a screen with Miracast.") }
             }
             Row {
                 id: castRow
                 anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                 spacing: 10
-                Chip { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Coming next"); kind: "off"; dot: false }
-                PushButton { text: qsTr("Find screens…"); enabled: false }
+                PushButton { text: qsTr("Sharing & Casting…"); onClicked: if (page.host) page.host.open("sharing") }
             }
         }
     }

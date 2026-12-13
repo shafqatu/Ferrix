@@ -27,7 +27,7 @@ function kindPlural(k) {
 // Where it came from, as an FxIcon
 function iconFor(source) {
     const s = (source || "").toLowerCase()
-    const known = { "ask ferrix": "ai", "ai assistant": "ai", "notes": "notes", "mail": "mail", "security": "security", "files": "files",
+    const known = { "ask professor": "ai", "ask ferrix": "ai", "ai assistant": "ai", "notes": "notes", "mail": "mail", "security": "security", "files": "files",
                     "terminal": "terminal", "control panel": "controlpanel", "ferrix pdf": "reader", "ferrix reader": "reader", "pdf": "reader", "pictures": "pictures",
                     "ferrix pictures": "pictures", "calculator": "calculator", "passwords": "passwords", "network monitor": "netmonitor",
                     "ferrix office": "office" }
@@ -146,7 +146,7 @@ function rows(entries, models, bytes) {
                    : e.purpose === "explain" ? qsTr("Explanations have none")
                    : n === 0 ? qsTr("None offered")
                    : (n === 1 ? qsTr("1 offered") : qsTr("%1 offered").arg(n)) + " · " + (used.length ? qsTr("used %1").arg(used.join(", ")) : qsTr("none used"))
-        out.push({ head: false, t: e.t, kind: kinds.indexOf(e.kind) >= 0 ? e.kind : "typed", where: e.source || qsTr("Somewhere"), icon: iconFor(e.source),
+        out.push({ head: false, t: e.t, kind: kinds.indexOf(e.kind) >= 0 ? e.kind : "typed", where: e.source === "Ask Ferrix" ? "Ask Professor" : e.source || qsTr("Somewhere"), icon: iconFor(e.source),
                    what: whatOf(e, bytes), answer: answerOf(e, models), sugg: sugg, who: e.who || "", uid: e.uid || 0, failed: !!e.failed })
     }
     flushEvents()

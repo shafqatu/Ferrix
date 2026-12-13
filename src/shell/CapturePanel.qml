@@ -14,7 +14,7 @@ Item {
     height: col.implicitHeight + 32
     focus: true
 
-    function since(secs) { return Qt.formatTime(new Date(secs * 1000), "hh:mm") }
+    function since(secs) { return Say.date(new Date(secs * 1000), "hh:mm") }
 
     Column {
         id: col
@@ -52,7 +52,7 @@ Item {
                     }
                     Text {
                         width: parent.width; elide: Text.ElideRight
-                        text: rec ? qsTr("Recording · %1").arg(modelData.time)
+                        text: rec ? qsTr("Recording · %1").arg(Say.digits(modelData.time))
                                   : qsTr("Screen sharing · since %1").arg(panel.since(modelData.since))
                         color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12)
                         font.features: { "tnum": 1 }

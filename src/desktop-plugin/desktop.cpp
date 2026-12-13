@@ -13,6 +13,10 @@
 // touchpad in absolute mode) never reaches them. These follow both, and run
 // "ferrix-shell --corner tl|bl|br" once each time the pointer rests in a
 // corner; the shell does what that corner was set to.
+//
+// Apps that stop answering turn grey, and the shell hears of it: frozen.hpp.
+#include "frozen.hpp"
+
 #include <wayfire/per-output-plugin.hpp>
 #include <wayfire/output.hpp>
 #include <wayfire/opengl.hpp>
@@ -570,20 +574,24 @@ class ferrix_corners
     }
 };
 
-// Zoom and inverted colours on each screen; one set of hot corners for them all
+// Zoom and inverted colours on each screen; one set of hot corners, and one
+// watch for apps that stop answering, for them all
 class ferrix_desktop_plugin : public wf::per_output_plugin_t<ferrix_desktop_screen>
 {
     ferrix_corners corners;
+    ferrix_frozen frozen;
 
   public:
     void init() override
     {
         wf::per_output_plugin_t<ferrix_desktop_screen>::init();
         corners.init();
+        frozen.init();
     }
 
     void fini() override
     {
+        frozen.fini();
         corners.fini();
         wf::per_output_plugin_t<ferrix_desktop_screen>::fini();
     }

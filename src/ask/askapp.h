@@ -1,5 +1,5 @@
 #pragma once
-// Ask Ferrix's own work for QML, as the singleton Ask (the assistant itself is
+// Ask Professor's own work for QML, as the singleton Ask (the assistant itself is
 // the singleton Ai, src/common/aiclient.h; kept answers are AiHistory):
 //
 //   - what the person hands the assistant: a dropped text file (text, Markdown

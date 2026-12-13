@@ -31,6 +31,23 @@ Window {
     onWidthChanged: updateInput()
     function updateInput() { Layer.setInputRect(win, 0, 0, width, barH) }
 
+    // Where one of the bar's things is on the screen, for the professor's ring
+    // (GuideHost.qml): start, over, app, quick (the network, sound and battery
+    // signs), clock, power, face. Null when it isn't there.
+    function guideRect(what) {
+        if (what === "signs") what = "quick"
+        const item = what === "start" ? launcherButton : what === "over" ? overviewButton : what === "app" ? appButton : what === "face" ? professor : null
+        if (item) {
+            if (!item.visible) return null
+            const p = item.mapToItem(bar, 0, 0)
+            return Qt.rect(Math.round(p.x), Math.round(p.y), Math.round(item.width), Math.round(item.height))
+        }
+        const r = status.cellRect(what)
+        if (!r) return null
+        const p = status.mapToItem(bar, r.x, r.y)
+        return Qt.rect(Math.round(p.x), Math.round(p.y), Math.round(r.width), Math.round(r.height))
+    }
+
     // What a click on a status item opens
     function act(action) {
         if (action === "activity") Shell.openTaskManager()
@@ -57,6 +74,7 @@ Window {
                                  - (nextEventLight.width > 0 ? nextEventLight.width + 6 : 0)
                                  - (cloudsLight.width > 0 ? cloudsLight.width + 6 : 0)
                                  - (timerLight.width > 0 ? timerLight.width + 6 : 0)
+                                 - (professor.width > 0 ? professor.width + 5 : 0)
     readonly property int level: m0.implicitWidth <= room ? 0 : m1.implicitWidth <= room ? 1 : m2.implicitWidth <= room ? 2 : 3
 
     Repainter { id: repaint }
@@ -103,6 +121,7 @@ Window {
                 }
             }
             BarButton {
+                id: overviewButton
                 tip: "Overview (Super+Tab)"
                 width: 32
                 onClicked: Shell.toggleOverview()
@@ -116,6 +135,7 @@ Window {
                 }
             }
             BarButton {
+                id: appButton
                 visible: Shell.focused.name !== undefined
                 active: Shell.openPanel === "appmenu"
                 onClicked: Shell.togglePanel("appmenu")
@@ -172,6 +192,29 @@ Window {
             border.width: 1
             border.color: win.t.style === "mono" ? "#FFFFFF" : win.t.barSolid
         }
+        // The helper's face: his card (ProfessorPanel.qml). He sits still up
+        // here, so he costs nothing (Control Panel › Notifications hides him)
+        BarButton {
+            id: professor
+            readonly property bool shown: Shell.prefs["professor.show"] !== false
+            visible: shown
+            anchors { right: status.left; rightMargin: shown ? 5 : 0; verticalCenter: parent.verticalCenter }
+            width: shown ? 34 : 0
+            height: Math.min(31, win.barH - 2)
+            active: Shell.openPanel === "professor"
+            tip: qsTr("Ask Professor")
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Ask Professor")
+            // (the tour ends with a click on him)
+            onClicked: if (Guide.wantsFace) Guide.faceClicked(); else win.act("professor")
+            Image {
+                readonly property int box: Math.min(29, win.barH - 3)
+                width: box; height: box
+                source: professor.shown ? "file:///usr/share/ferrix/professor/face-" + (win.t.style === "mono" ? "pen" : "ink") + ".webp" : ""
+                sourceSize: Qt.size(box * Screen.devicePixelRatio, box * Screen.devicePixelRatio)
+                smooth: true; mipmap: true
+            }
+        }
         // The red light while something records or shares the screen, just
         // left of them (beside remote desktop's "Screen shared")
         // Sticky keys: the modifiers held for the next key, or locked on
@@ -179,7 +222,7 @@ Window {
         // A linked phone: the teal item with its battery and new texts (PhoneLight.qml, phone.h)
         PhoneLight {
             id: phoneLight
-            anchors { right: status.left; rightMargin: width > 0 ? 5 : 0; verticalCenter: parent.verticalCenter }
+            anchors { right: professor.left; rightMargin: width > 0 ? 5 : 0; verticalCenter: parent.verticalCenter }
             sz: status.sz
             compact: win.level >= 2
             onAct: (action) => win.act(action)

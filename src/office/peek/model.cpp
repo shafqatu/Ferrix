@@ -28,13 +28,14 @@ constexpr qint64 kEntryCap = 24 * 1024 * 1024;     // one part inside (zip bombs
 constexpr qint64 kTotalCap = 96 * 1024 * 1024;     // all parts read
 constexpr qint64 kPictureCap = 8 * 1024 * 1024;    // one picture
 constexpr qint64 kPicturesCap = 40 * 1024 * 1024;  // all pictures
-constexpr int kBlockCap = 2500;
-constexpr int kTableRowCap = 120;
-constexpr int kTableColCap = 12;
-constexpr int kSlideCap = 60;
-constexpr int kSheetCap = 8;
-constexpr int kSheetRowCap = 60;
-constexpr int kSheetColCap = 14;
+// Enough to draw the first pages; readMore() raises them to compare two whole files
+int kBlockCap = 2500;
+int kTableRowCap = 120;
+int kTableColCap = 12;
+int kSlideCap = 60;
+int kSheetCap = 8;
+int kSheetRowCap = 60;
+int kSheetColCap = 14;
 
 using Parts = QMap<QString, QByteArray>;
 
@@ -1256,5 +1257,62 @@ QJsonObject facts(const Doc &d)
 bool canStrip(const Doc &d)
 {
     return d.ok && d.macros > 0 && !d.locked && !d.legacy;
+}
+
+void readMore()
+{
+    kBlockCap = 20000;
+    kTableRowCap = 2000;
+    kTableColCap = 40;
+    kSlideCap = 500;
+    kSheetCap = 40;
+    kSheetRowCap = 2000;
+    kSheetColCap = 60;
+}
+
+QJsonObject words(const Doc &doc)
+{
+    constexpr qsizetype cap = 6 * 1024 * 1024;   // characters, all together
+    qsizetype total = 0;
+    const auto say = [&](const QString &text) {
+        const QString t = total < cap ? text : QString();
+        total += t.size();
+        return t;
+    };
+    const auto table = [&](const QList<QStringList> &cells) {
+        QJsonArray rows;
+        for (const QStringList &cellsOfRow : cells) {
+            QJsonArray row;
+            for (const QString &cell : cellsOfRow) row += say(cell.left(2000));
+            rows += row;
+        }
+        return rows;
+    };
+    QJsonArray blocks;
+    const auto add = [&](const Block &b) {
+        if (b.kind == Block::Table) {
+            blocks += QJsonObject{{"k", "table"}, {"rows", table(b.cells)}};
+            return;
+        }
+        if (b.kind == Block::Picture || b.kind == Block::OutsidePicture) {
+            blocks += QJsonObject{{"k", "picture"}};
+            return;
+        }
+        QString text;
+        for (const Run &r : b.runs) text += r.text;
+        text = say(text.trimmed());
+        if (text.isEmpty()) return;
+        const char *kind = b.kind == Block::Title ? "title" : b.kind == Block::Subtitle || b.kind == Block::Heading ? "head" : b.kind == Block::Bullet ? "item" : "p";
+        blocks += QJsonObject{{"k", kind}, {"l", b.level}, {"t", text}};
+    };
+    for (const Block &b : doc.blocks) add(b);
+    for (const Slide &s : doc.slides) {
+        blocks += QJsonObject{{"k", "head"}, {"l", 1}, {"t", say(s.title)}};
+        for (const Block &b : s.body) add(b);
+        for (int i = 0; i < s.pictures.size(); ++i) blocks += QJsonObject{{"k", "picture"}};
+    }
+    QJsonArray sheets;
+    for (const Sheet &s : doc.sheets) sheets += QJsonObject{{"name", s.name}, {"rows", table(s.rows)}};
+    return {{"ok", doc.ok}, {"kind", doc.kind}, {"locked", doc.locked}, {"legacy", doc.legacy}, {"blocks", blocks}, {"sheets", sheets}};
 }
 }

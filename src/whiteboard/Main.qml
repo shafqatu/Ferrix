@@ -10,14 +10,19 @@ import "WbIcons.js" as Icons
 // area with the board's name and whether it's saved, the tools, the endless
 // board with its cards (Pen, Style, Detect shapes, Frames, Shapes) and the
 // zoom card, and the sheets (New board, Open, Export, Add a picture).
-// Wayfire adds the theme's outline, shadow and resize margin around it.
+// Wayfire adds the theme's outline, shadow and resize margin around it. In the
+// Mac app (~/work/whiteboard) the window has the Mac's own frame and buttons
+// instead, and its menu bar drives run().
 Window {
     id: win
     width: 1320; height: 760
     minimumWidth: 760; minimumHeight: 460
     visible: true
     color: "transparent"
-    flags: Qt.Window | Qt.FramelessWindowHint
+    // The system's own frame around our title area, when the app starts us with its flags
+    property int nativeFlags: 0
+    readonly property bool nativeFrame: nativeFlags !== 0
+    flags: nativeFrame ? nativeFlags : Qt.Window | Qt.FramelessWindowHint
     title: qsTr("%1 — Whiteboard").arg(board.name)
 
     // The desktop's look, live
@@ -33,7 +38,7 @@ Window {
     readonly property var t: Theme.t
     readonly property Board board: WhiteboardApp.board
     readonly property bool maximized: visibility === Window.Maximized || visibility === Window.FullScreen
-    readonly property real radius: maximized ? 0 : t.appRadius
+    readonly property real radius: maximized || nativeFrame ? 0 : t.appRadius
     readonly property bool sheetOpen: newSheet.visible || openSheet.visible || exportSheet.visible || picker.visible || question.visible || printOverlay.visible
                                       || mermaidSheet.visible || mermaidFiles.visible
     property bool detectOpen: false
@@ -139,6 +144,7 @@ Window {
         case "open": openSheet.open(); break
         case "rename": renaming = true; nameField.text = board.name; nameField.input.forceActiveFocus(); nameField.input.selectAll(); break
         case "showInFiles": WhiteboardApp.showInFiles(board.path || WhiteboardApp.boardsFolder); break
+        case "olderVersions": WhiteboardApp.olderVersions(board.path); break
         case "export": exportSheet.open(); break
         case "print": printOverlay.open({ title: board.name, remakes: true, landscape: true }); break
         case "present": present(); break
@@ -162,12 +168,19 @@ Window {
         case "frameIt": canvas.addFrame(); break
         }
     }
+    // A menu as this computer has it: the Mac's own key signs, and none of Ferrix's own entries
+    function forHere(entries) {
+        if (!Tokens.mac) return entries
+        const keys = (k) => k === "F5" ? "⌥⌘P" : Tokens.keys(k)
+        return entries.filter((e) => e.id !== "olderVersions").map((e) => e.shortcut ? Object.assign({}, e, { shortcut: keys(e.shortcut) }) : e)
+    }
     readonly property var boardMenu: [
         { id: "new", label: qsTr("New Board…"), shortcut: "Ctrl+N" },
         { id: "open", label: qsTr("Open a Board…"), shortcut: "Ctrl+O" },
         { separator: true },
         { id: "rename", label: qsTr("Rename…") },
-        { id: "showInFiles", label: qsTr("Show in Files"), enabled: board.path !== "" },
+        { id: "showInFiles", label: Tokens.showInFiles, enabled: board.path !== "" },
+        { id: "olderVersions", label: qsTr("Older Versions…"), enabled: board.path !== "" },
         { separator: true },
         { id: "frames", label: qsTr("Frames"), checked: framesOpen },
         { id: "grid", label: qsTr("Dot Grid"), checked: canvas.grid },
@@ -201,8 +214,8 @@ Window {
             { id: "picture", label: qsTr("Copy as Picture"), shortcut: "Ctrl+Shift+C" }]
     }
 
-    // Window-wide keys (the board handles its own)
-    component Key: Shortcut { enabled: !win.sheetOpen && canvas.editingId === 0 }
+    // Window-wide keys (the board handles its own); the Mac app's menu bar has them instead
+    component Key: Shortcut { enabled: !win.nativeFrame && !win.sheetOpen && canvas.editingId === 0 }
     Key { sequence: "Ctrl+N"; onActivated: win.run("new") }
     Key { sequence: StandardKey.Open; onActivated: win.run("open") }
     Key { sequence: "Ctrl+E"; onActivated: win.run("export") }
@@ -225,11 +238,12 @@ Window {
         TitleBar {
             id: titleBar
             width: parent.width
-            height: 38
+            height: win.nativeFrame ? 32 : 38   // a Mac's title bar: its buttons in the middle of ours
             title: ""
             active: win.active
             maximized: win.maximized
             radius: win.radius
+            windowButtons: !win.nativeFrame
             onCloseClicked: win.close()
             onMinimizeClicked: WindowControl.minimize(win)
             onMaximizeClicked: WindowControl.toggleMaximize(win)
@@ -275,7 +289,7 @@ Window {
                 id: titleMouse
                 anchors.fill: parent
                 hoverEnabled: true
-                onClicked: menu.openAt(titleArea.x, titleArea.y + titleArea.height + 4, win.boardMenu, false)
+                onClicked: menu.openAt(titleArea.x, titleArea.y + titleArea.height + 4, win.forHere(win.boardMenu), false)
                 onDoubleClicked: win.run("rename")
             }
             Accessible.role: Accessible.ButtonMenu
@@ -401,11 +415,11 @@ Window {
                         id: zoomMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: menu.openAt(parent.mapToItem(frame, 0, 0).x - 120, toolbar.y + toolbar.height, [
+                        onClicked: menu.openAt(parent.mapToItem(frame, 0, 0).x - 120, toolbar.y + toolbar.height, win.forHere([
                             { id: "zoomIn", label: qsTr("Zoom In"), shortcut: "Ctrl++" },
                             { id: "zoomOut", label: qsTr("Zoom Out"), shortcut: "Ctrl+−" },
                             { id: "zoom100", label: qsTr("Actual Size"), shortcut: "Ctrl+0" },
-                            { id: "everything", label: qsTr("Show Everything"), shortcut: "Shift+1" }], false)
+                            { id: "everything", label: qsTr("Show Everything"), shortcut: "Shift+1" }]), false)
                     }
                     Accessible.role: Accessible.ButtonMenu
                     Accessible.name: qsTr("Zoom %1%").arg(canvas.zoomPercent)
@@ -456,7 +470,7 @@ Window {
                     win.detectedAt = Qt.point(x, y)
                     detectedTimer.restart()
                 }
-                onContextMenuRequested: (x, y, onSelection) => menu.openAt(x + boardArea.x, y + boardArea.y, win.contextEntries(onSelection), false)
+                onContextMenuRequested: (x, y, onSelection) => menu.openAt(x + boardArea.x, y + boardArea.y, win.forHere(win.contextEntries(onSelection)), false)
                 onMessage: (text) => win.toast(text, "")
                 onToolChanged: if (tool !== "select") win.detectOpen = false
                 onMermaidMenuRequested: win.openMermaidMenu()
@@ -622,7 +636,7 @@ Window {
                 anchors.bottom: canvas.bottom; anchors.bottomMargin: 60
                 height: 30
                 text: win.toastText
-                action: win.toastPath !== "" ? qsTr("Show in Files") : ""
+                action: win.toastPath !== "" ? Tokens.showInFiles : ""
                 onActionClicked: WhiteboardApp.showInFiles(win.toastPath)
             }
 

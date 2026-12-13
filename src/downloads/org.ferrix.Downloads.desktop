@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Downloads
+Name[ur]=ڈاؤن لوڈز
+Name[ps]=ډاونلوډونه
 GenericName=Download Manager
 Comment=Downloads files in pieces at once, and carries on after a restart
 Exec=ferrix-downloads %U

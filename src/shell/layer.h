@@ -24,6 +24,7 @@ public:
                            int marginTop = 0, int marginRight = 0, int marginBottom = 0, int marginLeft = 0);
     Q_INVOKABLE void setMargins(QObject *window, int top, int right, int bottom, int left);
     Q_INVOKABLE void setExclusiveZone(QObject *window, int zone);
+    Q_INVOKABLE void setLayer(QObject *window, int layer);
     Q_INVOKABLE void setKeyboard(QObject *window, int keyboard);
     // Only this rectangle of the window takes pointer input; the rest lets clicks through.
     Q_INVOKABLE void setInputRect(QObject *window, int x, int y, int w, int h);

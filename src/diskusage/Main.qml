@@ -3,14 +3,17 @@ import QtQuick.Window
 import Ferrix.Ui
 import Ferrix.App
 import Ferrix.DiskUsage
+import "parts.js" as PJ
 
-// Disk Usage: how full the drive is, a map of your home folder (or a
+// Disks (was Disk Usage), two tabs. Space: how full the drive is, a map of your home folder (or a
 // removable drive) to click through, the largest things in it, and ways to
 // free space. The window as USB Maker draws it: the theme's backdrop with
 // the drives in a sidebar and the chosen one floating beside it as panels.
 // Each drive carries its health (Ferrix's disk watcher, every 10 minutes): a
 // pill in the sidebar, and for a disk that needs care a card over the map
 // with what to do and its bad blocks (or read errors) week by week.
+// Parts: every disk drawn to scale as its parts, with what each holds, what's
+// locked and why, and the changes Ferrix allows, one at a time (PartsView).
 Window {
     id: win
     width: 1120; height: 760
@@ -18,7 +21,10 @@ Window {
     visible: true
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
-    title: qsTr("Disk Usage")
+    title: qsTr("Disks")
+    property string tab: "space"             // space | parts
+    onTabChanged: if (tab === "parts" && !Parts.looked && !Parts.looking) Parts.look()
+    Component.onCompleted: if (tab === "parts" && !Parts.looking) Parts.look()
 
     Binding { target: Theme; property: "name"; value: Appearance.theme }
     Binding { target: Theme; property: "night"; value: Appearance.dark }
@@ -88,6 +94,20 @@ Window {
         return t.style === "unix" || t.style === "gray" ? mix(base, "#9A9A9A", 0.45) : base
     }
 
+    // The Parts tab's disk
+    property string partsPath: ""
+    readonly property var partsDisk: {
+        const all = Parts.disks
+        for (const d of all) if (d.path === partsPath) return d
+        return all.length ? all[0] : ({})
+    }
+    function glyphPath(g) {
+        return g === "hdd" ? "M4 4h16v16H4z M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z M7.5 17.5h.01"
+             : g === "usb" ? "M8 3h8v6H8z M6 9h12v12H6z M10 5v2 M14 5v2"
+             : g === "stick" ? "M8 3h8v6H8z M6 9h12v12H6z M10 5v2 M14 5v2 M9.5 15.5l2 2l3-4"
+             : "M3 13h18v6H3z M5 13l2-7h10l2 7 M17 16h.01"
+    }
+
     property string message: ""
     function toast(text) { message = text; toastTimer.restart() }
     Timer { id: toastTimer; interval: 6000; onTriggered: win.message = "" }
@@ -107,8 +127,8 @@ Window {
     }
 
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
-    Shortcut { sequence: "F5"; onActivated: Disk.rescan() }
-    Shortcut { sequence: "Backspace"; enabled: win.path.length > 0; onActivated: win.path = win.path.slice(0, -1) }
+    Shortcut { sequence: "F5"; onActivated: win.tab === "parts" ? Parts.look() : Disk.rescan() }
+    Shortcut { sequence: "Backspace"; enabled: win.tab === "space" && win.path.length > 0; onActivated: win.path = win.path.slice(0, -1) }
 
     Item {
         id: frame
@@ -164,7 +184,7 @@ Window {
                         Text {
                             width: parent.width
                             elide: Text.ElideRight
-                            text: qsTr("Disk Usage")
+                            text: qsTr("Disks")
                             color: win.t.sideText
                             font.family: win.t.font; font.pixelSize: Theme.fs(16); font.weight: Font.DemiBold
                             Accessible.role: Accessible.Heading
@@ -172,7 +192,7 @@ Window {
                         Text {
                             width: parent.width
                             elide: Text.ElideRight
-                            text: qsTr("What takes the space")
+                            text: qsTr("Space and parts")
                             color: win.t.sideMuted
                             font.family: win.t.font; font.pixelSize: Theme.fs(12)
                         }
@@ -180,6 +200,7 @@ Window {
                 }
 
                 Text {
+                    visible: win.tab === "space"
                     leftPadding: 8; topPadding: 12; bottomPadding: 2
                     text: qsTr("Drives")
                     color: win.t.sideMuted
@@ -198,6 +219,7 @@ Window {
                         readonly property real used: modelData.total ? (modelData.total - modelData.free) / modelData.total : 0
                         readonly property color ink: on ? win.t.selText : win.t.sideText
                         readonly property color flat: on ? win.t.selBg : (driveMouse.containsMouse || activeFocus ? win.t.sideHover : "transparent")
+                        visible: win.tab === "space"
                         width: sideColumn.width
                         height: driveColumn.implicitHeight + 18
                         radius: win.t.appRadius > 0 ? 8 : 0
@@ -278,10 +300,137 @@ Window {
                         MouseArea { id: driveMouse; anchors.fill: parent; hoverEnabled: true; onClicked: Disk.drive = driveRow.modelData.mount }
                     }
                 }
+
+                // Parts: the disks inside, then the ones plugged in, each drawn small
+                Repeater {
+                    model: win.tab === "parts" ? [{ h: qsTr("Inside this computer"), list: Parts.disks.filter(d => !d.removable) },
+                                                  { h: qsTr("Plugged in"), list: Parts.disks.filter(d => d.removable) }] : []
+                    delegate: Column {
+                        id: sect
+                        required property var modelData
+                        visible: modelData.list.length > 0
+                        width: sideColumn.width
+                        spacing: 4
+                        Text {
+                            leftPadding: 8; topPadding: 12; bottomPadding: 2
+                            text: sect.modelData.h
+                            color: win.t.sideMuted
+                            font.family: win.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold
+                            Accessible.role: Accessible.Heading
+                        }
+                        Repeater {
+                            model: sect.modelData.list
+                            delegate: Rectangle {
+                                id: diskRow
+                                required property var modelData
+                                readonly property bool on: modelData.path === win.partsDisk.path
+                                readonly property color ink: on ? win.t.selText : win.t.sideText
+                                readonly property color flat: on ? win.t.selBg : (diskMouse.containsMouse || activeFocus ? win.t.sideHover : "transparent")
+                                width: sideColumn.width
+                                height: diskCol.implicitHeight + 18
+                                radius: win.t.appRadius > 0 ? 8 : 0
+                                gradient: Gradient {
+                                    GradientStop { position: 0; color: diskRow.on && win.t.selGrad.length === 2 ? win.t.selGrad[0] : diskRow.flat }
+                                    GradientStop { position: 1; color: diskRow.on && win.t.selGrad.length === 2 ? win.t.selGrad[1] : diskRow.flat }
+                                }
+                                activeFocusOnTab: true
+                                Accessible.role: Accessible.RadioButton
+                                Accessible.name: modelData.title
+                                Accessible.checked: on
+                                Keys.onReturnPressed: win.partsPath = modelData.path
+                                Keys.onSpacePressed: win.partsPath = modelData.path
+                                PathIcon {
+                                    x: 11; y: 11
+                                    size: 18; lineWidth: 1.8
+                                    path: win.glyphPath(diskRow.modelData.glyph)
+                                    color: diskRow.on ? win.t.selIcon : diskRow.ink
+                                }
+                                Column {
+                                    id: diskCol
+                                    x: 39; y: 9
+                                    width: parent.width - x - 10
+                                    spacing: 5
+                                    Text {
+                                        width: parent.width; elide: Text.ElideRight
+                                        text: diskRow.modelData.title + " · " + diskRow.modelData.sizeText
+                                        color: diskRow.ink
+                                        font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+                                    }
+                                    // Its parts, small
+                                    Row {
+                                        id: mini
+                                        width: parent.width; height: 6
+                                        spacing: 1
+                                        readonly property var segs: diskRow.modelData.segments || []
+                                        readonly property real all: segs.reduce((a, s) => a + s.size, 0) || 1
+                                        Repeater {
+                                            model: mini.segs
+                                            delegate: Rectangle {
+                                                required property var modelData
+                                                width: Math.max(3, (mini.width - (mini.segs.length - 1)) * modelData.size / mini.all)
+                                                height: 6
+                                                color: modelData.kind === "gap" ? Qt.rgba(Qt.color(diskRow.ink).r, Qt.color(diskRow.ink).g, Qt.color(diskRow.ink).b, 0.16)
+                                                                                : PJ.colors(modelData.cls, win.t, win.c).bg
+                                                border.width: win.c.mono ? 1 : 0; border.color: diskRow.ink
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        width: parent.width; wrapMode: Text.Wrap
+                                        visible: text !== ""
+                                        text: diskRow.modelData.sub || ""
+                                        color: diskRow.ink; opacity: 0.8
+                                        font.family: win.t.font; font.pixelSize: Theme.fs(11.5)
+                                    }
+                                    Rectangle {
+                                        visible: (diskRow.modelData.tagText || "") !== ""
+                                        width: tagText.implicitWidth + 14; height: 20
+                                        radius: win.c.square ? 0 : 10
+                                        readonly property color tone: diskRow.modelData.tagKind === "new" ? win.c.ok : win.t.sideText
+                                        color: win.c.mono ? "transparent" : (diskRow.on && Qt.color(win.t.selBg).a > 0.9 ? Qt.rgba(1, 1, 1, 0.92) : Qt.rgba(tone.r, tone.g, tone.b, 0.14))
+                                        border.width: win.c.mono ? 1 : 0; border.color: diskRow.ink
+                                        Text {
+                                            id: tagText
+                                            anchors.centerIn: parent
+                                            text: diskRow.modelData.tagText || ""
+                                            color: win.c.mono ? diskRow.ink : (diskRow.on && Qt.color(win.t.selBg).a > 0.9 ? "#1F2937" : (diskRow.modelData.tagKind === "new" ? win.c.ok : diskRow.ink))
+                                            font.family: win.t.font; font.pixelSize: Theme.fs(10.5); font.weight: Font.DemiBold
+                                        }
+                                    }
+                                }
+                                MouseArea { id: diskMouse; anchors.fill: parent; hoverEnabled: true; onClicked: win.partsPath = diskRow.modelData.path }
+                            }
+                        }
+                    }
+                }
+                Text {
+                    visible: win.tab === "parts" && Parts.lookError !== ""
+                    width: parent.width; leftPadding: 8; rightPadding: 8; topPadding: 12
+                    wrapMode: Text.Wrap
+                    text: Parts.lookError
+                    color: win.t.sideText
+                    font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                }
+            }
+
+            // Parts: when the disks were looked at; and again
+            Column {
+                visible: win.tab === "parts"
+                anchors.bottom: parent.bottom; anchors.bottomMargin: 14
+                x: 18; width: parent.width - 36
+                spacing: 10
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: Parts.looking ? qsTr("Looking at the disks…") : (Parts.lookedAt ? qsTr("Looked at %1").arg(Parts.lookedAt) : "")
+                    color: win.t.sideMuted
+                    font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                }
+                PushButton { width: parent.width; text: qsTr("Look again"); enabled: !Parts.looking && !Parts.job.running; onClicked: Parts.look() }
             }
 
             // Scanning: how far, or when; and again
             Column {
+                visible: win.tab === "space"
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 14
                 x: 18; width: parent.width - 36
                 spacing: 10
@@ -325,8 +474,64 @@ Window {
             anchors.right: parent.right; anchors.rightMargin: frame.gap
             y: sidePanel.y; height: sidePanel.height
 
+        // Space | Parts
+        Segmented {
+            id: tabs
+            z: 5
+            anchors.right: parent.right; anchors.rightMargin: 26
+            y: 24
+            options: [{ label: qsTr("Space"), value: "space" }, { label: qsTr("Parts"), value: "parts" }]
+            current: win.tab
+            onPicked: (v) => win.tab = v
+        }
+        PartsView {
+            id: partsView
+            visible: win.tab === "parts" && !!win.partsDisk.path
+            anchors.fill: parent
+            disk: win.partsDisk
+            onEraseAsked: (d) => eraseDialog.open(d)
+            onRestartAsked: (d) => confirmDialog.ask(qsTr("Restart from the Ferrix USB stick?"),
+                                                    qsTr("Save your work first: the computer restarts now, once, from the stick. Next time it starts from this disk again."),
+                                                    qsTr("Restart"), () => Parts.restartToStick(d.path))
+        }
+
+        // Parts before there's a disk to show: looking (an administrator's password first), or why not
+        Column {
+            visible: win.tab === "parts" && !win.partsDisk.path
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 80, 420)
+            spacing: 12
+            PathIcon {
+                anchors.horizontalCenter: parent.horizontalCenter
+                size: 44; lineWidth: 1.6
+                color: Parts.lookError !== "" ? win.c.danger : win.c.accent
+                path: "M3 6h18v12H3z M7 10h6 M7 14h3 M16.5 12h.01"
+            }
+            Text {
+                width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                text: Parts.lookError !== "" ? qsTr("Couldn’t look at the disks") : qsTr("Looking at the disks…")
+                color: win.c.text
+                font.family: win.t.font; font.pixelSize: Theme.fs(17); font.weight: Font.DemiBold
+            }
+            Text {
+                width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; lineHeight: 1.2
+                text: Parts.lookError !== "" ? Parts.lookError
+                      : qsTr("Seeing every part of every disk, and what’s on it, needs an administrator’s password. Nothing changes.")
+                color: win.c.muted
+                font.family: win.t.font; font.pixelSize: Theme.fs(13)
+            }
+            PushButton {
+                visible: Parts.lookError !== "" && !Parts.looking
+                anchors.horizontalCenter: parent.horizontalCenter
+                primary: true
+                text: qsTr("Look again")
+                onClicked: Parts.look()
+            }
+        }
+
         Flickable {
             id: flick
+            visible: win.tab === "space"
             anchors.fill: parent
             clip: true
             contentHeight: page.height + 48
@@ -355,7 +560,7 @@ Window {
                         width: parent.width; height: headCol.height
                         Column {
                             id: headCol
-                            width: parent.width
+                            width: parent.width - tabs.width - 16
                             spacing: 2
                             Text {
                                 width: parent.width
@@ -708,6 +913,7 @@ Window {
             border.width: 1
             border.color: win.t.winOutline
         }
+        EraseDialog { id: eraseDialog; cornerRadius: win.radius; onErasing: (kind, name) => partsView.eraseStarted(kind, name) }
         ConfirmDialog { id: confirmDialog }
     }
 

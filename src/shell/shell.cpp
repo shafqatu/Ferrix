@@ -9,6 +9,7 @@
 #include "pwwatch.h"
 #include "security.h"
 #include "notifications.h"
+#include "warnings.h"
 #include "clocks.h"
 #include "installedpackages.h"
 #include "packagekind.h"
@@ -18,6 +19,7 @@
 #include "emoji.h"
 #include "clipboard.h"
 #include "lookup.h"
+#include "keysheet.h"
 #include <QScreen>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -41,6 +43,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include "language.h"
 #include <QRegularExpression>
 #include <QProcess>
 #include <QStandardPaths>
@@ -89,6 +92,8 @@ const QList<PrefSpec> &prefSpecs()
         {"gesture.down", QStringLiteral("windows"), corners},
         {"gesture.pinch", QStringLiteral("apps"), corners},
         {"gesture.spread", QStringLiteral("desktop"), corners},
+        // The tour (GuideHost.qml): offered once to a person who is new here, then done
+        {"tour", QStringLiteral("none"), {"none", "offer", "done"}},
         {"a11y.zoom", true, {}},
         {"a11y.contrast", false, {}},                            // the Mono look; a11y.contrastFrom remembers the one before
         {"a11y.invert", false, {}},
@@ -133,6 +138,17 @@ const QList<PrefSpec> &prefSpecs()
         {"look.bar", -1, {}}, {"look.dock", -1, {}}, {"look.grid", -1, {}},
         {"region.languages", QString(), {}},                     // "en_GB:de_DE", in order; "" is the computer's
         {"region.formats", QString(), {}},                       // "en_GB.UTF-8"; "" is the computer's
+        // Urdu, Pashto and others in Arabic letters (src/language): their hand,
+        // and the digits numbers are written in (auto: the formats' own)
+        {"region.letters", QStringLiteral("auto"), {"auto", "nastaliq", "naskh"}},
+        {"region.digits", QStringLiteral("auto"), {"auto", "latin", "eastern"}},
+        {"clock.islamic", false, {}},                            // the Islamic date beside the day's (ClockPanel.qml)
+        // The helper, the professor: his face in the top bar and on warnings (warnings.h)
+        {"professor.show", true, {}},
+        // The shortcut sheet (keysheet.h): how long Super is held first, in
+        // seconds, and whether it's a drawn keyboard or a list
+        {"sheet.hold", QStringLiteral("1"), {"off", "0.6", "1", "1.5"}},
+        {"sheet.view", QStringLiteral("keys"), {"keys", "list"}},
         {"privacy.recent", true, {}},                            // remember files you open
         {"privacy.mic", true, {}},                               // off: every microphone is muted, apps hear silence
     };
@@ -243,6 +259,12 @@ ShellController::ShellController(QObject *parent)
             m_ipc->call("ferrix-input/watch", {}, [](const QJsonObject &r) {
                 if (r.contains(QLatin1String("error")))
                     qWarning("ferrix-shell: the input plugin isn't loaded (%s)", qPrintable(r.value(QLatin1String("error")).toString()));
+            });
+            // Apps that stop answering (src/desktop-plugin/frozen.hpp)
+            m_ipc->call("ferrix-desktop/watch", {}, [](const QJsonObject &r) {
+                if (r.contains(QLatin1String("error")))
+                    qWarning("ferrix-shell: the desktop plugin isn't loaded (%s)", qPrintable(r.value(QLatin1String("error")).toString()));
+                else if (Warnings *w = Warnings::instance()) w->frozenNow(r);
             });
             applyPrefsToCompositor();
             applyNightLight();
@@ -372,6 +394,8 @@ void ShellController::loadSettings()
     m_topBar = o.value("topBar").toObject().toVariantMap();
     normalizeTopBar();
     m_prefs = o.value("prefs").toObject().toVariantMap();
+    // No settings yet: a new person, who is offered the tour (not in pictures of the shell)
+    if (!QFileInfo::exists(settingsPath()) && qEnvironmentVariableIsEmpty("FERRIX_SHELL_PICTURE")) m_prefs.insert("tour", QStringLiteral("offer"));
     normalizePrefs();
     applyRegion();
     if (!m_prefs.value("privacy.mic").toBool()) QTimer::singleShot(3000, this, [this] { muteMicrophones(true, true); });
@@ -772,7 +796,12 @@ void ShellController::minimizeWindow(int viewId, bool minimized)
 {
     m_ipc->call("wm-actions/set-minimized", {{"view_id", viewId}, {"state", minimized}});
 }
-void ShellController::closeWindow(int viewId) { m_ipc->call("window-rules/close-view", {{"id", viewId}}); }
+void ShellController::closeWindow(int viewId)
+{
+    m_ipc->call("window-rules/close-view", {{"id", viewId}});
+    // …and if its app doesn't answer, the warning says so (src/desktop-plugin/frozen.hpp)
+    m_ipc->call("ferrix-desktop/asked", {{"id", viewId}});
+}
 void ShellController::toggleMaximize(int viewId) { m_ipc->call("wm-actions/toggle_maximize", {{"view_id", viewId}}); }
 // Only the shell pins windows (the window menu and the shortcut both come
 // here), so it keeps the list itself
@@ -882,8 +911,14 @@ void ShellController::onEvent(const QString &name, const QJsonObject &data)
         const QString open = data.value("open").toString();
         if (kind == QLatin1String("gesture")) inputAction("gesture-" + what + (open.isEmpty() ? QString() : "-" + open));
         else if (kind == QLatin1String("action")) inputAction(what);
+        else if (kind == QLatin1String("hold") && KeySheet::instance()) KeySheet::instance()->holdEvent(data);
         return;
     }
+    if (name == QLatin1String("ferrix-desktop")) {
+        if (Warnings *w = Warnings::instance()) w->frozenEvent(data);
+        return;
+    }
+    if (Warnings *w = Warnings::instance()) w->windowEvent(name, data);
     if (name.startsWith("view-") || name == "output-gain-focus") m_viewRefresh.start();
     if (name == "wset-workspace-changed" || name == "output-wset-changed") refreshWorkspace();
 }
@@ -1237,18 +1272,72 @@ void ShellController::tickClock()
     const QString formats = m_prefs.value("region.formats").toString();
     const QLocale loc = formats.isEmpty() ? QLocale::system() : QLocale(formats.section('.', 0, 0));
     // Control Panel › Language & Region › 24-hour clock
-    const QString t = loc.toString(now.time(), m_prefs.value("clock.24h", true).toBool() ? QStringLiteral("HH:mm") : QStringLiteral("h:mm ap"));
-    const QString d = loc.toString(now.date(), "ddd d MMM");
-    const QString ld = loc.toString(now.date(), "dddd, d MMMM");
+    // (with the names and digits the person reads: src/language)
+    const QString t = ferrix::language::date(now, m_prefs.value("clock.24h", true).toBool() ? QStringLiteral("HH:mm") : QStringLiteral("h:mm ap"), formats);
+    const QString d = ferrix::language::date(now, QStringLiteral("ddd d MMM"), formats);
+    QString ld = ferrix::language::date(now, QStringLiteral("dddd, d MMMM"), formats);
+    // Control Panel › Language & Region › Show the Islamic date too
+    if (m_prefs.value("clock.islamic", false).toBool()) ld += QStringLiteral(" · ") + ferrix::language::islamicDate(now.date());
     // Control Panel › Language & Region › Week number: ISO 8601 weeks (Monday
     // first, week 1 holds the year's first Thursday), as the calendar draws them
     const int week = now.date().weekNumber();
     const QString w = m_prefs.value("clock.week", true).toBool() ? tr("W%1").arg(week) : QString();
-    if (t != m_timeText || d != m_dateText || w != m_weekText) {
+    if (t != m_timeText || d != m_dateText || w != m_weekText || ld != m_longDateText) {
         m_timeText = t; m_dateText = d; m_longDateText = ld; m_weekText = w;
         m_longWeekText = tr("Week %1").arg(week);
         emit clockChanged();
     }
+}
+
+// The computer's batteries, taken as one (some laptops have two, and one at 0%
+// with the other full isn't empty), whether something powers it, and the time
+// left. A mouse's or headphones' battery isn't the computer's (its scope is
+// "Device"). FERRIX_POWER_TEST_ROOT: a folder with a made-up /sys, as in
+// Control Panel's powersettings.cpp.
+QVariantMap ShellController::readBattery() const
+{
+    static const QString root = qEnvironmentVariable("FERRIX_POWER_TEST_ROOT");
+    QVariantMap bat{{"present", false}, {"onBattery", false}};
+    const QDir ps(root + "/sys/class/power_supply");
+    int count = 0, percents = 0, charging = 0, full = 0, discharging = 0;
+    bool plugged = false, measured = true;
+    double now = 0, most = 0, rate = 0;
+    for (const QString &name : ps.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::System)) {
+        const QString d = ps.filePath(name) + '/';
+        if (readFile(d + "scope") == "Device") continue;
+        if (readFile(d + "type") != "Battery") {
+            if (readFile(d + "online").toInt() > 0) plugged = true;   // mains, or a USB-C charger
+            continue;
+        }
+        if (readFile(d + "present") == "0") continue;                 // a bay with no battery in it
+        ++count;
+        percents += readFile(d + "capacity").toInt();
+        const QString st = readFile(d + "status");
+        if (st == "Charging") ++charging;
+        if (st == "Full") ++full;
+        if (st == "Discharging") ++discharging;
+        // Energy (µWh) or charge (µAh), whichever it reports, and the present draw
+        double e = readFile(d + "energy_now").toDouble(), f = readFile(d + "energy_full").toDouble(), r = readFile(d + "power_now").toDouble();
+        if (f <= 0) {
+            e = readFile(d + "charge_now").toDouble(); f = readFile(d + "charge_full").toDouble(); r = readFile(d + "current_now").toDouble();
+        }
+        if (f <= 0) measured = false;
+        now += e; most += f; rate += qAbs(r);                         // (some report a draw below zero)
+    }
+    if (!count) return bat;
+    bat["present"] = true;
+    // One battery's own percentage; several weighed by what each holds
+    bat["percent"] = count == 1 || !measured || most <= 0 ? percents / count : qBound(0, qRound(100 * now / most), 100);
+    bat["full"] = full == count;
+    bat["charging"] = charging > 0 || full == count;
+    const bool onBattery = !plugged && !charging && full < count;
+    bat["onBattery"] = onBattery;
+    // Time left at the present draw, or until it's full
+    int minutes = -1;
+    if (measured && rate > 0 && now > 0 && (charging || discharging)) minutes = int(60.0 * (charging ? most - now : now) / rate);
+    bat["minutes"] = minutes;
+    bat["left"] = minutes < 0 ? QString() : minutes >= 60 ? tr("%1 h %2 min").arg(minutes / 60).arg(minutes % 60) : tr("%1 min").arg(minutes);
+    return bat;
 }
 
 void ShellController::refreshFacts()
@@ -1291,31 +1380,9 @@ void ShellController::refreshFacts()
         m_wifiIface.clear();
         if (net.value("up").toBool()) net["signal"] = 3;
     }
-    // Battery, if there is one.
-    QVariantMap bat{{"present", false}};
-    const QDir ps("/sys/class/power_supply");
-    for (const QString &name : ps.entryList({"BAT*"}, QDir::Dirs | QDir::NoDotAndDotDot)) {
-        bat["present"] = true;
-        bat["percent"] = readFile(ps.filePath(name + "/capacity")).toInt();
-        const QString st = readFile(ps.filePath(name + "/status"));
-        bat["charging"] = (st == "Charging" || st == "Full");
-        bat["full"] = (st == "Full");
-        // Time left: energy (µWh) or charge (µAh) over the present draw
-        qint64 now = readFile(ps.filePath(name + "/energy_now")).toLongLong(), full = readFile(ps.filePath(name + "/energy_full")).toLongLong();
-        qint64 rate = readFile(ps.filePath(name + "/power_now")).toLongLong();
-        if (now <= 0) {
-            now = readFile(ps.filePath(name + "/charge_now")).toLongLong();
-            full = readFile(ps.filePath(name + "/charge_full")).toLongLong();
-            rate = readFile(ps.filePath(name + "/current_now")).toLongLong();
-        }
-        int minutes = -1;
-        if (rate > 0 && now > 0) minutes = int(60.0 * (st == "Charging" ? double(full - now) : double(now)) / double(rate));
-        bat["minutes"] = minutes;
-        bat["left"] = minutes < 0 ? QString() : minutes >= 60 ? tr("%1 h %2 min").arg(minutes / 60).arg(minutes % 60) : tr("%1 min").arg(minutes);
-        break;
-    }
+    const QVariantMap bat = readBattery();
     // Screen off and sleep follow whether it runs on battery
-    m_session->setBattery(bat.value("present").toBool(), !bat.value("charging").toBool());
+    m_session->setBattery(bat.value("present").toBool(), bat.value("onBattery").toBool());
     // Backlight, if there is one (set through logind, which allows the session owner).
     QVariantMap bl{{"present", false}};
     const QDir blDir("/sys/class/backlight");
@@ -1372,6 +1439,7 @@ void ShellController::refreshFacts()
         m_network = net; m_battery = bat; m_brightness = bl; m_security = sec;
         emit factsChanged();
     }
+    if (Warnings *w = Warnings::instance()) w->batteryRead();
     if (!PipeWireWatch::instance()->live()) refreshSound();
     if (QDateTime::currentMSecsSinceEpoch() - m_btAt > 60000) {
         m_btAt = QDateTime::currentMSecsSinceEpoch();
@@ -1589,6 +1657,7 @@ void ShellController::confirmPower()
     m_powerTimer.stop();
     m_powerStage = QStringLiteral("closing");
     m_closeTicks = 0;
+    m_closeLimit = 0;
     emit powerChanged();
     for (const QVariant &v : std::as_const(m_windows)) closeWindow(v.toMap().value(QStringLiteral("id")).toInt());
     if (!m_closeTimer.isActive()) {
@@ -1600,6 +1669,19 @@ void ShellController::confirmPower()
     refreshViews();
 }
 
+// Off without the question (the battery's warnings, warnings.h): every app is
+// asked to close first, as ever. With a limit it goes ahead after that many
+// seconds whoever is still open: at 2% waiting longer only loses more.
+void ShellController::turnOffNow(int limitSeconds)
+{
+    cancelPower();
+    closePanels();
+    m_powerAsk = QStringLiteral("shutdown");
+    m_powerStage = QStringLiteral("asking");
+    confirmPower();
+    m_closeLimit = limitSeconds;
+}
+
 // Every half second while apps close: when none is left, go ahead. After ten
 // seconds with some still open (an app asking whether to save, say), tell the
 // person which, and keep waiting: answering the app is enough to carry on.
@@ -1607,6 +1689,7 @@ void ShellController::checkAppsClosed()
 {
     if (m_windows.isEmpty()) { powerNow(m_powerAsk); return; }
     refreshViews();
+    if (m_closeLimit > 0 && m_closeTicks >= m_closeLimit * 2) { powerNow(m_powerAsk); return; }
     if (++m_closeTicks != 20 || m_powerStage != QLatin1String("closing")) return;
     m_powerStage = QStringLiteral("waiting");
     emit powerChanged();
@@ -1814,12 +1897,12 @@ QString ShellController::setPref(const QString &key, const QVariant &value)
 void ShellController::applyPrefs(const QStringList &keys)
 {
     for (const QString &key : keys) {
-        if (key.startsWith("corner.") || key == "a11y.zoom" || key == "a11y.invert") applyPrefsToCompositor();
+        if (key.startsWith("corner.") || key == "a11y.zoom" || key == "a11y.invert" || key == "sheet.hold") applyPrefsToCompositor();
         if (key.startsWith("region.")) {
             writeSessionEnv();
             applyRegion();
         }
-        if (key == "clock.24h" || key == "clock.week" || key == "region.formats") tickClock();
+        if (key == "clock.24h" || key == "clock.week" || key == "clock.islamic" || key == "region.formats") tickClock();
         if (key == "a11y.solid") applyThemeToCompositor();
         if (key == "privacy.mic") muteMicrophones(!m_prefs.value("privacy.mic").toBool(), true);
     }
@@ -1835,7 +1918,9 @@ void ShellController::applyPrefsToCompositor()
                 {{"ferrix-desktop/zoom", m_prefs.value("a11y.zoom").toBool()},
                  {"ferrix-desktop/invert", m_prefs.value("a11y.invert").toBool()},
                  {"ferrix-desktop/corner_tl", cornerOn("tl")}, {"ferrix-desktop/corner_bl", cornerOn("bl")},
-                 {"ferrix-desktop/corner_br", cornerOn("br")}});
+                 {"ferrix-desktop/corner_br", cornerOn("br")},
+                 // Super held that long brings up the shortcut sheet (src/input-plugin; 0 never)
+                 {"ferrix-input/hold_delay", qRound(m_prefs.value("sheet.hold").toString().toDouble() * 1000)}});
 }
 
 void ShellController::corner(const QString &which)
@@ -1882,6 +1967,7 @@ void ShellController::inputAction(const QString &what)
     else if (act == "search") openSearch();
     else if (act == "emoji") openEmoji();
     else if (act == "taskmanager") openTaskManager();
+    else if (act == "shortcuts") { if (KeySheet *s = KeySheet::instance()) s->keep(); }
     else if (act == "dnd") { if (NotificationServer *n = NotificationServer::instance()) n->setDoNotDisturb(!n->doNotDisturb()); }
     else if (act == "desktop-left") { if (m_workspace > 0) setWorkspace(m_workspace - 1); }
     else if (act == "desktop-right") { if (m_workspace + 1 < m_workspaceCount) setWorkspace(m_workspace + 1); }
@@ -1898,6 +1984,20 @@ void ShellController::inputAction(const QString &what)
     else if (act == "brightness-down") setBrightness(qMax(1, step(m_brightness, -5)));
 }
 
+// Numbers in the digits chosen in Control Panel › Language & Region: ۱۲۳
+// are Pakistan's Pashto numbers (ps_PK writes them; its "." and "," are kept
+// for C programs), 123 Urdu's, when the formats would write the others.
+// Empty: the formats' own.
+static QString numbersLocale(const QString &digits, const QString &formats)
+{
+    if (digits == QLatin1String("eastern")) return QStringLiteral("ps_PK.UTF-8");
+    if (digits != QLatin1String("latin")) return {};
+    QString base = formats;
+    for (const char *v : {"LC_ALL", "LC_NUMERIC", "LANG"})
+        if (base.isEmpty()) base = qEnvironmentVariable(v);
+    return QLocale(base.section('.', 0, 0)).zeroDigit() == QLatin1String("0") ? QString() : QStringLiteral("ur_PK.UTF-8");
+}
+
 // Apps started from here on: the chosen languages, formats and pointer size
 void ShellController::applyRegion()
 {
@@ -1910,6 +2010,10 @@ void ShellController::applyRegion()
     if (!formats.isEmpty())
         for (const char *lc : {"LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_PAPER", "LC_MEASUREMENT", "LC_ADDRESS", "LC_TELEPHONE", "LC_NAME"})
             qputenv(lc, formats.toUtf8());
+    if (const QString n = numbersLocale(m_prefs.value("region.digits").toString(), formats); !n.isEmpty()) qputenv("LC_NUMERIC", n.toUtf8());
+    const QString letters = m_prefs.value("region.letters").toString();
+    if (letters == QLatin1String("nastaliq") || letters == QLatin1String("naskh")) qputenv("FERRIX_LETTERS", letters.toUtf8());
+    else qunsetenv("FERRIX_LETTERS");
     // The pointer's size (Keyboard & Mouse, Accessibility: Wayfire's input/cursor_size)
     qputenv("XCURSOR_SIZE", QByteArray::number(pointerSize()));
 }
@@ -1923,9 +2027,13 @@ void ShellController::writeSessionEnv()
     const QString langs = m_prefs.value("region.languages").toString();
     const QString formats = m_prefs.value("region.formats").toString();
     if (!langs.isEmpty()) text += "LANG=" + langs.section(':', 0, 0) + ".UTF-8\nLANGUAGE=" + langs + "\n";
+    const QString numbers = numbersLocale(m_prefs.value("region.digits").toString(), formats);
     if (!formats.isEmpty())
         for (const char *lc : {"LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_PAPER", "LC_MEASUREMENT", "LC_ADDRESS", "LC_TELEPHONE", "LC_NAME"})
-            text += QString::fromLatin1(lc) + "=" + formats + "\n";
+            if (qstrcmp(lc, "LC_NUMERIC") != 0 || numbers.isEmpty()) text += QString::fromLatin1(lc) + "=" + formats + "\n";
+    if (!numbers.isEmpty()) text += "LC_NUMERIC=" + numbers + "\n";
+    const QString letters = m_prefs.value("region.letters").toString();
+    if (letters == QLatin1String("nastaliq") || letters == QLatin1String("naskh")) text += "FERRIX_LETTERS=" + letters + "\n";
     const QString path = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/ferrix/session.env";
     QDir().mkpath(QFileInfo(path).path());
     QSaveFile f(path);

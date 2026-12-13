@@ -63,9 +63,32 @@ decoration_layout_t::decoration_layout_t(const decoration_theme_t& th,
     damage_callback(callback)
 {}
 
-void decoration_layout_t::create_buttons(wf::point_t origin)
+// The person's first language is read from the right (Urdu, Pashto): Ferrix's
+// own windows are turned round then (src/language), with their buttons on the
+// right, so other apps' frames have them there too.
+static bool desktop_right_to_left()
 {
-    // Ferrix puts the window buttons on the left: close, minimize, maximize.
+    static const bool rtl = [] {
+        std::string first;
+        for (const char *v : {"LANGUAGE", "LC_ALL", "LANG"})
+        {
+            const char *s = getenv(v);
+            if (s && *s) { first = s; break; }
+        }
+        first = first.substr(0, first.find_first_of(":_.@"));
+        for (const char *code : {"ur", "ps", "ar", "fa", "he", "yi", "sd", "ug", "dv", "ckb"})
+        {
+            if (first == code) return true;
+        }
+        return false;
+    }();
+    return rtl;
+}
+
+void decoration_layout_t::create_buttons(wf::point_t origin, int width)
+{
+    // Ferrix puts the window buttons on the left: close, minimize, maximize;
+    // on the right, close outermost, for a language read from the right.
     std::vector<button_type_t> buttons;
     for (auto type : {BUTTON_CLOSE, BUTTON_MINIMIZE, BUTTON_TOGGLE_MAXIMIZE})
     {
@@ -81,11 +104,17 @@ void decoration_layout_t::create_buttons(wf::point_t origin)
         origin.y + (titlebar_size - button_size) / 2,
         button_size, button_size,
     };
+    const bool rtl = desktop_right_to_left();
+    if (rtl)
+    {
+        g.x = origin.x + width - st.button_left - button_size;
+    }
+
     for (auto type : buttons)
     {
         this->layout_areas.push_back(std::make_unique<decoration_area_t>(g, damage_callback, theme));
         this->layout_areas.back()->as_button().set_button_type(type);
-        g.x += button_size + st.button_gap;
+        g.x += (rtl ? -1 : 1) * (button_size + st.button_gap);
     }
 }
 
@@ -109,7 +138,7 @@ void decoration_layout_t::resize(int width, int height, int pad)
     if (this->titlebar_size > 0)
     {
         // Buttons first, so they win hit tests over the title bar
-        create_buttons({v.x + outline, v.y + outline});
+        create_buttons({v.x + outline, v.y + outline}, v.width - 2 * outline);
         this->layout_areas.push_back(std::make_unique<decoration_area_t>(
             DECORATION_AREA_TITLE, wf::geometry_t{v.x + outline, v.y + outline,
                 v.width - 2 * outline, titlebar_size}));

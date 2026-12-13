@@ -62,7 +62,7 @@ if [ -z "$here" ] || [ "$here" != "$image" ]; then
 fi
 mkdir -p "$BUILDROOT/usr/lib/locale"
 made=0
-for name in $(grep -E '^[a-z]{2,3}_[A-Z]{2}(@[a-z]+)?\.UTF-8 UTF-8$' "$BUILDROOT/usr/share/i18n/SUPPORTED" | cut -d' ' -f1); do
+for name in $(cat "$BUILDROOT/usr/share/i18n/SUPPORTED" "$BUILDROOT/usr/share/ferrix/SUPPORTED" 2>/dev/null | grep -E '^[a-z]{2,3}_[A-Z]{2}(@[a-z]+)?\.UTF-8 UTF-8$' | sort -u | cut -d' ' -f1); do
     base=${name%%.UTF-8*}
     case "$name" in *@*) input="${base%%@*}@${name#*@}" ;; *) input=$base ;; esac
     if I18NPATH="$BUILDROOT/usr/share/i18n" localedef --prefix="$BUILDROOT" -i "$input" -f UTF-8 "$name" 2>/dev/null; then

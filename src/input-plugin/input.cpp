@@ -1,5 +1,6 @@
-// Ferrix's input plugin for Wayfire ("ferrix-input"): Mac keyboards and
-// touchpad gestures (Control Panel › Keyboard & Mouse). The shell switches
+// Ferrix's input plugin for Wayfire ("ferrix-input"): Mac keyboards, touchpad
+// gestures (Control Panel › Keyboard & Mouse) and Super held down, which
+// brings up the shortcut sheet (src/shell/keysheet.h). The shell switches
 // each part on and off over IPC (wayfire/set-config-options, [ferrix-input])
 // and is the only program that can call the methods below
 // (src/capture/ipc-server.cpp gives other programs none of them).
@@ -32,7 +33,8 @@
 //     Alt, for ⌘Tab and ⌘` (the window switchers, which end when that Alt is
 //       let go with Command).
 //     Super, for Control+Command plus a key: every Ferrix shortcut ("Super+T")
-//       is there on a Mac keyboard as ⌃⌘ plus the same key.
+//       is there on a Mac keyboard as ⌃⌘ plus the same key (Super+Alt+S is
+//       ⌃⌥⌘S).
 //   Some keys do what they do on a Mac instead (the action goes to the shell,
 //   or happens here for windows): ⌘Space Search, ⌘Q close the window, ⌘H and
 //   ⌘M minimize, ⇧⌘3 / ⇧⌘4 / ⇧⌘5 screenshot of the screen / an area / the
@@ -65,6 +67,22 @@
 //   "fingers" is set to match by the shell. Three-finger drag is libinput's
 //   own (1.27+), set here on every touchpad that has it.
 //
+// SUPER HELD DOWN (hold_delay ms; 0 is off)
+//   Any real keyboard. Super (⌘ on a Mac keyboard with mac_keys) held that long
+//   with no other key but Shift, Ctrl and Alt, no click and no scrolling tells
+//   the shell, which shows the sheet. Nothing is kept from apps or Wayfire:
+//   the same keys do what they always do. Let go in time, Super is a tap (the
+//   launcher: Wayfire's modifier_binding_timeout, 400 ms). It stays quiet
+//     while a window in front has the desktop's shortcuts switched off (a
+//       virtual machine, a game: Wayland's shortcuts inhibitor). Wayfire's
+//       table of bindings is off then, which a binding of our own on a key
+//       that doesn't exist finds out (shortcuts_on),
+//     while an overview, the window switcher or a window being moved or
+//       resized has the keyboard or the mouse,
+//     while the screen is locked (something in Wayfire's lock layer).
+//   With sticky keys Super's presses never come here (src/a11y-plugin): the
+//   shell sees it latched and shows the sheet itself.
+//
 // IPC
 //   ferrix-input/watch     events on this client: {"event":"ferrix-input",
 //                          "kind":"gesture","what":"up"|"down"|"pinch"|"spread",
@@ -72,17 +90,31 @@
 //                          {"kind":"action","what":name} (the keys above:
 //                          search, emoji, lock, taskmanager, dnd, desktops,
 //                          windows, screenshot-screen, screenshot-area, screenshot-bar,
-//                          screenshot-screen-copy, screenshot-area-copy) and
+//                          screenshot-screen-copy, screenshot-area-copy),
 //                          {"kind":"devices", "keyboards":[…]} when Mac
-//                          keyboards come and go. Replies with the devices now.
+//                          keyboards come and go, and for Super held down
+//                          {"kind":"hold","what":"on","mods":[…]} with the
+//                          keyboard (as ferrix-input/keyboard says it),
+//                          "mods" (Shift, Ctrl or Alt changed; mods are "ctrl",
+//                          "alt", "shift"), "key" (another key went down:
+//                          "key":evdev code), "click" (on a window) and "off"
+//                          (Super let go). Replies with the devices now.
 //   ferrix-input/devices   {"keyboards":[{"name","apple","mac","fn_key","product"}],
 //                          "touchpads":[{"name","apple","three_finger_drag"}]}
+//   ferrix-input/keyboard  the keyboard used last: {"mac":bool (⌘ as on a Mac),
+//                          "iso":bool (the extra key beside Shift),
+//                          "letters":{evdev code: what the key types}}
+//   ferrix-input/press     {"binding":"<super> KEY_T"}: does what those keys do
+//                          (Wayfire's bindings and the shell's own); no app
+//                          gets a key. {"done":bool}
 //   With nobody watching, an action runs "ferrix-shell --input-action NAME".
+#include <wayfire/bindings-repository.hpp>
 #include <wayfire/core.hpp>
 #include <wayfire/input-device.hpp>
 #include <wayfire/output.hpp>
 #include <wayfire/output-layout.hpp>
 #include <wayfire/plugin.hpp>
+#include <wayfire/scene.hpp>
 #include <wayfire/seat.hpp>
 #include <wayfire/option-wrapper.hpp>
 #include <wayfire/signal-definitions.hpp>
@@ -257,6 +289,54 @@ bool is_modifier_key(uint32_t code)
       default:
         return false;
     }
+}
+
+// What a key types on its own, for a drawn keyboard ("" nothing to write on it)
+std::string letter_of(wlr_keyboard *kbd, uint32_t code)
+{
+    if (!kbd->keymap)
+    {
+        return "";
+    }
+
+    const xkb_keysym_t *syms = nullptr;
+    const int n = xkb_keymap_key_get_syms_by_level(kbd->keymap, code + 8, kbd->modifiers.group, 0, &syms);
+    if (n < 1)
+    {
+        return "";
+    }
+
+    // Dead keys wait for the next letter; on the key is the accent itself
+    static const std::map<xkb_keysym_t, const char*> dead = {
+        {XKB_KEY_dead_grave, "`"}, {XKB_KEY_dead_acute, "´"}, {XKB_KEY_dead_circumflex, "^"},
+        {XKB_KEY_dead_tilde, "~"}, {XKB_KEY_dead_diaeresis, "¨"}, {XKB_KEY_dead_cedilla, "¸"},
+        {XKB_KEY_dead_caron, "ˇ"}, {XKB_KEY_dead_breve, "˘"}, {XKB_KEY_dead_abovering, "°"},
+        {XKB_KEY_dead_ogonek, "˛"}, {XKB_KEY_dead_macron, "¯"}, {XKB_KEY_dead_abovedot, "˙"},
+        {XKB_KEY_dead_doubleacute, "˝"}, {XKB_KEY_dead_stroke, "/"}, {XKB_KEY_dead_greek, "µ"},
+    };
+    if (auto d = dead.find(syms[0]); d != dead.end())
+    {
+        return d->second;
+    }
+
+    char out[16] = "";
+    if ((xkb_keysym_to_utf8(syms[0], out, sizeof(out)) <= 0) || ((unsigned char)out[0] <= 0x20))
+    {
+        return "";
+    }
+
+    return out;
+}
+
+// The keys that type something, where a keyboard's letters sit
+const std::vector<uint32_t>& typing_keys()
+{
+    static const std::vector<uint32_t> keys = {
+        KEY_GRAVE, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS, KEY_EQUAL,
+        KEY_Q, KEY_W, KEY_E, KEY_R, KEY_T, KEY_Y, KEY_U, KEY_I, KEY_O, KEY_P, KEY_LEFTBRACE, KEY_RIGHTBRACE,
+        KEY_A, KEY_S, KEY_D, KEY_F, KEY_G, KEY_H, KEY_J, KEY_K, KEY_L, KEY_SEMICOLON, KEY_APOSTROPHE, KEY_BACKSLASH,
+        KEY_102ND, KEY_Z, KEY_X, KEY_C, KEY_V, KEY_B, KEY_N, KEY_M, KEY_COMMA, KEY_DOT, KEY_SLASH};
+    return keys;
 }
 
 bool is_letter(uint32_t code)
@@ -442,6 +522,25 @@ class plugin_t : public wf::plugin_interface_t
     std::map<wlr_input_device*, keyboard_t> keyboards;
     int injecting = 0;
 
+    // ---- Super held down
+    wf::option_wrapper_t<int> hold_delay{"ferrix-input/hold_delay"};
+    struct
+    {
+        wlr_keyboard *kbd = nullptr;     // the keyboard whose Super is down
+        std::set<uint32_t> keys;         // its Super (or Command) keys
+        bool up = false;                 // the shell was told
+        wf::wl_timer<false> timer;
+    } hold_state;
+    std::map<wlr_keyboard*, std::set<uint32_t>> mods_down;   // Shift, Ctrl and Alt keys down
+    wlr_keyboard *last_kbd = nullptr;                        // the keyboard used last
+    // A binding on a key no keyboard has: it answers only while Wayfire's
+    // bindings are on
+    static constexpr uint32_t KEY_NOBODY = 0x2fd;
+    std::shared_ptr<wf::config::option_t<wf::keybinding_t>> probe_key =
+        std::make_shared<wf::config::option_t<wf::keybinding_t>>("ferrix-input/probe", wf::keybinding_t{0, KEY_NOBODY});
+    bool probed = false;
+    wf::key_callback probe = [this] (const wf::keybinding_t&) { probed = true; return true; };
+
     // ---- gestures
     struct
     {
@@ -466,6 +565,7 @@ class plugin_t : public wf::plugin_interface_t
         wf::get_core().connect(&on_device_removed);
         wf::get_core().connect(&on_key);
         wf::get_core().connect(&on_button);
+        wf::get_core().connect(&on_axis);
         wf::get_core().connect(&on_swipe_begin);
         wf::get_core().connect(&on_swipe_update);
         wf::get_core().connect(&on_swipe_end);
@@ -474,6 +574,10 @@ class plugin_t : public wf::plugin_interface_t
         wf::get_core().connect(&on_pinch_end);
         ipc->register_method("ferrix-input/watch", ipc_watch);
         ipc->register_method("ferrix-input/devices", ipc_devices);
+        ipc->register_method("ferrix-input/keyboard", ipc_keyboard);
+        ipc->register_method("ferrix-input/press", ipc_press);
+        wf::get_core().bindings->add_key(probe_key, &probe);
+        hold_delay.set_callback([this] { hold_end(); });
         ipc->connect(&on_client_disconnected);
         mac_keyboards.set_callback([this] { rescan(); });
         mac_keys.set_callback([this] { if (!mac_keys) { for (auto& [dev, kb] : keyboards) { reset(kb); } } });
@@ -485,6 +589,10 @@ class plugin_t : public wf::plugin_interface_t
     {
         ipc->unregister_method("ferrix-input/watch");
         ipc->unregister_method("ferrix-input/devices");
+        ipc->unregister_method("ferrix-input/keyboard");
+        ipc->unregister_method("ferrix-input/press");
+        wf::get_core().bindings->rem_binding(&probe);
+        hold_state.timer.disconnect();
         for (auto& [dev, kb] : keyboards)
         {
             reset(kb);
@@ -585,7 +693,23 @@ class plugin_t : public wf::plugin_interface_t
     wf::signal::connection_t<wf::input_device_removed_signal> on_device_removed =
         [this] (wf::input_device_removed_signal *sig)
     {
-        if (keyboards.erase(sig->device->get_wlr_handle()))
+        auto gone = sig->device->get_wlr_handle();
+        if (gone->type == WLR_INPUT_DEVICE_KEYBOARD)
+        {
+            auto kbd = wlr_keyboard_from_input_device(gone);
+            if (hold_state.kbd == kbd)
+            {
+                hold_end();
+            }
+
+            mods_down.erase(kbd);
+            if (last_kbd == kbd)
+            {
+                last_kbd = nullptr;
+            }
+        }
+
+        if (keyboards.erase(gone))
         {
             tell({{"kind", "devices"}, {"keyboards", keyboards_json()}});
         }
@@ -1008,7 +1132,9 @@ class plugin_t : public wf::plugin_interface_t
 
         if (C && O)
         {
-            p.persona = WLR_MODIFIER_CTRL;
+            // Super+Alt and the key
+            p.persona = WLR_MODIFIER_LOGO;
+            p.hide    = ctrl_keys;
             return p;
         }
 
@@ -1176,6 +1302,233 @@ class plugin_t : public wf::plugin_interface_t
         }
     }
 
+    // ---- Super held down -----------------------------------------------------------
+
+    // Wayfire's bindings are on (not switched off by the window in front)
+    bool shortcuts_on()
+    {
+        probed = false;
+        wf::get_core().bindings->handle_key(wf::keybinding_t{0, KEY_NOBODY}, 0);
+        return probed;
+    }
+
+    static bool screen_locked()
+    {
+        auto lock = wf::get_core().scene()->layers[(size_t)wf::scene::layer::LOCK];
+        for (auto& child : lock->get_children())
+        {
+            // Each screen's own node in the layer is always there, and empty
+            if (child->is_enabled() && (!child->get_children().empty() ||
+                !std::dynamic_pointer_cast<wf::scene::floating_inner_node_t>(child)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Something else has the keyboard or the mouse just now
+    static bool desktop_busy()
+    {
+        for (auto& output : wf::get_core().output_layout->get_outputs())
+        {
+            for (const char *name : {"expo", "scale", "switcher", "fast-switcher", "move", "resize", "vswipe"})
+            {
+                if (output->is_plugin_active(name))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // ⌘ on this keyboard is a Mac's, not Super
+    bool mac_command(wlr_keyboard *kbd)
+    {
+        auto it = kbd ? keyboards.find(&kbd->base) : keyboards.end();
+        return mac_keys && (it != keyboards.end()) && it->second.mac;
+    }
+
+    nlohmann::json mods_json()
+    {
+        bool c = false, a = false, s = false;
+        for (uint32_t code : mods_down[hold_state.kbd])
+        {
+            switch (modifier_of(hold_state.kbd, code))
+            {
+              case WLR_MODIFIER_CTRL:
+                c = true;
+                break;
+              case WLR_MODIFIER_ALT:
+                a = true;
+                break;
+              case WLR_MODIFIER_SHIFT:
+                s = true;
+                break;
+              default:
+                break;
+            }
+        }
+
+        auto out = nlohmann::json::array();
+        if (c)
+        {
+            out.push_back("ctrl");
+        }
+
+        if (a)
+        {
+            out.push_back("alt");
+        }
+
+        if (s)
+        {
+            out.push_back("shift");
+        }
+
+        return out;
+    }
+
+    nlohmann::json keyboard_json(wlr_keyboard *kbd)
+    {
+        auto letters = nlohmann::json::object();
+        bool iso = false;
+        if (kbd && kbd->keymap)
+        {
+            for (uint32_t code : typing_keys())
+            {
+                const std::string l = letter_of(kbd, code);
+                if (!l.empty())
+                {
+                    letters[std::to_string(code)] = l;
+                }
+            }
+
+            // Keyboards made for US layouts have a long left Shift; the rest
+            // have one more key beside it
+            const char *name = xkb_keymap_layout_get_name(kbd->keymap, kbd->modifiers.group);
+            iso = name && (std::string(name).find("(US") == std::string::npos);
+        }
+
+        return {{"mac", mac_command(kbd)}, {"iso", iso}, {"letters", letters}};
+    }
+
+    // Super was let go, or something else happened meanwhile
+    void hold_end()
+    {
+        hold_state.timer.disconnect();
+        hold_state.keys.clear();
+        hold_state.kbd = nullptr;
+        if (hold_state.up)
+        {
+            hold_state.up = false;
+            tell({{"kind", "hold"}, {"what", "off"}});
+        }
+    }
+
+    void hold_shown()
+    {
+        if (!hold_state.kbd || hold_state.keys.empty() || watchers.empty() || screen_locked() || desktop_busy() ||
+            !shortcuts_on())
+        {
+            return;
+        }
+
+        hold_state.up = true;
+        auto ev = keyboard_json(hold_state.kbd);
+        ev["kind"] = "hold";
+        ev["what"] = "on";
+        ev["mods"] = mods_json();
+        tell(ev);
+    }
+
+    // Every press and release as the keyboard sent it, before anything changes
+    void watch_hold(wlr_keyboard *kbd, uint32_t code, bool press)
+    {
+        last_kbd = kbd;
+        const uint32_t mod = is_command(code) && mac_command(kbd) ? (uint32_t)WLR_MODIFIER_LOGO : modifier_of(kbd, code);
+        if (mod == WLR_MODIFIER_LOGO)
+        {
+            if (!press)
+            {
+                if (hold_state.kbd == kbd)
+                {
+                    hold_state.keys.erase(code);
+                    if (hold_state.keys.empty())
+                    {
+                        hold_end();
+                    }
+                }
+
+                return;
+            }
+
+            // (another key is down already: a chord, not a question)
+            const bool others = std::any_of(kbd->keycodes, kbd->keycodes + kbd->num_keycodes,
+                [&] (uint32_t k) { return (k != code) && !is_modifier_key(k); });
+            if (hold_state.kbd || others || ((int)hold_delay <= 0))
+            {
+                if (hold_state.kbd == kbd)
+                {
+                    hold_state.keys.insert(code);
+                }
+
+                return;
+            }
+
+            hold_state.kbd  = kbd;
+            hold_state.keys = {code};
+            hold_state.timer.set_timeout(std::max(400, (int)hold_delay), [this] { hold_shown(); });
+            return;
+        }
+
+        if ((mod == WLR_MODIFIER_SHIFT) || (mod == WLR_MODIFIER_CTRL) || (mod == WLR_MODIFIER_ALT))
+        {
+            if (press)
+            {
+                mods_down[kbd].insert(code);
+            } else
+            {
+                mods_down[kbd].erase(code);
+            }
+
+            if (hold_state.up && (hold_state.kbd == kbd))
+            {
+                tell({{"kind", "hold"}, {"what", "mods"}, {"mods", mods_json()}});
+            }
+
+            return;
+        }
+
+        if (press && !mod && (code != KEY_FN))
+        {
+            hold_state.timer.disconnect();
+            if (hold_state.up)
+            {
+                tell({{"kind", "hold"}, {"what", "key"}, {"key", code}});
+            }
+        }
+    }
+
+    // A click or the wheel with Super is for moving, resizing and zooming
+    void hold_mouse(bool click)
+    {
+        hold_state.timer.disconnect();
+        if (click && hold_state.up && wf::toplevel_cast(wf::get_core().get_cursor_focus_view()))
+        {
+            tell({{"kind", "hold"}, {"what", "click"}});
+        }
+    }
+
+    wf::signal::connection_t<wf::input_event_signal<wlr_pointer_axis_event>> on_axis =
+        [this] (wf::input_event_signal<wlr_pointer_axis_event>*)
+    {
+        hold_mouse(false);
+    };
+
     // ---- every key ---------------------------------------------------------------
 
     wf::signal::connection_t<wf::input_event_signal<wlr_keyboard_key_event>> on_key =
@@ -1184,6 +1537,12 @@ class plugin_t : public wf::plugin_interface_t
         if (injecting || !sig->device || (sig->mode == wf::input_event_processing_mode_t::IGNORE))
         {
             return;
+        }
+
+        if ((sig->device->type == WLR_INPUT_DEVICE_KEYBOARD) && !wlr_input_device_get_virtual_keyboard(sig->device))
+        {
+            watch_hold(wlr_keyboard_from_input_device(sig->device), sig->event->keycode,
+                sig->event->state == WL_KEYBOARD_KEY_STATE_PRESSED);
         }
 
         auto it = keyboards.find(sig->device);
@@ -1368,6 +1727,11 @@ class plugin_t : public wf::plugin_interface_t
     wf::signal::connection_t<wf::input_event_signal<wlr_pointer_button_event>> on_button =
         [this] (wf::input_event_signal<wlr_pointer_button_event> *sig)
     {
+        if (sig->event->state == WL_POINTER_BUTTON_STATE_PRESSED)
+        {
+            hold_mouse(true);
+        }
+
         if (!mac_keys)
         {
             return;
@@ -1588,6 +1952,26 @@ class plugin_t : public wf::plugin_interface_t
     wf::ipc::method_callback ipc_devices = [this] (nlohmann::json) -> nlohmann::json
     {
         return devices_json();
+    };
+
+    wf::ipc::method_callback ipc_keyboard = [this] (nlohmann::json) -> nlohmann::json
+    {
+        wlr_keyboard *kbd = last_kbd ? last_kbd : wlr_seat_get_keyboard(wf::get_core().get_current_seat());
+        auto out = keyboard_json(kbd);
+        out["result"] = "ok";
+        return out;
+    };
+
+    wf::ipc::method_callback ipc_press = [] (nlohmann::json data) -> nlohmann::json
+    {
+        auto binding = data.contains("binding") && data["binding"].is_string() ?
+            wf::option_type::from_string<wf::keybinding_t>(data["binding"].get<std::string>()) : std::nullopt;
+        if (!binding || !binding->get_key())
+        {
+            return wf::ipc::json_error("not keys");
+        }
+
+        return {{"result", "ok"}, {"done", wf::get_core().bindings->handle_key(*binding, 0)}};
     };
 
     wf::signal::connection_t<wf::ipc::client_disconnected_signal> on_client_disconnected =

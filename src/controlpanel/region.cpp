@@ -43,7 +43,7 @@ QString helloFor(const QString &lang)
         {"cs", "Ahoj"}, {"sk", "Ahoj"}, {"sl", "Živjo"}, {"hr", "Bok"}, {"sr", "Здраво"}, {"hu", "Szia"}, {"ro", "Bună"},
         {"bg", "Здравей"}, {"el", "Γεια σου"}, {"tr", "Merhaba"}, {"ru", "Привет"}, {"uk", "Привіт"}, {"be", "Прывітанне"},
         {"lt", "Labas"}, {"lv", "Sveiki"}, {"et", "Tere"}, {"ga", "Dia duit"}, {"cy", "Helo"}, {"eu", "Kaixo"}, {"ca", "Hola"},
-        {"gl", "Ola"}, {"ar", "مرحبا"}, {"he", "שלום"}, {"fa", "سلام"}, {"ur", "سلام"}, {"hi", "नमस्ते"}, {"bn", "নমস্কার"},
+        {"gl", "Ola"}, {"ar", "مرحبا"}, {"he", "שלום"}, {"fa", "سلام"}, {"ur", "سلام"}, {"ps", "سلام"}, {"hi", "नमस्ते"}, {"bn", "নমস্কার"},
         {"ta", "வணக்கம்"}, {"te", "నమస్కారం"}, {"mr", "नमस्कार"}, {"gu", "નમસ્તે"}, {"pa", "ਸਤ ਸ੍ਰੀ ਅਕਾਲ"}, {"th", "สวัสดี"},
         {"vi", "Xin chào"}, {"id", "Halo"}, {"ms", "Helo"}, {"tl", "Kumusta"}, {"ja", "こんにちは"}, {"ko", "안녕하세요"},
         {"zh", "你好"}, {"sw", "Habari"}, {"am", "ሰላም"}, {"af", "Hallo"}, {"zu", "Sawubona"}, {"eo", "Saluton"}};
@@ -154,15 +154,33 @@ QVariantMap Region::samples() const
                           : loc.groupSeparator().trimmed().isEmpty() ? tr("A space for thousands") : tr("“%1” for thousands").arg(loc.groupSeparator())}};
 }
 
+QString Region::sessionLanguage() const
+{
+    QString l = qEnvironmentVariable("LANGUAGE").section(u':', 0, 0);
+    if (l.isEmpty()) l = qEnvironmentVariable("LANG");
+    return l.section(u'.', 0, 0);
+}
+
+void Region::signOut()
+{
+    QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.Shell", "/org/ferrix/Shell", "org.ferrix.Shell", "AskPower");
+    m << QStringLiteral("logout");
+    QDBusConnection::sessionBus().asyncCall(m);
+}
+
 QVariantList Region::languageChoices() const
 {
-    QFile f(QStringLiteral("/usr/share/i18n/SUPPORTED"));
+    // glibc's list, and Ferrix's own (Urdu, Pakistan's Pashto)
+    QStringList lines;
+    for (const QString &name : {QStringLiteral("/usr/share/i18n/SUPPORTED"), QStringLiteral("/usr/share/ferrix/SUPPORTED")}) {
+        QFile f(name);
+        if (f.open(QIODevice::ReadOnly | QIODevice::Text)) lines += QString::fromUtf8(f.readAll()).split(u'\n');
+    }
     QVariantList out;
-    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return out;
     QSet<QString> seen;
     static const QRegularExpression re(QStringLiteral("^([a-z]{2,3}_[A-Z]{2})\\.UTF-8 UTF-8$"));
-    while (!f.atEnd()) {
-        const auto m = re.match(QString::fromUtf8(f.readLine()).trimmed());
+    for (const QString &line : std::as_const(lines)) {
+        const auto m = re.match(line.trimmed());
         if (!m.hasMatch() || seen.contains(m.captured(1))) continue;
         seen << m.captured(1);
         const QLocale loc(m.captured(1));

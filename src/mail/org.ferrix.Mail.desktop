@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Mail
+Name[ur]=میل
+Name[ps]=مېل
 GenericName=Email
 Comment=Read and write email, signed and encrypted with certificates
 Keywords=email;mail;imap;smtp;gmail;outlook;smime;certificate;

@@ -119,10 +119,10 @@ Item {
     }
     readonly property var actions: {
         const open = { id: "open", label: qsTr("Open"), icon: "M14 4h6v6 M20 4l-9 9 M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" }
-        const trashIt = { id: "trash", label: pane.host.inCloud ? qsTr("Delete") : qsTr("Trash"), icon: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6", danger: true }
+        const trashIt = { id: "trash", label: pane.host.inCloud ? qsTr("Delete") : qsTr("Trash", "button: move to the Trash"), icon: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6", danger: true }
         if (count === 0) {
             if (apps || fm.isRecent || fm.isNetwork) return []
-            if (trash) return FileOps.trashEmpty ? [] : [{ id: "empty", label: qsTr("Empty"), icon: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13", danger: true }]
+            if (trash) return FileOps.trashEmpty ? [] : [{ id: "empty", label: qsTr("Empty", "button: empty the bin"), icon: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13", danger: true }]
             const here = [{ id: "newfolder", label: qsTr("New Folder"), icon: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M12 10.5v5 M9.5 13h5" }]
             if (FileOps.canPaste) here.push({ id: "paste", label: qsTr("Paste"), icon: "M9 4h6v3H9z M7 5H5v15h14V5h-2", enabled: !FileOps.busy })
             if (driveHere) {
@@ -272,7 +272,7 @@ Item {
                         Text {
                             id: countText
                             anchors.centerIn: parent
-                            text: pane.count
+                            text: Say.digits(String(pane.count))
                             color: pane.host.selStrongText
                             font.family: pane.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Bold
                         }
@@ -381,6 +381,12 @@ Item {
                 path: pane.count === 1 ? (pane.sel[0] || "") : (pane.count === 0 ? pane.fm.path : "")
                 isDir: pane.count === 1 ? (pane.item ? pane.item.isDir === true : false) : true
                 size: pane.count === 1 && pane.item ? pane.item.size : 0
+            }
+            // Its older versions (src/versions): the last three, and the way to all
+            VersionsSection {
+                width: parent.width
+                path: pane.host.detailsShown && pane.count === 1 && pane.item && !pane.item.isDir && pane.real && pane.host.hasVersions(pane.sel[0]) ? pane.sel[0] : ""
+                onOpened: (key) => pane.host.showVersions(pane.sel[0], key)
             }
             Item { width: 1; height: pane.rows.length ? 18 : 0 }
             Rectangle { visible: pane.rows.length > 0; width: parent.width; height: 1; color: pane.mono ? pane.t.sideText : pane.c.divider }

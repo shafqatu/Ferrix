@@ -110,6 +110,8 @@ public:
     Q_INVOKABLE void resetShortcuts();
     // While the page waits for keys, the desktop's shortcuts are off
     Q_INVOKABLE void waitForKeys(bool on);
+    /** The shell's shortcut sheet, kept open (Super+/). */
+    Q_INVOKABLE void showSheet() { callShell(QStringLiteral("InputAction"), {QStringLiteral("shortcuts")}); }
 
 signals:
     void changed();

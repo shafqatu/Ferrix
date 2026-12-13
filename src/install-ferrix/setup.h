@@ -58,6 +58,10 @@ class Setup : public QObject
     Q_PROPERTY(QString errorKind READ errorKind NOTIFY runChanged)   // wrongkey, busy, space
     // Copying files off: {files, bytes, skipped, skippedNames, folder, people, target}
     Q_PROPERTY(QVariantMap copied READ copied NOTIFY runChanged)
+    // Making Your files smaller: how small it may become {size, used, min, max, names}, and
+    // what was done {size, freed, name}
+    Q_PROPERTY(QVariantMap room READ room NOTIFY runChanged)
+    Q_PROPERTY(QVariantMap shrunk READ shrunk NOTIFY runChanged)
 
   public:
     explicit Setup(QObject *parent = nullptr);
@@ -86,6 +90,8 @@ class Setup : public QObject
     QString mok() const { return m_mok; }
     QString errorKind() const { return m_errorKind; }
     QVariantMap copied() const { return m_copied; }
+    QVariantMap room() const { return m_room; }
+    QVariantMap shrunk() const { return m_shrunk; }
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void install(const QString &disk, const QString &mode, double bytesForFerrix);
@@ -93,6 +99,11 @@ class Setup : public QObject
     /** Repair's "Copy your files": SECRET (the recovery key or start-up password) goes to the
         helper's standard input, never on a command line, and isn't kept here */
     Q_INVOKABLE void copyFiles(const QString &disk, const QString &partition, const QString &secret);
+    /** Repair's "Make Your files smaller" (what Disks sends people to): how small it may
+        become, then making it so; the freed space becomes a place for files called NAME
+        at the next start (ferrix|shared). SECRET as for copyFiles. */
+    Q_INVOKABLE void filesRoom(const QString &disk, const QString &secret);
+    Q_INVOKABLE void shrinkFiles(const QString &disk, double bytes, const QString &kind, const QString &name, const QString &secret);
     /** Back to choosing, after an error */
     Q_INVOKABLE void reset();
     Q_INVOKABLE void restart();
@@ -116,7 +127,7 @@ class Setup : public QObject
     QVariantMap m_facts;
     QString m_code;
     QString m_runKind, m_stage, m_message, m_error, m_version, m_mok, m_errorKind;
-    QVariantMap m_copied;
+    QVariantMap m_copied, m_room, m_shrunk;
     bool m_running = false, m_finished = false;
     int m_pct = 0, m_stagePct = 0, m_demoElapsed = -1;
     QElapsedTimer m_clock;

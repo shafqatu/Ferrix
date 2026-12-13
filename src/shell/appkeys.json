@@ -1,0 +1,768 @@
+{
+  "other": {
+    "in": "In nearly every app",
+    "keys": [
+      ["Ctrl+C", "Copy"],
+      ["Ctrl+V", "Paste"],
+      ["Ctrl+Z", "Undo"],
+      ["Ctrl+F", "Find"],
+      ["Ctrl+S", "Save"],
+      ["Ctrl+P", "Print"],
+      ["Ctrl+X", "Cut"],
+      ["Ctrl+A", "Select all"]
+    ]
+  },
+  "org.ferrix.Files": {
+    "in": "In Files",
+    "keys": [
+      ["Space", "Quick Look", "", "preview peek"],
+      ["Ctrl+L", "Type a folder address", "Address", "path go to location"],
+      ["Ctrl+Shift+N", "New folder", "", "make folder directory"],
+      ["F3", "Two folders side by side", "Side by side", "split two panes"],
+      ["Ctrl+T", "New tab"],
+      ["Ctrl+H", "Show hidden files", "Hidden files", "dotfiles secret"],
+      ["F2", "Rename"],
+      ["Ctrl+Shift+C", "Copy the file's path", "Copy path", "address location"],
+      ["Alt+Up", "Go up one folder", "Up a folder", "parent"],
+      ["Alt+Left", "Go back", "", "previous"],
+      ["Alt+Right", "Go forward", "", "next"],
+      ["Ctrl+F", "Search this folder", "Search", "find"],
+      ["Ctrl+I", "Show details", "", "info properties"],
+      ["Ctrl+1", "Show as icons", "Icons", "grid"],
+      ["Ctrl+2", "Show as a list", "List", "details"],
+      ["Ctrl+W", "Close this tab"],
+      ["Ctrl+Tab", "Next tab", "", "switch"],
+      ["Delete", "Move to Trash", "", "bin remove"],
+      ["Ctrl+Z", "Undo"],
+      ["Ctrl+C", "Copy"],
+      ["Ctrl+X", "Cut"],
+      ["Ctrl+V", "Paste"],
+      ["Ctrl+A", "Select all"]
+    ]
+  },
+  "org.ferrix.Notes": {
+    "in": "In Notes",
+    "keys": [
+      ["Ctrl+E", "Text, page or both", "Switch view", "preview markdown"],
+      ["Ctrl+H", "Find and replace", "Replace"],
+      ["Ctrl+G", "Go to a line", "", "line number"],
+      ["F5", "Put in the time and date", "Time and date", "insert now"],
+      ["Ctrl+B", "Bold", "", "strong"],
+      ["Ctrl+K", "Add a link", "", "hyperlink url"],
+      ["Ctrl+I", "Italic", "", "emphasis slanted"],
+      ["Ctrl+1", "Make a big heading", "Heading 1", "title"],
+      ["Ctrl+2", "Make a medium heading", "Heading 2"],
+      ["Ctrl+3", "Make a small heading", "Heading 3"],
+      ["Ctrl+Shift+O", "Open a folder as a book", "Folder as book", "chapters summary"],
+      ["Ctrl+Shift+N", "Open a new window", "New window"],
+      ["Ctrl+N", "New note"],
+      ["Ctrl+O", "Open a note", "", "file"],
+      ["Ctrl+S", "Save"],
+      ["Ctrl+Shift+S", "Save under a new name", "Save as", "copy"],
+      ["Ctrl+F", "Find", "", "search"],
+      ["F3", "Find the next one", "Find next"],
+      ["Shift+F3", "Find the one before", "Find before", "previous"],
+      ["Ctrl+=", "Make the text bigger", "Zoom in"],
+      ["Ctrl+-", "Make the text smaller", "Zoom out"],
+      ["Ctrl+0", "Back to normal size", "Normal", "reset zoom"],
+      ["Ctrl+Shift+E", "Switch view the other way", "View back"],
+      ["Ctrl+P", "Print"],
+      ["Ctrl+W", "Close"],
+      ["Ctrl+Shift+Z", "Redo"],
+      ["Ctrl+Z", "Undo"],
+      ["Ctrl+C", "Copy"],
+      ["Ctrl+X", "Cut"],
+      ["Ctrl+V", "Paste"],
+      ["Ctrl+A", "Select all"]
+    ]
+  },
+  "org.ferrix.Terminal": {
+    "in": "In Terminal",
+    "keys": [
+      ["Ctrl+Shift+T", "New tab"],
+      ["Ctrl+Shift+C", "Copy", "", "not ctrl c"],
+      ["Ctrl+Shift+V", "Paste"],
+      ["Ctrl+Shift+D", "Split into two sides", "Split", "side by side panes"],
+      ["Ctrl+Shift+P", "Saved commands", "Commands", "snippets"],
+      ["Ctrl+Shift+F", "Find", "", "search"],
+      ["Ctrl+Shift+K", "Clear the old output", "Clear", "scrollback"],
+      ["Shift+PageUp", "Scroll back a page", "Scroll up", "history"],
+      ["Shift+PageDown", "Scroll forward a page", "Scroll down"],
+      ["Ctrl+Shift+W", "Close this tab"],
+      ["Ctrl+Shift+N", "Open a new window", "New window"],
+      ["Ctrl+PageDown", "Next tab", "", "switch"],
+      ["Ctrl+PageUp", "Previous tab", "", "switch"],
+      ["Ctrl+Shift+PageDown", "Move the tab right", "Tab right"],
+      ["Ctrl+Shift+PageUp", "Move the tab left", "Tab left"],
+      ["Ctrl+=", "Make the text bigger", "Zoom in"],
+      ["Ctrl+-", "Make the text smaller", "Zoom out"],
+      ["Ctrl+0", "Back to normal size", "Normal", "reset zoom"],
+      ["Ctrl+Shift+A", "Select all"],
+      ["Ctrl+Shift+Q", "Close the window", "Close window", "quit"]
+    ]
+  },
+  "org.ferrix.Pictures": {
+    "in": "In Ferrix Pictures",
+    "keys": [
+      ["E", "Edit this picture", "Edit", "crop adjust"],
+      ["G", "Show all as a grid", "Grid", "folder thumbnails"],
+      ["C", "Compare two pictures", "Compare", "side by side"],
+      ["I", "Show picture details", "Info", "information"],
+      ["F5", "Start a slideshow", "Slideshow", "present"],
+      ["]", "Turn the picture right", "Turn right", "rotate"],
+      ["[", "Turn the picture left", "Turn left", "rotate"],
+      ["F", "Fit to the window", "Fit"],
+      ["1", "Show at actual size", "Actual size", "100"],
+      ["Ctrl+=", "Zoom in", "", "bigger"],
+      ["Ctrl+-", "Zoom out", "", "smaller"],
+      ["F11", "Full screen"],
+      ["F2", "Rename"],
+      ["Delete", "Move to Trash", "", "bin remove"],
+      ["Ctrl+Z", "Bring back a deleted picture", "Undo delete", "trash"],
+      ["\\", "Hold to see the original", "Original", "before edit"],
+      ["Space", "Next picture"],
+      ["Backspace", "Previous picture", "Previous"],
+      ["Home", "First picture"],
+      ["End", "Last picture"],
+      [".", "Next frame", "", "animation step"],
+      [",", "Previous frame", "", "animation step"],
+      ["PageDown", "Next page"],
+      ["PageUp", "Previous page"],
+      ["Ctrl+Shift+C", "Copy the picture's path", "Copy path", "location"],
+      ["Ctrl+P", "Print"],
+      ["Ctrl+C", "Copy the picture", "Copy"]
+    ]
+  },
+  "org.ferrix.Video": {
+    "in": "In Ferrix Video",
+    "keys": [
+      ["Space", "Play or pause", "", "stop"],
+      ["F", "Full screen"],
+      ["Shift+Right", "Jump a minute ahead", "Minute ahead", "skip forward"],
+      ["V", "Show or hide subtitles", "Subtitles", "captions"],
+      ["]", "Play faster", "Faster", "speed"],
+      ["L", "Repeat a part", "Loop", "mark loop"],
+      ["Shift+Left", "Jump a minute back", "Minute back", "skip backward"],
+      ["Right", "Skip 5 seconds ahead", "Ahead 5 s", "seek forward"],
+      ["Left", "Skip 5 seconds back", "Back 5 s", "seek backward"],
+      ["[", "Play slower", "Slower", "speed"],
+      ["Backspace", "Back to normal speed", "Normal speed"],
+      ["M", "Mute or unmute", "Mute", "sound"],
+      ["Up", "Louder", "", "volume"],
+      ["Down", "Quieter", "", "volume"],
+      [".", "Step one frame on", "Frame on"],
+      [",", "Step one frame back", "Frame back"],
+      ["S", "Save this frame", "Save frame", "screenshot picture"],
+      ["P", "Picture in picture", "Small window", "pip float"],
+      ["J", "Turn subtitles off", "Subtitles off", "captions"],
+      ["PageDown", "Next chapter"],
+      ["PageUp", "Previous chapter", "Last chapter"],
+      ["N", "Next video"],
+      ["K", "Play or pause"],
+      ["Ctrl+O", "Open a video", "", "file"],
+      ["Ctrl+L", "Open a web address", "Web address", "url link"]
+    ]
+  },
+  "org.ferrix.Audio": {
+    "in": "In Ferrix Audio",
+    "keys": [
+      ["Space", "Play or pause", "", "stop"],
+      ["Ctrl+Right", "Next song", "", "skip track"],
+      ["Ctrl+Left", "Previous song", "", "back track"],
+      ["L", "Show the song playing", "Now playing", "current lyrics"],
+      ["Ctrl+F", "Search your music", "Search", "find"],
+      ["M", "Mute or unmute", "Mute", "sound"],
+      ["]", "Play faster", "Faster", "speed"],
+      ["[", "Play slower", "Slower", "speed"],
+      ["Backspace", "Back to normal speed", "Normal speed"],
+      ["Right", "Skip 5 seconds ahead", "Ahead 5 s", "seek forward"],
+      ["Left", "Skip 5 seconds back", "Back 5 s", "seek backward"],
+      ["Up", "Louder", "", "volume"],
+      ["Down", "Quieter", "", "volume"],
+      ["Ctrl+Q", "Quit", "", "close"]
+    ]
+  },
+  "org.ferrix.Recorder": {
+    "in": "In Ferrix Recorder",
+    "keys": [
+      ["R", "Start recording", "Record"],
+      ["S", "Stop recording", "Stop"],
+      ["M", "Mark this moment", "Add marker", "bookmark"],
+      ["Space", "Pause or play"],
+      ["J", "Back 15 seconds", "Back 15 s", "skip"],
+      ["L", "Ahead 15 seconds", "Ahead 15 s", "skip"],
+      ["PageUp", "Go to the marker before", "Last marker"],
+      ["PageDown", "Go to the next marker", "Next marker"],
+      ["Left", "Skip 5 seconds back", "Back 5 s"],
+      ["Right", "Skip 5 seconds ahead", "Ahead 5 s"],
+      ["Delete", "Delete this recording", "Delete", "remove"],
+      ["Ctrl+F", "Search recordings", "Search", "find"],
+      ["Ctrl+Z", "Undo"]
+    ]
+  },
+  "org.ferrix.Reader": {
+    "in": "In Ferrix Reader",
+    "keys": [
+      ["Ctrl+Shift+L", "Straighten a scanned page", "Straighten", "scan crooked deskew"],
+      ["Ctrl+9", "Fit to the page width", "Fit width", "zoom"],
+      ["Ctrl+L", "Show or hide the library", "Library", "books"],
+      ["F3", "Find the next one", "Find next"],
+      ["Shift+F3", "Find the one before", "Find before", "previous"],
+      ["Ctrl+Tab", "Next open book", "Next book", "tab switch"],
+      ["Ctrl+Shift+Tab", "Previous open book", "Last book", "tab switch"],
+      ["Ctrl+=", "Zoom in", "", "bigger"],
+      ["Ctrl+-", "Zoom out", "", "smaller"],
+      ["Ctrl+0", "Show at actual size", "Actual size", "100"],
+      ["Space", "Down one page", "", "scroll"],
+      ["Home", "Go to the start", "Start", "first page"],
+      ["End", "Go to the end", "", "last page"],
+      ["Ctrl+O", "Open a book", "", "file"],
+      ["Ctrl+S", "Save"],
+      ["Ctrl+Shift+S", "Save under a new name", "Save as", "copy"],
+      ["Ctrl+W", "Close the book"],
+      ["Ctrl+P", "Print"],
+      ["Ctrl+F", "Find", "", "search"],
+      ["Delete", "Delete the chosen mark", "Delete mark", "annotation note remove"],
+      ["Ctrl+Z", "Undo"],
+      ["Ctrl+Shift+Z", "Redo"],
+      ["Ctrl+C", "Copy"],
+      ["Ctrl+A", "Select all"]
+    ]
+  },
+  "org.ferrix.Paint": {
+    "in": "In Paint",
+    "keys": [
+      ["Ctrl+T", "Turn or resize a selection", "Transform", "rotate scale"],
+      ["Ctrl+Shift+N", "Add a layer", "New layer"],
+      ["X", "Swap the two colours", "Swap colours", "foreground background"],
+      ["]", "Bigger brush", "", "size"],
+      ["[", "Smaller brush", "", "size"],
+      ["Ctrl+Shift+I", "Select everything else", "Invert", "invert selection"],
+      ["B", "Brush", "", "paint"],
+      ["P", "Pencil"],
+      ["A", "Spray", "", "airbrush"],
+      ["E", "Eraser", "", "rub"],
+      ["G", "Fill with colour", "Fill", "bucket"],
+      ["U", "Shapes"],
+      ["T", "Text"],
+      ["I", "Pick a colour", "Pick colour", "dropper"],
+      ["M", "Select a rectangle", "Select box", "marquee"],
+      ["L", "Lasso", "", "free select"],
+      ["W", "Magic wand", "", "select by colour"],
+      ["V", "Move"],
+      ["C", "Crop", "", "cut edges"],
+      ["Ctrl+Shift+A", "Select nothing", "", "deselect"],
+      ["Delete", "Clear the selection", "Clear", "erase"],
+      ["Ctrl+0", "Fit the window", "Fit", "zoom"],
+      ["Ctrl+1", "Show at 100%", "Actual size", "zoom"],
+      ["Ctrl+=", "Zoom in", "", "bigger"],
+      ["Ctrl+-", "Zoom out", "", "smaller"],
+      ["Ctrl+N", "New picture"],
+      ["Ctrl+O", "Open a picture", "", "file"],
+      ["Ctrl+S", "Save"],
+      ["Ctrl+Shift+S", "Save under a new name", "Save as", "copy"],
+      ["Ctrl+Z", "Undo"],
+      ["Ctrl+Shift+Z", "Redo"],
+      ["Ctrl+C", "Copy"],
+      ["Ctrl+X", "Cut"],
+      ["Ctrl+V", "Paste"],
+      ["Ctrl+A", "Select everything", "Select all"]
+    ]
+  },
+  "org.ferrix.Whiteboard": {
+    "in": "In Whiteboard",
+    "keys": [
+      ["F5", "Present the board", "Present", "slideshow"],
+      ["M", "Add a diagram", "Diagram", "mermaid flowchart"],
+      ["Ctrl+D", "Make a copy of it", "Duplicate", "clone"],
+      ["Ctrl+G", "Group things together", "Group"],
+      ["Ctrl+Shift+V", "Paste diagram text", "Paste diagram", "mermaid"],
+      ["Shift+1", "Show everything", "Show all", "zoom fit"],
+      ["V", "Select tool", "Select", "pointer"],
+      ["H", "Hand, to move around", "Hand", "pan drag"],
+      ["P", "Pen", "", "draw"],
+      ["E", "Eraser", "", "rub"],
+      ["L", "Line"],
+      ["A", "Arrow"],
+      ["R", "Rectangle", "", "box square"],
+      ["O", "Ellipse", "", "circle oval"],
+      ["D", "Diamond"],
+      ["T", "Text"],
+      ["N", "Sticky note"],
+      ["F", "Frame"],
+      ["Space", "Hold to move around", "Hold to pan", "hand drag"],
+      ["F2", "Edit the text"],
+      ["Ctrl+Shift+G", "Ungroup"],
+      ["Ctrl+Shift+L", "Lock or unlock"],
+      ["Ctrl+Shift+]", "Bring to the front", "To front", "order"],
+      ["Ctrl+Shift+[", "Send to the back", "To back", "order"],
+      ["Ctrl+Shift+C", "Copy as a picture", "Copy picture", "image"],
+      ["Ctrl+E", "Export the board", "Export", "save image pdf"],
+      ["Ctrl+N", "New board"],
+      ["Ctrl+O", "Open a board", "", "file"],
+      ["Ctrl+S", "Save"],
+      ["Ctrl+P", "Print"],
+      ["Ctrl+W", "Close"],
+      ["Ctrl+=", "Zoom in", "", "bigger"],
+      ["Ctrl+-", "Zoom out", "", "smaller"],
+      ["Ctrl+0", "Show at actual size", "Actual size", "100"],
+      ["Delete", "Delete", "", "remove"],
+      ["Ctrl+Z", "Undo"],
+      ["Ctrl+Shift+Z", "Redo"],
+      ["Ctrl+C", "Copy"],
+      ["Ctrl+X", "Cut"],
+      ["Ctrl+V", "Paste"],
+      ["Ctrl+A", "Select all"]
+    ]
+  },
+  "org.ferrix.Mail": {
+    "in": "In Mail",
+    "keys": [
+      ["Ctrl+N", "Write a new message", "New message", "compose email"],
+      ["Ctrl+R", "Reply", "", "answer"],
+      ["Ctrl+Shift+R", "Reply to everyone", "Reply all", "answer"],
+      ["F5", "Check for new mail", "Check mail", "refresh fetch"],
+      ["Ctrl+F", "Search your mail", "Search", "find"],
+      ["Delete", "Move to Trash", "", "bin remove"],
+      ["Ctrl+P", "Print this message", "Print"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Calendar": {
+    "in": "In Ferrix Calendar",
+    "keys": [
+      ["Ctrl+T", "Jump to today", "Today"],
+      ["Ctrl+N", "Add an event", "New event"],
+      ["Ctrl+1", "Show one day", "Day"],
+      ["Ctrl+2", "Show the week", "Week"],
+      ["Ctrl+3", "Show the month", "Month"],
+      ["Ctrl+4", "Show the list of events", "Agenda", "list"],
+      ["Ctrl+Right", "Go to the next day or week", "Next", "forward"],
+      ["Ctrl+Left", "Go to the one before", "Before", "back"],
+      ["Ctrl+I", "Add events from a file", "Import", "ics"],
+      ["Ctrl+F", "Search events", "Search", "find"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Contacts": {
+    "in": "In Ferrix Contacts",
+    "keys": [
+      ["Ctrl+N", "Add a contact", "New contact", "person"],
+      ["Ctrl+E", "Edit this contact", "Edit", "change"],
+      ["Ctrl+F", "Search contacts", "Search", "find"],
+      ["Ctrl+I", "Add contacts from a file", "Import", "vcf"],
+      ["Ctrl+S", "Save the contact", "Save"],
+      ["Delete", "Delete this contact", "Delete", "remove"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Clocks": {
+    "in": "In Ferrix Clocks",
+    "keys": [
+      ["Ctrl+N", "Add an alarm, timer or city", "Add", "new"],
+      ["Ctrl+1", "Show the alarms", "Alarms"],
+      ["Ctrl+2", "Show the timers", "Timers"],
+      ["Ctrl+3", "Show the stopwatch", "Stopwatch"],
+      ["Ctrl+4", "Show the world clocks", "World", "cities time zones"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Weather": {
+    "in": "In Ferrix Weather",
+    "keys": [
+      ["F5", "Update the forecast", "Refresh", "reload"],
+      ["Ctrl+N", "Add a place", "", "city location"],
+      ["Ctrl+1", "Show today", "Today"],
+      ["Ctrl+2", "Show the week", "Week"],
+      ["Ctrl+3", "Show the rain", "Rain"],
+      ["Ctrl+,", "Weather settings", "Settings", "preferences"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Calculator": {
+    "in": "In Calculator",
+    "keys": [
+      ["Ctrl+C", "Copy the answer", "Copy answer", "result"],
+      ["Ctrl+V", "Paste a sum or number", "Paste"],
+      ["=", "Work out the answer", "Equals", "enter result"],
+      ["Backspace", "Rub out the last digit", "Last digit", "delete"],
+      ["Delete", "Clear everything", "Clear", "reset"],
+      ["F9", "Switch plus and minus", "Plus/minus", "negative sign"],
+      ["Ctrl+Q", "Quit", "", "close"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Dictionary": {
+    "in": "In Ferrix Dictionary",
+    "keys": [
+      ["Ctrl+F", "Look up a word", "", "search find slash"],
+      ["Alt+Left", "Go back to the last word", "Back", "previous"],
+      ["Alt+Right", "Go forward a word", "Forward", "next"],
+      ["Ctrl+Shift+C", "Copy all the meanings", "Copy meanings", "definition"],
+      ["Ctrl+1", "Show the meanings", "Meanings", "definition"],
+      ["Ctrl+2", "Show similar words", "Similar", "synonyms"],
+      ["Ctrl+3", "Show the word family", "Family", "related"],
+      ["Ctrl+,", "Dictionary settings", "Settings", "preferences"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Camera": {
+    "in": "In Ferrix Camera",
+    "keys": [
+      ["Space", "Take a picture", "", "shutter photo record"],
+      ["T", "Set a countdown timer", "Timer", "3 10 seconds"],
+      ["P", "Photo mode"],
+      ["V", "Video mode", "", "film record"],
+      ["Q", "Read a QR code", "QR code", "scan"],
+      ["M", "Use it as a mirror", "Mirror"],
+      ["F", "Flip the picture", "Flip", "mirror"],
+      ["G", "Show grid lines", "Grid"]
+    ]
+  },
+  "org.ferrix.Screenshot": {
+    "in": "In Screenshot",
+    "keys": [
+      ["Ctrl+T", "Copy words in the picture", "Copy words", "text ocr"],
+      ["Ctrl+Shift+P", "Keep it on the screen", "Pin", "float"],
+      ["A", "Arrow"],
+      ["B", "Blur something out", "Blur", "hide private"],
+      ["T", "Text"],
+      ["N", "Numbered step", "Step", "number"],
+      ["H", "Highlighter", "", "marker"],
+      ["R", "Rectangle", "", "box"],
+      ["O", "Ellipse", "", "circle"],
+      ["L", "Line"],
+      ["P", "Pen", "", "draw"],
+      ["X", "Pixelate", "", "hide private"],
+      ["S", "Spotlight", "", "dim"],
+      ["M", "Magnify", "", "zoom"],
+      ["C", "Crop", "", "cut edges"],
+      ["V", "Select", "", "move"],
+      ["Ctrl+D", "Make a copy of the mark", "Duplicate", "clone"],
+      ["Delete", "Delete the mark", "Delete", "remove"],
+      ["Ctrl+S", "Save"],
+      ["Ctrl+Shift+S", "Save a copy", "Save as"],
+      ["Ctrl+0", "Fit to the window", "Fit", "zoom"],
+      ["Ctrl+1", "Show at actual size", "Actual size", "100"],
+      ["Ctrl+W", "Close"],
+      ["Ctrl+Z", "Undo"],
+      ["Ctrl+Shift+Z", "Redo"],
+      ["Ctrl+C", "Copy the picture", "Copy"]
+    ]
+  },
+  "org.ferrix.Passwords": {
+    "in": "In Passwords",
+    "keys": [
+      ["Ctrl+Shift+C", "Copy the password", "Copy password"],
+      ["Ctrl+L", "Lock Passwords", "Lock"],
+      ["Ctrl+N", "Add a new item", "New item"],
+      ["Ctrl+E", "Edit this item", "Edit", "change"],
+      ["Ctrl+F", "Search", "", "find"],
+      ["Delete", "Delete this item", "Delete", "remove"],
+      ["Ctrl+Q", "Quit", "", "close"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.ControlPanel": {
+    "in": "In Control Panel",
+    "keys": [
+      ["Ctrl+F", "Search the settings", "Search", "find"],
+      ["Alt+Home", "Back to the first page", "Home", "start"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.TaskManager": {
+    "in": "In Task Manager",
+    "keys": [
+      ["Delete", "End the chosen program", "End program", "kill stop quit"],
+      ["Ctrl+F", "Find a program", "Find", "search"],
+      ["Ctrl+1", "Show the programs", "Programs", "processes"],
+      ["Ctrl+2", "Show how busy it is", "Performance", "cpu memory"],
+      ["Ctrl+3", "Show the services", "Services"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Store": {
+    "in": "In Ferrix Store",
+    "keys": [
+      ["Ctrl+F", "Search for apps", "Search", "find"],
+      ["F5", "Refresh the list", "Refresh", "reload"],
+      ["Alt+Left", "Back to the list", "Back"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Downloads": {
+    "in": "In Downloads",
+    "keys": [
+      ["Ctrl+V", "Paste links to download", "Paste links", "add url"],
+      ["Ctrl+N", "Add a download", "Add", "new link"],
+      ["Ctrl+,", "Download settings", "Settings", "preferences speed limit"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Nearby": {
+    "in": "In Nearby Share",
+    "keys": [
+      ["Ctrl+O", "Choose files to send", "Send files", "share"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Jobs": {
+    "in": "In Ferrix Jobs",
+    "keys": [
+      ["Ctrl+N", "Add a job", "New job", "cron schedule"],
+      ["F5", "Refresh the list", "Refresh", "reload"],
+      ["Alt+Left", "Go back", "Back"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Workflows": {
+    "in": "In Ferrix Workflows",
+    "keys": [
+      ["Ctrl+N", "Start a new workflow", "New workflow"],
+      ["Delete", "Remove the chosen step", "Remove step", "delete node"],
+      ["Ctrl+Z", "Undo"]
+    ]
+  },
+  "org.ferrix.Lockers": {
+    "in": "In Lockers",
+    "keys": [
+      ["Ctrl+N", "Make a new locker", "New locker", "container box machine"],
+      ["Ctrl+F", "Search", "", "find"],
+      ["F5", "Refresh the list", "Refresh", "reload"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Phone": {
+    "in": "In Phone",
+    "keys": [
+      ["Ctrl+N", "Write a new message", "New message", "text sms"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.DiskUsage": {
+    "in": "In Disks",
+    "keys": [
+      ["F5", "Scan again", "Rescan", "refresh"],
+      ["Backspace", "Go up one folder", "Up a folder", "back"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.NetworkMonitor": {
+    "in": "In Network Monitor",
+    "keys": [
+      ["Ctrl+1", "Show this moment", "Now", "live"],
+      ["Ctrl+2", "Show today", "Today"],
+      ["Ctrl+3", "Show this month", "Month"],
+      ["F5", "Refresh", "", "reload"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Console": {
+    "in": "In Console",
+    "keys": [
+      ["Ctrl+F", "Search the logs", "Search", "find"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Help": {
+    "in": "In Ferrix Help",
+    "keys": [
+      ["Ctrl+F", "Search the help", "Search", "find"],
+      ["Alt+Left", "Go back", "Back"],
+      ["1", "Jump to a step", "Step", "2 3 4 5 6 7 8 9 number"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Ask": {
+    "in": "In Ask Professor",
+    "keys": [
+      ["Ctrl+N", "Ask a new question", "New question", "chat"],
+      ["Ctrl+H", "Show past answers", "History", "previous chats"],
+      ["Ctrl+O", "Give it a file to read", "Add a file", "attach"],
+      ["Ctrl+W", "Close"]
+    ]
+  },
+  "org.ferrix.Office": {
+    "in": "In Ferrix Office",
+    "keys": [
+      ["Ctrl+N", "Start a new document", "New document", "writer"],
+      ["F5", "Look for new files", "Rescan", "refresh reload"],
+      ["Ctrl+P", "Print this file", "Print"]
+    ]
+  },
+  "libreoffice-writer": {
+    "in": "In a document",
+    "keys": [
+      ["Ctrl+B", "Bold", "", "strong"],
+      ["Ctrl+I", "Italic", "", "slanted"],
+      ["Ctrl+U", "Underline"],
+      ["F7", "Check the spelling", "Spelling", "spellcheck grammar"],
+      ["Ctrl+K", "Add a link", "", "hyperlink url"],
+      ["Ctrl+H", "Find and replace", "Replace"],
+      ["Ctrl+Enter", "Start a new page", "New page", "page break"],
+      ["Ctrl+1", "Make a big heading", "Heading 1", "title"],
+      ["Ctrl+2", "Make a medium heading", "Heading 2"],
+      ["Ctrl+3", "Make a small heading", "Heading 3"],
+      ["Ctrl+0", "Back to normal text", "Plain text", "body"],
+      ["Ctrl+E", "Centre the text", "Centre", "align"],
+      ["Ctrl+L", "Line the text up left", "Align left"],
+      ["Ctrl+R", "Line the text up right", "Align right"],
+      ["Ctrl+J", "Spread the text across", "Justify", "align"],
+      ["Ctrl+Shift+V", "Paste in a chosen form", "Paste special", "paste without formatting"],
+      ["F11", "Show the styles", "Styles", "paragraph"],
+      ["F5", "Show the navigator", "Navigator", "jump headings"],
+      ["Ctrl+F10", "Show the hidden marks", "Marks", "formatting marks paragraph"],
+      ["F12", "Make a numbered list", "Numbered list", "numbering"],
+      ["Shift+F12", "Make a bullet list", "Bullet list", "bullets"],
+      ["Ctrl+Shift+J", "Full screen", "", "fullscreen"],
+      ["Ctrl+S", "Save"],
+      ["Ctrl+Shift+S", "Save under a new name", "Save as"],
+      ["Ctrl+O", "Open a file"],
+      ["Ctrl+N", "New document"],
+      ["Ctrl+P", "Print"],
+      ["Ctrl+F", "Find", "", "search"],
+      ["Ctrl+Q", "Quit", "", "close"],
+      ["Ctrl+Z", "Undo"],
+      ["Ctrl+Y", "Redo"],
+      ["Ctrl+C", "Copy"],
+      ["Ctrl+X", "Cut"],
+      ["Ctrl+V", "Paste"],
+      ["Ctrl+A", "Select all"]
+    ]
+  },
+  "libreoffice-calc": {
+    "in": "In a spreadsheet",
+    "keys": [
+      ["F2", "Edit the cell", "", "change"],
+      ["Alt+=", "Add up the numbers above", "Sum", "total autosum"],
+      ["Ctrl+D", "Fill down from above", "Fill down", "copy cell above"],
+      ["Ctrl+;", "Put in today's date", "Today's date", "insert"],
+      ["Ctrl+Shift+;", "Put in the time now", "Time now", "insert"],
+      ["Ctrl+1", "Format the cells", "Format cells", "number currency"],
+      ["Ctrl+Shift+L", "Turn filters on or off", "Filters", "autofilter sort"],
+      ["Ctrl+Home", "Go to the first cell", "First cell", "A1"],
+      ["Ctrl+End", "Go to the last cell", "Last cell"],
+      ["Ctrl+Space", "Select the column", "Column"],
+      ["Shift+Space", "Select the row", "Row"],
+      ["Ctrl+PageDown", "Next sheet", "", "tab"],
+      ["Ctrl+PageUp", "Previous sheet", "", "tab"],
+      ["F9", "Work everything out again", "Recalculate", "refresh formulas"],
+      ["Ctrl+B", "Bold", "", "strong"],
+      ["Ctrl+I", "Italic", "", "slanted"],
+      ["Ctrl+U", "Underline"],
+      ["F7", "Check the spelling", "Spelling", "spellcheck"],
+      ["Ctrl+H", "Find and replace", "Replace"],
+      ["F5", "Show the navigator", "Navigator", "jump sheets"],
+      ["F11", "Show the styles", "Styles"],
+      ["Ctrl+S", "Save"],
+      ["Ctrl+Shift+S", "Save under a new name", "Save as"],
+      ["Ctrl+O", "Open a file"],
+      ["Ctrl+N", "New spreadsheet", "New sheet"],
+      ["Ctrl+P", "Print"],
+      ["Ctrl+F", "Find", "", "search"],
+      ["Ctrl+Q", "Quit", "", "close"],
+      ["Ctrl+Z", "Undo"],
+      ["Ctrl+Y", "Redo"],
+      ["Ctrl+C", "Copy"],
+      ["Ctrl+X", "Cut"],
+      ["Ctrl+V", "Paste"],
+      ["Ctrl+A", "Select all"]
+    ]
+  },
+  "libreoffice-impress": {
+    "in": "In a presentation",
+    "keys": [
+      ["F5", "Start the slideshow", "Slideshow", "present play"],
+      ["Shift+F5", "Start from this slide", "From here", "present"],
+      ["Ctrl+M", "Add a new slide", "New slide"],
+      ["Ctrl+B", "Bold", "", "strong"],
+      ["Ctrl+I", "Italic", "", "slanted"],
+      ["Ctrl+U", "Underline"],
+      ["Ctrl+Shift+G", "Group the chosen things", "Group"],
+      ["F7", "Check the spelling", "Spelling", "spellcheck"],
+      ["Ctrl+H", "Find and replace", "Replace"],
+      ["F11", "Show the styles", "Styles"],
+      ["Ctrl+S", "Save"],
+      ["Ctrl+Shift+S", "Save under a new name", "Save as"],
+      ["Ctrl+O", "Open a file"],
+      ["Ctrl+N", "New presentation", "New slides"],
+      ["Ctrl+P", "Print"],
+      ["Ctrl+F", "Find", "", "search"],
+      ["Ctrl+Q", "Quit", "", "close"],
+      ["Ctrl+Z", "Undo"],
+      ["Ctrl+Y", "Redo"],
+      ["Ctrl+C", "Copy"],
+      ["Ctrl+X", "Cut"],
+      ["Ctrl+V", "Paste"],
+      ["Ctrl+A", "Select all"]
+    ]
+  },
+  "libreoffice-draw": {
+    "in": "In a drawing",
+    "keys": [
+      ["F4", "Set position and size", "Position, size", "move resize"],
+      ["Ctrl+Shift+G", "Group the chosen things", "Group"],
+      ["Ctrl+Alt+Shift+G", "Split a group apart", "Ungroup"],
+      ["F11", "Show the styles", "Styles"],
+      ["F7", "Check the spelling", "Spelling", "spellcheck"],
+      ["Ctrl+H", "Find and replace", "Replace"],
+      ["Ctrl+S", "Save"],
+      ["Ctrl+Shift+S", "Save under a new name", "Save as"],
+      ["Ctrl+O", "Open a file"],
+      ["Ctrl+N", "New drawing"],
+      ["Ctrl+P", "Print"],
+      ["Ctrl+Q", "Quit", "", "close"],
+      ["Ctrl+Z", "Undo"],
+      ["Ctrl+Y", "Redo"],
+      ["Ctrl+C", "Copy"],
+      ["Ctrl+X", "Cut"],
+      ["Ctrl+V", "Paste"],
+      ["Ctrl+A", "Select all"]
+    ]
+  },
+  "firefox-esr": {
+    "in": "In Firefox",
+    "keys": [
+      ["Ctrl+Shift+T", "Bring a closed tab back", "Tab back", "undo close reopen"],
+      ["Ctrl+L", "Go to the address", "Address", "url bar location"],
+      ["Ctrl+T", "New tab"],
+      ["Ctrl+K", "Search the web", "", "search bar"],
+      ["Ctrl+Shift+P", "Open a private window", "Private", "incognito"],
+      ["Ctrl+D", "Bookmark this page", "Bookmark", "favourite favorite star"],
+      ["Ctrl+F", "Find on the page", "Find", "search"],
+      ["Ctrl+R", "Reload the page", "Reload", "refresh"],
+      ["Ctrl+Shift+R", "Reload from scratch", "Hard reload", "skip cache"],
+      ["Ctrl+Tab", "Next tab", "", "switch"],
+      ["Ctrl+Shift+Tab", "Previous tab", "", "switch"],
+      ["Ctrl+W", "Close this tab"],
+      ["Ctrl+N", "Open a new window", "New window"],
+      ["Ctrl+Shift+N", "Bring a closed window back", "Window back", "undo close reopen"],
+      ["Ctrl+H", "Show the history", "History", "visited"],
+      ["Ctrl+J", "Show the downloads", "Downloads"],
+      ["Ctrl+Shift+Delete", "Clear browsing history", "Clean up", "cookies cache privacy"],
+      ["Ctrl+=", "Zoom in", "", "bigger"],
+      ["Ctrl+-", "Zoom out", "", "smaller"],
+      ["Ctrl+0", "Back to normal size", "Normal", "reset zoom"],
+      ["F11", "Full screen"],
+      ["Ctrl+U", "Show the page's source", "Source", "html code"],
+      ["F12", "Developer tools", "Dev tools", "inspect console"],
+      ["Alt+Left", "Go back", "", "previous"],
+      ["Alt+Right", "Go forward", "", "next"],
+      ["Alt+Home", "Go to the home page", "Home", "start"],
+      ["Ctrl+B", "Show the bookmarks", "Bookmarks", "sidebar"],
+      ["Ctrl+Shift+O", "Manage the bookmarks", "Bookmarks", "library"],
+      ["Ctrl+Shift+A", "Manage the add-ons", "Add-ons", "extensions"],
+      ["Ctrl+9", "Go to the last tab", "Last tab"],
+      ["Ctrl+G", "Find the next one", "Find next"],
+      ["Ctrl+S", "Save the page", "Save"],
+      ["Ctrl+O", "Open a file"],
+      ["Ctrl+P", "Print"],
+      ["Ctrl+Z", "Undo"],
+      ["Ctrl+C", "Copy"],
+      ["Ctrl+X", "Cut"],
+      ["Ctrl+V", "Paste"],
+      ["Ctrl+A", "Select all"]
+    ]
+  }
+}

@@ -1,18 +1,23 @@
 #include "app.h"
 #include "printservice.h"
+#ifdef QT_DBUS_LIB
 #include "appactivation.h"
+#endif
 
 #include "export.h"
 
 #include <QBuffer>
 #include <QCoreApplication>
+#ifdef QT_DBUS_LIB
 #include <QDBusConnection>
+#endif
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
@@ -34,7 +39,13 @@ QString configPath()
     return base + QStringLiteral("/ferrix/whiteboard.json");
 }
 
-const QStringList kPictureSuffixes = {"png", "jpg", "jpeg", "webp", "gif", "bmp"};
+QStringList pictureSuffixes()
+{
+    QStringList list{"png", "jpg", "jpeg", "webp", "gif", "bmp"};
+    // Phones' photos, where this Qt reads them (on the Mac it does)
+    if (QImageReader::supportedImageFormats().contains("heic")) list << "heic" << "heif";
+    return list;
+}
 }
 
 WhiteboardApp *WhiteboardApp::instance()
@@ -282,9 +293,21 @@ bool WhiteboardApp::pictureHasBoard(const QString &pathOrUrl) const
 
 void WhiteboardApp::showInFiles(const QString &path) const
 {
+#ifdef Q_OS_MACOS
+    // The Finder, with a file selected; the Boards folder is made by the first save
+    if (QFileInfo(path).isDir()) QProcess::startDetached(QStringLiteral("/usr/bin/open"), {path});
+    else if (QFileInfo::exists(path)) QProcess::startDetached(QStringLiteral("/usr/bin/open"), {QStringLiteral("-R"), path});
+    return;
+#endif
     const QString folder = QFileInfo(path).isDir() ? path : QFileInfo(path).absolutePath();
     const QString files = QStandardPaths::findExecutable("ferrix-files");
     if (!files.isEmpty()) QProcess::startDetached(files, {folder});
+}
+
+void WhiteboardApp::olderVersions(const QString &path) const
+{
+    const QString files = QStandardPaths::findExecutable("ferrix-files");
+    if (!files.isEmpty()) QProcess::startDetached(files, {QStringLiteral("--older-versions"), path});
 }
 
 QVariantList WhiteboardApp::pictureFolders() const
@@ -309,7 +332,7 @@ QVariantList WhiteboardApp::picturesIn(const QString &folder) const
 {
     QDir dir(folder);
     QStringList filters;
-    for (const QString &s : kPictureSuffixes) filters << QStringLiteral("*.") + s << QStringLiteral("*.") + s.toUpper();
+    for (const QString &s : pictureSuffixes()) filters << QStringLiteral("*.") + s << QStringLiteral("*.") + s.toUpper();
     const QFileInfoList list = dir.entryInfoList(filters, QDir::Files | QDir::Readable, QDir::Time);
     QVariantList out;
     for (const QFileInfo &f : list) {
@@ -397,6 +420,7 @@ QString WhiteboardApp::printPdf(const QVariantMap &options)
     return error.isEmpty() ? path : QString();
 }
 
+#ifdef QT_DBUS_LIB
 // ---- D-Bus ------------------------------------------------------------------------------------
 
 Service::Service(WhiteboardApp *app) : QObject(app), m_app(app) {}
@@ -444,4 +468,5 @@ void Service::NewBoard()
 }
 
 void Service::Activate() { emit m_app->raiseRequested(); }
+#endif
 }

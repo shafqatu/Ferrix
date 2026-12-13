@@ -3,8 +3,8 @@ import QtQuick.Window
 import Ferrix.Ui
 import Ferrix.Shell
 
-// The security questions (Security, src/shell/security.cpp) and notifications'
-// banners, top right below the bar. Questions: an app going online, an app that changed since it was allowed, an
+// The security questions (Security, src/shell/security.cpp), the helper's
+// warnings (WarningCard.qml) and notifications' banners, top right below the bar. Questions: an app going online, an app that changed since it was allowed, an
 // app that wants to accept connections, a USB device plugged in. Designed on
 // the canvas boards "Security" and "Network Monitor".
 //
@@ -22,8 +22,10 @@ Window {
     color: "transparent"
     flags: Qt.FramelessWindowHint
     visible: false
-    width: 456
+    width: 484
     height: Screen.height
+    // The questions' and banners' own width; the helper's warnings are wider (WarningCard.qml)
+    readonly property int narrow: 432
     readonly property var t: Theme.t
     readonly property var list: Security.questions
     // Notifications' banners show under the questions (Notifications, notifications.h)
@@ -38,6 +40,11 @@ Window {
     readonly property var phoneCards: PhoneLink.cards.filter(c => !(Notifications.quiet && (c.kind === "text" || c.kind === "note" || c.kind === "missed")))
     // The camera's questions and Wi-Fi codes from Ferrix Camera (CameraCard.qml, cameraguard.h)
     readonly property var cameraCards: CameraGuard.cards
+    // The helper's warning (Warnings, warnings.h): one at a time. While the clock's
+    // panel is open it's listed there, except the battery's last ones; while he shows
+    // someone around (Guide.busy) the others wait too
+    readonly property var warning: (Shell.openPanel === "clock" || Guide.busy) && Warnings.current.urgent !== true ? ({}) : Warnings.current
+    readonly property bool hasWarning: (warning.id || "") !== ""
     readonly property bool square: t.popRadius === 0
 
     Component.onCompleted: {
@@ -46,11 +53,14 @@ Window {
         updateInput()
         presence.ready = true
     }
-    readonly property bool hasCards: list.length > 0 || banners.length > 0 || nearbyCards.length > 0 || printCards.length > 0 || phoneCards.length > 0 || cameraCards.length > 0
+    readonly property bool hasCards: list.length > 0 || banners.length > 0 || nearbyCards.length > 0 || printCards.length > 0 || phoneCards.length > 0 || cameraCards.length > 0 || hasWarning
     Presence { id: presence; window: win; shown: win.hasCards }
     function updateInput() {
         if (!hasCards) Layer.setInputRect(win, 0, 0, 1, 1)
-        else Layer.setInputRect(win, Math.round(cards.x), Math.round(cards.y), Math.ceil(cards.width), Math.ceil(cards.height))
+        else {
+            const side = hasWarning ? 0 : cards.width - narrow
+            Layer.setInputRect(win, Math.round(cards.x + side), Math.round(cards.y), Math.ceil(cards.width - side), Math.ceil(cards.height))
+        }
     }
     onListChanged: {
         Qt.callLater(updateInput); repaint.kick()
@@ -62,6 +72,7 @@ Window {
     onPrintCardsChanged: { Qt.callLater(updateInput); repaint.kick() }
     onPhoneCardsChanged: { Qt.callLater(updateInput); repaint.kick() }
     onCameraCardsChanged: { Qt.callLater(updateInput); repaint.kick() }
+    onHasWarningChanged: { Qt.callLater(updateInput); repaint.kick() }
 
     Repainter { id: repaint }
     Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
@@ -77,8 +88,8 @@ Window {
     function dateWords(secs) {
         if (!secs) return ""
         const d = new Date(secs * 1000), today = new Date()
-        if (d.toDateString() === today.toDateString()) return qsTr("today at %1").arg(Qt.formatTime(d, "hh:mm"))
-        return Qt.formatDate(d, "d MMM")
+        if (d.toDateString() === today.toDateString()) return qsTr("today at %1").arg(Say.date(d, "hh:mm"))
+        return Say.date(d, "d MMM")
     }
     function sizeWords(b) {
         if (!b) return ""
@@ -197,7 +208,8 @@ Window {
                     readonly property bool explaining: SecurityExplain.questionId !== "" && SecurityExplain.questionId === q.id
                     readonly property bool held: q.held === true
 
-                    width: cards.width
+                    x: cards.width - win.narrow
+                    width: win.narrow
                     height: body.implicitHeight + 36
                     radius: win.t.popRadius
                     color: win.t.popSolid
@@ -488,7 +500,7 @@ Window {
 
             Rectangle {
                 visible: win.list.length > 3
-                width: cards.width; height: 34
+                x: cards.width - win.narrow; width: win.narrow; height: 34
                 radius: win.t.popRadius
                 color: win.t.popSolid
                 border.width: 1; border.color: win.t.popBorder
@@ -504,17 +516,26 @@ Window {
                 model: win.cameraCards.slice(0, 3)
                 delegate: CameraCard {
                     required property var modelData
-                    width: cards.width
+                    x: cards.width - win.narrow
+                    width: win.narrow
                     item: modelData
                 }
             }
 
             // Nearby Share: at most three cards, the newest first
+            // An app that stopped or froze, the battery, the disk: the professor's card
+            WarningCard {
+                visible: win.hasWarning
+                width: cards.width
+                warning: win.warning
+                onHeightChanged: Qt.callLater(win.updateInput)
+            }
             Repeater {
                 model: win.nearbyCards.slice(0, 3)
                 delegate: NearbyCard {
                     required property var modelData
-                    width: cards.width
+                    x: cards.width - win.narrow
+                    width: win.narrow
                     item: modelData
                 }
             }
@@ -524,7 +545,8 @@ Window {
                 model: win.phoneCards.slice(0, 3)
                 delegate: PhoneCard {
                     required property var modelData
-                    width: cards.width
+                    x: cards.width - win.narrow
+                    width: win.narrow
                     item: modelData
                 }
             }
@@ -534,7 +556,8 @@ Window {
                 model: win.printCards.slice(0, 2)
                 delegate: PrintCard {
                     required property var modelData
-                    width: cards.width
+                    x: cards.width - win.narrow
+                    width: win.narrow
                     job: modelData
                 }
             }
@@ -544,7 +567,8 @@ Window {
                 model: win.banners.slice(0, 3)
                 delegate: NotificationCard {
                     required property var modelData
-                    width: cards.width
+                    x: cards.width - win.narrow
+                    width: win.narrow
                     banner: true
                     note: modelData
                 }

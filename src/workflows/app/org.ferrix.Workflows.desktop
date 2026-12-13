@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Ferrix Workflows
+Name[ur]=‏Ferrix ورک فلوز
+Name[ps]=‏Ferrix ورک فلوز
 GenericName=Workflows
 Comment=Chains of actions drawn as diagrams: drop files on them, right-click, or let a folder, a drive or a time start them
 Keywords=workflow;automate;automation;batch;actions;resize;convert;rename;folder;diagram;

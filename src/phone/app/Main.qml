@@ -242,7 +242,21 @@ Window {
                     readonly property var steps: apple ? [["iphone-pair", qsTr("Pair over Bluetooth")], ["iphone-switches", qsTr("Three switches on the iPhone")], ["iphone-done", qsTr("Done")]]
                                                        : [["android-app", qsTr("Get the app")], ["android-key", qsTr("Check the key")], ["android-allow", qsTr("Pick what it shares")]]
                     readonly property int at: steps.findIndex(s => s[0] === Phone.step)
-                    SideHead { text: parent.apple ? qsTr("iPhone") : qsTr("Android phone") }
+                    // Which phone: the link page opens without knowing (Control Panel's
+                    // "Link a phone", "Link another phone"), so the first step lets you pick
+                    Item {
+                        visible: Phone.step === "android-app" || Phone.step === "iphone-pair"
+                        width: parent.width; height: which.height + 8
+                        Segmented {
+                            id: which
+                            width: parent.width
+                            itemHeight: 24; fontSize: 11
+                            options: [{ label: qsTr("Android phone"), value: "android-app" }, { label: qsTr("iPhone"), value: "iphone-pair" }]
+                            current: Phone.step
+                            onPicked: (v) => Phone.step = v
+                        }
+                    }
+                    SideHead { visible: Phone.step !== "android-app" && Phone.step !== "iphone-pair"; text: parent.apple ? qsTr("iPhone") : qsTr("Android phone") }
                     Repeater {
                         model: parent.steps
                         SideRow {

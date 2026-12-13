@@ -56,6 +56,7 @@ class NotesApp : public QObject
     Q_INVOKABLE QString displayPath(const QString &path) const;
     Q_INVOKABLE QString folderOf(const QString &path) const;
     Q_INVOKABLE void showInFiles(const QString &path) const;
+    Q_INVOKABLE void olderVersions(const QString &path) const;   // Files, at this file's older versions
     // Right-click › Look Up “word” (lookupword.h): the word, or "" when the selection isn't one
     Q_INVOKABLE QString lookUpWord(const QString &selection) const;
     Q_INVOKABLE void lookUp(const QString &selection) const;

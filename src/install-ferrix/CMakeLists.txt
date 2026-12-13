@@ -42,6 +42,7 @@ qt_add_qml_module(ferrix-install-system
         DonePage.qml
         RepairPage.qml
         CopyPage.qml
+        ShrinkPage.qml
     RESOURCES
         ${INSTALL_FERRIX_MARK}
     SOURCES

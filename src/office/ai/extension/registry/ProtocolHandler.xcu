@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Ferrix AI's commands (vnd.ferrix.ai:open, :write, :rewrite:…): the toolbar
+<!-- Ferrix AI's commands (vnd.ferrix.ai:open, :versions, :write, :rewrite:…): the toolbar
      button and the right-click submenu -->
 <oor:component-data xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema"
                     oor:name="ProtocolHandler" oor:package="org.openoffice.Office">

@@ -152,6 +152,8 @@ void PdfApp::showInFiles(const QString &path) const
     else ferrix::askOpener({QStringLiteral("folder"), info.absolutePath(), info.fileName()});   // selected in its folder
 }
 
+QString PdfApp::olderVersions(const QString &path) const { return ferrix::askOlderVersions(QFileInfo(path).absoluteFilePath()); }
+
 QString PdfApp::openUrl(const QString &url) const
 {
     const QUrl u(url);

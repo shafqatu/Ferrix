@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Ferrix Help
+Name[ur]=‏Ferrix مدد
+Name[ps]=‏Ferrix مرسته
+GenericName=Help
+Comment=How to do things in Ferrix, in plain words, with pictures
+Keywords=help;how;guide;manual;learn;tour;start;question;stuck;support;tutorial;
+Exec=ferrix-help
+Icon=help-contents
+Terminal=false
+StartupNotify=true
+Categories=Utility;

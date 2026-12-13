@@ -102,6 +102,7 @@ qt_add_qml_module(ferrix-control-panel
         PrintersPage.qml
         ScanDialog.qml
         BackupPage.qml
+        VersionsCard.qml
         RestoreDialog.qml
         DialogButton.qml
         DialogField.qml
@@ -260,5 +261,10 @@ target_link_libraries(ferrix-control-panel PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Concurrent
     ferrixuiplugin
 )
+# Backup's older versions card: the Versions singleton
+if(NOT TARGET ferrix-versions-client)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/versions ${CMAKE_BINARY_DIR}/versions)
+endif()
+target_link_libraries(ferrix-control-panel PRIVATE ferrix-versions-client)
 install(TARGETS ferrix-control-panel RUNTIME DESTINATION bin)
 install(FILES org.ferrix.ControlPanel.desktop DESTINATION share/applications)

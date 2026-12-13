@@ -34,12 +34,16 @@ qt_add_executable(ferrix-shell
     ${CMAKE_SOURCE_DIR}/common/audiocontrol.cpp ${CMAKE_SOURCE_DIR}/common/audiocontrol.h
     notifications.cpp notifications.h
     netnotes.cpp netnotes.h
+    # The helper's warnings: apps that stop or freeze, the battery, the disk
+    warnings.cpp warnings.h
+    # The tour and Help's "Show me on my screen" (GuideHost.qml)
+    guide.cpp guide.h ${CMAKE_SOURCE_DIR}/common/helpmark.h ${CMAKE_SOURCE_DIR}/common/askopener.h
     ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
     ${CMAKE_SOURCE_DIR}/common/launchtoken.h
     ${CMAKE_SOURCE_DIR}/common/activation.cpp ${CMAKE_SOURCE_DIR}/common/activation.h
     ${CMAKE_SOURCE_DIR}/common/installedpackages.cpp ${CMAKE_SOURCE_DIR}/common/installedpackages.h
     ${CMAKE_SOURCE_DIR}/common/wallpapers.cpp ${CMAKE_SOURCE_DIR}/common/wallpapers.h
-    # The built-in assistant: its light, panel, the launcher's Ask Ferrix row and
+    # The built-in assistant: its light, panel, the launcher's Ask Professor row and
     # Explain this request (Ai, AiHistory for the panel's counts, AiShell)
     ${CMAKE_SOURCE_DIR}/common/aiclient.cpp ${CMAKE_SOURCE_DIR}/common/aiclient.h
     ${CMAKE_SOURCE_DIR}/common/aihistory.cpp ${CMAKE_SOURCE_DIR}/common/aihistory.h
@@ -63,6 +67,9 @@ qt_add_executable(ferrix-shell
     emoji.cpp emoji.h
     # Ferrix Dictionary's Look up card (Super+Shift+D; ferrix-dictionary-lookup reads the words)
     lookup.cpp lookup.h
+    # The shortcut sheet (hold Super): what each key does (sheetkeys) and when it
+    # shows (KeySheet); appkeys.json has every app's own shortcuts
+    sheetkeys.cpp sheetkeys.h keysheet.cpp keysheet.h ${CMAKE_SOURCE_DIR}/common/keynames.h
     # Search everything: the launcher's side of Ferrix's search service (ferrix-search)
     searchclient.cpp searchclient.h
     # Calendar and Contacts (src/pim): today in the clock's panel, the next-event pill, reminders
@@ -84,6 +91,8 @@ qt_add_executable(ferrix-shell
 set_source_files_properties(AiLook.qml SecurityExplain.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 # Search finds Control Panel's pages from Control Panel's own list (one list, two programs)
 set_source_files_properties(${CMAKE_SOURCE_DIR}/controlpanel/Items.js PROPERTIES QT_RESOURCE_ALIAS CpItems.js)
+# Ferrix Help's pages, for his card and "Show me" (one list: src/help/pages)
+include(${CMAKE_SOURCE_DIR}/help/pages.cmake)
 qt_add_qml_module(ferrix-shell
     URI Ferrix.Shell
     VERSION 1.0
@@ -114,6 +123,15 @@ qt_add_qml_module(ferrix-shell
         MorePanel.qml
         SecurityPrompts.qml
         NotificationCard.qml
+        # The helper: his warnings (warnings.h) and his card in the top bar (Ask Professor)
+        WarningCard.qml
+        ProfessorPanel.qml
+        HowTo.js
+        # The tour and Help's "Show me on my screen": his card and his pen's ring
+        GuideHost.qml
+        GuideCard.qml
+        GuideMark.qml
+        ${HELP_PAGES}
         PowerMenu.qml
         ScreenSharedPanel.qml
         CaptureLight.qml
@@ -146,6 +164,10 @@ qt_add_qml_module(ferrix-shell
         ClipboardPanel.qml
         EmojiPicker.qml
         LookUpCard.qml
+        ShortcutSheet.qml
+        SheetKey.qml
+        SheetRow.qml
+        SheetPic.qml
         # Search everything (the launcher in search; canvas board Search)
         SearchView.qml
         SearchRow.qml
@@ -211,6 +233,7 @@ foreach(proto virtual-keyboard-unstable-v1 wlr-data-control-unstable-v1)
 endforeach()
 target_include_directories(ferrix-shell PRIVATE ${SHELL_WL_GEN})
 qt_add_resources(ferrix-shell "ferrix-emoji" PREFIX "/ferrix" FILES emoji/emoji.json)
+qt_add_resources(ferrix-shell "ferrix-appkeys" PREFIX "/ferrix" FILES appkeys.json)
 target_link_libraries(ferrix-shell PRIVATE
     PkgConfig::SHELL_SYSTEMD
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Svg Qt6::Concurrent Qt6::Network
@@ -222,3 +245,12 @@ target_link_libraries(ferrix-shell PRIVATE
 )
 install(TARGETS ferrix-shell RUNTIME DESTINATION bin)
 install(FILES org.ferrix.Shell.desktop DESTINATION share/applications)
+
+# What the shortcut sheet puts on its keys (make tests APP=keysheet)
+find_package(Qt6 REQUIRED COMPONENTS Test)
+add_executable(ferrix-keysheet-tests EXCLUDE_FROM_ALL tests/tst_keysheet.cpp sheetkeys.cpp sheetkeys.h)
+target_include_directories(ferrix-keysheet-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/common)
+target_compile_definitions(ferrix-keysheet-tests PRIVATE
+    FERRIX_APPKEYS="${CMAKE_CURRENT_SOURCE_DIR}/appkeys.json"
+    FERRIX_WAYFIRE_INI="${CMAKE_SOURCE_DIR}/../mkosi/mkosi.extra/etc/ferrix/wayfire.ini")
+target_link_libraries(ferrix-keysheet-tests PRIVATE Qt6::Core Qt6::Test)

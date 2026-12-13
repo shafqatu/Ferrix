@@ -65,7 +65,7 @@ class SearchCenter : public QObject
     Q_INVOKABLE void leaveOut(const QString &folder);
     Q_INVOKABLE void takeBack(const QString &folder);
     /** Folders to pick for "Add a folder…": the home folder's, two levels down */
-    Q_INVOKABLE QVariantList folderChoices() const;
+    Q_INVOKABLE QVariantList folderChoices(bool all = false) const;   // all: also those left out of search already
 
   signals:
     void changed();

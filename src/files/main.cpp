@@ -6,6 +6,8 @@
 #include "themeicon.h"
 #include "thumbnails.h"
 #include "quicklook.h"
+#include "oldfile.h"
+#include "versionsclient.h"
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -34,6 +36,9 @@ int main(int argc, char *argv[])
     // Previews of pictures and PDFs (image://thumb/…)
     engine.addImageProvider("thumb", new ThumbnailProvider);
     engine.addImageProvider("page", new PageProvider);   // Quick Look's PDF pages
+    engine.addImageProvider("oldpage", new oldfile::PageProvider);   // the shelf of older versions
+    registerVersions(engine);
+    oldfile::pool()->start([] { oldfile::tidy(); });
     registerClouds(engine);   // the Clouds singleton (cloud drives, src/clouds)
     engine.loadFromModule("Ferrix.Files", "Main");
     if (engine.rootObjects().isEmpty()) return 1;

@@ -7,9 +7,12 @@
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QDateTime>
 #include <QJsonObject>
+
+#include <utility>
 
 using Interfaces = QMap<QString, QVariantMap>;
 using Managed = QMap<QDBusObjectPath, Interfaces>;
@@ -21,6 +24,7 @@ namespace phone
 namespace
 {
 const QString kBluez = QStringLiteral("org.bluez");
+const QString kAdapter = QStringLiteral("org.bluez.Adapter1");
 const QString kAdvertPath = QStringLiteral("/org/ferrix/phone/advert0");
 
 QDBusConnection sys() { return QDBusConnection::systemBus(); }
@@ -55,6 +59,13 @@ Bluez::Bluez(QObject *parent) : QObject(parent)
     qDBusRegisterMetaType<Interfaces>();
     qDBusRegisterMetaType<Managed>();
     m_advert = new Advert(this);
+    // bluetoothd starts when the first adapter appears and may stop or restart
+    auto *service = new QDBusServiceWatcher(kBluez, sys(), QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(service, &QDBusServiceWatcher::serviceOwnerChanged, this, [this](const QString &, const QString &was, const QString &now) {
+        if (!was.isEmpty()) lost();
+        if (!now.isEmpty()) load();
+        else check();
+    });
     sys().connect(kBluez, QStringLiteral("/"), QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("InterfacesAdded"), this, SLOT(added(QDBusMessage)));
     sys().connect(kBluez, QStringLiteral("/"), QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("InterfacesRemoved"), this, SLOT(removed(QDBusMessage)));
     sys().connect(kBluez, QString(), QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"), this,
@@ -75,23 +86,42 @@ Bluez::Bluez(QObject *parent) : QObject(parent)
 
 void Bluez::load()
 {
-    auto *w = new QDBusPendingCallWatcher(sys().asyncCall(QDBusMessage::createMethodCall(kBluez, QStringLiteral("/"), QStringLiteral("org.freedesktop.DBus.ObjectManager"),
-                                                                                         QStringLiteral("GetManagedObjects"))), this);
+    QDBusMessage m = QDBusMessage::createMethodCall(kBluez, QStringLiteral("/"), QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("GetManagedObjects"));
+    // With no adapter bluetoothd doesn't run and can't be started: without this
+    // the answer "there's none" would wait for the bus to give up (25 seconds)
+    m.setAutoStartService(false);
+    auto *w = new QDBusPendingCallWatcher(sys().asyncCall(m), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
         w->deleteLater();
+        m_known = true;
         const QDBusMessage r = w->reply();
-        if (r.type() != QDBusMessage::ReplyMessage || r.arguments().isEmpty()) return;
-        const Managed all = qdbus_cast<Managed>(r.arguments().first());
-        for (auto it = all.cbegin(); it != all.cend(); ++it) objectAdded(it.key().path(), it.value());
+        if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty()) {
+            const Managed all = qdbus_cast<Managed>(r.arguments().first());
+            for (auto it = all.cbegin(); it != all.cend(); ++it) objectAdded(it.key().path(), it.value());
+        }
         check();
     });
 }
 
+// bluetoothd stopped: nothing it said holds any more (it says it again when it's back)
+void Bluez::lost()
+{
+    for (const QString &a : std::exchange(m_ancsReady, {})) emit ancs(a, false);
+    for (const QString &a : std::exchange(m_reach, {})) emit reach(a, false);
+    m_adapter.clear();
+    m_adapters.clear();
+    m_devices.clear();
+    m_chars.clear();
+    m_services.clear();
+    m_notifyOn.clear();
+    m_advertised = false;
+}
+
 void Bluez::objectAdded(const QString &path, const Interfaces &ifaces)
 {
-    if (ifaces.contains(QStringLiteral("org.bluez.Adapter1")) && m_adapter.isEmpty()) {
-        m_adapter = path;
-        m_adapterName = ifaces.value(QStringLiteral("org.bluez.Adapter1")).value(QStringLiteral("Alias")).toString();
+    if (ifaces.contains(kAdapter)) {
+        m_adapters.insert(path, ifaces.value(kAdapter));
+        if (m_adapter.isEmpty()) m_adapter = path;
     }
     if (ifaces.contains(QStringLiteral("org.bluez.Device1"))) m_devices.insert(path, ifaces.value(QStringLiteral("org.bluez.Device1")));
     if (ifaces.contains(QStringLiteral("org.bluez.GattService1")))
@@ -115,7 +145,11 @@ void Bluez::removed(const QDBusMessage &m)
     if (ifaces.contains(QStringLiteral("org.bluez.Device1"))) m_devices.remove(path);
     if (ifaces.contains(QStringLiteral("org.bluez.GattService1"))) m_services.remove(path);
     if (ifaces.contains(QStringLiteral("org.bluez.GattCharacteristic1"))) { m_chars.remove(path); m_notifyOn.remove(path); }
-    if (path == m_adapter) m_adapter.clear();
+    if (ifaces.contains(kAdapter)) m_adapters.remove(path);
+    if (path == m_adapter && !m_adapters.contains(path)) {   // unplugged: another one, if there is one
+        m_adapter = m_adapters.isEmpty() ? QString() : m_adapters.firstKey();
+        m_advertised = false;
+    }
     check();
 }
 
@@ -131,9 +165,10 @@ void Bluez::props(const QString &iface, const QVariantMap &changed, const QStrin
         else if (uuid == QLatin1String(ancs::kDataSource)) emit gatt(addr, QStringLiteral("ds"), bytes);
         return;
     }
-    if (iface == QLatin1String("org.bluez.Adapter1") && path == m_adapter && changed.contains(QStringLiteral("Alias"))) {
-        m_adapterName = changed.value(QStringLiteral("Alias")).toString();
-        emit devicesChanged(devices());
+    if (iface == kAdapter && m_adapters.contains(path)) {
+        QVariantMap &a = m_adapters[path];
+        for (auto it = changed.cbegin(); it != changed.cend(); ++it) a.insert(it.key(), it.value());
+        check();
         return;
     }
     if (iface == QLatin1String("org.bluez.Device1") && m_devices.contains(path)) {
@@ -163,12 +198,27 @@ QJsonArray Bluez::devices() const
     return out;
 }
 
+QJsonObject Bluez::adapter() const
+{
+    if (!m_known) return {};
+    if (m_adapter.isEmpty()) return {{"present", false}};
+    const QVariantMap a = m_adapters.value(m_adapter);
+    const bool on = a.value(QStringLiteral("Powered")).toBool();
+    // Secure Connections came with Bluetooth 4.1 (7 in the specification's
+    // numbers; 0: BlueZ doesn't know), and an iPhone's notifications come over
+    // LE, where this computer is the "peripheral"
+    const uint version = a.value(QStringLiteral("Version")).toUInt();
+    const QVariant roles = a.value(QStringLiteral("Roles"));
+    const bool old = version > 0 && version < 7, noLe = roles.isValid() && !roles.toStringList().contains(QLatin1String("peripheral"));
+    return {{"present", true}, {"name", a.value(QStringLiteral("Alias")).toString()}, {"on", on},
+            {"visible", on && a.value(QStringLiteral("Discoverable")).toBool()}, {"notes", !old && !noLe}};
+}
+
 // After any change: ANCS for each linked, connected iPhone whose services are known
 void Bluez::check()
 {
-    static QJsonArray last;
-    const QJsonArray now = devices();
-    if (now != last) { last = now; emit devicesChanged(now); }
+    const QJsonArray now{devices(), adapter()};
+    if (now != m_told) { m_told = now; emit changed(); }
     for (auto it = m_devices.cbegin(); it != m_devices.cend(); ++it) {
         const QString addr = it->value(QStringLiteral("Address")).toString().toUpper();
         if (!m_phones.contains(addr)) continue;
@@ -222,17 +272,23 @@ void Bluez::setVisible(int seconds)
 {
     if (m_adapter.isEmpty()) return;
     seconds = qBound(30, seconds, 300);
-    m_visibleUntil = QDateTime::currentMSecsSinceEpoch() + seconds * 1000LL;
-    auto set = [this](const QString &prop, const QVariant &v) {
-        QDBusMessage m = QDBusMessage::createMethodCall(kBluez, m_adapter, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Set"));
-        m.setArguments({QStringLiteral("org.bluez.Adapter1"), prop, QVariant::fromValue(QDBusVariant(v))});
-        sys().asyncCall(m);
+    auto set = [adapter = m_adapter](const QString &prop, const QVariant &v) {
+        QDBusMessage m = QDBusMessage::createMethodCall(kBluez, adapter, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Set"));
+        m.setArguments({kAdapter, prop, QVariant::fromValue(QDBusVariant(v))});
+        return sys().asyncCall(m);
     };
-    set(QStringLiteral("Powered"), true);
-    set(QStringLiteral("DiscoverableTimeout"), uint(seconds));
-    set(QStringLiteral("Discoverable"), true);
-    advertise(true);
-    QTimer::singleShot(seconds * 1000 + 500, this, [this] { advertise(!m_phones.isEmpty()); });
+    // On first, and only then visible: BlueZ refuses "Discoverable" while the
+    // adapter is still coming on. One that can't come on (a wireless switch) stays hidden.
+    auto *w = new QDBusPendingCallWatcher(set(QStringLiteral("Powered"), true), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, set, seconds, adapter = m_adapter](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        if (w->isError() || adapter != m_adapter) return;
+        m_visibleUntil = QDateTime::currentMSecsSinceEpoch() + seconds * 1000LL;
+        set(QStringLiteral("DiscoverableTimeout"), uint(seconds));
+        set(QStringLiteral("Discoverable"), true);
+        advertise(true);
+        QTimer::singleShot(seconds * 1000 + 500, this, [this] { advertise(!m_phones.isEmpty()); });
+    });
 }
 
 void Bluez::advertise(bool on)

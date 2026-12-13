@@ -9,7 +9,7 @@ import "SearchSettings.js" as SearchSettings
 // nothing typed, recent things. Files come from Ferrix's own index
 // (ferrix-search, through Search); apps and settings from the shell itself.
 // Arrows move, Enter opens, Ctrl+Enter shows a file in Files, Tab narrows the
-// search down (or hands the words to Ask Ferrix when that row shows).
+// search down (or hands the words to Ask Professor when that row shows).
 Item {
     id: sv
     property var launcher: null
@@ -75,7 +75,9 @@ Item {
         // The top hit: an app whose name starts so, a file named so, a setting, else what's inside
         let top = null
         const ql = query.toLowerCase()
-        if (apps.length && apps[0].name.toLowerCase().startsWith(ql) && ql.length > 0) top = { kind: "app", app: apps.shift() }
+        // ("clocks" is Ferrix Clocks: nobody types its family name)
+        const starts = name => name.toLowerCase().startsWith(ql) || name.toLowerCase().replace(/^ferrix /, "").startsWith(ql)
+        if (apps.length && starts(apps[0].name) && ql.length > 0) top = { kind: "app", app: apps.shift() }
         else if (files.length && (files[0].score || 0) >= 100) top = files.shift()
         else if (settings.length && settings[0].score >= 30) top = settings.shift()
         else if (files.length) top = files.shift()
@@ -173,10 +175,10 @@ Item {
         const d = new Date(secs * 1000), now = new Date()
         const day = 86400000
         const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-        if (d.getTime() >= midnight) return Qt.formatTime(d, "HH:mm")
+        if (d.getTime() >= midnight) return Say.date(d, "HH:mm")
         if (d.getTime() >= midnight - day) return qsTr("yesterday")
-        if (d.getFullYear() === now.getFullYear()) return Qt.formatDate(d, "d MMM")
-        return Qt.formatDate(d, "d MMM yyyy")
+        if (d.getFullYear() === now.getFullYear()) return Say.date(d, "d MMM")
+        return Say.date(d, "d MMM yyyy")
     }
     function size(bytes) {
         if (bytes === undefined || bytes === null) return ""
@@ -265,7 +267,7 @@ Item {
                     const c = sv.current
                     if (c && c.kind === "sum") return [["Enter", qsTr("Copy")], ["Ctrl Enter", qsTr("Open in Calculator")], ["Esc", qsTr("Close")]]
                     if (c && c.kind === "setting") return [["↑↓", qsTr("Move")], ["Enter", c.inPlace ? qsTr("Switch it") : qsTr("Open its page")], ["Ctrl Enter", qsTr("Open its page")]]
-                    if (launcher && launcher.askShown) return [["Tab", qsTr("Ask Ferrix")], ["↑↓", qsTr("Move")], ["Enter", qsTr("Open")]]
+                    if (launcher && launcher.askShown) return [["Tab", qsTr("Ask Professor")], ["↑↓", qsTr("Move")], ["Enter", qsTr("Open")]]
                     return [["↑↓", qsTr("Move")], ["Enter", qsTr("Open")], ["Ctrl Enter", qsTr("Show in Files")], ["Tab", qsTr("Filters")]]
                 }
                 delegate: Row {

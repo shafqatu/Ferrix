@@ -107,10 +107,12 @@ Item {
             }
         }
 
-        // Where it is (a click jumps, when the app allows it)
+        // Where it is (a click jumps, when the app allows it). A song goes from
+        // left to right in every language, as its buttons below (src/language)
         Row {
             width: parent.width
             spacing: 8
+            property bool upright: true
             opacity: panel.has && panel.now.length > 0 ? 1 : 0.4
             Text { width: 40; text: panel.clock(Media.position); color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11); font.features: { "tnum": 1 } }
             Item {
@@ -135,11 +137,12 @@ Item {
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 18
+            property bool upright: true
             Repeater {
                 model: [
                     { key: "prev", path: "M6 5v14 M19 5L9 12l10 7z", ok: panel.has && panel.now.canPrevious, name: qsTr("Previous") },
                     { key: "play", path: panel.playing ? "M8 5v14 M16 5v14" : "M8 5v14l11-7z", ok: panel.has, name: panel.playing ? qsTr("Pause") : qsTr("Play") },
-                    { key: "next", path: "M18 5v14 M5 5l10 7-10 7z", ok: panel.has && panel.now.canNext, name: qsTr("Next") }]
+                    { key: "next", path: "M18 5v14 M5 5l10 7-10 7z", ok: panel.has && panel.now.canNext, name: qsTr("Next", "track") }]
                 delegate: Rectangle {
                     required property var modelData
                     readonly property bool big: modelData.key === "play"

@@ -54,7 +54,7 @@ Popover {
         width: parent.width
         wrapMode: Text.WordWrap
         lineHeight: 1.3
-        text: qsTr("Lift the pen to tidy. Ctrl+Z keeps your drawing; Shift makes perfect squares, circles and straight lines.")
+        text: Tokens.keys(qsTr("Lift the pen to tidy. Ctrl+Z keeps your drawing; Shift makes perfect squares, circles and straight lines."))
         color: Tokens.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
     }
 }

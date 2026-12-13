@@ -30,7 +30,7 @@ if(NOT TARGET ferrixprint)
     add_subdirectory(${CMAKE_SOURCE_DIR}/common/print ${CMAKE_BINARY_DIR}/common/print)
 endif()
 target_link_libraries(ferrix-notes PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus
     ferrixuiplugin ferrixprint ferrixprintplugin
 )
 install(TARGETS ferrix-notes RUNTIME DESTINATION bin)

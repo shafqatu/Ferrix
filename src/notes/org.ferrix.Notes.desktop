@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Notes
+Name[ur]=نوٹس
+Name[ps]=نوټس
 GenericName=Text Editor
 Comment=Write and edit plain text files
 Keywords=text;editor;notepad;txt;write;

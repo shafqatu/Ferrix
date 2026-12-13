@@ -37,7 +37,7 @@ Item {
             height: parent.height
             spacing: 4
             Repeater {
-                model: [["overview", qsTr("Overview")], ["logs", qsTr("Logs")], ["walls", qsTr("What it can reach")]]
+                model: [["overview", qsTr("Overview")], ["logs", qsTr("Logs")], ["copies", qsTr("Copies")], ["walls", qsTr("What it can reach")]]
                 delegate: Item {
                     required property var modelData
                     readonly property bool on: win.tab === modelData[0]
@@ -257,6 +257,22 @@ Item {
                     text: logs.total === 0 ? qsTr("Nothing in its log yet.") : qsTr("No lines match.")
                     color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5)
                 }
+            }
+        }
+
+        // ---- copies (Ferrix Backup) ----
+        Flickable {
+            id: copyFlick
+            anchors.fill: parent
+            visible: win.tab === "copies"
+            contentHeight: copyLoader.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            Loader {
+                id: copyLoader
+                active: win.tab === "copies"
+                width: copyFlick.width
+                sourceComponent: CopiesTab { width: copyFlick.width; name: page.name; kind: "container" }
             }
         }
 

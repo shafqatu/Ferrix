@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
@@ -455,6 +456,29 @@ void AdminAgent::begin(GTask *task, const QString &actionId, const QString &mess
     }
 }
 
+// Some things ask for the person's own password, whoever they are, not for an
+// administrator (auth_self): clearing their older versions, their fingerprints.
+// Ferrix's own actions say so in their policy files.
+static bool asksSelf(const QString &action)
+{
+    static QHash<QString, bool> known;
+    if (!action.startsWith(QLatin1String("org.ferrix."))) return false;
+    if (const auto it = known.constFind(action); it != known.constEnd()) return *it;
+    bool self = false;
+    const QDir dir(QStringLiteral("/usr/share/polkit-1/actions"));
+    for (const QString &name : dir.entryList({QStringLiteral("org.ferrix.*.policy")}, QDir::Files)) {
+        QFile f(dir.filePath(name));
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const QString text = QString::fromUtf8(f.read(1 << 18));
+        const qsizetype at = text.indexOf(QLatin1String("<action id=\"") + action + u'"');
+        if (at < 0) continue;
+        const qsizetype end = text.indexOf(QLatin1String("</action>"), at), active = text.indexOf(QLatin1String("<allow_active>"), at);
+        self = active > 0 && active < end && QStringView(text).mid(active + 14).trimmed().startsWith(QLatin1String("auth_self"));
+        break;
+    }
+    return known[action] = self;
+}
+
 QVariantMap AdminAgent::request() const
 {
     if (!m_demo.isEmpty()) return m_demo;
@@ -463,7 +487,7 @@ QVariantMap AdminAgent::request() const
     QString program = p->details.value("program").toString();
     if (program.isEmpty()) program = p->details.value("command_line").toString().section(' ', 0, 0);
     if (program.isEmpty()) program = p->asker.value("program").toString();
-    QVariantMap r{{"message", p->message}, {"action", p->action}, {"user", p->user}, {"program", program}};
+    QVariantMap r{{"message", p->message}, {"action", p->action}, {"user", p->user}, {"program", program}, {"own", asksSelf(p->action)}};
     if (p->asker.contains("command")) {
         // sudo (run0): what is being approved (describeAsker())
         r.insert("program", QStringLiteral("run0"));

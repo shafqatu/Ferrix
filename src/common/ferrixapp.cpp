@@ -1,4 +1,5 @@
 #include "ferrixapp.h"
+#include "helpmark.h"
 #include "passwordboxes.h"
 #include <QDir>
 #include <QFile>
@@ -18,6 +19,9 @@ namespace ferrix
 {
 bool gpuAccelerated()
 {
+#ifdef Q_OS_MACOS
+    return true;   // the Mac Whiteboard (src/whiteboard/files.cmake): Metal always draws
+#endif
     // The same answer as /usr/bin/ferrix-gpu-accelerated and the shell.
     const QDir drm("/sys/class/drm");
     for (const QString &card : drm.entryList({"card*"}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
@@ -45,7 +49,7 @@ Appearance::Appearance(QObject *parent) : QObject(parent)
     // too, and reads are batched.
     m_reload.setSingleShot(true);
     m_reload.setInterval(150);
-    connect(&m_reload, &QTimer::timeout, this, [this] { load(); watch(); });
+    connect(&m_reload, &QTimer::timeout, this, [this] { load(); watch(); emit folderRead(); });
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, &m_reload, qOverload<>(&QTimer::start));
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, &m_reload, qOverload<>(&QTimer::start));
     load();
@@ -59,6 +63,8 @@ void Appearance::watch()
     if (!m_watcher.directories().contains(dir)) m_watcher.addPath(dir);
     if (QFile::exists(m_path) && !m_watcher.files().contains(m_path)) m_watcher.addPath(m_path);
 }
+
+void Appearance::openHelp(const QString &about) { ferrix::openHelp(about); }
 
 void Appearance::load()
 {
@@ -155,5 +161,9 @@ void registerAppTypes(QQmlApplicationEngine &engine)
     qmlRegisterSingletonInstance("Ferrix.App", 1, 0, "Appearance", appearance);
     qmlRegisterSingletonInstance("Ferrix.App", 1, 0, "WindowControl", control);
     qmlRegisterSingletonInstance("Ferrix.App", 1, 0, "Clipboard", new Clipboard(&engine));
+    // F1, and the professor's ring around a button (helpmark.h)
+    auto *mark = new HelpMark(&engine);
+    QObject::connect(appearance, &Appearance::folderRead, mark, &HelpMark::read);
+    QObject::connect(appearance, &Appearance::pointAsked, mark, [mark](const QStringList &words) { mark->point(words); });
 }
 }

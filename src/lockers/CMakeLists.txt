@@ -56,6 +56,9 @@ qt_add_qml_module(ferrix-lockers
         VmResources.qml
         VmWalls.qml
         DiscsPage.qml
+        CopiesPage.qml
+        CopiesTab.qml
+        PutBackSheet.qml
         AddonCard.qml
         ${CMAKE_SOURCE_DIR}/terminal/Looks.js
     SOURCES
@@ -68,6 +71,7 @@ qt_add_qml_module(ferrix-lockers
         qmp.cpp qmp.h
         vmconfig.cpp vmconfig.h
         vmscreen.cpp vmscreen.h
+        copies.cpp copies.h
         ${CMAKE_SOURCE_DIR}/terminal/terminalview.cpp ${CMAKE_SOURCE_DIR}/terminal/terminalview.h
 )
 target_include_directories(ferrix-lockers PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/terminal)
@@ -134,6 +138,21 @@ target_link_libraries(ferrix-boxuse-tests PRIVATE Qt6::Core Qt6::Test)
 # person at the computer access while /etc/ferrix/devboards exists); a user
 # agent puts them into the boxes that have the switch on, also when they are
 # plugged in later, and takes them out again (boxdevices.cpp, nsbind.cpp)
+# Lockers' copies in Ferrix Backup (ferrix-lockers backup|copies|restore,
+# which ferrix-lockers hands to this program): see copy/copytool.h
+find_package(Qt6 REQUIRED COMPONENTS DBus)
+qt_add_executable(ferrix-lockers-copy copy/main.cpp copy/copytool.h copy/common.cpp copy/copy.cpp copy/putback.cpp
+    copy/copyplan.cpp copy/copyplan.h copy/nbd.cpp copy/nbd.h copy/guestagent.cpp copy/guestagent.h
+    qmp.cpp qmp.h vmconfig.cpp vmconfig.h
+    ${CMAKE_SOURCE_DIR}/backup/backupcore.cpp ${CMAKE_SOURCE_DIR}/backup/backupcore.h)
+target_include_directories(ferrix-lockers-copy PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/copy ${CMAKE_SOURCE_DIR}/backup)
+target_link_libraries(ferrix-lockers-copy PRIVATE Qt6::Core Qt6::Network Qt6::DBus)
+install(TARGETS ferrix-lockers-copy RUNTIME DESTINATION libexec/ferrix)
+install(FILES ferrix-lockers-wait.service ferrix-lockers-wait.timer DESTINATION lib/systemd/user)
+add_executable(ferrix-copyplan-tests EXCLUDE_FROM_ALL tests/tst_copyplan.cpp copy/copyplan.cpp copy/copyplan.h)
+target_include_directories(ferrix-copyplan-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/copy)
+target_link_libraries(ferrix-copyplan-tests PRIVATE Qt6::Core Qt6::Test)
+
 qt_add_executable(ferrix-box-devices boxdevices.cpp nsbind.cpp nsbind.h unixhttp.cpp unixhttp.h)
 target_include_directories(ferrix-box-devices PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ferrix-box-devices PRIVATE Qt6::Core Qt6::Network)

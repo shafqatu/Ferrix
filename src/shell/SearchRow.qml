@@ -117,7 +117,7 @@ Item {
                 case "mail": return qsTr("Search Mail for “%1”").arg(d.text)
                 case "suggest": return d.text
                 case "notsearched": return d.title || ""
-                case "ask": return qsTr("Ask Ferrix: “%1”").arg(v ? v.query : "")
+                case "ask": return qsTr("Ask Professor: “%1”").arg(v ? v.query : "")
                 }
                 return ""
             }
@@ -154,7 +154,7 @@ Item {
                 case "mail": return qsTr("Mail searches its own messages")
                 case "suggest": return ((d.count || 0) === 1 ? qsTr("1 file · from words in your own files") : qsTr("%1 files · from words in your own files").arg(d.count || 0))
                 case "notsearched": return d.detail || ""
-                case "ask": return qsTr("Tab hands Ask Ferrix your words · it sees no file unless you add one")
+                case "ask": return qsTr("Tab hands Ask Professor your words · it sees no file unless you add one")
                 }
                 return ""
             }

@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Ferrix Store
+Name[ur]=‏Ferrix اسٹور
+Name[ps]=‏Ferrix سټور
 GenericName=App Store
 Comment=Apps from Flathub, each in its own walls
 Keywords=store;apps;install;flatpak;flathub;software;programs;update;

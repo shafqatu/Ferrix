@@ -222,7 +222,7 @@ Column {
                 Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Make your own"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.Bold }
                 Text {
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                    text: qsTr("Open the site in Firefox and click Make App in the address bar.")
+                    text: qsTr("Open the site in Firefox, click “Make this site an app” at the end of the address bar, then Make App.")
                     color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
                 }
             }

@@ -413,7 +413,7 @@ Window {
                         Text {
                             id: pTitle
                             width: parent.width; wrapMode: Text.Wrap
-                            text: pCard.alarmDue ? (pCard.alarm.timer ? qsTr("Your timer can’t ring while the computer is off") : qsTr("Your alarm at %1 can’t ring while the computer is off").arg(Qt.formatTime(new Date(pCard.alarm.at), "HH:mm")))
+                            text: pCard.alarmDue ? (pCard.alarm.timer ? qsTr("Your timer can’t ring while the computer is off") : qsTr("Your alarm at %1 can’t ring while the computer is off").arg(Say.date(new Date(pCard.alarm.at), "HH:mm")))
                                 : pCard.what === "logout" ? qsTr("Log out now?") : pCard.what === "restart" ? qsTr("Restart now?") : qsTr("Shut down now?")
                             color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(17); font.weight: Font.DemiBold
                         }
@@ -670,7 +670,9 @@ Window {
             readonly property bool sudo: Admin.request.command !== undefined
             readonly property string asker: Admin.request.app || qsTr("A program")
             readonly property string asWhom: Admin.request.asUser || ""
-            readonly property string title: !sudo ? qsTr("An administrator’s password is needed")
+            // Their own password, not an administrator's (clearing their older versions, their fingerprints)
+            readonly property bool own: Admin.request.own === true
+            readonly property string title: own ? qsTr("Your password is needed") : !sudo ? qsTr("An administrator’s password is needed")
                 : Admin.request.doubt ? (asWhom ? qsTr("%1 wants to run something as %2").arg(asker).arg(asWhom)
                                                 : qsTr("%1 wants to run something as administrator").arg(asker))
                 : Admin.request.shell ? (asWhom ? qsTr("%1 wants a shell as %2").arg(asker).arg(asWhom)
@@ -793,18 +795,18 @@ Window {
                         compact: true
                         state: Admin.finger
                         tries: Admin.fingerTries
-                        text: qsTr("%1 (administrator) · or type the password below, whichever comes first").arg(Admin.request.user || "")
+                        text: (adminCard.own ? qsTr("%1 · or type the password below, whichever comes first") : qsTr("%1 (administrator) · or type the password below, whichever comes first")).arg(Admin.request.user || "")
                     }
                 }
                 Text {
                     width: parent.width; wrapMode: Text.Wrap
-                    text: qsTr("Password for %1 (administrator)").arg(Admin.request.user || "")
+                    text: (adminCard.own ? qsTr("Password for %1") : qsTr("Password for %1 (administrator)")).arg(Admin.request.user || "")
                     color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(12)
                 }
                 Field {
                     id: adminPassword
                     width: parent.width
-                    name: qsTr("Administrator’s password")
+                    name: adminCard.own ? qsTr("Your password") : qsTr("Administrator’s password")
                     warn: Admin.error !== ""
                     input.echoMode: TextInput.Password
                     input.enabled: !Admin.checking

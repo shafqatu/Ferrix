@@ -1,9 +1,22 @@
 {
   "_comment": "Made-up jobs for pictures (FERRIX_JOBS_SAMPLE). The time is fixed at Friday 4 December 2026, 16:40. Past runs come from each job's schedule; 'took' are seconds, 'bad' counts back from the newest run (0 = the last).",
   "linger": true,
+  "lockersRun": {"startAgo": 880, "endAgo": 874, "by": "job", "rows": [
+    {"name": "fedora-45", "kind": "box", "result": "ok", "why": "Home and software, while it ran", "seconds": 100, "added": 84000000, "read": 3600000000},
+    {"name": "electronics", "kind": "box", "result": "ok", "why": "Home and software", "seconds": 81, "added": 120000000, "read": 2900000000},
+    {"name": "postgres", "kind": "container", "result": "ok", "why": "Paused for 3 s while pgdata was read", "seconds": 28, "added": 12000000, "read": 840000000},
+    {"name": "shop", "kind": "project", "result": "ok", "why": "Compose file and 2 saved data; paused for 2 s", "seconds": 31, "added": 30000000, "read": 1300000000},
+    {"name": "win11", "kind": "vm", "result": "ok", "why": "From a still picture of its disk, while it ran; the system inside helped", "seconds": 162, "added": 1100000000, "read": 38000000000}]},
   "boxes": [
     {"name": "debian-apps", "kind": "box", "label": "Debian apps box", "letter": "D", "running": true, "sub": "Has python3, pandas and git"},
-    {"name": "shop-db", "kind": "container", "label": "shop-db", "running": true, "sub": "shop-db is running"}
+    {"name": "shop-db", "kind": "container", "label": "shop-db", "running": true, "sub": "shop-db is running", "project": "shop", "projectBytes": 1300000000},
+    {"name": "shop-web", "kind": "container", "label": "shop-web", "running": true, "sub": "shop-web is running", "project": "shop"},
+    {"name": "fedora-45", "kind": "box", "label": "fedora-45", "letter": "F", "running": true, "sub": "A Linux box: its own programs", "system": "Fedora 45", "copyBytes": 3600000000},
+    {"name": "electronics", "kind": "box", "label": "electronics", "letter": "D", "running": false, "sub": "A Linux box: its own programs", "system": "Debian 13", "copyBytes": 2900000000},
+    {"name": "postgres", "kind": "container", "label": "postgres", "running": true, "sub": "postgres is running", "copyBytes": 840000000},
+    {"name": "nginx-test", "kind": "container", "label": "nginx-test", "running": false, "sub": "nginx-test is stopped"},
+    {"name": "win11", "kind": "vm", "label": "win11", "system": "Windows 11", "sub": "A virtual machine", "copyBytes": 38000000000},
+    {"name": "ubuntu-desk", "kind": "vm", "label": "ubuntu-desk", "system": "Ubuntu 26.04 LTS", "sub": "A virtual machine"}
   ],
   "jobs": [
     {"id": "back-up-projects", "name": "Back up Projects to the NAS", "command": "rsync -a --delete ~/Projects/ backup@nas.example.com:alex/",
@@ -13,6 +26,8 @@
      "cron": "*/15 9-17 * * 1-5", "catchUp": false, "limitMinutes": 10, "days": 4, "took": [6, 5, 7, 6, 6, 5, 8, 6, 31, 6, 5, 6, 7], "bad": [9], "badCode": 1, "badTook": 3,
      "badTail": ["CONFLICT (content): Merge conflict in posts/winter-sale.md", "Automatic merge failed; fix conflicts and then commit the result."],
      "source": "crontab", "sourceDetail": "*/15 9-17 * * 1-5 cd ~/site && git pull -q && make", "running": true},
+    {"id": "back-up-lockers", "name": "Back up lockers", "command": "ferrix-lockers backup fedora-45 electronics postgres project:shop win11",
+     "cron": "0 2 * * *", "catchUp": true, "limitMinutes": 360, "took": [384, 402, 371, 366, 395, 410, 377, 388, 362, 401, 379, 391, 368, 386]},
     {"id": "tidy-downloads", "name": "Tidy Downloads", "command": "~/bin/tidy-downloads.sh --older-than 30d", "cron": "0 17 * * *", "took": [1, 1, 2, 1, 1, 1, 3]},
     {"id": "shop-database-copy", "name": "Shop database copy", "command": "pg_dump -U shop shop > /backups/shop.sql", "where": "container", "target": "shop-db",
      "cron": "0 */6 * * *", "days": 8, "took": [38, 40, 39, 41, 44, 40, 39, 42]},

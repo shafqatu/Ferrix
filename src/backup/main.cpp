@@ -18,6 +18,20 @@
 //   ferrix-backup restic CMD ARGS…  restic on the backup, with its password (for the
 //                                   Control Panel: snapshots, ls, find, dump,
 //                                   restore, stats, unlock)
+//   ferrix-backup locker …          Lockers' copies of containers, boxes and VMs
+//                                   (ferrix-lockers backup, src/lockers/copy), in the
+//                                   same backup, tagged ferrix-locker:
+//     locker put NAME PART COPY KIND --stdin FILE
+//                                   one part of a copy from standard input (a box's
+//                                   system, saved data, a VM's disk…) as the file
+//                                   NAME.FILE
+//     locker put NAME PART COPY KIND [--exclude PATTERN]… -- PATH…
+//                                   one part from folders in the home folder (a box's
+//                                   home, a VM's folder)
+//     locker snapshots              the copies' parts, as JSON
+//     locker forget [--prune] ID…   parts that go (only Lockers' own)
+//   Only these, with names checked: the commands restic runs and the files it
+//   reads are never the caller's choice, so no one gets the password by them.
 //
 // The password goes from the keyring to restic only through RESTIC_PASSWORD
 // in restic's own environment: never in its arguments, never in a file.
@@ -32,6 +46,8 @@
 #include <QJsonDocument>
 #include <QProcess>
 #include <QRandomGenerator>
+#include <QRegularExpression>
+#include <QJsonArray>
 #include <QSet>
 
 #include <algorithm>
@@ -57,7 +73,10 @@ void usage(FILE *to)
                "  ferrix-backup run [--now] [--first]\n"
                "  ferrix-backup status\n"
                "  ferrix-backup init (--drive UUID [--folder FOLDER] | --sftp sftp:user@host:/path) [--existing]\n"
-               "  ferrix-backup restic snapshots|ls|find|dump|restore|stats|unlock [ARGS…]\n",
+               "  ferrix-backup restic snapshots|ls|find|dump|restore|stats|unlock [ARGS…]\n"
+               "  ferrix-backup locker put NAME PART COPY KIND (--stdin FILE | [--exclude PATTERN]… -- PATH…)\n"
+               "  ferrix-backup locker snapshots\n"
+               "  ferrix-backup locker forget [--prune] ID…\n",
                to);
 }
 
@@ -265,13 +284,10 @@ int init(const QStringList &args)
     return Ok;
 }
 
-int resticCommand(int argc, char *argv[], int first)
+// restic in this process's place, on the backup with its password: its
+// output, its standard input and its exit code are the caller's
+int execRestic(const QList<QByteArray> &args)
 {
-    static const QSet<QByteArray> allowed{"snapshots", "ls", "find", "dump", "restore", "stats", "unlock"};
-    if (first >= argc || !allowed.contains(QByteArray(argv[first]))) {
-        complain(tr("ferrix-backup passes on only these restic commands: snapshots, ls, find, dump, restore, stats, unlock."));
-        return NotAllowed;
-    }
     const Config c = readConfig();
     int code = Ok;
     const QString repo = repository(c, &code);
@@ -294,14 +310,15 @@ int resticCommand(int argc, char *argv[], int first)
     ::setenv("RESTIC_REPOSITORY", QFile::encodeName(repo).constData(), 1);
     ::setenv("RESTIC_PASSWORD", password.constData(), 1);
     ::setenv("SSH_ASKPASS_REQUIRE", "never", 1);
+    // With --json, progress once a second (restic's own pace would be 60 a second)
+    ::setenv("RESTIC_PROGRESS_FPS", "1", 1);
     wipe(password);
 
-    // restic in this process's place: its output and exit code are the caller's
     std::vector<QByteArray> keep;
     keep.push_back(QFile::encodeName(program));
-    keep.push_back(QByteArray(argv[first]));
+    keep.push_back(args.value(0));
     for (const QString &o : extraOptions(c)) keep.push_back(o.toLocal8Bit());
-    for (int i = first + 1; i < argc; ++i) keep.push_back(QByteArray(argv[i]));
+    for (qsizetype i = 1; i < args.size(); ++i) keep.push_back(args.at(i));
     std::vector<char *> list;
     for (QByteArray &b : keep) list.push_back(b.data());
     list.push_back(nullptr);
@@ -310,6 +327,153 @@ int resticCommand(int argc, char *argv[], int first)
     ::execv(keep.front().constData(), list.data());
     complain(tr("restic couldn’t be started: %1").arg(QString::fromLocal8Bit(std::strerror(errno))));
     return NoRestic;
+}
+
+int resticCommand(int argc, char *argv[], int first)
+{
+    static const QSet<QByteArray> allowed{"snapshots", "ls", "find", "dump", "restore", "stats", "unlock"};
+    if (first >= argc || !allowed.contains(QByteArray(argv[first]))) {
+        complain(tr("ferrix-backup passes on only these restic commands: snapshots, ls, find, dump, restore, stats, unlock."));
+        return NotAllowed;
+    }
+    QList<QByteArray> args;
+    for (int i = first; i < argc; ++i) args << QByteArray(argv[i]);
+    return execRestic(args);
+}
+
+// ---- Lockers' copies --------------------------------------------------------
+
+bool matches(const QString &text, const char *pattern)
+{
+    return QRegularExpression(QString::fromLatin1(pattern)).match(text).hasMatch();
+}
+
+// Container, box and VM names (Podman's rule, which Lockers' VM names keep too)
+bool validLocker(const QString &name) { return matches(name, "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$"); }
+
+int lockerPut(const QStringList &a)
+{
+    static const QSet<QString> parts{QStringLiteral("settings"), QStringLiteral("system"), QStringLiteral("home"), QStringLiteral("data"),
+                                     QStringLiteral("image"), QStringLiteral("files"), QStringLiteral("disk")};
+    static const QSet<QString> kinds{QStringLiteral("box"), QStringLiteral("container"), QStringLiteral("project"), QStringLiteral("vm")};
+    if (a.size() < 6) {
+        usage(stderr);
+        return 2;
+    }
+    const QString name = a.at(0), part = a.at(1), copy = a.at(2), kind = a.at(3);
+    if (!validLocker(name) || !parts.contains(part) || !matches(copy, "^[0-9]{8}T[0-9]{6}Z$") || !kinds.contains(kind)) {
+        complain(tr("That isn’t one of Lockers’ copies."));
+        return NotAllowed;
+    }
+    QList<QByteArray> args{"backup", "--json", "--tag", kLockerTag};
+    for (const QString &t : {QStringLiteral("locker=") + name, QStringLiteral("part=") + part, QStringLiteral("copy=") + copy,
+                             QStringLiteral("kind=") + kind})
+        args << "--tag" << t.toUtf8();
+    if (a.at(4) == QLatin1String("--stdin")) {
+        const QString file = a.value(5);
+        if (a.size() != 6 || !matches(file, "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,200}$")) {
+            complain(tr("That isn’t one of Lockers’ copies."));
+            return NotAllowed;
+        }
+        args << "--stdin" << "--stdin-filename" << (name + u'.' + file).toUtf8();
+        return execRestic(args);
+    }
+    // Folders: only in the home folder, as they are (no links followed out of it)
+    args << "--exclude-caches" << "--one-file-system";
+    qsizetype i = 4;
+    for (; i + 1 < a.size() && a.at(i) == QLatin1String("--exclude"); i += 2) {
+        if (a.at(i + 1).isEmpty() || a.at(i + 1).startsWith(u'-')) {
+            complain(tr("That isn’t one of Lockers’ copies."));
+            return NotAllowed;
+        }
+        args << "--exclude" << a.at(i + 1).toUtf8();
+    }
+    if (i >= a.size() || a.at(i) != QLatin1String("--") || i + 1 >= a.size()) {
+        usage(stderr);
+        return 2;
+    }
+    const QString home = QDir::homePath();
+    args << "--";
+    for (++i; i < a.size(); ++i) {
+        const QFileInfo fi(a.at(i));
+        const QString real = fi.canonicalFilePath();
+        if (!fi.isAbsolute() || real.isEmpty() || !real.startsWith(home + u'/') || real != QDir::cleanPath(a.at(i))) {
+            complain(tr("Lockers copies only folders in your home folder."));
+            return NotAllowed;
+        }
+        args << QFile::encodeName(real);
+    }
+    return execRestic(args);
+}
+
+// restic's answer, read here (the ids a forget may name are checked against it)
+QByteArray resticOutput(const QStringList &args, int *code)
+{
+    const Config c = readConfig();
+    int where = Ok;
+    const QString repo = repository(c, &where);
+    if (repo.isEmpty()) {
+        *code = where;
+        complain(explain(where, {}, c).words);
+        return {};
+    }
+    QString why;
+    QByteArray password = readPassword(c.repoId, &why);
+    if (password.isEmpty()) {
+        *code = NoPassword;
+        complain(why);
+        return {};
+    }
+    QProcess p;
+    p.setProcessEnvironment(resticEnvironment(repo, password));
+    wipe(password);
+    p.start(resticProgram(), args + extraOptions(c));
+    if (!p.waitForStarted(30000)) {
+        *code = NoRestic;
+        return {};
+    }
+    p.closeWriteChannel();
+    p.waitForFinished(-1);
+    *code = p.exitStatus() == QProcess::NormalExit ? p.exitCode() : Failed;
+    if (*code != 0) std::fputs(p.readAllStandardError().constData(), stderr);
+    return p.readAllStandardOutput();
+}
+
+int lockerForget(const QStringList &a)
+{
+    QStringList ids = a;
+    const bool prune = ids.removeAll(QStringLiteral("--prune")) > 0;
+    if (ids.isEmpty()) {
+        usage(stderr);
+        return 2;
+    }
+    int code = Ok;
+    const QByteArray out = resticOutput({QStringLiteral("snapshots"), QStringLiteral("--json"), QStringLiteral("--tag"), QString::fromLatin1(kLockerTag)}, &code);
+    if (code != 0) return code;
+    QSet<QString> ours;
+    for (const QJsonValue &v : QJsonDocument::fromJson(out).array()) ours.insert(v.toObject().value(QLatin1String("id")).toString());
+    QList<QByteArray> args{"forget"};
+    for (const QString &id : ids) {
+        // Whole ids only, and only Lockers' copies: never a backup of your files
+        if (!matches(id, "^[0-9a-f]{64}$") || !ours.contains(id)) {
+            complain(tr("%1 isn’t one of Lockers’ copies.").arg(id.left(12)));
+            return NotAllowed;
+        }
+        args << id.toLatin1();
+    }
+    if (prune) args << "--prune";
+    return execRestic(args);
+}
+
+int lockerCommand(const QStringList &a)
+{
+    const QString what = a.value(0);
+    if (what == QLatin1String("put")) return lockerPut(a.mid(1));
+    if (what == QLatin1String("snapshots") && a.size() == 1)
+        return execRestic({"snapshots", "--json", "--tag", kLockerTag});
+    if (what == QLatin1String("forget")) return lockerForget(a.mid(1));
+    usage(stderr);
+    return 2;
 }
 
 int status()
@@ -347,6 +511,7 @@ int main(int argc, char *argv[])
     if (command == QLatin1String("status")) return status();
     if (command == QLatin1String("init")) return init(app.arguments().mid(2));
     if (command == QLatin1String("restic")) return resticCommand(argc, argv, 2);
+    if (command == QLatin1String("locker")) return lockerCommand(app.arguments().mid(2));
     if (command == QLatin1String("--help") || command == QLatin1String("-h")) {
         usage(stdout);
         return 0;

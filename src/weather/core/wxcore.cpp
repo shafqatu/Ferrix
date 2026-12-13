@@ -213,18 +213,24 @@ QString wordsOf(const QString &symbol)
     if (b == QLatin1String("partlycloudy")) return night ? QObject::tr("Some cloud") : QObject::tr("Partly cloudy");
     if (b == QLatin1String("cloudy")) return QObject::tr("Cloudy");
     if (b == QLatin1String("fog")) return QObject::tr("Fog");
-    QString rest = b;
-    QString strength;
-    if (rest.startsWith(QLatin1String("light"))) { strength = QObject::tr("Light"); rest = rest.mid(5); }
-    else if (rest.startsWith(QLatin1String("heavy"))) { strength = QObject::tr("Heavy"); rest = rest.mid(5); }
+    // Whole phrases, not "light" + a word: in Pashto the word decides the
+    // adjective's ending (لږ باران, لږه واوره)
+    QString rest = b, strength;
+    if (rest.startsWith(QLatin1String("light"))) { strength = QStringLiteral("light"); rest = rest.mid(5); }
+    else if (rest.startsWith(QLatin1String("heavy"))) { strength = QStringLiteral("heavy"); rest = rest.mid(5); }
+    if (rest.startsWith(QLatin1String("ss"))) rest = rest.mid(1);   // met.no writes "lightssleet", "lightssnow"
     const bool thunder = rest.endsWith(QLatin1String("andthunder"));
     if (thunder) rest.chop(10);
-    const bool showers = rest.endsWith(QLatin1String("showers"));
-    if (showers) rest.chop(7);
-    QString what = rest == QLatin1String("rain") ? QObject::tr("rain") : rest == QLatin1String("sleet") ? QObject::tr("sleet") : rest == QLatin1String("snow") ? QObject::tr("snow") : rest;
-    if (showers) what = QObject::tr("%1 showers").arg(what);
-    if (thunder) what = QObject::tr("%1 and thunder").arg(what);
-    QString out = strength.isEmpty() ? what : strength + u' ' + what;
+    const QString k = strength + rest;
+    const QString what =
+        k == u"rain" ? QObject::tr("Rain") : k == u"lightrain" ? QObject::tr("Light rain") : k == u"heavyrain" ? QObject::tr("Heavy rain")
+      : k == u"rainshowers" ? QObject::tr("Rain showers") : k == u"lightrainshowers" ? QObject::tr("Light rain showers") : k == u"heavyrainshowers" ? QObject::tr("Heavy rain showers")
+      : k == u"sleet" ? QObject::tr("Sleet") : k == u"lightsleet" ? QObject::tr("Light sleet") : k == u"heavysleet" ? QObject::tr("Heavy sleet")
+      : k == u"sleetshowers" ? QObject::tr("Sleet showers") : k == u"lightsleetshowers" ? QObject::tr("Light sleet showers") : k == u"heavysleetshowers" ? QObject::tr("Heavy sleet showers")
+      : k == u"snow" ? QObject::tr("Snow") : k == u"lightsnow" ? QObject::tr("Light snow") : k == u"heavysnow" ? QObject::tr("Heavy snow")
+      : k == u"snowshowers" ? QObject::tr("Snow showers") : k == u"lightsnowshowers" ? QObject::tr("Light snow showers") : k == u"heavysnowshowers" ? QObject::tr("Heavy snow showers")
+      : rest;
+    QString out = thunder ? QObject::tr("%1 and thunder").arg(what) : what;
     if (!out.isEmpty()) out[0] = out[0].toUpper();
     return out;
 }

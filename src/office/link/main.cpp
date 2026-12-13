@@ -5,17 +5,23 @@
 // and only on a yes hands the address to ferrix-open (src/open), which
 // checks it again and starts the person's browser or Mail outside the walls.
 //
+// The add-on's "Older versions" button comes through here too: nothing to ask,
+// Files shows them.
+//
 //   ferrix-office-link URL
+//   ferrix-office-link --versions PATH
 #include "askopener.h"
 #include "ferrixapp.h"
 #include "fullframes.h"
 
+#include <QFile>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QUrl>
 
 #include <cstdio>
+#include <cstring>
 
 class LinkAsk : public QObject
 {
@@ -31,8 +37,14 @@ class LinkAsk : public QObject
 
 int main(int argc, char *argv[])
 {
+    if (argc == 3 && std::strcmp(argv[1], "--versions") == 0) {
+        QCoreApplication app(argc, argv);
+        const QString why = ferrix::askOlderVersions(QFile::decodeName(argv[2]));
+        if (!why.isEmpty()) std::fprintf(stderr, "ferrix-office-link: %s\n", qPrintable(why));
+        return why.isEmpty() ? 0 : 1;
+    }
     if (argc != 2) {
-        std::fprintf(stderr, "usage: ferrix-office-link URL\n");
+        std::fprintf(stderr, "usage: ferrix-office-link URL | --versions PATH\n");
         return 2;
     }
     const QUrl u = QUrl::fromUserInput(QString::fromUtf8(argv[1]));

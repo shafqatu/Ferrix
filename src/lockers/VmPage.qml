@@ -49,10 +49,10 @@ Item {
             height: parent.height
             spacing: 4
             Repeater {
-                model: [["overview", qsTr("Overview")], ["snapshots", qsTr("Snapshots")], ["walls", qsTr("Walls")]]
+                model: [["overview", qsTr("Overview")], ["snapshots", qsTr("Snapshots")], ["copies", qsTr("Copies")], ["walls", qsTr("Walls")]]
                 delegate: Item {
                     required property var modelData
-                    readonly property bool on: win.tab === modelData[0] || (modelData[0] === "overview" && !["snapshots", "walls"].includes(win.tab))
+                    readonly property bool on: win.tab === modelData[0] || (modelData[0] === "overview" && !["snapshots", "walls", "copies"].includes(win.tab))
                     width: tabText.implicitWidth + 24; height: parent.height
                     Text {
                         id: tabText
@@ -73,14 +73,14 @@ Item {
         id: flick
         anchors.top: tabs.bottom; anchors.topMargin: 12
         anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-        contentHeight: (win.tab === "snapshots" ? snapCol : win.tab === "walls" ? wallCol : overCol).implicitHeight + 20
+        contentHeight: (win.tab === "snapshots" ? snapCol : win.tab === "walls" ? wallCol : win.tab === "copies" ? copyCol : overCol).implicitHeight + 20
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
         // ================= Overview =================
         Column {
             id: overCol
-            visible: win.tab !== "snapshots" && win.tab !== "walls"
+            visible: !["snapshots", "walls", "copies"].includes(win.tab)
             x: 18; width: flick.width - 36
             spacing: 12
 
@@ -339,6 +339,15 @@ Item {
                 text: qsTr("The whole machine goes back: its disk, its memory if it was running, and its virtual chip’s keys. Snapshots live inside its disk file and count in its size.")
                 color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
             }
+        }
+
+        // ================= Copies (Ferrix Backup) =================
+        Loader {
+            id: copyCol
+            active: win.tab === "copies"
+            visible: active
+            x: 18; width: flick.width - 36
+            sourceComponent: CopiesTab { width: copyCol.width; name: page.name; kind: "vm" }
         }
 
         // ================= Walls =================

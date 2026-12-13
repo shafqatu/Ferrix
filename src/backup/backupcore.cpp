@@ -255,6 +255,24 @@ QString literalPattern(const QString &path)
     return out;
 }
 
+QStringList lockerKeptMachines()
+{
+    // Written by ferrix-lockers backup (src/lockers/copy): per locker, its last copy that was kept
+    const QJsonObject lockers = readJson(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation)
+                                         + QStringLiteral("/ferrix/lockers-copies.json"))
+                                    .value(QLatin1String("lockers")).toObject();
+    const QDateTime weekAgo = QDateTime::currentDateTimeUtc().addDays(-7);
+    static const QRegularExpression valid(QStringLiteral("^[a-z0-9][a-z0-9-]{0,62}$"));
+    QStringList out;
+    for (auto it = lockers.begin(); it != lockers.end(); ++it) {
+        const QJsonObject o = it.value().toObject();
+        if (o.value(QLatin1String("kind")).toString() != QLatin1String("vm") || !valid.match(it.key()).hasMatch()) continue;
+        const QDateTime kept = parseTime(o.value(QLatin1String("lastKept")).toString());
+        if (kept.isValid() && kept > weekAgo) out << it.key();
+    }
+    return out;
+}
+
 QStringList leaveOutArgs(const Config &c)
 {
     const QString home = QDir::homePath();
@@ -273,8 +291,19 @@ QStringList leaveOutArgs(const Config &c)
         // Ferrix Phone (src/phone): messages kept from linked phones (encrypted;
         // the phone keeps the real copies; the user's answer, "not in Backup")
         ".local/share/ferrix/phone/messages",
+        // Lockers (src/lockers): Podman's own store can't be put back from a
+        // copy of its files (files owned by the box's other user IDs can't be
+        // read, nor their owners set again); Lockers' copies keep containers
+        // and boxes properly (ferrix-lockers backup). A VM's picture of its
+        // disk taken for a copy is only there while the copy runs.
+        ".local/share/containers", "Virtual machines/*/.copy-fleece.qcow2",
     };
     for (const char *p : always) args << QStringLiteral("--exclude") << base + QLatin1String(p);
+    // Virtual machines that Lockers copied properly this past week: their
+    // disks change all the time and a running one's disk copied file by file
+    // may not start again, so they're left to Lockers' copies. One that drops
+    // out of the job comes back here by itself after a week.
+    for (const QString &vm : lockerKeptMachines()) args << QStringLiteral("--exclude") << base + literalPattern(QStringLiteral("Virtual machines/") + vm);
     for (const QString &rel : c.leaveOut) {
         const QString clean = QDir::cleanPath(rel);
         if (clean.isEmpty() || clean == QLatin1String(".") || clean.startsWith(QLatin1String("..")) || QDir::isAbsolutePath(clean)) continue;

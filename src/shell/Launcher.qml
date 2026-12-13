@@ -8,9 +8,9 @@ import Ferrix.Shell
 // SearchView.qml), which finds apps, settings, sums and the person's files by
 // name and by what's in them (Ferrix's own index, ferrix-search). Typing
 // switches to search; Enter opens the picked row; Esc closes. When what's
-// typed reads like a question and the built-in assistant is on, "Ask Ferrix"
-// comes first (canvas board AIDesktop "Ask Ferrix"): Tab or a click hands
-// the words to Ask Ferrix; Enter still opens the top row. Searching never
+// typed reads like a question and the built-in assistant is on, "Ask Professor"
+// comes first (canvas board AIDesktop "Ask Professor"): Tab or a click hands
+// the words to Ask Professor; Enter still opens the top row. Searching never
 // involves the assistant.
 Window {
     id: win
@@ -46,7 +46,7 @@ Window {
         updateInput()
         presence.ready = true
     }
-    Presence { id: presence; window: win; shown: win.open; onBeforeShow: if (win.contentH > win.height) win.height = win.contentH }
+    Presence { id: presence; window: win; shown: win.open; onBeforeShow: { Layer.setLayer(win, Guide.busy ? Layer.Top : Layer.Overlay); if (win.contentH > win.height) win.height = win.contentH } }
     function updateInput() {
         // While the app menu is open it may hang below the card: take the whole surface
         if (open && appMenu.visible) Layer.setInputRect(win, 0, 0, width, height)
@@ -166,14 +166,16 @@ Window {
     onResultsChanged: selected = 0
     function isSite(a) { return a.id.startsWith("org.ferrix.Site.") }
 
-    // Ask Ferrix: only while the assistant is on and has a model
+    // Ask Professor: only while the assistant is on and has a model
     readonly property bool askShown: Ai.present && Ai.on && !["nomodel", "broken", "off"].includes(Ai.status.state || "off")
                                      && AiShell.looksLikeQuestion(query)
     readonly property string aiModel: {
         for (const m of (Ai.status.models || [])) if (m.id === Ai.status.model) return m.name
         return ""
     }
-    // Pictures (ferrix-shell's FERRIX_SHELL_PICTURE_TYPE): words in the search field
+    // The box the professor underlines (GuideHost.qml)
+    readonly property Item guideField: searchField
+    // Pictures (ferrix-shell's FERRIX_SHELL_PICTURE_TYPE) and the tour's "Do it for me": words in the search field
     function typeText(text) { search.text = text }
     function askFerrix() {
         if (!askShown) return
@@ -236,6 +238,7 @@ Window {
 
         // Search field
         Glass {
+            id: searchField
             kind: "field"
             width: parent.width; height: 46
             shadow: false
@@ -273,7 +276,7 @@ Window {
                     clip: true
                     onTextChanged: win.query = text
                     Keys.onEscapePressed: { if (searchView.filtersOpen) searchView.filtersOpen = false; else Shell.closePanels() }
-                    // Enter opens the top app (in search: the picked row); with nothing found, a question goes to Ask Ferrix
+                    // Enter opens the top app (in search: the picked row); with nothing found, a question goes to Ask Professor
                     Keys.onReturnPressed: (ev) => win.enter((ev.modifiers & Qt.ControlModifier) !== 0)
                     Keys.onEnterPressed: (ev) => win.enter((ev.modifiers & Qt.ControlModifier) !== 0)
                     Keys.onTabPressed: (ev) => { if (win.askShown) win.askFerrix(); else if (win.searching) searchView.filtersOpen = !searchView.filtersOpen; ev.accepted = true }
@@ -319,7 +322,7 @@ Window {
             launcher: win
         }
 
-        // Ask Ferrix, first when the words read like a question
+        // Ask Professor, first when the words read like a question
         Item { visible: win.askShown && !win.searching; width: 1; height: 10 }
         Rectangle {
             id: askRow
@@ -343,7 +346,7 @@ Window {
                 spacing: 1
                 Text {
                     width: parent.width; elide: Text.ElideRight
-                    text: qsTr("Ask Ferrix: “%1”").arg(win.query.trim())
+                    text: qsTr("Ask Professor: “%1”").arg(win.query.trim())
                     color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold
                 }
                 Text {
@@ -368,18 +371,18 @@ Window {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Ask Ferrix: %1").arg(win.query.trim())
+                Accessible.name: qsTr("Ask Professor: %1").arg(win.query.trim())
                 onClicked: win.askFerrix()
             }
         }
 
-        // (nothing between Ask Ferrix and its hints when no app matches)
+        // (nothing between Ask Professor and its hints when no app matches)
         readonly property bool askOnly: win.askShown && win.results.length === 0
         Item { visible: !content.askOnly && !win.searching; width: 1; height: 16 }
         Text {
             visible: !content.askOnly && !win.searching
             x: 4
-            text: win.query.trim() === "" ? "All apps" : (win.results.length === 0 ? "" : "Results")
+            text: win.query.trim() === "" ? qsTr("All apps") : (win.results.length === 0 ? "" : qsTr("Results"))
             color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium
         }
         Item { visible: !content.askOnly && !win.searching; width: 1; height: 6 }
@@ -388,7 +391,7 @@ Window {
             id: flick
             visible: !win.searching
             width: parent.width
-            // (a row less when Ask Ferrix comes first, so the card doesn't outgrow its surface)
+            // (a row less when Ask Professor comes first, so the card doesn't outgrow its surface)
             height: Math.min(win.rows, win.maxRows - (win.askShown ? 1 : 0)) * win.rowH - (win.rows > 0 ? 4 : 0)
             contentHeight: grid.height
             clip: true
@@ -470,7 +473,7 @@ Window {
             text: "No apps match “" + win.query + "”"
             color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(13)
         }
-        // What Enter and Tab do, while Ask Ferrix shows
+        // What Enter and Tab do, while Ask Professor shows
         Item { visible: win.askShown && !win.searching; width: 1; height: 8 }
         Rectangle { visible: win.askShown && !win.searching; width: parent.width; height: 1; color: AiLook.divider }
         Item {
@@ -481,14 +484,14 @@ Window {
                 spacing: 14
                 Text {
                     textFormat: Text.StyledText
-                    text: win.results.length > 0 ? qsTr("<b>Enter</b> opens %1").arg(win.results[win.selected] ? win.results[win.selected].name : "") : qsTr("<b>Enter</b> asks Ferrix")
+                    text: win.results.length > 0 ? qsTr("<b>Enter</b> opens %1").arg(win.results[win.selected] ? win.results[win.selected].name : "") : qsTr("<b>Enter</b> asks the professor")
                     color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11)
                 }
-                Text { textFormat: Text.StyledText; text: qsTr("<b>Tab</b> asks Ferrix"); color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11) }
+                Text { textFormat: Text.StyledText; text: qsTr("<b>Tab</b> asks the professor"); color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11) }
             }
             Text {
                 anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("Ask Ferrix comes first only when the words read like a question")
+                text: qsTr("Ask Professor comes first only when the words read like a question")
                 color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11)
                 elide: Text.ElideLeft
                 width: Math.min(implicitWidth, parent.width - 260)

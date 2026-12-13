@@ -1068,7 +1068,7 @@ Column {
                 Repeater {
                     model: [
                         { key: "selection", d: page.ic.text, title: qsTr("Text you select"), sub: qsTr("Select text anywhere, then press Super+Shift+Space") },
-                        { key: "files", d: page.ic.file, title: qsTr("Files you drop on Ask Ferrix"), sub: qsTr("Text, Markdown and code, up to 1 MB each") },
+                        { key: "files", d: page.ic.file, title: qsTr("Files you drop on Ask Professor"), sub: qsTr("Text, Markdown and code, up to 1 MB each") },
                         { key: "explain", d: page.ic.shield, title: qsTr("Explain this request"), sub: qsTr("On security questions: the app, the site and the port") },
                         { key: "office", d: page.ic.doc, title: qsTr("In Ferrix Office"),
                           sub: page.strict ? ((page.s.office || {}).on ? qsTr("Writes in documents; turned on at Strict by an administrator")

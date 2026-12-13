@@ -8,7 +8,7 @@ import "AiPaint.js" as AiPaint
 // "History settings"): your own answers, on this computer only. The last 36
 // days with the cut-off drawn, how long answers are kept as calendar pictures,
 // the lock (each person's own keyring) and what isn't kept, and deleting it
-// all. Past answers open in Ask Ferrix (ferrix-ask --history); nothing here
+// all. Past answers open in Ask Professor (ferrix-ask --history); nothing here
 // opens the answers themselves: only their count, size and days.
 Column {
     id: view
@@ -35,7 +35,7 @@ Column {
         const lost = n === 0 ? AiHistory.count : AiHistory.index.filter((e) => e.t < now - n * 86400).length
         if (lost === 0 || !host) { AiHistory.keepDays = n; return }
         host.confirm.ask(n === 0 ? qsTr("Stop keeping answers?") : qsTr("Keep answers for %1?").arg(n === 1 ? qsTr("1 day") : qsTr("%1 days").arg(n)),
-                         n === 0 ? qsTr("The answers kept now (%1) are deleted, and new ones go when you close Ask Ferrix. This can’t be undone.").arg(lost)
+                         n === 0 ? qsTr("The answers kept now (%1) are deleted, and new ones go when you close Ask Professor. This can’t be undone.").arg(lost)
                          : lost === 1 ? qsTr("1 answer is older than that, and it’s deleted now. This can’t be undone.")
                          : qsTr("%1 answers are older than that, and they’re deleted now. This can’t be undone.").arg(lost),
                          qsTr("Delete and change"), () => { AiHistory.keepDays = n })
@@ -62,7 +62,7 @@ Column {
                 width: parent.width
                 spacing: 10
                 Text {
-                    text: view.keep === 0 ? qsTr("Your answers aren’t kept: each goes when you close Ask Ferrix")
+                    text: view.keep === 0 ? qsTr("Your answers aren’t kept: each goes when you close Ask Professor")
                         : view.keep === 1 ? qsTr("Your answers, kept 1 day, then deleted by themselves")
                         : qsTr("Your answers, kept %1 days, then deleted by themselves").arg(view.keep)
                     color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold
@@ -142,7 +142,7 @@ Column {
         width: parent.width
         spacing: 10
         Repeater {
-            model: [{ n: 0, label: qsTr("Don’t keep"), sub: qsTr("Gone when you close Ask Ferrix"), cells: 0, cross: true },
+            model: [{ n: 0, label: qsTr("Don’t keep"), sub: qsTr("Gone when you close Ask Professor"), cells: 0, cross: true },
                     { n: 1, label: qsTr("1 day"), sub: qsTr("Until this time tomorrow"), cells: 1 },
                     { n: 7, label: qsTr("7 days"), sub: qsTr("A week"), cells: 7 },
                     { n: 30, label: qsTr("30 days"), sub: qsTr("A month · the default"), cells: 21 }]

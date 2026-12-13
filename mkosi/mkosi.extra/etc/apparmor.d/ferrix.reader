@@ -75,6 +75,8 @@ profile ferrix-reader /usr/bin/ferrix-reader {
   # Attachments Mail opened (its folder in /run/user/<uid>), to read
   owner @{run}/user/@{uid}/ferrix-mail/ r,
   owner @{run}/user/@{uid}/ferrix-mail/** r,
+  # An older version of a document, opened from Files to look at
+  owner @{HOME}/.cache/ferrix/versions/look/{,**} r,
 
   # ---- Ferrix Reader's own files --------------------------------------------
 
@@ -124,6 +126,8 @@ profile ferrix-reader /usr/bin/ferrix-reader {
   # The desktop's look as the shell saved it, and the person's own
   # wallpapers: read only
   owner @{HOME}/.config/ferrix/shell.json r,
+  # What the professor's pen goes around (src/common/helpmark.h)
+  owner @{HOME}/.config/ferrix/mark.json r,
   owner @{HOME}/.local/share/ferrix/wallpapers/{,**} r,
 
   # ---- Never what runs later, or another app's data -----------------------

@@ -7,6 +7,9 @@
 // draw again.
 #include <QQuickAsyncImageProvider>
 
+/** The same preview, at most `edge` px, made now and kept nowhere (older versions of a file); off the window's thread. */
+QImage drawPreview(const QString &path, int edge);
+
 class ThumbnailProvider : public QQuickAsyncImageProvider
 {
   public:

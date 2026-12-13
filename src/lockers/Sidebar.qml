@@ -23,7 +23,8 @@ Item {
         { head: qsTr("Stored") },
         { page: "images", label: qsTr("Images"), icon: "layers", count: Lockers.images.count },
         { page: "discs", label: qsTr("Disc images"), icon: "disc", count: Machines.discs.length || "" },
-        { page: "data", label: qsTr("Saved data"), icon: "can", count: Lockers.volumes.count }
+        { page: "data", label: qsTr("Saved data"), icon: "can", count: Lockers.volumes.count },
+        { page: "copies", label: qsTr("Copies"), icon: "copies", count: "", isNew: !Copies.lockers.some(l => l.count > 0) }
     ]
     Component.onCompleted: Machines.refreshDiscs()
     // The space each kind uses: Podman's parts, then the virtual machines
@@ -91,7 +92,8 @@ Item {
                         color: entry.on ? (Look.mono ? side.t.selText : Look.accentFill) : (Look.dark ? Qt.rgba(1, 1, 1, 0.08) : (Look.mono ? "transparent" : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.06)))
                         PathIcon {
                             anchors.centerIn: parent
-                            path: entry.modelData.icon === "disc" ? "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4z" : Look.icons[entry.modelData.icon || "grid"]
+                            path: entry.modelData.icon === "disc" ? "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4z"
+                                : entry.modelData.icon === "copies" ? "M4 12a8 8 0 1 0 2.3-5.6 M4 4v4.5h4.5 M12 8v4l3 2" : Look.icons[entry.modelData.icon || "grid"]
                             size: 14; lineWidth: 2.2
                             color: entry.on ? (Look.mono ? side.t.selBg : "#FFFFFF") : side.t.sideText
                         }
@@ -104,6 +106,15 @@ Item {
                         elide: Text.ElideRight
                         color: entry.on ? side.t.selText : side.t.sideText
                         font.family: side.t.font; font.pixelSize: Theme.fs(12.5); font.weight: entry.on ? Font.DemiBold : Font.Normal
+                    }
+                    // A new page: a small "New" until the first copy is kept
+                    Rectangle {
+                        visible: !!entry.modelData.isNew
+                        anchors.right: parent.right; anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: newText.implicitWidth + 10; height: 16; radius: Look.square ? 0 : 8
+                        color: entry.on ? Qt.rgba(1, 1, 1, 0.22) : (Look.mono ? side.t.sideText : Look.heroOf("#0F766E").soft)
+                        Text { id: newText; anchors.centerIn: parent; text: qsTr("New"); color: entry.on ? side.t.selText : (Look.mono ? side.t.sideBg || "#FFFFFF" : Look.heroOf("#0F766E").ink); font.family: side.t.font; font.pixelSize: Theme.fs(9.5); font.weight: Font.Bold }
                     }
                     Text {
                         id: countText

@@ -14,7 +14,7 @@ Item {
     property date shown: new Date()
     // Seen once the panel is open (Popup shows it while Shell.openPanel is "clock")
     readonly property bool open: Shell.openPanel === "clock"
-    onOpenChanged: if (open) Notifications.markRead()
+    onOpenChanged: if (open) { Notifications.markRead(); Warnings.markSeen() }
 
     Column {
         id: col
@@ -28,7 +28,7 @@ Item {
 
         Row {
             width: parent.width
-            Text { width: parent.width - 60; text: Qt.formatDate(panel.shown, "MMMM yyyy"); color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium }
+            Text { width: parent.width - 60; text: Say.date(panel.shown, "MMMM yyyy"); color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Medium }
             Repeater {
                 model: ["‹", "›"]
                 delegate: Rectangle {
@@ -36,7 +36,8 @@ Item {
                     required property int index
                     width: 26; height: 22; radius: 5
                     color: navMouse.containsMouse ? panel.t.hover : "transparent"
-                    Text { anchors.centerIn: parent; text: modelData; color: panel.t.text; font.family: panel.t.font; font.pixelSize: Theme.fs(16) }
+                    // An arrow: it turns with the panel for Urdu and Pashto (src/language)
+                    Text { property bool upright: false; anchors.centerIn: parent; text: modelData; color: panel.t.text; font.family: panel.t.font; font.pixelSize: Theme.fs(16) }
                     MouseArea { id: navMouse; anchors.fill: parent; hoverEnabled: true; onClicked: { const d = new Date(panel.shown); d.setMonth(d.getMonth() + (index === 0 ? -1 : 1)); panel.shown = d } }
                 }
             }
@@ -48,7 +49,8 @@ Item {
             columns: 8; columnSpacing: 2; rowSpacing: 2
             readonly property var days: Shell.calendarDays(panel.shown.getFullYear(), panel.shown.getMonth() + 1)
             Repeater {
-                model: [qsTr("Wk"), "M", "T", "W", "T", "F", "S", "S"]
+                model: [qsTr("Wk"), qsTr("M", "Monday"), qsTr("T", "Tuesday"), qsTr("W", "Wednesday"), qsTr("T", "Thursday"),
+                         qsTr("F", "Friday"), qsTr("S", "Saturday"), qsTr("S", "Sunday")]
                 delegate: Text {
                     required property var modelData
                     required property int index
@@ -80,7 +82,7 @@ Item {
                     Accessible.name: isWeek ? qsTr("Week %1").arg(modelData.week) : String(modelData.day)
                     Text {
                         anchors.centerIn: parent
-                        text: parent.isWeek ? modelData.week : modelData.day
+                        text: Say.digits(String(parent.isWeek ? modelData.week : modelData.day))
                         color: parent.isWeek ? (parent.thisWeek ? panel.t.accent : panel.t.muted)
                              : modelData.today ? panel.t.onAccent : (modelData.inMonth ? panel.t.text : panel.t.muted)
                         opacity: parent.isWeek ? (parent.thisWeek ? 1 : 0.7) : (modelData.inMonth ? 1 : 0.5)
@@ -143,7 +145,7 @@ Item {
                     MouseArea { id: evMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Shell.closePanels(); Agenda.openCalendar(ev.modelData.key || "") } }
                     Text {
                         x: 6; width: 44; anchors.verticalCenter: parent.verticalCenter
-                        text: ev.modelData.allDay ? qsTr("All day") : Qt.formatTime(new Date(ev.modelData.start * 1000), "HH:mm")
+                        text: ev.modelData.allDay ? qsTr("All day") : Say.date(new Date(ev.modelData.start * 1000), "HH:mm")
                         color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11)
                     }
                     Rectangle {
@@ -174,7 +176,7 @@ Item {
                         width: joinText.implicitWidth + 16; height: 22
                         radius: panel.t.popRadius > 0 ? 11 : 0
                         color: panel.t.accent
-                        Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); color: panel.t.onAccent; font.family: panel.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
+                        Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join", "a meeting"); color: panel.t.onAccent; font.family: panel.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; Accessible.role: Accessible.Button; Accessible.name: qsTr("Join %1").arg(ev.modelData.summary); onClicked: { Shell.closePanels(); Agenda.join(ev.modelData.link) } }
                     }
                 }
@@ -187,7 +189,7 @@ Item {
             Text {
                 visible: !!Agenda.tomorrow.summary
                 width: parent.width; elide: Text.ElideRight
-                text: qsTr("Tomorrow: %1 at %2").arg(Agenda.tomorrow.summary || "").arg(Agenda.tomorrow.start ? Qt.formatTime(new Date(Agenda.tomorrow.start * 1000), "HH:mm") : "")
+                text: qsTr("Tomorrow: %1 at %2").arg(Agenda.tomorrow.summary || "").arg(Agenda.tomorrow.start ? Say.date(new Date(Agenda.tomorrow.start * 1000), "HH:mm") : "")
                 color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(11)
             }
         }
@@ -212,7 +214,7 @@ Item {
             text: {
                 const why = Notifications.quietReason
                 const s = Notifications.settings
-                return why === "schedule" ? qsTr("Do Not Disturb is on until %1. Security questions still come through.").arg(s.to)
+                return why === "schedule" ? qsTr("Do Not Disturb is on until %1. Security questions still come through.").arg(Say.digits(s.to))
                      : why === "sharing" ? qsTr("Do Not Disturb is on while the screen is shared or recorded. Security questions still come through.")
                      : why === "fullscreen" ? qsTr("Do Not Disturb is on while an app is full screen. Security questions still come through.")
                      : qsTr("Do Not Disturb is on. Security questions still come through.")
@@ -220,10 +222,21 @@ Item {
             color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12)
         }
         Text {
-            visible: Notifications.items.length === 0
+            visible: Notifications.items.length === 0 && Warnings.list.length === 0
             width: parent.width; wrapMode: Text.Wrap
             text: qsTr("Nothing new.")
             color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12)
+        }
+        // Warnings nobody answered yet, and the one waiting (warnings.h), with their buttons
+        Repeater {
+            model: Warnings.list
+            delegate: NotificationCard {
+                required property var modelData
+                width: col.width
+                warningId: modelData.id
+                note: ({ summary: modelData.title, body: modelData.body, time: modelData.time, urgency: modelData.urgent ? 2 : 1,
+                         appId: modelData.appId || "", icon: modelData.icon || "", app: "", actions: modelData.busy ? [] : modelData.buttons })
+            }
         }
         Repeater {
             model: Notifications.items.slice(0, 6)

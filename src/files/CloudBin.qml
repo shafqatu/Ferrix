@@ -94,7 +94,7 @@ Item {
                             visible: page.bin.canRestore === true && (page.bin.items || []).length > 0
                             danger: true; fontSize: 12; text: qsTr("Empty the bin…")
                             onClicked: page.host.askConfirm(qsTr("Empty %1’s bin?").arg(page.drive.name),
-                                                              qsTr("Everything in it is deleted for good, on every device."), qsTr("Empty"),
+                                                              qsTr("Everything in it is deleted for good, on every device."), qsTr("Empty", "button: empty the bin"),
                                                               () => Clouds.ask("emptyBin", { drive: page.drive.id }, (r) => { if (r.error) page.host.toast(r.error); page.load() }))
                         }
                     }

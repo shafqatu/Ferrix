@@ -43,6 +43,8 @@ public:
     static QString path();
     // An option as it is now: this person's own, or Ferrix's (wayfire.ini)
     QString option(const QString &key) const { return effective(key); }
+    // One of shortcuts.h's as this person has it ("" when it has no keys)
+    QString keysOf(const QString &id) const;
 
 signals:
     // A key registered as "ferrix-shell --input-action NAME" was pressed: the

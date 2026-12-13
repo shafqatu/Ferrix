@@ -9,6 +9,8 @@ enable usbguard.service
 enable usbguard-dbus.service
 enable apparmor.service
 enable ferrix-securityd.service
+# Older versions of people's files, kept when a program changes them (Files)
+enable ferrix-versiond.service
 # Remote login stays off until Control Panel > Sharing turns it on (the
 # security service starts and stops it; it is never enabled at boot)
 disable ssh.service
@@ -16,6 +18,8 @@ disable ssh.socket
 # Power mode and battery charge limit, applied again at every start
 # (Control Panel > Power & Battery)
 enable ferrix-power.service
+# Places for files made in Disks, opened and mounted at every start
+enable ferrix-places.service
 # Wi-Fi and Bluetooth (Control Panel > Network, Bluetooth)
 enable iwd.service
 enable bluetooth.service

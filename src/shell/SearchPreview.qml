@@ -85,7 +85,7 @@ Item {
             Text {
                 visible: page.isPicture
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 14; anchors.horizontalCenter: parent.horizontalCenter
-                text: [page.meta.camera || "", page.meta.taken ? Qt.formatDateTime(new Date(page.meta.taken), "d MMM yyyy, HH:mm") : "", page.meta.size || ""].filter(x => x).join(" · ")
+                text: [page.meta.camera || "", page.meta.taken ? Say.date(new Date(page.meta.taken), "d MMM yyyy, HH:mm") : "", page.meta.size || ""].filter(x => x).join(" · ")
                 color: pane.t.muted; font.family: pane.t.font; font.pixelSize: Theme.fs(11)
             }
             // A spreadsheet: its first rows, as a table
@@ -321,7 +321,7 @@ Item {
         }
     }
 
-    // ---- Ask Ferrix -------------------------------------------------------------------------------------------
+    // ---- Ask Professor -------------------------------------------------------------------------------------------
     Column {
         visible: pane.kind === "ask"
         width: parent.width
@@ -335,14 +335,14 @@ Item {
             Text { x: 48; y: 16; text: qsTr("Hand Ferrix your words?"); color: AiLook.mono ? "#000000" : "#FFFFFF"; font.family: pane.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.Bold }
             Text {
                 x: 16; y: 48; width: parent.width - 32; wrapMode: Text.Wrap
-                text: qsTr("Ask Ferrix would answer “%1” here on this computer. It gets your words and nothing from search’s index.").arg(pane.view ? pane.view.query : "")
+                text: qsTr("Ask Professor would answer “%1” here on this computer. It gets your words and nothing from search’s index.").arg(pane.view ? pane.view.query : "")
                 color: AiLook.mono ? "#000000" : "#FFFFFF"; font.family: pane.t.font; font.pixelSize: Theme.fs(12)
             }
-            FButton { x: 16; anchors.bottom: parent.bottom; anchors.bottomMargin: 12; text: qsTr("Ask Ferrix"); onClicked: pane.view.launcher.askFerrix() }
+            FButton { x: 16; anchors.bottom: parent.bottom; anchors.bottomMargin: 12; text: qsTr("Ask Professor"); onClicked: pane.view.launcher.askFerrix() }
         }
         Repeater {
             model: [[qsTr("Search never feeds the AI"), qsTr("The index, your recent things and the other results stay out of it.")],
-                    [qsTr("You hand it your words"), qsTr("Only after you press Tab or the button; Ask Ferrix keeps its own log.")],
+                    [qsTr("You hand it your words"), qsTr("Only after you press Tab or the button; Ask Professor keeps its own log.")],
                     [qsTr("Assistant off? No Ask row"), qsTr("Search works the same; this row and this preview aren’t there.")]]
             delegate: Card {
                 required property var modelData

@@ -5,9 +5,11 @@
 #include "../capture/capture.h"
 #include "cloudsclient.h"
 #include "a11ykeys.h"
+#include "warnings.h"
 #include "chromiumflags.h"
 #include "clipboard.h"
 #include "emoji.h"
+#include "keysheet.h"
 #include "lookup.h"
 #include "typing.h"
 #include "activation.h"
@@ -15,6 +17,7 @@
 #include "fullframes.h"
 #include "iconprovider.h"
 #include "shell.h"
+#include "guide.h"
 #include "sessionsettings.h"
 #include "notifications.h"
 #include "netextras.h"
@@ -133,6 +136,9 @@ public slots:
     // Ferrix's Super+Shift+Space says where the selected text came from
     QString FocusedApp() { return m_c->focused().value(QStringLiteral("name")).toString(); }
     void Lock() { m_c->lock(); }
+    // Log out, Restart, Shut down, asked as the power menu asks (Control Panel ›
+    // Language & Region: "Sign out now", for a new language)
+    void AskPower(const QString &what) { m_c->askPower(what); }
     void Dump() { m_c->dump(); }
     void Repaint() { m_c->requestRepaint(); }
     void SetTheme(const QString &name) { m_c->setThemeName(name); }
@@ -162,6 +168,16 @@ public slots:
     void SetWallpaper(const QString &theme, const QString &value) { m_c->setWallpaper(theme, value); }
     // From Files and the desktop: copy the picture into your wallpapers and show it
     QString SetWallpaperFromFile(const QString &path) { return m_c->setWallpaperFromFile(path); }
+    // Ferrix Help (guide.h): "Show me on my screen" for one of its pages, the tour again,
+    // a question for the professor; an app's marked button was pressed (helpmark.h);
+    // Help at an app's or a page's own page
+    void ShowMe(const QString &page, int step) { if (Guide *g = Guide::instance()) g->showPage(page, step); }
+    void StartTour() { if (Guide *g = Guide::instance()) emit g->tourRequested(); }
+    void MarkPressed(int n) { if (Guide *g = Guide::instance()) g->markPressed(n); }
+    void MarkPlaced(int n, int x, int y, int w, int h) { if (Guide *g = Guide::instance()) g->markPlaced(n, QRect(x, y, w, h)); }
+    void Professor() { if (Guide *g = Guide::instance()) emit g->keyPressed(); }
+    void OpenHelp(const QString &about) { if (Guide *g = Guide::instance()) g->openHelp(about); }
+    void AskProfessor(const QString &question) { if (Guide *g = Guide::instance()) emit g->asked(question.simplified().left(300)); }
     // From ferrix-open (Ferrix Camera read a Wi-Fi code): the card asks whether to join; "" or why not
     QString JoinWifiCode(const QString &code) { return CameraGuard::instance() ? CameraGuard::instance()->askWifi(code) : QStringLiteral("The desktop isn't ready."); }
     void SetSlideshow(const QString &interval, const QString &source) { m_c->setSlideshow(interval, source); }
@@ -206,10 +222,20 @@ static void takePicture()
         if (open.startsWith(QLatin1String("clipboard")) && ClipboardHistory::instance()) ClipboardHistory::instance()->toggle();
         if (open == QLatin1String("emoji") && EmojiPicker::instance()) EmojiPicker::instance()->toggle();
         if (open.startsWith(QLatin1String("keyboard")) && Typing::instance()) Typing::instance()->setKeyboardShown(true);
+        // The helper's warnings (warnings.h): stopped, why, third, frozen, battery, battery3, battery2, disk, empty
+        if (const QString what = qEnvironmentVariable("FERRIX_SHELL_PICTURE_WARNING"); !what.isEmpty()) Warnings::create(nullptr, nullptr)->sample(what);
+        // The shortcut sheet (keysheet.h): "held", "kept find=colour", "held mac ctrl app=org.ferrix.Files"
+        if (const QString keys = qEnvironmentVariable("FERRIX_SHELL_PICTURE_SHEET"); !keys.isEmpty()) KeySheet::create(nullptr, nullptr)->sample(keys);
         const QString explain = qEnvironmentVariable("FERRIX_SHELL_PICTURE_EXPLAIN");
         for (QWindow *w : QGuiApplication::topLevelWindows()) {
             const QString type = QString::fromLatin1(w->metaObject()->className());
             if (!typed.isEmpty() && type.startsWith(QLatin1String("Launcher"))) QMetaObject::invokeMethod(w, "typeText", Q_ARG(QVariant, typed));
+            // Ask Professor (ProfessorPanel.qml), with a question asked
+            if (const QString ask = qEnvironmentVariable("FERRIX_SHELL_PICTURE_ASK"); !ask.isEmpty())
+                if (QObject *panel = w->findChild<QObject *>(QStringLiteral("professorPanel"))) QMetaObject::invokeMethod(panel, "ask", Q_ARG(QVariant, ask));
+            // The tour and Show me (GuideHost.qml): "tour 1.5", "show older 0"
+            if (const QString guide = qEnvironmentVariable("FERRIX_SHELL_PICTURE_GUIDE"); !guide.isEmpty())
+                if (QObject *host = w->findChild<QObject *>(QStringLiteral("guideHost"))) QMetaObject::invokeMethod(host, "picture", Q_ARG(QVariant, guide));
             if (!explain.isEmpty() && type.startsWith(QLatin1String("SecurityPrompts"))) QMetaObject::invokeMethod(w, "explainQuestion", Q_ARG(QVariant, explain));
         }
     });
@@ -315,13 +341,15 @@ int main(int argc, char *argv[])
     QCommandLineOption invertOpt("invert", "Invert the screen's colours, or put them back");
     QCommandLineOption pinOpt("pin-on-top", "Pin the window in front on top of the others, or unpin it");
     QCommandLineOption inputOpt("input-action", "What a Mac keyboard's key or a touchpad gesture asked for (src/input-plugin)", "name");
-    parser.addOptions({clipboardOpt, emojiOpt, lookUpOpt, inputOpt});
+    QCommandLineOption professorOpt("professor", "Open or close Ask Professor, or give the keyboard to the card that's up (Super+F1)");
+    parser.addOptions({clipboardOpt, emojiOpt, lookUpOpt, inputOpt, professorOpt});
     parser.addOptions({pinOpt, launcherOpt, searchOpt, overviewOpt, windowsOpt, lockOpt, dumpOpt, repaintOpt, themeOpt, dockOpt, powerOpt, cornerOpt, invertOpt});
     parser.process(app);
     if (parser.isSet(launcherOpt)) return sendAction("ToggleLauncher");
     if (parser.isSet(searchOpt)) return sendAction("OpenSearch");
     if (parser.isSet(clipboardOpt)) return sendAction("OpenClipboard");
     if (parser.isSet(emojiOpt)) return sendAction("OpenEmoji");
+    if (parser.isSet(professorOpt)) return sendAction("Professor");
     // (with a word after it: that word, from an app's right-click Look Up)
     if (parser.isSet(lookUpOpt)) return sendAction("LookUp", {parser.positionalArguments().join(QLatin1Char(' ')).left(80)});
     if (parser.isSet(overviewOpt)) return sendAction("ToggleOverview");
@@ -380,6 +408,8 @@ int main(int argc, char *argv[])
         qWarning() << "ferrix-shell: could not become the notification server:" << session.lastError().message();
     // Typing help (sticky, slow and bounce keys) and visual alerts (a11ykeys.h)
     A11yKeys::create(nullptr, nullptr);
+    // Apps that stop or freeze, the battery, the disk (warnings.h)
+    Warnings::create(nullptr, nullptr);
     // The network's notes: a VPN that dropped, a metered network, the hotspot
     // turning itself off (NetExtras is the QML singleton the panels use)
     NetNotes netNotes(engine.singletonInstance<NetExtras *>("Ferrix.Shell", "NetExtras"));

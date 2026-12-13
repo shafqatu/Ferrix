@@ -39,8 +39,9 @@ constexpr const char *kRecoveryFlag = "/var/lib/ferrix/recovery-next";
 
 bool supported(const std::string &name)
 {
-    // /usr/share/i18n/SUPPORTED: "en_GB.UTF-8 UTF-8" per line
-    const std::string s = readFile("/usr/share/i18n/SUPPORTED", 1 << 20);
+    // /usr/share/i18n/SUPPORTED: "en_GB.UTF-8 UTF-8" per line; Ferrix's own
+    // (Urdu, Pakistan's Pashto) in /usr/share/ferrix/SUPPORTED
+    const std::string s = readFile("/usr/share/i18n/SUPPORTED", 1 << 20) + "\n" + readFile("/usr/share/ferrix/SUPPORTED", 1 << 16);
     size_t pos = 0;
     while (pos < s.size()) {
         size_t nl = s.find('\n', pos);

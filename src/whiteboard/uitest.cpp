@@ -16,6 +16,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeySequence>
+#include <QPointer>
 #include <QPointingDevice>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
@@ -584,7 +585,7 @@ int runUiTest(const QString &folder)
     // ---- present ---------------------------------------------------------------------------------------
     QMetaObject::invokeMethod(root, "present");
     wait(400);
-    QQuickWindow *pres = nullptr;
+    QPointer<QQuickWindow> pres;   // ending the show deletes its window
     for (QWindow *w : QGuiApplication::topLevelWindows())
         if (w != win && w->isVisible()) pres = qobject_cast<QQuickWindow *>(w);
     check(pres != nullptr, "Present opens full screen");
@@ -598,7 +599,7 @@ int runUiTest(const QString &folder)
         pres->grabWindow().save(g_dir + "/ui-15-present.png");
         QWindowSystemInterface::handleKeyEvent<Sync>(pres, QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
         wait(200);
-        check(!pres->isVisible(), "Esc ends presenting");
+        check(!pres || !pres->isVisible(), "Esc ends presenting");
     }
 
     // ---- the board saved itself -------------------------------------------------------------------

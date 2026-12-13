@@ -129,7 +129,7 @@ Window {
     Row {
         anchors { right: parent.right; rightMargin: 40; top: parent.top; topMargin: 40 }
         spacing: 12
-        Text { visible: Lock.battery.present === true; text: (Lock.battery.percent || 0) + "%"; color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(13) }
+        Text { visible: Lock.battery.present === true; text: Say.digits((Lock.battery.percent || 0) + "%"); color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(13) }
         Text { text: Lock.network.up ? qsTr("Online") : qsTr("Offline"); color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(13) }
         Text { text: Lock.keyboardLayout; color: win.inkMuted; font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
     }
@@ -147,7 +147,7 @@ Window {
         color: Qt.rgba(1, 1, 1, 0.97)
         border.width: 1; border.color: win.rule
         Accessible.role: Accessible.AlertMessage
-        Accessible.name: (r.name || qsTr("Alarm")) + " " + Qt.formatTime(new Date(r.at || 0), "HH:mm")
+        Accessible.name: (r.name || qsTr("Alarm")) + " " + Say.date(new Date(r.at || 0), "HH:mm")
         Column {
             id: alarmCol
             x: 16; y: 16; width: parent.width - 32
@@ -161,7 +161,7 @@ Window {
                     Text {
                         width: parent.width; elide: Text.ElideRight
                         text: alarmCard.r.kind === "timer" ? qsTr("%1: time’s up").arg(alarmCard.r.name || qsTr("Timer"))
-                                                           : (alarmCard.r.name ? alarmCard.r.name + " · " : "") + Qt.formatTime(new Date(alarmCard.r.at || 0), "HH:mm")
+                                                           : (alarmCard.r.name ? alarmCard.r.name + " · " : "") + Say.date(new Date(alarmCard.r.at || 0), "HH:mm")
                         color: "#111827"; font.family: win.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.Bold
                     }
                     Text {

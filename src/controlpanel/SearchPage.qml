@@ -515,7 +515,7 @@ Column {
         }
         Text {
             width: parent.width; wrapMode: Text.Wrap
-            text: qsTr("Mail’s messages are never in the index: the box offers “Search Mail for …”, and Mail searches them itself. Ask Ferrix shows in the box only while the assistant is on, and sees only a file you hand it.")
+            text: qsTr("Mail’s messages are never in the index: the box offers “Search Mail for …”, and Mail searches them itself. Ask Professor shows in the box only while the assistant is on, and sees only a file you hand it.")
             color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
         }
     }
@@ -1222,13 +1222,13 @@ Column {
                     // lists → box
                     ShapePath { strokeColor: lines.lc; strokeWidth: 1.5; fillColor: "transparent"
                                 startX: 2 * dia.col + dia.nw; startY: 182; PathCubic { x: 3 * dia.col; y: 140; control1X: 2 * dia.col + 190; control1Y: 182; control2X: 3 * dia.col - 40; control2Y: 140 } }
-                    // box ↓ Ask Ferrix (dashed: your pick only)
+                    // box ↓ Ask Professor (dashed: your pick only)
                     ShapePath { strokeColor: lines.lc; strokeWidth: 1.5; fillColor: "transparent"; strokeStyle: ShapePath.DashLine; dashPattern: [4, 3]
                                 startX: 3 * dia.col + dia.nw / 2; startY: 162; PathLine { x: 3 * dia.col + dia.nw / 2; y: 226 } }
                     // the internet: never (red, dashed, crossed)
                     ShapePath { strokeColor: lines.rc; strokeWidth: 1.5; fillColor: "transparent"; strokeStyle: ShapePath.DashLine; dashPattern: [4, 3]
                                 startX: dia.nw; startY: 262; PathCubic { x: dia.col + 30; y: 64; control1X: dia.col - 10; control1Y: 262; control2X: dia.col + 20; control2Y: 150 } }
-                    // index ✕ Ask Ferrix (never)
+                    // index ✕ Ask Professor (never)
                     ShapePath { strokeColor: lines.rc; strokeWidth: 1.5; fillColor: "transparent"; strokeStyle: ShapePath.DashLine; dashPattern: [4, 3]
                                 startX: 2 * dia.col + dia.nw; startY: 50; PathCubic { x: 3 * dia.col; y: 250; control1X: 3 * dia.col - 30; control1Y: 60; control2X: 2 * dia.col + 200; control2Y: 250 } }
                     ShapePath { strokeColor: lines.rc; strokeWidth: 2.2; fillColor: "transparent"
@@ -1251,7 +1251,7 @@ Column {
                 Node { x: dia.col; y: 150; title: qsTr("Sealed readers"); sub: qsTr("Text, PDF, office files, photo details; one file at a time"); d: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"; hueC: "#4F46E5" }
                 Node { x: 2 * dia.col; y: 150; title: qsTr("App and settings lists"); sub: qsTr("The system’s, the store’s and boxes’; Control Panel’s"); d: "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z"; hueC: "#7C3AED" }
                 Node { x: 3 * dia.col; y: 96; hot: true; title: qsTr("The search box"); sub: qsTr("Super+Space"); d: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13z M15.5 15.5L20 20"; hueC: "#2563EB" }
-                Node { x: 3 * dia.col; y: 226; title: qsTr("Ask Ferrix"); sub: qsTr("Only a file you hand it"); d: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"; hueC: "#9333EA" }
+                Node { x: 3 * dia.col; y: 226; title: qsTr("Ask Professor"); sub: qsTr("Only a file you hand it"); d: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"; hueC: "#9333EA" }
                 Node { x: 0; y: 228; danger: true; title: qsTr("The internet"); sub: qsTr("Never reached"); d: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M3 12h18" }
             }
         }

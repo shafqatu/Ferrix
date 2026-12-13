@@ -298,6 +298,31 @@ try:
         check("nothing answers on 53317 when off", False)
     except Exception:
         check("nothing answers on 53317 when off", True)
+
+    # ---- a network that isn't trusted: shut, until "Everyone here" opens it
+    service.terminate()
+    service.wait(5)
+    service = subprocess.Popen([os.path.join(build, "nearby", "ferrix-nearby-service")], env=dict(env, FERRIX_NEARBY_ANY_NETWORK="untrusted"),
+                               stdout=open(home + "/service.log", "a"), stderr=subprocess.STDOUT)
+    wait(lambda: status()["network"]["id"])
+    call("SetMode", "known")
+    st = status()
+    check("not trusted: 'devices you know' stays shut", st and not st["network"]["trusted"] and not st["listening"] and not st["hereUntil"], st)
+    call("SetMode", "everyone")
+    st = wait(lambda: status()["listening"] and status())
+    check("not trusted: 'Everyone here' opens the door for its 10 minutes", st and abs(st["hereUntil"] - st["everyoneUntil"]) <= 2 and st["needsCode"], st or status())
+    visitor = Peer(home + "/peer4", alias="Café tablet", port=53421)
+    code, body, c = visitor.request("POST", "/api/localsend/v2/prepare-upload", {"info": visitor.info(), "files": {fid: f}})
+    check("…and a device it doesn't know is asked for the code", code == 401 and body.get("message") == "PIN required", (code, body))
+    code, body, c = visitor.request("POST", "/api/localsend/v2/register", visitor.info())
+    check("…and this computer can be seen", code == 200, (code, body))
+    call("SetMode", "known")
+    st = wait(lambda: not status()["listening"] and status())
+    check("'devices you know' shuts what 'Everyone here' opened", st and not st["hereUntil"], st or status())
+    call("UseHere", 600)
+    st = wait(lambda: status()["listening"] and status())
+    call("SetMode", "known")
+    check("'Use here' stays open with 'devices you know'", st and status()["listening"] and status()["hereUntil"], status())
 finally:
     service.terminate()
     service.wait(5)

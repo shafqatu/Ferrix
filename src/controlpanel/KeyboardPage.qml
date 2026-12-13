@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import Ferrix.Ui
+import Ferrix.App
 import Ferrix.ControlPanel
 import "Paint.js" as Paint
 
@@ -669,6 +670,72 @@ Column {
             width: parent.width; wrapMode: Text.Wrap
             text: page.keyError
             color: page.c.bad; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+        }
+        // The shortcut sheet (the shell's keysheet.h): hold Super and it shows
+        Card {
+            id: sheetCard
+            width: parent.width
+            padding: 16
+            readonly property string hold: String(Appearance.prefs["sheet.hold"] ?? "1")
+            readonly property string view: String(Appearance.prefs["sheet.view"] ?? "keys")
+            readonly property string superKey: Input.macKeys && Input.macKeyboards.length > 0 ? "⌘" : qsTr("Super")
+            function set(key, value) { const why = ControlPanel.setPref(key, value); if (why && page.host) page.host.toast(why) }
+            Item {
+                width: parent.width; height: Math.max(52, sheetWords.implicitHeight) + 12
+                // What comes up: a few keys, some lit, or lines
+                Rectangle {
+                    id: sheetPic
+                    width: 96; height: 52
+                    radius: page.c.square ? 0 : 6
+                    opacity: sheetCard.hold === "off" ? 0.45 : 1
+                    color: page.c.bg
+                    border.width: 1; border.color: page.c.mono ? page.c.text : page.c.cardBorder
+                    Repeater {
+                        model: sheetCard.view === "list" ? 0 : 21
+                        Rectangle {
+                            required property int index
+                            readonly property bool lit: [1, 4, 5, 9, 12, 19].indexOf(index) >= 0
+                            readonly property bool held: index === 15
+                            x: 7 + (index % 7) * 12; y: 8 + Math.floor(index / 7) * 13
+                            width: 10; height: 10; radius: page.c.square ? 0 : 2
+                            color: held ? (page.c.mono ? page.c.text : page.c.accent) : lit ? (page.c.mono ? page.c.text : Paint.alpha(page.c.accent, 0.35)) : "transparent"
+                            border.width: 1; border.color: held || lit ? (page.c.mono ? page.c.text : page.c.accent) : page.c.divider
+                        }
+                    }
+                    Repeater {
+                        model: sheetCard.view === "list" ? 8 : 0
+                        Row {
+                            required property int index
+                            x: 9 + (index % 2) * 41; y: 9 + Math.floor(index / 2) * 10
+                            spacing: 4
+                            Rectangle { width: 7; height: 5; color: page.c.mono ? page.c.text : page.c.accent }
+                            Rectangle { width: [22, 18, 24, 16][parent.index % 4]; height: 5; color: page.c.mono ? page.c.text : page.c.divider }
+                        }
+                    }
+                }
+                Column {
+                    id: sheetWords
+                    x: sheetPic.width + 16
+                    width: parent.width - x - showSheet.width - 16
+                    spacing: 2
+                    CardTitle { text: qsTr("The shortcut sheet") }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           text: sheetCard.hold === "off" ? qsTr("Holding %1 does nothing. %1 and / still opens the sheet.").arg(sheetCard.superKey)
+                                                          : qsTr("Hold %1 and the sheet shows what each key does. / keeps it open.").arg(sheetCard.superKey)
+                           color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12.5) }
+                }
+                PushButton { id: showSheet; anchors.right: parent.right; y: 10; text: qsTr("Show it"); onClicked: Input.showSheet() }
+            }
+            Row2 {
+                title: qsTr("Comes after holding"); sub: qsTr("A quick tap still opens Apps")
+                Segmented { options: [{ label: qsTr("Never"), value: "off" }, { label: qsTr("0.6 s"), value: "0.6" }, { label: qsTr("1 second"), value: "1" }, { label: qsTr("1.5 s"), value: "1.5" }]
+                            current: sheetCard.hold; onPicked: (v) => sheetCard.set("sheet.hold", v) }
+            }
+            Row2 {
+                title: qsTr("Looks like"); sub: Theme.textScale >= 1.25 ? qsTr("With text this large it’s always the list") : ""
+                Segmented { options: [{ label: qsTr("A keyboard"), value: "keys" }, { label: qsTr("A list"), value: "list" }]
+                            current: sheetCard.view; onPicked: (v) => sheetCard.set("sheet.view", v) }
+            }
         }
         // Catches the keys while one waits (the desktop's own shortcuts are
         // off meanwhile, so they arrive here)

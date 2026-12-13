@@ -354,6 +354,15 @@ struct Snapshot
 QVariantList readBoxes()
 {
     QVariantList out;
+    // Each locker's last copy, as Lockers last listed them (bytes), for "Back up lockers"
+    QHash<QString, double> lastCopy;
+    {
+        QFile f(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + QStringLiteral("/ferrix/lockers-copies.json"));
+        if (f.open(QIODevice::ReadOnly))
+            for (const QJsonValue &l : QJsonDocument::fromJson(f.readAll()).object().value("lockers").toArray())
+                for (const QJsonValue &c : l.toObject().value("copies").toArray())
+                    if (c.toObject().value("complete").toBool()) { lastCopy.insert(l.toObject().value("name").toString(), c.toObject().value("bytes").toDouble()); break; }
+    }
     int code = 0;
     const QByteArray j = runOut(QStringLiteral("podman"), {QStringLiteral("ps"), QStringLiteral("-a"), QStringLiteral("--format"), QStringLiteral("json")}, 20000, &code);
     if (code != 0) return out;
@@ -368,7 +377,20 @@ QVariantList readBoxes()
         out << QVariantMap{{"name", name}, {"kind", box ? "box" : "container"}, {"running", running},
                            {"label", box ? (apps == QLatin1String("debian") ? tr("Debian apps box") : apps == QLatin1String("fedora") ? tr("Fedora box") : name) : name},
                            {"letter", apps == QLatin1String("fedora") ? "F" : apps == QLatin1String("debian") ? "D" : ""},
+                           {"project", labels.value("com.docker.compose.project").toString()},
+                           {"projectBytes", lastCopy.value(labels.value("com.docker.compose.project").toString())},
+                           {"system", labels.value("org.ferrix.box.system").toString()},
+                           {"copyBytes", lastCopy.value(name)},
                            {"sub", box ? tr("A Linux box: its own programs") : (running ? tr("%1 is running").arg(name) : tr("%1 is stopped").arg(name))}};
+    }
+    // Lockers' virtual machines (for "Back up lockers"): ~/Virtual machines/NAME/vm.json
+    const QDir vms(QDir::homePath() + QStringLiteral("/Virtual machines"));
+    for (const QString &d : vms.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        QFile f(vms.filePath(d + QStringLiteral("/vm.json")));
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const QJsonObject vm = QJsonDocument::fromJson(f.readAll()).object();
+        out << QVariantMap{{"name", d}, {"kind", "vm"}, {"label", d}, {"system", vm.value("os").toString()},
+                           {"copyBytes", lastCopy.value(d)}, {"sub", tr("A virtual machine")}};
     }
     return out;
 }
@@ -563,6 +585,33 @@ void JobsApp::refresh()
         if (m_again) { m_again = false; refresh(); }
     });
     w->setFuture(QtConcurrent::run(collect));
+}
+
+QVariantMap JobsApp::lockersRun() const
+{
+    QJsonObject run;
+    if (m_sample) {
+        QFile f(qEnvironmentVariable("FERRIX_JOBS_SAMPLE"));
+        if (f.open(QIODevice::ReadOnly)) run = QJsonDocument::fromJson(f.readAll()).object().value("lockersRun").toObject();
+        // Its times count back from the sample's now, in minutes
+        const QDateTime now = sampleNow();
+        run.insert("start", double(now.addSecs(-60 * run.value("startAgo").toInt()).toMSecsSinceEpoch()));
+        run.insert("end", double(now.addSecs(-60 * run.value("endAgo").toInt()).toMSecsSinceEpoch()));
+        return run.toVariantMap();
+    }
+    QFile f(QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation) + QStringLiteral("/ferrix/lockers-copies.json"));
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    run = QJsonDocument::fromJson(f.readAll()).object().value("lastRun").toObject();
+    if (run.isEmpty()) return {};
+    run.insert("start", double(QDateTime::fromString(run.value("start").toString(), Qt::ISODate).toMSecsSinceEpoch()));
+    run.insert("end", double(QDateTime::fromString(run.value("end").toString(), Qt::ISODate).toMSecsSinceEpoch()));
+    return run.toVariantMap();
+}
+
+void JobsApp::openLockersCopies() const
+{
+    if (m_sample) return;
+    QProcess::startDetached(QStringLiteral("ferrix-lockers"), {QStringLiteral("--page"), QStringLiteral("copies")});
 }
 
 void JobsApp::refreshBoxes()

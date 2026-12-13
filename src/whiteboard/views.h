@@ -44,6 +44,9 @@ class BoardThumb : public QQuickPaintedItem
     void setTemplateName(const QString &name);
     void paint(QPainter *p) override;
 
+  protected:
+    void updatePolish() override;
+
   signals:
     void changed();
 

@@ -271,7 +271,7 @@ Item {
                 on: Notifications.doNotDisturb
                 // On by itself (the schedule, sharing the screen…) shows too
                 sub: on ? qsTr("Banners wait")
-                   : Notifications.quietReason === "schedule" ? qsTr("Until %1").arg(Notifications.settings.to)
+                   : Notifications.quietReason === "schedule" ? qsTr("Until %1").arg(Say.digits(Notifications.settings.to))
                    : Notifications.quiet ? qsTr("On by itself") : qsTr("Off")
                 onClicked: Notifications.doNotDisturb = !Notifications.doNotDisturb
             }
@@ -589,7 +589,7 @@ Item {
                 onMoved: (v) => Audio.setVolume(Audio.output.id, v)
             }
             Text { width: 34; anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight
-                   text: parent.muted ? qsTr("Off") : (parent.out.volume || 0) + "%"
+                   text: parent.muted ? qsTr("Off") : Say.digits((parent.out.volume || 0) + "%")
                    color: panel.t.text; font.family: panel.t.font; font.pixelSize: Theme.fs(12) }
         }
         Column {
@@ -648,7 +648,7 @@ Item {
                 onMoved: (v) => Shell.setBrightness(v)
             }
             Text { width: 34; anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight
-                   text: (Shell.brightness.percent || 0) + "%"; color: panel.t.text; font.family: panel.t.font; font.pixelSize: Theme.fs(12) }
+                   text: Say.digits((Shell.brightness.percent || 0) + "%"); color: panel.t.text; font.family: panel.t.font; font.pixelSize: Theme.fs(12) }
         }
 
         Rectangle { width: parent.width; height: 1; color: panel.t.divider }

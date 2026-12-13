@@ -42,6 +42,8 @@ Window {
 
     // ---- where we are ----------------------------------------------------------
     property string page: ""                     // "" is the home grid
+    // What F1 is about here (src/common/helpmark.h)
+    readonly property string helpFor: page !== "" ? "page:" + page : "app:org.ferrix.ControlPanel"
     property string query: ""
     readonly property var current: page ? Items.byId(page) : null
 
@@ -133,6 +135,7 @@ Window {
 
             Panel {
                 id: navPanel
+                readonly property bool helpLast: true      // (a page's own words first: src/common/helpmark.h)
                 kind: "side"
                 width: 236; height: parent.height
                 Nav {

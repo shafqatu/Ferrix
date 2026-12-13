@@ -14,7 +14,7 @@ Column {
     Row {
         spacing: 8
         Text { text: qsTr("Things people ask it"); color: asks.c.text; font.family: asks.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold; Accessible.role: Accessible.Heading; Accessible.name: text }
-        Text { anchors.baseline: parent.children[0].baseline; text: qsTr("in Ask Ferrix, from the launcher or the top bar"); color: asks.c.muted; font.family: asks.t.font; font.pixelSize: Theme.fs(11.5) }
+        Text { anchors.baseline: parent.children[0].baseline; text: qsTr("in Ask Professor, from the launcher or the top bar"); color: asks.c.muted; font.family: asks.t.font; font.pixelSize: Theme.fs(11.5) }
     }
     Flow {
         width: parent.width
