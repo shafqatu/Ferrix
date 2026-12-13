@@ -3,7 +3,8 @@
 // (meanings, examples, similar words, opposites, word families) and GCIDE
 // (Webster's 1913 with additions: older meanings, syllables, origins), both
 // in the image under /usr/share/ferrix/dictionary; FreeDict's language
-// dictionaries come as add-ons into its freedict/ folder. Nothing here goes
+// dictionaries come as add-ons into its freedict/ folder, and Ferrix's own
+// Urdu, Pashto and English are in the image under ur-ps/. Nothing here goes
 // online (Wiktionary is asked by ferrix-dictionary-fetch, behind its walls).
 //
 // FERRIX_DICTIONARY_DATA=DIR reads another folder (tests).
@@ -38,21 +39,30 @@ public:
     /** Words a mistyped word might have been */
     QStringList suggestions(const QString &word, int limit = 8);
 
-    /** FreeDict's dictionaries on this computer: [{id, from, to, name, title}] */
+    /** The language dictionaries on this computer: [{id, from, to, name, title, three?}];
+        Ferrix's Urdu, Pashto and English first, as one ("ferrix-three") */
     QVariantList languages();
     QVariantList listIn(const QString &id, const QString &prefix, int limit = 200);
     QVariantMap entryIn(const QString &id, const QString &word);
+    /** Urdu, Pashto and English together (engine.cpp has the fields) */
+    QVariantList listThree(const QString &prefix, int limit = 200);
+    QVariantMap entryThree(const QString &word);
+    static bool isArabicScript(const QString &word);
 
     /** English name of an ISO 639-3 code (FreeDict's file names) */
     static QString languageName(const QString &code);
 
 private:
     Dictd *freedict(const QString &id);
+    QVariantMap ferrixPair(const QString &id, const QString &word);
+    /** The headwords a form or other spelling belongs under (ur-ps/ferrix-CODE.forms.gz) */
+    QStringList formsOf(const QString &code, const QString &word);
 
     QString m_root;
     WordNet m_wordnet;
     Dictd m_gcide;
     QHash<QString, std::shared_ptr<Dictd>> m_freedict;
+    QHash<QString, QHash<QByteArray, QStringList>> m_forms;   // folded form → headwords
 };
 
 }   // namespace dict

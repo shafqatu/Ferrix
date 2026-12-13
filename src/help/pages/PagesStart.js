@@ -103,11 +103,11 @@ var pages = [
 
     { id: "keys", q: "See what each key does",
       words: "shortcuts shortcut sheet cheat hotkeys hotkey list all super hold command learn show keyboard combination",
-      steps: [{ t: "Hold the Super key for a second. Your keyboard comes up on the screen.", at: { keys: ["Super"] } },
+      steps: [{ t: "Hold the Super key down for five seconds. Your keyboard comes up on the screen.", at: { keys: ["Super"] } },
               { t: "Press the key you were looking for, or let go and it’s gone." },
               { t: "To keep it open, press / while it shows. Then type what you’re after.", at: { keys: ["Super", "/"] } }],
       note: "Hold Shift, Ctrl or Alt as well to see what more there is. Shortcuts you changed show where you put them.",
-      say: "Hold the Super key for a second. Super is the key with the Windows sign on most keyboards.",
+      say: "Hold the Super key down for five seconds. Super is the key with the Windows sign on most keyboards.",
       label: "Its settings", open: { page: "input/shortcuts" },
       about: ["page:input", "desktop"], also: ["shortcut", "search"] },
 

@@ -82,7 +82,7 @@ Rectangle {
 
     component Tools: Row {
         spacing: 2
-        IconButton { visible: !bar.tight || bar.stage; anchors.verticalCenter: parent.verticalCenter; icon: Icons.lyrics; tip: qsTr("Words"); on: bar.lyricsOn; size: 30; iconSize: 17; onClicked: bar.lyricsClicked() }
+        IconButton { visible: !bar.tight || bar.stage; anchors.verticalCenter: parent.verticalCenter; icon: Icons.lyrics; tip: qsTr("Words", "song"); on: bar.lyricsOn; size: 30; iconSize: 17; onClicked: bar.lyricsClicked() }
         IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.queue; tip: qsTr("Up next"); on: bar.pane === "queue"; size: 30; iconSize: 17; onClicked: bar.paneClicked("queue") }
         IconButton { anchors.verticalCenter: parent.verticalCenter; icon: Icons.eq; tip: qsTr("Sound"); on: bar.pane === "sound"; size: 30; iconSize: 17; onClicked: bar.paneClicked("sound") }
         IconButton {

@@ -32,6 +32,9 @@ Rectangle {
     Accessible.name: keys ? qsTr("Picture: %1").arg(at.keys.join(qsTr(" and "))) : qsTr("A picture of the screen, with the place circled")
 
     function tag(item) { marked = item; settle.restart() }
+    // The words on the real thing, as the program shows them: its own
+    // translation of them (the pages keep them in English, as the guide finds them)
+    function shown(words) { return words ? qsTranslate("help", words) : "" }
     function find() {
         if (!marked || !desk.item) { spot = Qt.rect(0, 0, 0, 0); return }
         const p = marked.mapToItem(desk, 0, 0)
@@ -220,7 +223,7 @@ Rectangle {
                             width: parent.width; height: 54
                             radius: pic.c.itemRadius; color: pic.t.hover
                             TopicIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 36; icon: all.at.icon || "" }
-                            Text { x: 60; width: parent.width - 70; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: all.at.hit || ""; color: pic.t.text; font.family: pic.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold }
+                            Text { x: 60; width: parent.width - 70; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: pic.shown(all.at.hit); color: pic.t.text; font.family: pic.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold }
                             Component.onCompleted: if (all.at.hit) pic.tag(hit)
                         }
                         // Fainter: more of what it found
@@ -272,7 +275,7 @@ Rectangle {
                                 color: on ? pic.t.pBg2 : pic.t.sBg2
                                 border.width: 1; border.color: on ? pic.t.pBorder : pic.t.sBorder
                                 PathIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; size: 19; color: tg.on ? pic.t.pText : pic.t.sText; path: all.icons[tg.modelData] || "" }
-                                Text { x: 40; width: parent.width - 46; wrapMode: Text.Wrap; maximumLineCount: 2; lineHeight: 0.95; anchors.verticalCenter: parent.verticalCenter; text: tg.modelData; color: tg.on ? pic.t.pText : pic.t.sText; font.family: pic.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                                Text { x: 40; width: parent.width - 46; wrapMode: Text.Wrap; maximumLineCount: 2; lineHeight: 0.95; anchors.verticalCenter: parent.verticalCenter; text: pic.shown(tg.modelData); color: tg.on ? pic.t.pText : pic.t.sText; font.family: pic.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
                                 Component.onCompleted: if (all.at.quick === modelData) pic.tag(tg)
                             }
                         }
@@ -360,8 +363,8 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - (control.visible ? control.width + 18 : 0)
                             spacing: 2
-                            Words { width: parent.width; text: row.modelData[0]; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold }
-                            Words { width: parent.width; visible: text !== ""; text: row.modelData[1] || ""; color: pic.c.muted }
+                            Words { width: parent.width; text: pic.shown(row.modelData[0]); font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold }
+                            Words { width: parent.width; visible: text !== ""; text: pic.shown(row.modelData[1]); color: pic.c.muted }
                         }
                         Item {
                             id: control
@@ -376,7 +379,7 @@ Rectangle {
                                 border.width: 1; border.color: pic.c.mono ? pic.c.text : row.control === "on" ? pic.c.accent : pic.c.sBorder
                                 Rectangle { y: 4; x: row.control === "on" ? parent.width - width - 4 : 4; width: 18; height: 18; radius: pic.c.square ? 0 : 9; color: pic.c.mono ? (row.control === "on" ? pic.t.cSolid : pic.c.text) : "#FFFFFF"; border.width: pic.c.mono ? 0 : 1; border.color: pic.c.sBorder }
                             }
-                            PushButton { id: button; visible: !control.sw; text: row.control; fontSize: 13.5; height: 34 }
+                            PushButton { id: button; visible: !control.sw; text: pic.shown(row.control); fontSize: 13.5; height: 34 }
                         }
                         Component.onCompleted: if (index === rows.n) pic.tag(control.visible ? control : row)
                     }
@@ -399,7 +402,7 @@ Rectangle {
         id: appScene
         MockWindow {
             title: Help.app(pic.at.app).name
-            tools: (pic.at.tools || []).map(x => ({ text: x }))
+            tools: (pic.at.tools || []).map(x => ({ text: pic.shown(x) }))
             marked: pic.at.tools && pic.at.n !== undefined ? pic.at.n : -1
             onMark: (item) => pic.tag(item)
             Rows { visible: !!pic.at.rows; list: pic.at.rows || []; n: pic.at.rows && !pic.at.tools && pic.at.n !== undefined ? pic.at.n : -1 }
@@ -511,7 +514,7 @@ Rectangle {
             title: qsTr("Files")
             tools: {
                 const l = [{ text: "‹" }, { text: trash ? qsTr("Trash") : qsTr("Documents"), button: false }]
-                if (at.files === "tool" && at.item !== "Search") l.push({ text: at.item.replace(/ \(.*/, "") })
+                if (at.files === "tool" && at.item !== "Search") l.push({ text: pic.shown(at.item).replace(/ \(.*/, "") })
                 return l.concat([{ text: qsTr("Guide") }])
             }
             marked: at.files === "tool" ? (at.item === "Guide" ? tools.length - 1 : 2) : -1
@@ -536,7 +539,7 @@ Rectangle {
                             readonly property bool stick: modelData.startsWith("~")
                             width: 122; height: head ? 34 : 30; radius: pic.c.itemRadius
                             color: !head && modelData === (files.trash ? "Trash" : "Documents") ? pic.t.sideHover : "transparent"
-                            Text { x: 10; y: place.head ? 12 : 0; height: parent.height - y; verticalAlignment: Text.AlignVCenter; text: place.modelData.replace(/^[#~]/, ""); color: place.head ? pic.t.sideMuted : pic.t.sideText; font.family: pic.t.font; font.pixelSize: Theme.fs(place.head ? 11.5 : 13); font.weight: place.head ? Font.DemiBold : Font.Normal }
+                            Text { x: 10; y: place.head ? 12 : 0; height: parent.height - y; verticalAlignment: Text.AlignVCenter; text: pic.shown(place.modelData.replace(/^[#~]/, "")); color: place.head ? pic.t.sideMuted : pic.t.sideText; font.family: pic.t.font; font.pixelSize: Theme.fs(place.head ? 11.5 : 13); font.weight: place.head ? Font.DemiBold : Font.Normal }
                             PathIcon { id: eject; visible: place.stick; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; size: 15; lineWidth: 2; color: pic.t.sideText; path: "M12 5l7 8H5z M5 18h14" }
                             Component.onCompleted: if (files.at.files === "side") {
                                 if (files.at.item === "Eject" ? stick : files.at.item === "Drives" ? stick : modelData === files.at.item) pic.tag(files.at.item === "Eject" ? eject : place)
@@ -590,7 +593,7 @@ Rectangle {
                             id: entry
                             required property string modelData
                             width: entries.width; height: 30
-                            Text { x: 10; width: parent.width - 14; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: entry.modelData; color: pic.t.text; font.family: pic.t.font; font.pixelSize: Theme.fs(13) }
+                            Text { x: 10; width: parent.width - 14; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: pic.shown(entry.modelData); color: pic.t.text; font.family: pic.t.font; font.pixelSize: Theme.fs(13) }
                             Component.onCompleted: if (modelData === files.at.item) pic.tag(entry)
                         }
                     }
@@ -623,10 +626,10 @@ Rectangle {
                         id: one
                         required property string modelData
                         spacing: 9
-                        MockWindow { id: small; width: 244; height: 168; title: one.modelData
+                        MockWindow { id: small; width: 244; height: 168; title: pic.shown(one.modelData)
                             Lines { x: 16; y: 18; wide: 200; n: 4 }
                             Component.onCompleted: if (pic.at.over === one.modelData) pic.tag(small) }
-                        Text { width: 244; horizontalAlignment: Text.AlignHCenter; text: one.modelData; color: "#FFFFFF"; font.family: pic.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                        Text { width: 244; horizontalAlignment: Text.AlignHCenter; text: pic.shown(one.modelData); color: "#FFFFFF"; font.family: pic.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
                     }
                 }
             }

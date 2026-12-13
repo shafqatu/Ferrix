@@ -1,4 +1,5 @@
 #include "mdpreview.h"
+#include "textfold.h"
 
 #include "picturehelper.h"
 #include "printservice.h"
@@ -1346,9 +1347,19 @@ qreal MdPreview::find(const QString &text, bool backward, bool matchCase, bool f
     if (!text.isEmpty()) {
         QTextDocument::FindFlags flags;
         if (matchCase) flags |= QTextDocument::FindCaseSensitively;
+        const QString folded = ferrix::fold(text);
         for (int i = 0; i < m_chapters.size() && m_matches.size() < 5000; ++i) {
             QTextDocument *doc = m_chapters.at(i).doc;
             if (!doc) continue;
+            if (!matchCase) {
+                // As search compares text (textfold.h): Urdu and Arabic letter forms alike
+                QList<int> from;
+                const QString hay = ferrix::fold(doc->toRawText(), &from);
+                for (qsizetype at = folded.isEmpty() ? -1 : hay.indexOf(folded); at >= 0 && m_matches.size() < 5000;
+                     at = hay.indexOf(folded, at + folded.size()))
+                    m_matches << Match{i, from.at(at), from.at(at + folded.size()) - from.at(at)};
+                continue;
+            }
             QTextCursor c(doc);
             while (m_matches.size() < 5000) {
                 c = doc->find(text, c, flags);

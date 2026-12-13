@@ -27,7 +27,7 @@ Item {
             items.sort((a, b) => (b.allDay - a.allDay) || a.start - b.start)
             if (items.length || i === 0)
                 out.push({ secs: s, items: items, label: i === 0 ? qsTr("Today") : i === 1 ? qsTr("Tomorrow") : Cal.format(s, "dddd"),
-                           sub: i < 2 ? Cal.format(s, "dddd d MMMM") : Cal.format(s, "d MMMM") + (Cal.format(s, "ddd") === "Mon" ? " · " + qsTr("week %1").arg(Cal.isoWeek(s + 43200)) : "") })
+                           sub: i < 2 ? Cal.format(s, "dddd d MMMM") : Cal.format(s, "d MMMM") + (Cal.parts(s).dow === 1 ? " · " + qsTr("week %1").arg(Cal.isoWeek(s + 43200)) : "") })
             s = e
         }
         return out
@@ -52,7 +52,7 @@ Item {
             const e = nextDay(s)
             let mins = 0
             for (const o of occ) if (!o.allDay && o.kind === "event" && o.myStatus !== "DECLINED") mins += Math.max(0, Math.min(o.end, e) - Math.max(o.start, s)) / 60
-            out.push({ v: Math.round(mins / 30) / 2, d: ["M", "T", "W", "T", "F", "S", "S"][i], today: s === today })
+            out.push({ v: Math.round(mins / 30) / 2, d: [qsTr("M", "Monday"), qsTr("T", "Tuesday"), qsTr("W", "Wednesday"), qsTr("T", "Thursday"), qsTr("F", "Friday"), qsTr("S", "Saturday"), qsTr("S", "Sunday")][i], today: s === today })
             s = e
         }
         return out
@@ -337,6 +337,9 @@ Item {
                             Text {
                                 id: dayLetter
                                 anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom
+                                // (Urdu and Pashto have no one-letter days: their names shrink to fit)
+                                width: parent.width + 4; horizontalAlignment: Text.AlignHCenter
+                                fontSizeMode: Text.HorizontalFit; minimumPixelSize: 7
                                 text: modelData.d
                                 color: modelData.today ? Look.accent : av.c.muted
                                 font.family: av.t.font; font.pixelSize: Theme.fs(10); font.weight: modelData.today ? Font.Bold : Font.Normal

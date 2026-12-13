@@ -164,8 +164,8 @@ Item {
                             border.width: Look.mono ? 1 : 0; border.color: Look.ink
                             MokScreen {
                                 anchors.fill: parent
-                                title: qsTr("Perform MOK management")
-                                items: [[qsTr("Continue boot"), false], [qsTr("Enroll MOK"), true], [qsTr("Enroll key from disk"), false]]
+                                title: "Perform MOK management"
+                                items: [["Continue boot", false], ["Enroll MOK", true], ["Enroll key from disk", false]]
                                 fontSize: 6
                             }
                         }

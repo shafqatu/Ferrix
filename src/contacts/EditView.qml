@@ -303,8 +303,8 @@ Item {
                     width: parent.width - edit.box - 18
                     spacing: 8
 
-                    FieldRow { id: firstField; width: fieldsCol.width; label: qsTr("first"); text: edit.given; onEdited: (v) => edit.given = v }
-                    FieldRow { width: fieldsCol.width; label: qsTr("last"); text: edit.family; onEdited: (v) => edit.family = v }
+                    FieldRow { id: firstField; width: fieldsCol.width; label: qsTr("first", "name"); text: edit.given; onEdited: (v) => edit.given = v }
+                    FieldRow { width: fieldsCol.width; label: qsTr("last", "name"); text: edit.family; onEdited: (v) => edit.family = v }
                     FieldRow { width: fieldsCol.width; label: qsTr("company"); text: edit.org; onEdited: (v) => edit.org = v }
                     FieldRow { width: fieldsCol.width; label: qsTr("job"); text: edit.title; onEdited: (v) => edit.title = v }
                     FieldRow { width: fieldsCol.width; visible: edit.showNickname; label: qsTr("nickname"); text: edit.nickname; onEdited: (v) => edit.nickname = v }

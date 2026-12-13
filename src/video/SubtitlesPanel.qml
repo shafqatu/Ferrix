@@ -116,7 +116,7 @@ SidePanel {
         Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Place"); color: Tokens.sideText; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5) }
         ChoiceRow {
             x: 64; width: parent.width - 64
-            options: [{ label: qsTr("Bottom"), value: "bottom" }, { label: qsTr("Higher"), value: "higher" }, { label: qsTr("Top"), value: "top" }]
+            options: [{ label: qsTr("Bottom"), value: "bottom" }, { label: qsTr("Higher", "position"), value: "higher" }, { label: qsTr("Top"), value: "top" }]
             current: panel.player.subPlace
             onPicked: (v) => panel.player.setSubPlace(v)
         }

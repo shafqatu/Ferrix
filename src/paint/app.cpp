@@ -102,7 +102,7 @@ QString blendName(Blend b)
     case Blend::Darken: return PaintApp::tr("Darken");
     case Blend::Lighten: return PaintApp::tr("Lighten");
     case Blend::Colour: return PaintApp::tr("Colour");
-    case Blend::Add: return PaintApp::tr("Add");
+    case Blend::Add: return PaintApp::tr("Add", "sum");
     }
     return {};
 }

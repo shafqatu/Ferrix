@@ -230,7 +230,7 @@ class Agent : public QObject
         for (const Missed &m : told) {
             const QVariantMap e = explain(m.run, m.job);
             if (bad(m.run.result))
-                notify(m.job.id, m.job.system, tr("%1 didn’t finish").arg(m.job.name), e.value("title").toString() + QStringLiteral(". ") + e.value("text").toString(), true, 1);
+                notify(m.job.id, m.job.system, tr("%1 didn’t finish").arg(m.job.name), tr("%1. %2").arg(e.value("title").toString(), e.value("text").toString()), true, 1);
             else
                 notify(m.job.id, m.job.system, tr("%1 ran").arg(m.job.name), e.value("short").toString(), false, 0);
         }

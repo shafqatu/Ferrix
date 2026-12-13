@@ -255,7 +255,7 @@ QtObject {
         if (job.paused && job.kind !== "own") return { kind: "none", text: qsTr("Paused"), icon: "pause" }
         const r = job.lastResult || ""
         if (bad(r)) return { kind: "bad", text: r === "limit" ? qsTr("Time limit") : qsTr("Didn’t finish"), icon: "warn" }
-        if (r === "ok") return { kind: "ok", text: job.lastTook !== undefined ? qsTr("Fine · %1").arg(took(job.lastTook)) : qsTr("Fine"), icon: "check" }
+        if (r === "ok") return { kind: "ok", text: job.lastTook !== undefined ? qsTr("Fine · %1").arg(took(job.lastTook)) : qsTr("Fine", "result"), icon: "check" }
         if (r === "skipped") return { kind: "warn", text: qsTr("Skipped"), icon: "info" }
         if (r === "stopped") return { kind: "none", text: qsTr("Stopped"), icon: "stop" }
         return { kind: "none", text: qsTr("Not run yet"), icon: "clock" }

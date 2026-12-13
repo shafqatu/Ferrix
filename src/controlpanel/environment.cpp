@@ -308,7 +308,8 @@ QVariantMap EnvironmentEditor::checkFolder(const QString &path, bool first, cons
     }
     if (count == 0) return note(tr("No programs in it yet"), "none", 0);
     QStringList shown = programs.mid(0, 3);
-    return note((count == 1 ? tr("1 program: %2") : tr("%1 programs: %2")).arg(count).arg(shown.join(", ") + (count > 3 ? "…" : "")), "ok", count);
+    const QString list = shown.join(", ") + (count > 3 ? "…" : "");
+    return note(count == 1 ? tr("1 program: %1").arg(list) : tr("%1 programs: %2").arg(count).arg(list), "ok", count);
 }
 
 QVariantList EnvironmentEditor::which(const QString &command, const QStringList &before, const QStringList &after) const

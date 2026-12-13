@@ -473,7 +473,7 @@ Column {
                         model: [{ value: "Auto", label: qsTr("Auto"), sub: qsTr("As the hardware allows") },
                                 { value: "Full", label: qsTr("Full"), sub: qsTr("Blurred glass") },
                                 { value: "Balanced", label: qsTr("Balanced"), sub: qsTr("See-through, no blur") },
-                                { value: "Basic", label: qsTr("Basic"), sub: qsTr("Solid and lightest") }]
+                                { value: "Basic", label: qsTr("Basic", "effects"), sub: qsTr("Solid and lightest") }]
                         delegate: Choice {
                             id: fx
                             required property var modelData

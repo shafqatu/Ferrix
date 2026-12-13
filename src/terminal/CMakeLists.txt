@@ -2,6 +2,8 @@
 # GTK or KDE). Terminal emulation by libvterm.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(VTERM REQUIRED IMPORTED_TARGET vterm)
+# Right-to-left words (Urdu, Pashto, Arabic): the Unicode bidi algorithm
+pkg_check_modules(FRIBIDI REQUIRED IMPORTED_TARGET fribidi)
 
 qt_add_executable(ferrix-terminal
     main.cpp
@@ -26,7 +28,7 @@ target_link_libraries(ferrix-terminal PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate
     # The bell asks the shell for a visual alert (org.ferrix.Shell.Alert)
     Qt6::DBus
-    PkgConfig::VTERM util
+    PkgConfig::VTERM PkgConfig::FRIBIDI util
     ferrixuiplugin
 )
 install(TARGETS ferrix-terminal RUNTIME DESTINATION bin)

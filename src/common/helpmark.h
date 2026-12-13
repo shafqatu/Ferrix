@@ -164,16 +164,24 @@ class HelpMark : public QObject
         for (int i = 0; i < words.size() && (upTo < 0 || i < upTo); ++i) {
             // "#name": an item its app named for this (a file in Files)
             const bool named = words.at(i).startsWith(u'#');
-            const QString word = named ? words.at(i).mid(1) : plain(words.at(i));
-            // A list of pages beside the page has the page's own words in it: last
-            for (const bool all : {false, true}) {
-                for (const bool exact : {true, false}) {
-                    int best = 0;
-                    if (QQuickItem *in = search(root, word, named, exact, all, best, but)) {
-                        if (at) *at = i;
-                        return named ? in : whole(in);
+            // Help's pages have the words in English: in Urdu or Pashto the
+            // app shows its translation of them (src/language), looked for first
+            QStringList forms{named ? words.at(i).mid(1) : plain(words.at(i))};
+            if (!named) {
+                const QString shown = plain(QCoreApplication::translate("help", words.at(i).toUtf8().constData()));
+                if (!shown.isEmpty() && shown != forms.first()) forms.prepend(shown);
+            }
+            for (const QString &word : std::as_const(forms)) {
+                // A list of pages beside the page has the page's own words in it: last
+                for (const bool all : {false, true}) {
+                    for (const bool exact : {true, false}) {
+                        int best = 0;
+                        if (QQuickItem *in = search(root, word, named, exact, all, best, but)) {
+                            if (at) *at = i;
+                            return named ? in : whole(in);
+                        }
+                        if (named) break;
                     }
-                    if (named) break;
                 }
             }
         }
@@ -183,7 +191,7 @@ class HelpMark : public QObject
     static QString plain(const QString &text)
     {
         QString s = text.simplified();
-        while (s.endsWith(u'…') || s.endsWith(u'.') || s.endsWith(u':')) s.chop(1);
+        while (s.endsWith(u'…') || s.endsWith(u'.') || s.endsWith(u':') || s.endsWith(u'۔')) s.chop(1);
         return s.remove(u'&').replace(u'’', u'\'').toCaseFolded();
     }
     static bool seen(const QQuickItem *i) { return i->isVisible() && i->width() > 2 && i->height() > 2 && i->opacity() > 0.02; }

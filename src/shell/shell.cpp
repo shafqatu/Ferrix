@@ -146,8 +146,10 @@ const QList<PrefSpec> &prefSpecs()
         // The helper, the professor: his face in the top bar and on warnings (warnings.h)
         {"professor.show", true, {}},
         // The shortcut sheet (keysheet.h): how long Super is held first, in
-        // seconds, and whether it's a drawn keyboard or a list
-        {"sheet.hold", QStringLiteral("1"), {"off", "0.6", "1", "1.5"}},
+        // seconds, and whether it's a drawn keyboard or a list. Five seconds
+        // since 13 Dec 2026 (the person's choice: a second came up too often);
+        // an older 0.6, 1 or 1.5 is no choice now, so it's five again
+        {"sheet.hold", QStringLiteral("5"), {"off", "2", "3", "5"}},
         {"sheet.view", QStringLiteral("keys"), {"keys", "list"}},
         {"privacy.recent", true, {}},                            // remember files you open
         {"privacy.mic", true, {}},                               // off: every microphone is muted, apps hear silence

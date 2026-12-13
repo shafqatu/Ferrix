@@ -39,6 +39,9 @@ profile ferrix.fcitx5 /usr/bin/fcitx5 {
   owner @{HOME}/.cache/** rwk,
   owner @{HOME}/.config/mozc/ rw,
   owner @{HOME}/.config/mozc/** rwk,
+  # m17n (Pashto phonetic): its own folder of settings and history
+  owner @{HOME}/.m17n.d/ rw,
+  owner @{HOME}/.m17n.d/** rwk,
   owner @{HOME}/.local/state/ rw,
   owner @{HOME}/.local/state/** rwk,
   owner /run/user/[0-9]*/** rwk,

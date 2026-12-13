@@ -5,6 +5,7 @@
 // from a context-menu interceptor each document window gets when its view is
 // made (a job on OnViewCreated, Jobs.xcu). Nothing here is a macro.
 #include "dispatch.hxx"
+#include "direction.hxx"
 #include "panel.hxx"
 
 #include <com/sun/star/awt/MessageBoxButtons.hpp>
@@ -250,6 +251,8 @@ public:
             done.insert(c.get());
             mi->registerContextMenuInterceptor(new Menu(c));
         }
+        // Urdu and Pashto: a paragraph turns to the direction of its first letter (direction.cxx)
+        if (model.is() || c.is()) watchDirection(m_ctx, model.is() ? model : c->getModel());
         return Any();
     }
 

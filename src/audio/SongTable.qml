@@ -59,7 +59,7 @@ Item {
         Repeater {
             model: [{ id: "", label: qsTr("As listed") }, { id: "name", label: qsTr("Name") }, { id: "artist", label: qsTr("Artist") },
                     { id: "album", label: qsTr("Album") }, { id: "year", label: qsTr("Year") }, { id: "added", label: qsTr("Date added") },
-                    { id: "plays", label: qsTr("Plays") }, { id: "length", label: qsTr("Length") }]
+                    { id: "plays", label: qsTr("Plays") }, { id: "length", label: qsTr("Length", "time") }]
             ChoiceChip {
                 required property var modelData
                 text: modelData.label + (songs.sort === modelData.id && modelData.id !== "" ? (songs.descending ? " ↓" : " ↑") : "")

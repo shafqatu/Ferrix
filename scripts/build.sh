@@ -236,6 +236,18 @@ fi
 if ls "$ROOT/out/prebuilt/"ferrix-places_*_all.deb > /dev/null 2>&1; then
   PREBUILT_ARGS="$PREBUILT_ARGS --package=ferrix-places"
 fi
+# Ferrix Dictionary's Urdu, Pashto and English (Wiktionary and OPED in dictd's
+# format, scripts/build-dictionary-ur-ps.sh, about 5.9 MB in the image; OK'd
+# 13 December 2026), made here the first time. Without it the Dictionary has
+# English and the FreeDict add-ons only; this never fails the build.
+if ! ls "$ROOT/out/prebuilt/"ferrix-dictionary-ur-ps_*_all.deb > /dev/null 2>&1; then
+  echo "No Urdu and Pashto dictionaries in out/prebuilt/ yet: making them (scripts/build-dictionary-ur-ps.sh)" >&2
+  "$ROOT/scripts/build-dictionary-ur-ps.sh" >&2 \
+    || echo "WARNING: the Urdu and Pashto dictionaries didn't build: the Dictionary has English only (try scripts/build-dictionary-ur-ps.sh)" >&2
+fi
+if ls "$ROOT/out/prebuilt/"ferrix-dictionary-ur-ps_*_all.deb > /dev/null 2>&1; then
+  PREBUILT_ARGS="$PREBUILT_ARGS --package=ferrix-dictionary-ur-ps"
+fi
 # --- end prebuilt ---
 
 # Nothing changed since out/<target> was built (often because another session

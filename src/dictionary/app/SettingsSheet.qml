@@ -161,6 +161,7 @@ Item {
                     Repeater {
                         model: [{ a: qsTr("WordNet 3.0"), b: qsTr("Princeton University: meanings, examples, similar words, opposites, word families. WordNet licence.") },
                                 { a: qsTr("GCIDE"), b: qsTr("Webster’s Revised Unabridged Dictionary (1913) with additions, from the GNU project: older meanings, syllables, origins. GPL 2 or later.") },
+                                { a: qsTr("Wiktionary and OPED"), b: qsTr("Urdu, Pashto and English: Wiktionary’s Urdu and Pashto words (CC BY-SA 4.0) and the Austrian Academy of Sciences’ Open Pashto–English Dictionary (CC BY 4.0). Urdu–Pashto is matched by Ferrix through English.") },
                                 { a: qsTr("FreeDict"), b: qsTr("The language add-ons; each dictionary’s own licence (GPL or CC BY-SA) comes with it.") },
                                 { a: qsTr("Wiktionary"), b: qsTr("Online, for words not found here. CC BY-SA 4.0.") },
                                 { a: qsTr("eSpeak NG"), b: qsTr("Speech and IPA, in the speech add-on. GPL 3.") }]
@@ -173,7 +174,7 @@ Item {
                             color: Theme.c.text; font.family: sheet.t.font; font.pixelSize: Theme.fs(12); lineHeight: 1.15
                         }
                     }
-                    Small { width: parent.width; text: qsTr("Their licences are in /usr/share/ferrix/dictionary/licences.") }
+                    Small { width: parent.width; text: qsTr("Their licences are in /usr/share/ferrix/dictionary/licences (Urdu and Pashto: /usr/share/doc/ferrix-dictionary-ur-ps/copyright).") }
                 }
             }
         }

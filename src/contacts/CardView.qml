@@ -52,7 +52,7 @@ Item {
                                         : Look.inDays(days) + (card.turns && days < 60 ? qsTr(" · turns %1").arg(card.turns) : ""),
                        hot: days === 0, kind: "birthday" })
         }
-        for (const a of (card.addresses || [])) out.push({ label: a.label && a.label !== "home" && a.label !== "work" ? a.label : (a.label ? a.label + " " + qsTr("address") : qsTr("address")), value: a.value, kind: "address" })
+        for (const a of (card.addresses || [])) out.push({ label: a.label && a.label !== "home" && a.label !== "work" ? a.label : (a.label === "home" ? qsTr("home address") : a.label === "work" ? qsTr("work address") : qsTr("address")), value: a.value, kind: "address" })
         for (const u of (card.urls || [])) out.push({ label: qsTr("web"), value: u.value, kind: "url" })
         if (card.nickname) out.push({ label: qsTr("nickname"), value: card.nickname, kind: "text" })
         if (card.note) out.push({ label: qsTr("notes"), value: card.note, kind: "note" })
@@ -205,7 +205,7 @@ Item {
                         topPadding: 6
                         IconBtn {
                             visible: view.firstEmail !== ""
-                            primary: true; icon: "mail"; text: qsTr("Write"); height: 28
+                            primary: true; icon: "mail"; text: qsTr("Write", "email"); height: 28
                             onClicked: Qt.openUrlExternally("mailto:" + view.firstEmail)
                         }
                         IconBtn {

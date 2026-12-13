@@ -129,7 +129,7 @@ Item {
                             spacing: 12
                             Row { spacing: 5
                                 Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 9; height: 9; radius: 5; color: sheet.accent }
-                                Text { text: qsTr("Set up"); color: sheet.c.muted; font.family: sheet.t.font; font.pixelSize: Theme.fs(10.5) } }
+                                Text { text: qsTr("Set up", "done"); color: sheet.c.muted; font.family: sheet.t.font; font.pixelSize: Theme.fs(10.5) } }
                             Row { spacing: 5
                                 Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 9; height: 9; radius: 5; color: "transparent"; border.width: 1.5; border.color: sheet.accent }
                                 Text { text: sheet.picked !== "" ? qsTr("Adding now: %1").arg(Fingers.fingerLabel(sheet.picked).toLowerCase()) : qsTr("Pick one")

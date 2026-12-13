@@ -1,4 +1,5 @@
 #include "index.h"
+#include "foldtokenizer.h"
 #include "kinds.h"
 
 #include <QDateTime>
@@ -15,7 +16,9 @@
 
 namespace
 {
-constexpr int kSchema = 1;
+// 2 (13 Dec 2026): names and contents through the "ferrix" tokenizer, which
+// folds Arabic and Urdu letter forms and vowel marks (foldtokenizer.h)
+constexpr int kSchema = 2;
 
 QString col(sqlite3_stmt *s, int i)
 {
@@ -88,8 +91,8 @@ QString filterSql(const Query &q, QVariantList &binds)
         binds << from << to;
     }
     if (!q.in.isEmpty()) {
-        c << QStringLiteral("instr(lower(f.folder || '/'), lower(?)) > 0");
-        binds << QLatin1Char('/') + q.in + QLatin1Char('/');
+        c << QStringLiteral("instr(ferrix_fold(f.folder || '/'), ?) > 0");
+        binds << ferrix::fold(QLatin1Char('/') + q.in + QLatin1Char('/'));
     }
     if (q.after > 0) {
         c << QStringLiteral("f.mtime >= ?");
@@ -100,8 +103,8 @@ QString filterSql(const Query &q, QVariantList &binds)
         binds << q.before;
     }
     if (!q.name.isEmpty()) {
-        c << QStringLiteral("instr(lower(f.name), lower(?)) > 0");
-        binds << q.name;
+        c << QStringLiteral("instr(ferrix_fold(f.name), ?) > 0");
+        binds << ferrix::fold(q.name);
     }
     return c.isEmpty() ? QString() : QStringLiteral(" AND ") + c.join(QStringLiteral(" AND "));
 }
@@ -109,13 +112,15 @@ QString filterSql(const Query &q, QVariantList &binds)
 // How well a name matches the words: the whole of it first, then words at the start of its words
 int nameScore(const QString &name, const QStringList &words, qint64 mtime)
 {
-    const QString n = name.toLower();
-    const QString all = words.join(QLatin1Char(' ')).toLower();
+    // As search compares text (textfold.h): كتاب is کتاب, capitals and vowel marks don't count
+    const QString n = ferrix::fold(name);
+    const QString all = ferrix::fold(words.join(QLatin1Char(' ')));
     int score = 0;
     if (n == all || n.section(QLatin1Char('.'), 0, -2) == all) score += 200;
     else if (n.startsWith(all)) score += 120;
     for (const QString &w0 : words) {
-        const QString w = w0.toLower();
+        const QString w = ferrix::fold(w0);
+        if (w.isEmpty()) continue;
         const qsizetype at = n.indexOf(w);
         if (at < 0) return -1;
         if (at == 0) score += 40;
@@ -176,6 +181,22 @@ bool Index::open(const QString &path, QString *error)
     exec("PRAGMA journal_mode=WAL");
     exec("PRAGMA synchronous=NORMAL");
     exec("PRAGMA temp_store=MEMORY");
+    if (!ferrix::fts::install(m_db)) {
+        if (error) *error = QStringLiteral("SQLite's full-text search can't take Ferrix's tokenizer");
+        close();
+        return false;
+    }
+    // An index made before the tokenizer: its words are found again (names at
+    // once from the files table, contents as the files are read again)
+    exec("CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT)");
+    const QString was = kv(QStringLiteral("schema"));
+    if (!was.isEmpty() && was.toInt() < 2) {
+        exec("UPDATE files SET done = 0 WHERE id IN (SELECT DISTINCT file FROM parts)");
+        exec("DROP TABLE IF EXISTS bodyvocab");
+        exec("DROP TABLE IF EXISTS body");
+        exec("DROP TABLE IF EXISTS names");
+        exec("DELETE FROM parts");
+    }
     const bool ok = exec("CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT)")
                     && exec("CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, name TEXT NOT NULL,"
                             " folder TEXT NOT NULL, kind TEXT, grp TEXT, filter TEXT, reader TEXT, size INTEGER, mtime INTEGER,"
@@ -183,10 +204,10 @@ bool Index::open(const QString &path, QString *error)
                     && exec("CREATE INDEX IF NOT EXISTS files_folder ON files(folder)")
                     && exec("CREATE INDEX IF NOT EXISTS files_done ON files(done, mtime)")
                     && exec("CREATE INDEX IF NOT EXISTS files_mtime ON files(mtime)")
-                    && exec("CREATE VIRTUAL TABLE IF NOT EXISTS names USING fts5(name, tokenize='trigram')")
+                    && exec("CREATE VIRTUAL TABLE IF NOT EXISTS names USING fts5(name, tokenize='ferrix trigram')")
                     && exec("CREATE TABLE IF NOT EXISTS parts(id INTEGER PRIMARY KEY, file INTEGER NOT NULL, n INTEGER NOT NULL)")
                     && exec("CREATE INDEX IF NOT EXISTS parts_file ON parts(file)")
-                    && exec("CREATE VIRTUAL TABLE IF NOT EXISTS body USING fts5(text, tokenize='unicode61 remove_diacritics 2')")
+                    && exec("CREATE VIRTUAL TABLE IF NOT EXISTS body USING fts5(text, tokenize='ferrix unicode61 remove_diacritics 2')")
                     && exec("CREATE VIRTUAL TABLE IF NOT EXISTS bodyvocab USING fts5vocab(body, 'row')")
                     && exec("CREATE TABLE IF NOT EXISTS recent(kind TEXT, key TEXT, title TEXT, detail TEXT, at INTEGER, PRIMARY KEY(kind, key))")
                     && exec("CREATE TABLE IF NOT EXISTS work(hour INTEGER PRIMARY KEY, cpu INTEGER, files INTEGER)");
@@ -195,7 +216,8 @@ bool Index::open(const QString &path, QString *error)
         close();
         return false;
     }
-    if (kv(QStringLiteral("schema")).isEmpty()) setKv(QStringLiteral("schema"), QString::number(kSchema));
+    if (!was.isEmpty() && was.toInt() < 2) exec("INSERT INTO names(rowid, name) SELECT id, name FROM files");
+    if (kv(QStringLiteral("schema")) != QString::number(kSchema)) setKv(QStringLiteral("schema"), QString::number(kSchema));
     return true;
 }
 
@@ -347,7 +369,7 @@ void Index::setDone(qint64 id, int done)
 QJsonObject Index::fileJson(const QString &path, const QString &name, const QString &folder, const QString &kindLabel, const QString &filter,
                             qint64 size, qint64 mtime)
 {
-    return {{"path", path}, {"name", name}, {"where", homeShort(folder)}, {"folder", folder}, {"kind", kindLabel},
+    return {{"path", path}, {"name", name}, {"where", homeShort(folder)}, {"folder", folder}, {"kind", QObject::tr(kindLabel.toUtf8().constData())},   // (kept in English in the index: kinds.h)
             {"filter", filter}, {"size", double(size)}, {"mtime", double(mtime)}};
 }
 
@@ -361,7 +383,8 @@ QJsonObject Index::search(const Query &q, int limit, bool inside)
     {
         QVariantList binds;
         QString sql;
-        const bool trigram = !words.isEmpty() && std::all_of(words.cbegin(), words.cend(), [](const QString &w) { return w.size() >= 3; });
+        // (the trigram table needs three letters of each word, as folded: vowel marks don't count)
+        const bool trigram = !words.isEmpty() && std::all_of(words.cbegin(), words.cend(), [](const QString &w) { return ferrix::fold(w).size() >= 3; });
         if (trigram) {
             QStringList m;
             for (const QString &w : words) m << quoted(w);
@@ -371,8 +394,8 @@ QJsonObject Index::search(const Query &q, int limit, bool inside)
         } else {
             sql = QStringLiteral("SELECT f.id, f.path, f.name, f.folder, f.kind, f.filter, f.size, f.mtime, f.title, f.thumb FROM files f WHERE 1");
             for (const QString &w : words) {
-                sql += QStringLiteral(" AND instr(lower(f.name), lower(?)) > 0");
-                binds << w;
+                sql += QStringLiteral(" AND instr(ferrix_fold(f.name), ?) > 0");
+                binds << ferrix::fold(w);
             }
         }
         sql += filterSql(q, binds) + QStringLiteral(" LIMIT 400");
@@ -502,7 +525,7 @@ QJsonObject Index::preview(const QString &path, const QStringList &words)
 
 QString Index::suggest(const QString &word)
 {
-    const QString w = word.toLower();
+    const QString w = ferrix::fold(word);   // the words in bodyvocab are folded (foldtokenizer.h)
     if (w.size() < 3) return {};
     // Words that start the same way and are about as long; the one in most files wins
     auto distance = [](const QString &a, const QString &b) {

@@ -18,6 +18,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 
@@ -97,7 +98,15 @@ DictApp::DictApp(QObject *parent) : QObject(parent)
             if (m_recent.size() < 30 && !v.toString().isEmpty()) m_recent << v.toString().left(80);
         m_language = o.value(QLatin1String("language")).toString();
     }
-    m_languages = m_engine.languages();
+    m_languages = namedLanguages();
+    // Someone who reads Urdu or Pashto starts with Ferrix's Urdu, Pashto and
+    // English (until they pick another)
+    if (m_language.isEmpty() && !QFile::exists(configPath())) {
+        const QStringList langs = qEnvironmentVariable("LANGUAGE").split(u':') + QStringList{qEnvironmentVariable("LANG")};
+        for (const QString &l : langs)
+            if (l.startsWith(QLatin1String("ur")) || l.startsWith(QLatin1String("ps"))) { m_language = QStringLiteral("ferrix-three"); break; }
+            else if (!l.isEmpty()) break;
+    }
     bool known = m_language.isEmpty();
     for (const QVariant &l : std::as_const(m_languages)) known = known || l.toMap().value("id") == m_language;
     if (!known) m_language.clear();
@@ -201,7 +210,12 @@ void DictApp::open(const QString &word)
     QString w = clean(word);
     QString lang = m_language;
     if (w.startsWith(QLatin1String("en:"))) { lang.clear(); w = w.mid(3); }
-    else if (w.startsWith(QLatin1String("freedict-")) && w.indexOf(u':') == 17) { lang = w.left(17); w = w.mid(18); }
+    else {
+        // "freedict-eng-spa:word", "ferrix-urd-eng:word", "ferrix-three:word"
+        static const QRegularExpression prefix(QStringLiteral("^(freedict-[a-z]{3}-[a-z]{3}|ferrix-[a-z]{3}-[a-z]{3}|ferrix-three):"));
+        const auto m = prefix.match(w);
+        if (m.hasMatch()) { lang = m.captured(1); w = w.mid(m.capturedLength()); }
+    }
     if (w.isEmpty()) return;
     openIn(lang, w);
 }
@@ -278,6 +292,20 @@ void DictApp::clearRecent()
     m_recent.clear();
     emit recentChanged();
     save();
+}
+
+// The language dictionaries, Ferrix's Urdu, Pashto and English named in the
+// person's language (the engine names it in all three: اردو · پښتو · English)
+QVariantList DictApp::namedLanguages()
+{
+    QVariantList out = m_engine.languages();
+    for (QVariant &v : out) {
+        QVariantMap m = v.toMap();
+        if (!m.value("three").toBool()) continue;
+        m.insert("title", tr("Urdu, Pashto and English"));
+        v = m;
+    }
+    return out;
 }
 
 QString DictApp::languageTitle() const
@@ -387,8 +415,13 @@ void DictApp::say(const QString &word)
             {"rus", "ru"}, {"tur", "tr"}, {"ara", "ar"}, {"hin", "hi"}, {"zho", "cmn"}, {"jpn", "ja"}, {"ell", "el"}, {"fin", "fi"},
             {"ces", "cs"}, {"dan", "da"}, {"hun", "hu"}, {"hrv", "hr"}, {"srp", "sr"}, {"bul", "bg"}, {"cat", "ca"}, {"cym", "cy"},
             {"gle", "ga"}, {"lat", "la"}, {"lit", "lt"}, {"nor", "nb"}, {"swh", "sw"}, {"afr", "af"}, {"ind", "id"}, {"epo", "eo"},
-            {"isl", "is"}, {"kur", "ku"}, {"slk", "sk"}, {"slv", "sl"}};
-        const QString from = m_language.section(u'-', 1, 1);
+            {"isl", "is"}, {"kur", "ku"}, {"slk", "sk"}, {"slv", "sl"}, {"urd", "ur"}};
+        QString from = m_language.section(u'-', 1, 1);
+        // Ferrix's three: Urdu in eSpeak's Urdu voice; it has no Pashto one
+        if (m_language.startsWith(QLatin1String("ferrix-")))
+            from = dict::Engine::isArabicScript(w) ? (m_entry.value("code").toString() == QLatin1String("pus") ? QStringLiteral("pus") : QStringLiteral("urd"))
+                                                   : QStringLiteral("eng");
+        if (from == QLatin1String("pus")) return;
         if (from != QLatin1String("eng")) voice = voices.value(from, voice);
     }
     m_sayProc.kill();
@@ -452,7 +485,7 @@ QVariantList DictApp::languageAddons() const
 
 void DictApp::refreshAddons()
 {
-    m_languages = m_engine.languages();
+    m_languages = namedLanguages();
     emit languagesChanged();
     emit addonsChanged();
     emit speechChanged();
@@ -500,7 +533,7 @@ void DictApp::askAddons(bool following)
             else if (outcome == QLatin1String("restart")) emit message(tr("%1 is here; it comes in when the computer restarts.").arg(title));
             else emit message(tr("%1 couldn’t be fetched%2.").arg(title, o.value("error").toString().isEmpty() ? QString() : QStringLiteral(": ") + o.value("error").toString()));
         }
-        m_languages = m_engine.languages();
+        m_languages = namedLanguages();
         emit languagesChanged();
         emit addonsChanged();
         emit speechChanged();

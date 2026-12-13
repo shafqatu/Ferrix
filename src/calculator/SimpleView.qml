@@ -290,7 +290,7 @@ Item {
         { label: "%", name: qsTr("Percent"), kind: "fn" }, { label: "÷", name: qsTr("Divide"), kind: "op" },
         { label: "7", kind: "digit" }, { label: "8", kind: "digit" }, { label: "9", kind: "digit" }, { label: "×", name: qsTr("Multiply"), kind: "op" },
         { label: "4", kind: "digit" }, { label: "5", kind: "digit" }, { label: "6", kind: "digit" }, { label: "−", name: qsTr("Subtract"), kind: "op" },
-        { label: "1", kind: "digit" }, { label: "2", kind: "digit" }, { label: "3", kind: "digit" }, { label: "+", name: qsTr("Add"), kind: "op" },
+        { label: "1", kind: "digit" }, { label: "2", kind: "digit" }, { label: "3", kind: "digit" }, { label: "+", name: qsTr("Add", "sum"), kind: "op" },
         { label: "⌫", name: qsTr("Delete"), kind: "fn" }, { label: "0", kind: "digit" }, { label: ".", name: qsTr("Decimal point"), kind: "digit" },
         { label: "=", name: qsTr("Equals"), kind: "eq" }
     ]

@@ -472,26 +472,51 @@ QJsonObject PimService::account(const QString &id) const
 
 void PimService::ensureBuiltIns()
 {
+    // The built-in calendars' and address book's names are written in the
+    // language of the day they were made; they follow the person's language
+    // later on, unless the person gave them a name of their own (Rename)
+    const auto named = [this](pim::Collection &c, const char *english, const QString &words) {
+        const QString key = QStringLiteral("builtin.name.") + c.id;
+        QString ours = m_store.setting(key);
+        if (ours.isEmpty()) {
+            // (made before names followed the language: one of the built-in names is ours,
+            // anything else the person typed)
+            ours = c.name == QLatin1String(english) || c.name == words ? c.name : QStringLiteral("\u2063");
+            m_store.setSetting(key, ours);
+        }
+        if (c.name != ours || c.name == words) return false;
+        c.name = words;
+        m_store.setSetting(key, words);
+        return true;
+    };
     // On this computer: one calendar and one address book to start with
     bool cal = false, book = false;
-    for (const pim::Collection &c : m_store.collections())
-        if (c.source == "local") (c.kind == "calendar" ? cal : book) = true;
+    for (pim::Collection c : m_store.collections()) {
+        if (c.source != "local") continue;
+        (c.kind == "calendar" ? cal : book) = true;
+        if (c.id == QLatin1String("local:calendar") && named(c, "Personal", tr("Personal"))) m_store.putCollection(c);
+        if (c.id == QLatin1String("local:contacts") && named(c, "Here only", tr("Here only"))) m_store.putCollection(c);
+    }
     if (!cal) {
         pim::Collection c{"local:calendar", "local", "calendar", "local", {}, tr("Personal"), "#16A34A"};
         c.sort = 50;
+        m_store.setSetting(QStringLiteral("builtin.name.") + c.id, c.name);
         m_store.putCollection(c);
     }
     if (!book) {
         pim::Collection c{"local:contacts", "local", "contacts", "local", {}, tr("Here only"), "#64748B"};
         c.sort = 50;
+        m_store.setSetting(QStringLiteral("builtin.name.") + c.id, c.name);
         m_store.putCollection(c);
     }
-    if (!m_store.collection("birthdays")) {
-        pim::Collection c{"birthdays", "birthdays", "calendar", "birthdays", {}, tr("Birthdays"), "#DB2777"};
+    {
+        auto b = m_store.collection("birthdays");
+        pim::Collection c = b ? *b : pim::Collection{"birthdays", "birthdays", "calendar", "birthdays", {}, tr("Birthdays"), "#DB2777"};
         c.readOnly = true;
         c.sort = 90;
-        c.description = tr("from Contacts");
-        m_store.putCollection(c);
+        const bool renamed = named(c, "Birthdays", tr("Birthdays"));
+        const QString from = tr("from Contacts");
+        if (!b || renamed || c.description != from) { c.description = from; m_store.putCollection(c); }
     }
     const QString country = m_store.setting("holidays.country", pim::holidays::guessCountry());
     auto h = m_store.collection("holidays");
@@ -499,8 +524,9 @@ void PimService::ensureBuiltIns()
     c.readOnly = true;
     c.sort = 91;
     c.url = country;
+    const bool renamed = named(c, "Holidays", tr("Holidays"));
     c.description = country.isEmpty() ? tr("choose a country") : pim::holidays::countryName(country);
-    if (!h || h->url != country || h->description != c.description) m_store.putCollection(c);
+    if (!h || renamed || h->url != country || h->description != c.description) m_store.putCollection(c);
 }
 
 QJsonArray PimService::accountsInfo()

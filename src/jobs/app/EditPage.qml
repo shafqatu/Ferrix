@@ -596,8 +596,8 @@ Item {
                         columns: 7; columnSpacing: 3; rowSpacing: 3
                         readonly property real cw: (parent.width - 18) / 7
                         Repeater {
-                            model: [qsTr("M"), qsTr("T"), qsTr("W"), qsTr("T"), qsTr("F"), qsTr("S"), qsTr("S")]
-                            delegate: Text { required property string modelData; width: parent.cw; horizontalAlignment: Text.AlignHCenter; text: modelData; color: Theme.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10); font.weight: Font.Bold }
+                            model: [qsTr("M", "Monday"), qsTr("T", "Tuesday"), qsTr("W", "Wednesday"), qsTr("T", "Thursday"), qsTr("F", "Friday"), qsTr("S", "Saturday"), qsTr("S", "Sunday")]
+                            delegate: Text { required property string modelData; width: parent.cw; horizontalAlignment: Text.AlignHCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 7; text: modelData; color: Theme.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10); font.weight: Font.Bold }
                         }
                         Repeater {
                             model: preview.month.cells

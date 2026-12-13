@@ -201,12 +201,12 @@ QString join(const QStringList &l)
 QString ordinal(int n)
 {
     const int t = n % 100;
-    if (t >= 11 && t <= 13) return QString::number(n) + QStringLiteral("th");
+    if (t >= 11 && t <= 13) return tr("%1th").arg(n);
     switch (n % 10) {
-    case 1: return QString::number(n) + QStringLiteral("st");
-    case 2: return QString::number(n) + QStringLiteral("nd");
-    case 3: return QString::number(n) + QStringLiteral("rd");
-    default: return QString::number(n) + QStringLiteral("th");
+    case 1: return tr("%1st").arg(n);
+    case 2: return tr("%1nd").arg(n);
+    case 3: return tr("%1rd").arg(n);
+    default: return tr("%1th").arg(n);
     }
 }
 

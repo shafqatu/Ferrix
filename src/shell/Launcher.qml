@@ -151,15 +151,15 @@ Window {
 
     readonly property var results: {
         if (searching) return []
-        const q = query.trim().toLowerCase()
+        const q = Say.fold(query.trim())   // as search compares text: Urdu and Arabic letter forms alike
         const all = Shell.apps
         // Web apps (Control Panel › Web Apps, Make App) come after the other apps
         if (q === "") return all.filter(a => !win.isSite(a)).concat(all.filter(a => win.isSite(a)))
         const starts = [], contains = []
         for (const a of all) {
-            const name = a.name.toLowerCase()
+            const name = Say.fold(a.name)
             if (name.startsWith(q)) starts.push(a)
-            else if (name.indexOf(q) >= 0 || (a.comment || "").toLowerCase().indexOf(q) >= 0 || a.id.toLowerCase().indexOf(q) >= 0) contains.push(a)
+            else if (name.indexOf(q) >= 0 || Say.fold(a.comment || "").indexOf(q) >= 0 || a.id.toLowerCase().indexOf(q) >= 0) contains.push(a)
         }
         return starts.concat(contains)
     }

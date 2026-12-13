@@ -18,12 +18,14 @@ Row {
             id: dot
             required property int index
             readonly property bool on: dots.days.indexOf(index + 1) >= 0
-            width: dots.size; height: dots.size
-            radius: Look.square ? (Look.mono ? 0 : 2) : width / 2
+            // a pill when the day's short name is a whole word (Urdu, Pashto)
+            width: Math.max(dots.size, letter.implicitWidth + 8); height: dots.size
+            radius: Look.square ? (Look.mono ? 0 : 2) : height / 2
             color: on ? (dots.dim ? Look.rgba(Look.accentFill, 0.55) : Look.accentFill) : (Look.mono ? Look.paper : Look.track)
             border.width: Look.mono ? (on ? 2 : 1) : 0
             border.color: Look.ink
             Text {
+                id: letter
                 anchors.centerIn: parent
                 text: Look.dayLetters[dot.index]
                 color: dot.on ? (Look.mono ? Look.paper : "#FFFFFF") : Theme.c.muted

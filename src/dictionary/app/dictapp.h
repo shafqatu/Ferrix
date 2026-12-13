@@ -126,6 +126,7 @@ class DictApp : public QObject
     void stopFetch();
     void askAddons(bool following);
     void installAddon(const QString &name);
+    QVariantList namedLanguages();
 
     dict::Engine m_engine;
     QString m_query, m_language, m_ipa, m_saying;

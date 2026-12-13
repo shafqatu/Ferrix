@@ -73,7 +73,7 @@ Item {
         PillButton { path: Icons.ic.redo; label: qsTr("Redo (Ctrl+Shift+Z)"); enabled: es.ed.tool === "Mark up" ? true : es.ed.canRedo; onClicked: es.ed.tool === "Mark up" ? canvas.redo() : es.ed.redo() }
         PillSep {}
         PillButton {
-            path: Icons.ic.compare; label: qsTr("Before and after (hold \\)"); on: es.showBefore
+            path: Icons.ic.compare; label: qsTr("Before and after (hold %1)").arg("\\"); on: es.showBefore
             onClicked: es.showBefore = !es.showBefore
         }
         PillSep {}

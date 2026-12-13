@@ -18,8 +18,11 @@
 #include <QQuickWindow>
 #include <QSGRectangleNode>
 #include <QStyleHints>
+#include <QTextLayout>
 #include <QUrl>
 #include <QtMath>
+
+#include <fribidi.h>
 
 #include <cerrno>
 #include <cmath>
@@ -51,6 +54,15 @@ bool isBlank(const VTermScreenCell &c)
 
 // The right half of a wide character
 bool isContinuation(const VTermScreenCell &c) { return c.chars[0] == uint32_t(-1); }
+
+// Letters written right to left: Hebrew, Arabic and the languages in its
+// script (Urdu, Pashto, Persian, Sindhi), Syriac, Thaana, N'Ko, and their
+// presentation forms. A line with none is drawn as it always was.
+bool rightToLeftLetter(uint32_t c)
+{
+    return (c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF)
+        || (c >= 0x10800 && c <= 0x10FFF) || (c >= 0x1E800 && c <= 0x1EFFF);
+}
 
 QString cellText(const VTermScreenCell &c)
 {
@@ -254,6 +266,13 @@ void TerminalView::updateMetrics()
     m_fontItalic.setItalic(true);
     m_fontBoldItalic = m_fontBold;
     m_fontBoldItalic.setItalic(true);
+    // Urdu, Pashto and Arabic: Naskh, as terminals there use (Nastaliq's tall,
+    // slanting words don't fit a row), a word at a time with its letters
+    // joined, fitted to the word's cells (paintBidiText)
+    m_rtlFont = QFont(QStringList{QStringLiteral("Noto Naskh Arabic"), m_fontFamily});
+    m_rtlFont.setPixelSize(qRound(m_fontSize * 1.15));   // Naskh's letters are small beside Latin ones
+    m_rtlFontBold = m_rtlFont;
+    m_rtlFontBold.setBold(true);
 
     const QFontMetricsF fm(m_font);
     m_cellW = fm.horizontalAdvance(QLatin1Char('M'));
@@ -822,9 +841,172 @@ QString TerminalView::textBetween(Pos a, Pos b) const
 
 TerminalView::Pos TerminalView::posAt(const QPointF &p) const
 {
-    const int col = qBound(0, int(std::round((p.x() - m_padding) / m_cellW)), m_cols);
+    int col = qBound(0, int(std::round((p.x() - m_padding) / m_cellW)), m_cols);
     const int row = qBound(0, int(std::floor((p.y() - m_padding) / m_cellH)), m_rows - 1);
-    return {topVisibleLine() + row, col};
+    const qint64 line = topVisibleLine() + row;
+    // A line with right-to-left words: the column drawn under the pointer, and
+    // its edge nearer the pointer (a right-to-left cell starts at its right)
+    QList<VTermScreenCell> cells(m_cols);
+    for (int c = 0; c < m_cols; ++c) cells[c] = cellAt(line, c);
+    const Order order = lineOrder(line, cells);
+    if (order.rtl) {
+        const qreal fx = (p.x() - m_padding) / m_cellW;
+        const int v = qBound(0, int(std::floor(fx)), m_cols - 1);
+        const int c = order.logical.at(v);
+        const bool rightHalf = fx - v >= 0.5;
+        col = rightHalf != bool(order.level.at(c) & 1) ? c + 1 : c;
+    }
+    return {line, col};
+}
+
+// ---- right to left -------------------------------------------------------------------------
+//
+// libvterm keeps a line as it was typed (logical order), like every terminal.
+// A line holding Urdu, Pashto or other right-to-left words is shown through
+// the Unicode bidi algorithm (fribidi, with Debian's other programs), as the
+// terminal bidi recommendation's "implicit mode" says: the words read right to
+// left where they are, and a line of right-to-left writing alone (cat of an
+// Urdu text, an Urdu answer) is drawn from the right edge. Full-screen programs
+// (vim, less, nano) lay out their own screens, so their lines stay left to
+// right with the words turned in place. Programs see the same columns either way.
+
+TerminalView::Order TerminalView::lineOrder(qint64 line, const QList<VTermScreenCell> &cells) const
+{
+    Order o;
+    const int n = int(cells.size());
+    bool any = false;
+    for (const VTermScreenCell &c : cells)
+        if (!isContinuation(c) && rightToLeftLetter(c.chars[0])) {
+            any = true;
+            break;
+        }
+    if (!any) return o;
+    QList<FriBidiChar> text(n);
+    for (int c = 0; c < n; ++c) {
+        const VTermScreenCell &cell = cells.at(c);
+        // A wide character's right half goes with its left half; empty cells are spaces
+        if (isContinuation(cell)) text[c] = c > 0 ? text.at(c - 1) : FriBidiChar(' ');
+        else text[c] = cell.chars[0] ? FriBidiChar(cell.chars[0]) : FriBidiChar(' ');
+    }
+    QList<FriBidiCharType> types(n);
+    fribidi_get_bidi_types(text.constData(), n, types.data());
+    bool left = false, right = false;
+    for (FriBidiCharType t : types) {
+        if (t == FRIBIDI_TYPE_LTR) left = true;
+        else if (t == FRIBIDI_TYPE_RTL || t == FRIBIDI_TYPE_AL) right = true;
+    }
+    if (!right) return o;   // Arabic digits or marks alone
+    QList<FriBidiBracketType> brackets(n);
+    fribidi_get_bracket_types(text.constData(), n, types.constData(), brackets.data());
+    const bool fullScreen = m_altScreen && line >= firstScreenLine();
+    FriBidiParType base = !left && !fullScreen ? FRIBIDI_PAR_RTL : FRIBIDI_PAR_LTR;
+    QList<FriBidiLevel> levels(n);
+    if (!fribidi_get_par_embedding_levels_ex(types.constData(), brackets.constData(), n, &base, levels.data())) return o;
+    QList<FriBidiStrIndex> map(n);
+    for (int i = 0; i < n; ++i) map[i] = i;
+    if (!fribidi_reorder_line(0, types.constData(), n, 0, base, levels.data(), nullptr, map.data())) return o;
+    o.rtl = true;
+    o.logical.resize(n);
+    o.visual.resize(n);
+    o.level.resize(n);
+    for (int v = 0; v < n; ++v) {
+        o.logical[v] = map.at(v);
+        o.visual[map.at(v)] = v;
+    }
+    for (int c = 0; c < n; ++c) o.level[c] = char(levels.at(c));
+    return o;
+}
+
+// Where a cell is drawn: its first column on screen (a wide character's two
+// columns may have swapped)
+qreal TerminalView::columnX(const Order &order, const QList<VTermScreenCell> &cells, int col) const
+{
+    if (!order.rtl || col < 0 || col >= order.visual.size()) return m_padding + col * m_cellW;
+    int v = order.visual.at(col);
+    const int w = col < cells.size() ? qMax(1, int(cells.at(col).width)) : 1;
+    for (int i = 1; i < w && col + i < order.visual.size(); ++i) v = qMin(v, order.visual.at(col + i));
+    return m_padding + v * m_cellW;
+}
+
+// The text of a line with right-to-left words. Each right-to-left word is
+// shaped whole (its letters joined, Urdu's and Pashto's own letters, ligatures
+// like لا) in Naskh and fitted to its cells, so the grid stays where programs
+// think it is; everything else is drawn cell by cell where the order puts it.
+void TerminalView::paintBidiText(QPainter *p, qint64 line, const QList<VTermScreenCell> &cells, const Order &order, qreal y,
+                                 const std::function<QColor(int)> &colourAt) const
+{
+    Q_UNUSED(line)
+    const int n = int(cells.size());
+    auto lines = [&](const VTermScreenCell &cell, const QColor &fg, qreal x, qreal endX) {
+        if (!cell.attrs.underline && !cell.attrs.strike) return;
+        p->setPen(QPen(fg, 1));
+        if (cell.attrs.underline) p->drawLine(QPointF(x, y + m_ascent + 2.5), QPointF(endX, y + m_ascent + 2.5));
+        if (cell.attrs.strike) p->drawLine(QPointF(x, y + m_cellH / 2), QPointF(endX, y + m_cellH / 2));
+    };
+    auto empty = [](const VTermScreenCell &cell) { return !cell.chars[0] || cell.chars[0] == ' ' || cell.attrs.conceal; };
+    int v = 0;
+    while (v < n) {
+        const int c = order.logical.at(v);
+        const VTermScreenCell &cell = cells.at(c);
+        if (isContinuation(cell)) {
+            ++v;
+            continue;
+        }
+        const QColor fg = colourAt(c);
+        const int w = qMax(1, int(cell.width));
+        if (empty(cell)) {
+            const qreal x = columnX(order, cells, c);
+            lines(cell, fg, x, x + m_cellW * w);
+            ++v;
+            continue;
+        }
+        if (!(order.level.at(c) & 1)) {
+            // Left to right (Latin, digits, a path inside an Urdu line): cell by cell
+            const qreal x = columnX(order, cells, c);
+            p->setFont(cell.attrs.bold ? (cell.attrs.italic ? m_fontBoldItalic : m_fontBold) : (cell.attrs.italic ? m_fontItalic : m_font));
+            p->setPen(fg);
+            p->drawText(QPointF(x, y + m_ascent), cellText(cell));
+            lines(cell, fg, x, x + m_cellW * w);
+            ++v;
+            continue;
+        }
+        // A right-to-left word: drawn columns [v, end), the logical cells before c
+        int end = v + 1;
+        while (end < n) {
+            const int cc = order.logical.at(end);
+            const VTermScreenCell &next = cells.at(cc);
+            if (cc != order.logical.at(end - 1) - 1 || !(order.level.at(cc) & 1) || isContinuation(next) || empty(next)
+                || next.attrs.bold != cell.attrs.bold || next.attrs.italic != cell.attrs.italic
+                || next.attrs.underline != cell.attrs.underline || next.attrs.strike != cell.attrs.strike || colourAt(cc) != fg)
+                break;
+            ++end;
+        }
+        QString word;
+        for (int i = order.logical.at(end - 1); i <= c; ++i) word += cellText(cells.at(i));
+        QTextLayout layout(word, cell.attrs.bold ? m_rtlFontBold : m_rtlFont);
+        QTextOption option(Qt::AlignLeft | Qt::AlignAbsolute);
+        option.setTextDirection(Qt::RightToLeft);
+        option.setWrapMode(QTextOption::NoWrap);
+        layout.setTextOption(option);
+        layout.beginLayout();
+        QTextLine text = layout.createLine();
+        layout.endLayout();
+        const qreal x = m_padding + v * m_cellW, room = (end - v) * m_cellW;
+        const qreal natural = text.isValid() ? text.naturalTextWidth() : 0;
+        if (natural > 0) {
+            // Fitted to the cells; a word much narrower or wider than its cells
+            // keeps nearer its own shape, in the middle of them
+            const qreal sx = qBound(0.6, room / natural, 1.4);
+            p->save();
+            p->setPen(fg);
+            p->translate(x + (room - natural * sx) / 2, y + m_ascent - text.ascent());
+            p->scale(sx, 1);
+            text.draw(p, QPointF(0, 0));
+            p->restore();
+        }
+        lines(cell, fg, x, x + room);
+        v = end;
+    }
 }
 
 void TerminalView::selectWordAt(Pos p)
@@ -862,6 +1044,7 @@ void TerminalView::paintRow(QPainter *p, int r, qreal shift, qreal band) const
     if (selB < selA) std::swap(selA, selB);
     const bool selecting = hasSelection();
     const bool showCursor = m_scrollOffset == 0 && m_cursorVisible && m_preedit.isEmpty();
+    qreal cursorX = m_padding + m_cursor.col * m_cellW;
 
     {
         const qint64 line = topVisibleLine() + r;
@@ -870,6 +1053,23 @@ void TerminalView::paintRow(QPainter *p, int r, qreal shift, qreal band) const
         for (int c = 0; c < m_cols; ++c) cells[c] = cellAt(line, c);
         const QList<char> marks = matchMarks(line);
         auto markAt = [&marks](int col) { return col < marks.size() ? marks.at(col) : char(0); };
+        // Right-to-left words: where each column is drawn (most lines: where it is)
+        const Order order = lineOrder(line, cells);
+        if (line == firstScreenLine() + m_cursor.row) cursorX = columnX(order, cells, m_cursor.col);
+        // A cell's text colour: its own, the selection's, or dark on a find mark
+        auto colourAt = [&](int c) {
+            const VTermScreenCell &cell = cells.at(c);
+            const bool selected = selecting && !(Pos{line, c} < selA) && Pos{line, c} < selB;
+            QColor fg = cell.attrs.reverse ? resolve(cell.bg, false) : resolve(cell.fg, true);
+            if (m_monochrome) {
+                const QColor under = cell.attrs.reverse ? resolve(cell.fg, true) : resolve(cell.bg, false);
+                const bool defaultUnder = !cell.attrs.reverse && VTERM_COLOR_IS_DEFAULT_BG(&cell.bg);
+                if (!defaultUnder && under == fg) fg = under == QColor(Qt::white) ? QColor(Qt::black) : QColor(Qt::white);
+            }
+            if (selected && m_selText.isValid() && m_selText.alpha() > 0) fg = m_selText;
+            if (!selected && markAt(c)) fg = QColor("#111111");   // dark type on the marks, in any scheme
+            return fg;
+        };
 
         // Backgrounds and selection
         for (int c = 0; c < m_cols; ++c) {
@@ -879,14 +1079,15 @@ void TerminalView::paintRow(QPainter *p, int r, qreal shift, qreal band) const
             const bool selected = selecting && !(Pos{line, c} < selA) && Pos{line, c} < selB;
             QColor bg = cell.attrs.reverse ? resolve(cell.fg, true) : resolve(cell.bg, false);
             const bool defaultBg = !cell.attrs.reverse && VTERM_COLOR_IS_DEFAULT_BG(&cell.bg);
-            const QRectF rect(m_padding + c * m_cellW, 0, m_cellW * w, band);
+            const QRectF rect(columnX(order, cells, c), 0, m_cellW * w, band);
             if (selected) p->fillRect(rect, m_selColor);
             else if (markAt(c)) p->fillRect(rect, markAt(c) == 2 ? QColor("#FF9E4F") : QColor("#F5CE7A"));
             else if (!defaultBg) p->fillRect(rect, bg);
         }
 
         // Text, in runs of the same style
-        int c = 0;
+        if (order.rtl) paintBidiText(p, line, cells, order, y, colourAt);
+        int c = order.rtl ? m_cols : 0;
         while (c < m_cols) {
             const VTermScreenCell &first = cells.at(c);
             if (isContinuation(first) || !first.chars[0] || first.chars[0] == ' ' || first.attrs.conceal) {
@@ -902,15 +1103,8 @@ void TerminalView::paintRow(QPainter *p, int r, qreal shift, qreal band) const
                 continue;
             }
             const bool selected = selecting && !(Pos{line, c} < selA) && Pos{line, c} < selB;
-            QColor fg = first.attrs.reverse ? resolve(first.bg, false) : resolve(first.fg, true);
-            if (m_monochrome) {
-                const QColor under = first.attrs.reverse ? resolve(first.fg, true) : resolve(first.bg, false);
-                const bool defaultUnder = !first.attrs.reverse && VTERM_COLOR_IS_DEFAULT_BG(&first.bg);
-                if (!defaultUnder && under == fg) fg = under == QColor(Qt::white) ? QColor(Qt::black) : QColor(Qt::white);
-            }
-            if (selected && m_selText.isValid() && m_selText.alpha() > 0) fg = m_selText;
+            const QColor fg = colourAt(c);
             const char mark = selected ? char(0) : markAt(c);
-            if (mark) fg = QColor("#111111");   // dark type on the marks, in any scheme
             const bool bold = first.attrs.bold, italic = first.attrs.italic;
             // Plain ASCII of one style is drawn as one string; anything else
             // cell by cell, so wide and fallback glyphs stay on the grid.
@@ -948,7 +1142,7 @@ void TerminalView::paintRow(QPainter *p, int r, qreal shift, qreal band) const
         if (showCursor && line == firstScreenLine() + m_cursor.row) {
             const VTermScreenCell cell = cells.value(m_cursor.col, blankCell());
             const int w = qMax(1, int(cell.width));
-            const QRectF rect(m_padding + m_cursor.col * m_cellW, 0, m_cellW * w, band);
+            const QRectF rect(cursorX, 0, m_cellW * w, band);
             const QString shape = m_appCursorShape == VTERM_PROP_CURSORSHAPE_BLOCK ? QStringLiteral("block")
                                 : m_appCursorShape == VTERM_PROP_CURSORSHAPE_UNDERLINE ? QStringLiteral("underline")
                                 : m_appCursorShape == VTERM_PROP_CURSORSHAPE_BAR_LEFT ? QStringLiteral("beam")
@@ -974,7 +1168,7 @@ void TerminalView::paintRow(QPainter *p, int r, qreal shift, qreal band) const
 
     // Text being composed with an input method, at the cursor
     if (!m_preedit.isEmpty() && m_scrollOffset == 0 && r == m_cursor.row) {
-        const QRectF at(m_padding + m_cursor.col * m_cellW, 0, m_cellW * m_preedit.size(), band);
+        const QRectF at(cursorX, 0, m_cellW * m_preedit.size(), band);
         p->fillRect(at, m_bg.alpha() < 255 ? QColor(m_bg.red(), m_bg.green(), m_bg.blue()) : m_bg);
         p->setFont(m_font);
         p->setPen(m_fg);
@@ -1097,8 +1291,14 @@ QVariant TerminalView::inputMethodQuery(Qt::InputMethodQuery query) const
 {
     switch (query) {
     case Qt::ImEnabled: return true;
-    case Qt::ImCursorRectangle:
-        return QRectF(m_padding + m_cursor.col * m_cellW, m_padding + m_cursor.row * m_cellH, m_cellW, m_cellH);
+    case Qt::ImCursorRectangle: {
+        // Where the cursor is drawn, also on a line with right-to-left words
+        const qint64 line = firstScreenLine() + m_cursor.row;
+        QList<VTermScreenCell> cells(m_cols);
+        for (int c = 0; c < m_cols; ++c) cells[c] = cellAt(line, c);
+        const qreal x = columnX(lineOrder(line, cells), cells, m_cursor.col);
+        return QRectF(x, m_padding + m_cursor.row * m_cellH, m_cellW, m_cellH);
+    }
     case Qt::ImHints:
         return int(Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText | Qt::ImhPreferLatin);
     case Qt::ImFont: return m_font;

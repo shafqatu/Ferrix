@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include "installedpackages.h"
 #include "packageinfo.h"
+#include "textfold.h"
 #include <QCollator>
 #include <QDateTime>
 #include <QDir>
@@ -159,9 +160,18 @@ QString themeIcon(const QString &icon)
 // Looks through the subfolders of @root (nearest first) for names containing
 // @needle; the root's own entries are listed by the model already. Off the
 // window's thread; stops early when cancelled or past the limits.
+// A name the search box's words are in, as search compares text: no capitals
+// or accents, Arabic and Urdu letter forms alike (ك ک, ي ی, ه ہ), vowel marks
+// left out (src/common/textfold.h)
+bool nameMatches(const QString &name, const QString &filter)
+{
+    return ferrix::fold(name).contains(ferrix::fold(filter));
+}
+
 QStringList searchTree(const QString &root, const QString &needle, bool hidden, std::shared_ptr<std::atomic_bool> cancel)
 {
     static const QSet<QString> pseudo{"/proc", "/sys", "/dev", "/run"};
+    const QString folded = ferrix::fold(needle);   // as search compares names (textfold.h)
     QStringList found, queue{root};
     QElapsedTimer clock;
     clock.start();
@@ -173,7 +183,7 @@ QStringList searchTree(const QString &root, const QString &needle, bool hidden, 
         while (it.hasNext()) {
             const QString p = it.next();
             const QFileInfo fi = it.fileInfo();
-            if (head > 0 && fi.fileName().contains(needle, Qt::CaseInsensitive)) {
+            if (head > 0 && ferrix::fold(fi.fileName()).contains(folded)) {
                 found << p;
                 if (found.size() >= kMaxResults) break;
             }
@@ -658,7 +668,7 @@ void FolderModel::refresh()
         stopDeepSearch();
         QList<Item> items;
         for (const Item &it : installedApps())
-            if (m_filter.isEmpty() || it.name.contains(m_filter, Qt::CaseInsensitive)) items.append(it);
+            if (m_filter.isEmpty() || nameMatches(it.name, m_filter)) items.append(it);
         sortItems(items);
         m_local = items;
         m_deep.clear();
@@ -682,7 +692,7 @@ void FolderModel::refresh()
         const QString home = QDir::homePath() + "/";
         for (const QString &p : recent::files(100)) {
             const QFileInfo info(p);
-            if (!m_filter.isEmpty() && !info.fileName().contains(m_filter, Qt::CaseInsensitive)) continue;
+            if (!m_filter.isEmpty() && !nameMatches(info.fileName(), m_filter)) continue;
             Item it = describe(info, dirsCounted);
             QString where = info.path();
             it.where = where.startsWith(home) ? where.mid(home.size()) : where;
@@ -704,7 +714,7 @@ void FolderModel::refresh()
     QList<Item> items;
     int dirsCounted = 0;
     for (const QFileInfo &info : entries) {
-        if (!m_filter.isEmpty() && !info.fileName().contains(m_filter, Qt::CaseInsensitive)) {
+        if (!m_filter.isEmpty() && !nameMatches(info.fileName(), m_filter)) {
             // A software package matches by the app's name too (it shows that, not the file's)
             if (info.isDir()) continue;
             const bool maybePackage = kindFor(mimes.mimeTypeForFile(info, QMimeDatabase::MatchExtension), false) == "pkg"
@@ -712,8 +722,8 @@ void FolderModel::refresh()
             if (!maybePackage) continue;
         }
         Item it = describe(info, dirsCounted);
-        if (!m_filter.isEmpty() && !it.name.contains(m_filter, Qt::CaseInsensitive)
-            && !info.fileName().contains(m_filter, Qt::CaseInsensitive))
+        if (!m_filter.isEmpty() && !nameMatches(it.name, m_filter)
+            && !nameMatches(info.fileName(), m_filter))
             continue;
         items.append(it);
     }
@@ -729,7 +739,7 @@ void FolderModel::refresh()
         // Those already shown stay (while they still match) until the new search replaces them.
         QList<Item> deep;
         for (const Item &it : std::as_const(m_deep))
-            if (QFileInfo(it.path).fileName().contains(m_filter, Qt::CaseInsensitive)) deep.append(it);
+            if (nameMatches(QFileInfo(it.path).fileName(), m_filter)) deep.append(it);
         m_deep = deep;
         QList<Item> all = m_local + m_deep;
         sortItems(all);
@@ -929,7 +939,7 @@ void FolderModel::describePackage(Item &it, const QString &path)
         if (row < 0 || row >= m_items.size() || m_items.at(row).path != path) return;
         Item updated = m_items.at(row);
         describePackage(updated, path);
-        if (!m_filter.isEmpty() && !updated.name.contains(m_filter, Qt::CaseInsensitive)) {
+        if (!m_filter.isEmpty() && !nameMatches(updated.name, m_filter)) {
             m_refresh.start();
         } else if (!(updated == m_items.at(row))) {
             m_items[row] = updated;

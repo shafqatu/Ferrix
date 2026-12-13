@@ -577,7 +577,7 @@ Item {
                             kind: page.run.result === "running" ? "info" : (Look.bad(page.run.result) ? "bad" : (page.run.result === "ok" ? "ok" : "none"))
                             icon: page.run.result === "running" ? "play" : (Look.bad(page.run.result) ? "warn" : "check")
                             text: page.run.result === "running" ? qsTr("Running") : page.run.result === "limit" ? qsTr("Time limit") : Look.bad(page.run.result) ? qsTr("Code %1").arg(page.run.code)
-                                : page.run.result === "ok" ? qsTr("Fine") : page.run.result === "skipped" ? qsTr("Skipped") : page.run.result === "stopped" ? qsTr("Stopped") : qsTr("Log")
+                                : page.run.result === "ok" ? qsTr("Fine", "result") : page.run.result === "skipped" ? qsTr("Skipped") : page.run.result === "stopped" ? qsTr("Stopped") : qsTr("Log")
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter

@@ -180,20 +180,22 @@ QtObject {
     }
     // "12 Feb", "12 February 1990", "1990-02-12", "--02-12" typed → "1990-02-12" / "--02-12"; "" when it can't be read
     function parseBirthday(text) {
-        const s = (text || "").trim()
+        // (digits as Urdu and Pashto write them read as 0–9; month names in their letters too)
+        const s = (text || "").trim().replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0))
+                                     .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660))
         if (!s) return ""
         let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
         if (m) return m[1] + "-" + m[2].padStart(2, "0") + "-" + m[3].padStart(2, "0")
         m = s.match(/^--(\d{1,2})-(\d{1,2})$/)
         if (m) return "--" + m[1].padStart(2, "0") + "-" + m[2].padStart(2, "0")
-        m = s.match(/^(\d{1,2})[\s./-]+([A-Za-zÀ-ɏ]+|\d{1,2})\.?(?:[\s,./-]+(\d{4}))?$/)
+        m = s.match(/^(\d{1,2})[\s./-]+([A-Za-zÀ-ɏ\u0600-\u06FF]+|\d{1,2})\.?(?:[\s,،./-]+(\d{4}))?$/)
         if (!m) return null
         let month = parseInt(m[2])
         if (isNaN(month)) {
             const w = m[2].toLowerCase()
             month = 0
             for (let i = 0; i < 12; ++i)
-                if (monthNames[i].toLowerCase().startsWith(w.substr(0, 3)) || monthShort[i].toLowerCase() === w.substr(0, 3)) { month = i + 1; break }
+                if (monthNames[i].toLowerCase() === w || monthNames[i].toLowerCase().startsWith(w.substr(0, 3)) || monthShort[i].toLowerCase() === w.substr(0, 3)) { month = i + 1; break }
         }
         const day = parseInt(m[1])
         if (!month || month > 12 || !day || day > 31) return null

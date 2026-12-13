@@ -45,8 +45,11 @@ private:
     std::vector<Cached> m_cache;
 };
 
-/** Fold a word for comparing: lower case, letters, digits and single spaces. */
+/** Fold a word for comparing: lower case, letters, digits and single spaces;
+    Arabic-script letters as Ferrix's search folds them (textfold.h). */
 std::string foldKey(const QString &word);
+/** A file's bytes, unpacked if it's gzipped */
+QByteArray readFile(const QString &path);
 
 class Dictd
 {

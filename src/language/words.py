@@ -111,7 +111,27 @@ def texts_of(files):
     for f in (lst, ts):
         f.unlink()
     work.rmdir()
+    # Ferrix Help's pages are data, not code (src/help/pages, Pages.js says
+    # how they're translated): their words, and the words people search them
+    # by, which translators write as people would type them
+    for f in sorted(files):
+        if f.parent != ROOT / "src/help/pages" or f.suffix != ".js":
+            continue
+        for no, line in enumerate(f.read_text().splitlines(), 1):
+            if line.lstrip().startswith("//"):
+                continue
+            for m in HELP_FIELD.finditer(line):
+                text = json.loads(f'"{m[2]}"')
+                if not text:
+                    continue
+                e = found.setdefault((text, HELP_SEARCH if m[1] in ("words", "sure") else ""), {"n": False, "folders": set(), "at": []})
+                e["folders"].add("help")
+                e["at"].append(f"{f.relative_to(ROOT / 'src')}:{no}")
     return found
+
+
+HELP_FIELD = re.compile(r'\b(q|words|sure|t|note|say|label|name|line)\s*:\s*"((?:[^"\\]|\\.)*)"')
+HELP_SEARCH = "help search words"
 
 
 def key(s, c):

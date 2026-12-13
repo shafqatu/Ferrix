@@ -123,7 +123,10 @@ Item {
             required property var modelData
             required property int index
             readonly property bool on: index === list.currentIndex
-            width: list.width; height: 30
+            // Ferrix's Urdu and Pashto words: Nastaliq for Urdu, Naskh for Pashto only
+            readonly property var langs: modelData.langs || []
+            readonly property string script: langs.length === 0 ? "" : (langs.indexOf("urd") >= 0 ? "urd" : "pus")
+            width: list.width; height: script !== "" ? 38 : 30
             radius: Look.rowR
             color: on ? Look.selBg : (mouse.containsMouse ? side.t.sideHover : "transparent")
             Accessible.role: Accessible.ListItem
@@ -134,7 +137,9 @@ Item {
                 text: row.modelData.word
                 elide: Text.ElideRight
                 color: row.on ? Look.selFg : side.t.sideText
-                font.family: side.t.font; font.pixelSize: Theme.fs(13); font.weight: row.on ? Font.DemiBold : Font.Normal
+                font.family: row.script !== "" ? Look.scriptFont(row.script) : side.t.font
+                font.pixelSize: Theme.fs(row.script === "urd" ? 14 : 13)
+                font.weight: row.on && row.script === "" ? Font.DemiBold : Font.Normal
             }
             Text {
                 id: posText
@@ -195,9 +200,11 @@ Item {
                 delegate: Rectangle {
                     id: chip
                     required property string modelData
-                    readonly property int colon: modelData.startsWith("freedict-") ? modelData.indexOf(":") : -1
+                    readonly property int colon: modelData.startsWith("freedict-") || modelData.startsWith("ferrix-") ? modelData.indexOf(":") : -1
                     readonly property string word: colon > 0 ? modelData.slice(colon + 1) : modelData
-                    readonly property string tag: colon > 0 ? modelData.slice(9, colon).split("-").filter(c => c !== "eng").join("") : ""
+                    // Ferrix's three: no tag (the word's letters say which); FreeDict's: its language
+                    readonly property string tag: colon > 0 && modelData.startsWith("freedict-") ? modelData.slice(9, colon).split("-").filter(c => c !== "eng").join("") : ""
+                    readonly property bool arabic: /[\u0600-\u06FF]/.test(word)
                     width: Math.min(chipRow.implicitWidth + 16, bottomCol.width - 8); height: 24
                     radius: Look.square ? 0 : 12
                     color: chipMouse.containsMouse ? side.t.sideHover : Look.chip
@@ -206,7 +213,7 @@ Item {
                         id: chipRow
                         anchors.centerIn: parent
                         spacing: 4
-                        Text { text: chip.word; color: side.t.sideText; font.family: side.t.font; font.pixelSize: Theme.fs(11.5); elide: Text.ElideRight; width: Math.min(implicitWidth, bottomCol.width - 60) }
+                        Text { text: chip.word; color: side.t.sideText; font.family: chip.arabic ? Look.scriptFont("pus") : side.t.font; font.pixelSize: Theme.fs(chip.arabic ? 12.5 : 11.5); elide: Text.ElideRight; width: Math.min(implicitWidth, bottomCol.width - 60); anchors.verticalCenter: parent.verticalCenter }
                         Text { visible: chip.tag !== ""; text: chip.tag; color: side.t.sideMuted; font.family: side.t.font; font.pixelSize: Theme.fs(9.5); font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
                     }
                     MouseArea { id: chipMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Dictionary.open(chip.modelData) }

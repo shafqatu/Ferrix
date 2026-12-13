@@ -25,6 +25,9 @@ struct Page
  */
 QByteArray textLayer(const QList<Page> &pages, const QString &language, const std::function<void(int)> &progress,
                      const std::atomic<bool> *cancelled, QString *error);
-/** Is Tesseract's data for this language installed? ("eng", "deu", …) */
+/** Is Tesseract's data for this language installed? ("eng", "deu", "urd+eng", …) */
 bool hasLanguage(const QString &language);
+/** The languages to read a scan in: the person's Urdu or Pashto when they read
+ *  them and Tesseract has them, then English ("urd+eng", "eng") */
+QString readingLanguages();
 }

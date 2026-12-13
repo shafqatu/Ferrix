@@ -134,7 +134,7 @@ Column {
                                                                     (v) => {
                                                                         Region.setLanguages(page.codes().concat([v]))
                                                                         // Urdu and Pashto: their keyboard beside the others (Ctrl+Space)
-                                                                        const kb = { ur: "keyboard-pk-urd-crulp", ps: "keyboard-af-ps" }[String(v).split("_")[0]]
+                                                                        const kb = { ur: "keyboard-pk-urd-crulp", ps: "m17n_ps_phonetic-pk" }[String(v).split("_")[0]]
                                                                         if (kb && TypingSettings.ready) TypingSettings.add(kb)
                                                                         // Chinese, Japanese, Korean: their fonts come in the background (the Typing
                                                                         // card shows how), after the language's own password if it asks one

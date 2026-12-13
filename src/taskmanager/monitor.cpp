@@ -459,7 +459,7 @@ void SystemMonitor::apply(const Sample &s)
                               {"disk", r.diskKnown ? r.disk : -1.0}, {"diskText", r.diskKnown ? rate(r.disk) : QStringLiteral("—")},
                               {"count", r.count}, {"threads", r.threads}, {"note", r.note}, {"mine", r.mine},
                               {"canEnd", r.mine && r.category != "system"}, {"command", r.comm},
-                              {"energy", c < 0.5 ? tr("Very low") : c < 5 ? tr("Low") : c < 20 ? tr("Moderate") : tr("High")}};
+                              {"energy", c < 0.5 ? tr("Very low") : c < 5 ? tr("Low", "energy") : c < 20 ? tr("Moderate") : tr("High", "energy")}};
     }
     m_groups = groups;
     m_processCount = s.procs.size();

@@ -20,6 +20,7 @@
 #include <QSocketNotifier>
 #include <QTimer>
 #include <QVariantList>
+#include <functional>
 #include <vterm.h>
 
 class QPainter;
@@ -226,6 +227,19 @@ class TerminalView : public QQuickItem
     QColor resolve(VTermColor c, bool isFg) const;
     // 0: no match, 1: a match, 2: the current match, for each column of a line
     QList<char> matchMarks(qint64 line) const;
+    // Right to left (Urdu, Pashto, Arabic, Persian, Hebrew): where each column
+    // of a line is drawn. Lines without such letters are left alone (rtl false).
+    struct Order
+    {
+        bool rtl = false;
+        QList<int> visual;     // logical column → the column it's drawn in
+        QList<int> logical;    // drawn column → logical column
+        QByteArray level;      // each logical column's bidi level (odd: right to left)
+    };
+    Order lineOrder(qint64 line, const QList<VTermScreenCell> &cells) const;
+    qreal columnX(const Order &order, const QList<VTermScreenCell> &cells, int col) const;
+    void paintBidiText(QPainter *p, qint64 line, const QList<VTermScreenCell> &cells, const Order &order, qreal y,
+                       const std::function<QColor(int)> &colourAt) const;
     void scrollToLine(qint64 line);
 
     VTerm *m_vt = nullptr;
@@ -258,6 +272,7 @@ class TerminalView : public QQuickItem
     int m_matchIndex = -1;
     QString m_findText;
     QFont m_font, m_fontBold, m_fontItalic, m_fontBoldItalic;
+    QFont m_rtlFont, m_rtlFontBold;   // Arabic script: Naskh, fitted to the cells
     bool m_scrollDirty = false;
     qreal m_wheelRest = 0;
 

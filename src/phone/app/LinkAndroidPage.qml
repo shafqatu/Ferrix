@@ -156,15 +156,15 @@ Flickable {
                 Column {
                     width: parent.width; spacing: 6
                     Text { text: "KDE Connect"; color: "#0F172A"; font.pixelSize: 12; font.weight: Font.Bold }
-                    Text { text: qsTr("Available devices"); color: "#64748B"; font.pixelSize: 8 }
+                    Text { text: "Available devices"; color: "#64748B"; font.pixelSize: 8 }
                     Rectangle { width: parent.width; height: 34; radius: 6; color: "#F1F5F9"
                         Column { x: 6; anchors.verticalCenter: parent.verticalCenter
                             Text { text: page.st.name || ""; color: "#0F172A"; font.pixelSize: 9; font.weight: Font.DemiBold }
-                            Text { text: qsTr("Laptop · same Wi-Fi"); color: "#64748B"; font.pixelSize: 7 } } }
+                            Text { text: "Laptop · same Wi-Fi"; color: "#64748B"; font.pixelSize: 7 } } }
                     Rectangle { width: parent.width; height: 22; radius: 11; color: "#2563EB"
-                        Text { anchors.centerIn: parent; text: qsTr("Request pairing"); color: "#FFFFFF"; font.pixelSize: 8; font.weight: Font.DemiBold } }
-                    Text { text: qsTr("PAIRED DEVICES"); color: "#64748B"; font.pixelSize: 7 }
-                    Text { text: qsTr("None yet"); color: "#94A3B8"; font.pixelSize: 8 }
+                        Text { anchors.centerIn: parent; text: "Request pairing"; color: "#FFFFFF"; font.pixelSize: 8; font.weight: Font.DemiBold } }
+                    Text { text: "PAIRED DEVICES"; color: "#64748B"; font.pixelSize: 7 }
+                    Text { text: "None yet"; color: "#94A3B8"; font.pixelSize: 8 }
                 }
             }
         }
@@ -230,13 +230,13 @@ Flickable {
                     Text { text: "KDE Connect"; color: "#0F172A"; font.pixelSize: 12; font.weight: Font.Bold }
                     Rectangle { width: parent.width; height: 46; radius: 6; color: "#F1F5F9"
                         Column { x: 6; anchors.verticalCenter: parent.verticalCenter
-                            Text { text: qsTr("Pairing request"); color: "#0F172A"; font.pixelSize: 9; font.weight: Font.DemiBold }
-                            Text { text: qsTr("“%1” wants to pair").arg(page.st.name || ""); color: "#64748B"; font.pixelSize: 7 } } }
+                            Text { text: "Pairing request"; color: "#0F172A"; font.pixelSize: 9; font.weight: Font.DemiBold }
+                            Text { text: "“%1” wants to pair".arg(page.st.name || ""); color: "#64748B"; font.pixelSize: 7 } } }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; text: page.pending ? page.pending.key.substring(0, 4) + " " + page.pending.key.substring(4) : "···· ····"
                            color: "#0D9488"; font.family: page.t.monoFont || "monospace"; font.pixelSize: 15; font.weight: Font.Bold }
                     Rectangle { width: parent.width; height: 22; radius: 11; color: "#2563EB"
-                        Text { anchors.centerIn: parent; text: qsTr("Accept"); color: "#FFFFFF"; font.pixelSize: 8; font.weight: Font.DemiBold } }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Reject"); color: "#2563EB"; font.pixelSize: 8 }
+                        Text { anchors.centerIn: parent; text: "Accept"; color: "#FFFFFF"; font.pixelSize: 8; font.weight: Font.DemiBold } }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Reject"; color: "#2563EB"; font.pixelSize: 8 }
                 }
             }
         }
@@ -258,10 +258,10 @@ Flickable {
                     Text { text: "KDE Connect"; color: "#0F172A"; font.pixelSize: 12; font.weight: Font.Bold }
                     Rectangle { width: parent.width; height: 110; radius: 8; color: "#F1F5F9"
                         Column { x: 8; y: 10; width: parent.width - 16; spacing: 8
-                            Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Allow KDE Connect to send and view SMS messages?"); color: "#0F172A"; font.pixelSize: 9; font.weight: Font.DemiBold }
+                            Text { width: parent.width; wrapMode: Text.Wrap; text: "Allow KDE Connect to send and view SMS messages?"; color: "#0F172A"; font.pixelSize: 9; font.weight: Font.DemiBold }
                             Rectangle { width: parent.width; height: 22; radius: 11; color: "#2563EB"
-                                Text { anchors.centerIn: parent; text: qsTr("Allow"); color: "#FFFFFF"; font.pixelSize: 8; font.weight: Font.DemiBold } }
-                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Don’t allow"); color: "#2563EB"; font.pixelSize: 8 } } }
+                                Text { anchors.centerIn: parent; text: "Allow"; color: "#FFFFFF"; font.pixelSize: 8; font.weight: Font.DemiBold } }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Don’t allow"; color: "#2563EB"; font.pixelSize: 8 } } }
                 }
             }
         }

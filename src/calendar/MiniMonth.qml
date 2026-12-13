@@ -86,13 +86,15 @@ Item {
             columns: 8
             readonly property real cw: (col.width - 22) / 7
             Repeater {
-                model: ["", "M", "T", "W", "T", "F", "S", "S"]
+                model: ["", qsTr("M", "Monday"), qsTr("T", "Tuesday"), qsTr("W", "Wednesday"), qsTr("T", "Thursday"), qsTr("F", "Friday"), qsTr("S", "Saturday"), qsTr("S", "Sunday")]
                 delegate: Text {
                     required property var modelData
                     required property int index
                     width: index === 0 ? 22 : grid.cw; height: 18
                     horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                     text: modelData
+                    // (Urdu and Pashto have no one-letter days: their names shrink to fit)
+                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: 7
                     color: mm.t.sideMuted; font.family: mm.t.font; font.pixelSize: Theme.fs(10); font.weight: Font.DemiBold
                 }
             }

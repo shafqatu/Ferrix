@@ -57,7 +57,7 @@ public:
     void setWatching(bool on);
 
     Q_INVOKABLE void set(const QString &key, const QVariant &value);
-    Q_INVOKABLE void playSample(const QString &text);
+    Q_INVOKABLE void playSample(const QString &text, const QString &english = QString());
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void loadVoices();
     /** The voice's name in words: "English (UK) · male" */

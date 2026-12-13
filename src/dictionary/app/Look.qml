@@ -69,6 +69,20 @@ QtObject {
     readonly property color chipBorder: mono ? ink : (dark ? Qt.rgba(1, 1, 1, 0.14) : (classic ? c.divider : rgba(deep, 0.22)))
 
     // Line icons, 24-unit grid
+    // Urdu, Pashto and English (Ferrix's own dictionaries): Urdu in Nastaliq,
+    // Pashto in Naskh (its usual print), each language its own soft colour
+    function scriptFont(code) { return code === "urd" ? "Ferrix Nastaliq" : (code === "pus" ? "Ferrix Naskh" : serif) }
+    function langTint(code) {
+        if (mono) return paper
+        const h = code === "urd" ? "#15803D" : (code === "pus" ? "#C2410C" : "#1D4ED8")
+        return classic ? mix(c.bg, h, dark ? 0.25 : 0.12) : rgba(h, dark ? 0.20 : 0.09)
+    }
+    function langInk(code) {
+        if (mono) return ink
+        if (dark) return code === "urd" ? "#86EFAC" : (code === "pus" ? "#FDBA74" : "#93C5FD")
+        return code === "urd" ? "#166534" : (code === "pus" ? "#9A3412" : "#1E40AF")
+    }
+
     readonly property var icons: ({
         search: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13z M15.5 15.5L20 20",
         back: "M15 5l-7 7 7 7",

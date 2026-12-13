@@ -199,7 +199,7 @@ Column {
                             }
                         }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                    onClicked: ReaderSettings.playSample(qsTr("Hello, this is how I sound. %1").arg(rp.voiceName)) }
+                                    onClicked: ReaderSettings.playSample(qsTr("Hello, this is how I sound. %1").arg(rp.voiceName), "Hello, this is how I sound.") }
                     }
                     Column {
                         width: parent.width - (play.visible ? 52 : 0) - (wave.visible ? wave.width + 12 : 0)
@@ -306,7 +306,7 @@ Column {
                 Accessible.name: qsTr("Reader key")
                 Repeater {
                     model: [{ v: "capslock", cap: qsTr("Caps Lock"), label: qsTr("Laptop"), sub: qsTr("Twice: Caps Lock itself") },
-                            { v: "insert", cap: qsTr("Insert"), label: qsTr("Desktop"), sub: qsTr("Or 0 on the number pad") }]
+                            { v: "insert", cap: qsTr("Insert", "key"), label: qsTr("Desktop"), sub: qsTr("Or 0 on the number pad") }]
                     delegate: Rectangle {
                         id: keyChoice
                         required property var modelData

@@ -67,9 +67,30 @@ var topics = [
 // Help's first page offers these before anything is typed
 var starters = ["install", "phone-file", "bigger", "lost"]
 
+// In Urdu or Pashto a page reads in that language: the program's translation
+// has every page's words (src/language/translations/<lang>/help.json, made by
+// scripts/translations.py from these files), as it has its other texts. The
+// words on the real things (a place's hit, item, quick, rows, tools, find)
+// stay in English here: the pictures show them as the program does
+// (Picture.qml) and the guide looks for both (src/common/helpmark.h). The
+// English stays on as p.en, for searching in either.
+var searchWords = "help search words"
+function tr(text, meaning) { return text ? (meaning ? qsTranslate("help", text, meaning) : qsTranslate("help", text)) : text }
+function translate(p) {
+    p.en = { q: p.q, words: p.words, sure: p.sure || "", say: p.say, note: p.note }
+    p.q = tr(p.q)
+    p.words = tr(p.words, searchWords)
+    if (p.sure) p.sure = tr(p.sure, searchWords)
+    p.note = tr(p.note)
+    p.say = tr(p.say)
+    p.label = tr(p.label)
+    p.steps.forEach(function (st) { st.t = tr(st.t) })
+}
+topics.forEach(function (tp) { tp.name = tr(tp.name); tp.line = tr(tp.line) })
+
 var list = []
 var index = {}
-topics.forEach(function (tp) { tp.pages.forEach(function (p) { p.topic = tp.id; list.push(p); index[p.id] = p }) })
+topics.forEach(function (tp) { tp.pages.forEach(function (p) { p.topic = tp.id; translate(p); list.push(p); index[p.id] = p }) })
 
 function byId(id) { return index[id] || null }
 function topic(id) { for (var i = 0; i < topics.length; ++i) if (topics[i].id === id) return topics[i]; return null }
@@ -85,11 +106,28 @@ function about(what) {
 function shown(p) { return p.steps.map(function (s, i) { return s.at && !s.at.keys ? i : -1 }).filter(function (i) { return i >= 0 }) }
 
 // ---- finding a page in plain words ----
-var small = ("a an the my me i you your it its is are be do does did how to can could would should will what whats where when why which who " +
-             "on in of for from with at by and or this that these please want need like help into about so if am t s get make").split(" ")
-function words(text) {
-    return String(text).toLowerCase().replace(/wi-fi/g, "wifi").replace(/e-?mail/g, "mail").replace(/[’']/g, "").split(/[^a-z0-9]+/).filter(function (w) { return w.length > 0 })
+// Letters as search compares them (src/common/textfold.h does the same for
+// Search, Files, Notes and Mail): no accents or vowel marks, and Arabic's and
+// Pashto's forms of a letter the same as Urdu's (ي ى ئ → ی, ك → ک, ه ة ۀ → ہ, ګ → گ)
+var sameLetter = { "\u0649": "\u06CC", "\u064A": "\u06CC", "\u0643": "\u06A9", "\u0647": "\u06C1", "\u0629": "\u06C1",
+                   "\u06C0": "\u06C1", "\u06C2": "\u06C1", "\u06C3": "\u06C1", "\u06D5": "\u06C1", "\u06AB": "\u06AF",
+                   "\u0671": "\u0627", "\u0672": "\u0627", "\u0673": "\u0627" }
+function fold(text) {
+    return String(text).normalize("NFKD").toLowerCase()
+        .replace(/[\u0300-\u036F\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
+        .replace(/[\u0649\u064A\u0643\u0647\u0629\u06C0\u06C2\u06C3\u06D5\u06AB\u0671-\u0673]/g, function (c) { return sameLetter[c] })
+        .replace(/[\u0660-\u0669]/g, function (d) { return String.fromCharCode(d.charCodeAt(0) - 0x0660 + 48) })
+        .replace(/[\u06F0-\u06F9]/g, function (d) { return String.fromCharCode(d.charCodeAt(0) - 0x06F0 + 48) })
 }
+function words(text) {
+    return fold(text).replace(/wi-fi/g, "wifi").replace(/e-?mail/g, "mail").replace(/[’']/g, "")
+        .split(/[^0-9a-z\u00C0-\u1FFF\u3040-\uFFEF]+|[\u060C\u061B\u061F\u06D4]/).filter(function (w) { return w.length > 0 })
+}
+// Words that don't say what's wanted: English, Urdu ("میں کیسے … کروں؟"), Pashto ("زۀ څنګه … کړم؟")
+var small = words("a an the my me i you your it its is are be do does did how to can could would should will what whats where when why which who " +
+                  "on in of for from with at by and or this that these please want need like help into about so if am t s get make " +
+                  "میں مجھے میرا میری میرے آپ کیسے کیا کہاں کب کیوں کون کو کی کا کے ہے ہیں ہو سے پر اور یا یہ وہ اس ان کریں کروں کرنا کرتے سکتا سکتی چاہیے " +
+                  "زۀ ما زما زمونږ تاسو څنګه څۀ چرته کله ولې څوک د په ته کې او يا دا هغه کړم کړئ کول شي غواړم")
 function meant(text) {
     var all = words(text), w = all.filter(function (x) { return small.indexOf(x) < 0 })
     return w.length ? w : all
@@ -102,7 +140,9 @@ function near(have, typed) {
 }
 var known = null
 function wordsOf(p) {
-    return { q: words(p.q), w: words(p.words), s: words(p.say).concat(words(p.note)), k: words(p.sure || "") }
+    var e = p.en || {}, two = e.q !== undefined && e.q !== p.q
+    return { q: words(p.q).concat(two ? words(e.q) : []), w: words(p.words).concat(two ? words(e.words) : []),
+             s: words(p.say).concat(words(p.note)), k: words(p.sure || "").concat(two ? words(e.sure) : []) }
 }
 /** Pages for what's typed, the best first, at most `limit` (7). */
 function find(text, limit) {

@@ -24,7 +24,7 @@ add_library(ferrix-dictionary-core STATIC
     core/engine.cpp core/engine.h
     core/speech.cpp core/speech.h
 )
-target_include_directories(ferrix-dictionary-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+target_include_directories(ferrix-dictionary-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core PRIVATE ${CMAKE_SOURCE_DIR}/common)
 target_link_libraries(ferrix-dictionary-core PUBLIC Qt6::Core PRIVATE ZLIB::ZLIB)
 set_target_properties(ferrix-dictionary-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(ferrix-dictionary-core PRIVATE -Wall -Wextra)

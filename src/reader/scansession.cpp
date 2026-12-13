@@ -252,7 +252,7 @@ void ScanSession::make()
         QByteArray pdf = pdfops::fromScans(pictures, &error);
         if (pdf.isEmpty()) return error;
         if (read) {
-            const QByteArray text = scanocr::textLayer(pages, QStringLiteral("eng"), [self, n](int i) {
+            const QByteArray text = scanocr::textLayer(pages, scanocr::readingLanguages(), [self, n](int i) {
                 QMetaObject::invokeMethod(self, [self, i, n] {
                     if (self) self->setBusy(QStringLiteral("reading"), (i + 0.5) / n, tr("Reading the text on page %1 of %2…").arg(i + 1).arg(n));
                 }, Qt::QueuedConnection);

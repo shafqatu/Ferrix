@@ -90,7 +90,7 @@ QString Settings::set(const QString &key, const QJsonValue &value)
         m_all.insert(key, tidy);
     } else if (key == QLatin1String("recentDays")) {
         const int days = value.toInt(-1);
-        if (days != 0 && days != 7 && days != 30 && days != 90) return QStringLiteral("Recent things are kept 7, 30 or 90 days, or not at all");
+        if (days != 0 && days != 7 && days != 30 && days != 90) return QObject::tr("Recent things are kept 7, 30 or 90 days, or not at all");
         m_all.insert(key, days);
     } else if (key == QLatin1String("battery")) {
         const QString v = value.toString();
@@ -104,7 +104,7 @@ QString Settings::set(const QString &key, const QJsonValue &value)
     } else {
         return QStringLiteral("No such setting: %1").arg(key);
     }
-    return save() ? QString() : QStringLiteral("The settings couldn’t be saved.");
+    return save() ? QString() : QObject::tr("The settings couldn’t be saved.");
 }
 
 bool Settings::reads(const QString &group) const

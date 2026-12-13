@@ -80,7 +80,7 @@ Glass {
         Line {
             label: qsTr("Cursor")
             Segmented {
-                options: [{ label: qsTr("Block"), value: "block" }, { label: qsTr("Bar"), value: "beam" }, { label: qsTr("Line"), value: "underline" }]
+                options: [{ label: qsTr("Block", "cursor"), value: "block" }, { label: qsTr("Bar"), value: "beam" }, { label: qsTr("Line"), value: "underline" }]
                 current: TerminalApp.cursorShape !== "" ? TerminalApp.cursorShape : card.themeCursor
                 onPicked: (v) => TerminalApp.cursorShape = v
             }

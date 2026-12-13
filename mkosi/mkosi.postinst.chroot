@@ -181,6 +181,19 @@ sed -i -E '/^(Scaled)?Directories=/{
 }' "$PAPIRUS/index.theme"
 gtk-update-icon-cache -f -q "$PAPIRUS"
 
+# m17n's database, for Fcitx's m17n engine (fcitx5-m17n): only what typing
+# needs. Its index (mdb.dir), the shared commands every input method reads
+# (global.mim), its tables of character sets and codings (*.tbl, 84 KB:
+# opening an input method crashes without CHARSET.tbl and CODING.tbl), and
+# Ferrix's Pashto phonetic keyboard (ps-phonetic-pk.mim, from mkosi.extra).
+# The 400 other input methods, the fonts' layout tables and the old
+# character maps (about 8 MB) go, so Fcitx lists no keyboards Ferrix doesn't
+# offer. Tested with m17n-lib 1.8.5 on 13 December 2026.
+if [ -d /usr/share/m17n ]; then
+    find /usr/share/m17n -mindepth 1 -maxdepth 1 ! -name mdb.dir ! -name global.mim ! -name ps-phonetic-pk.mim \
+        ! -name '*.tbl' -exec rm -rf {} +
+fi
+
 # Two of Wayfire's plugins are for testing it and must never load in a
 # session: stipc types keys, clicks and starts programs for any program that
 # asks over IPC, and demo-ipc is an example. Nor its ipc plugin, which

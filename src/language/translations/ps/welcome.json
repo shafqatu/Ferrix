@@ -179,7 +179,7 @@
  "Start-up PIN again": "د شروع PIN بيا",
  "Start-up password": "د شروع پاس ورډ",
  "Start-up password again": "د شروع پاس ورډ بيا",
- "Strict also keeps logging in by itself and remote access off.": "“سخت” پخپله لاګ اِن کېدل او د لرې نه رسائي هم بند ساتي.",
+ "Strict also keeps logging in by itself and remote access off.": "“سخت” پخپله لاګ اِن کېدل او له لرې رسائي هم بند ساتي.",
  "Strict, with a PIN": "سخت، د PIN سره",
  "Strict, with a start-up PIN": "سخت، د شروع PIN سره",
  "Strict, with a start-up password": "سخت، د شروع پاس ورډ سره",

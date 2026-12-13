@@ -1,4 +1,5 @@
 #include "weatherapp.h"
+#include "language.h"
 
 #include "places.h"
 
@@ -192,7 +193,7 @@ QString WeatherApp::dateText(double ms) const
 {
     const QTimeZone tz = m_current < m_list.size() ? m_list[m_current].zone() : QTimeZone::systemTimeZone();
     const QDateTime d = QDateTime::fromSecsSinceEpoch(qint64(ms / 1000), tz);
-    return QLocale(QLocale::English).toString(d.date(), QStringLiteral("dddd d MMMM")) + u' ' + clockText(d.toSecsSinceEpoch(), tz, m_h24);
+    return ferrix::language::date(d.date(), QStringLiteral("dddd d MMMM")) + u' ' + clockText(d.toSecsSinceEpoch(), tz, m_h24);
 }
 
 QVariantMap WeatherApp::units() const
@@ -327,9 +328,9 @@ void WeatherApp::rebuild()
         m.insert("from", w.onset ? dateText(double(w.onset) * 1000) : QString());
         m.insert("to", w.expires ? dateText(double(w.expires) * 1000) : QString());
         m.insert("short", tr("%1 warning: %2 – %3").arg(w.event.isEmpty() ? levelName(w.level) : w.event,
-                                                         QLocale(QLocale::English).toString(QDateTime::fromSecsSinceEpoch(w.onset, tz), QStringLiteral("ddd HH:mm")),
-                                                         QLocale(QLocale::English).toString(QDateTime::fromSecsSinceEpoch(w.expires, tz), QStringLiteral("ddd HH:mm"))));
-        m.insert("sentText", w.sent ? QLocale(QLocale::English).toString(QDateTime::fromSecsSinceEpoch(w.sent, tz), QStringLiteral("dddd 'at' HH:mm")) : QString());
+                                                         ferrix::language::date(QDateTime::fromSecsSinceEpoch(w.onset, tz), QStringLiteral("ddd HH:mm")),
+                                                         ferrix::language::date(QDateTime::fromSecsSinceEpoch(w.expires, tz), QStringLiteral("ddd HH:mm"))));
+        m.insert("sentText", w.sent ? tr("%1 at %2").arg(ferrix::language::date(QDateTime::fromSecsSinceEpoch(w.sent, tz), QStringLiteral("dddd")), ferrix::language::date(QDateTime::fromSecsSinceEpoch(w.sent, tz), QStringLiteral("HH:mm"))) : QString());
         m.insert("sourceName", w.source == QLatin1String("nws") ? tr("US National Weather Service") : tr("EUMETNET – MeteoAlarm"));
         m.insert("linkText", w.source == QLatin1String("nws") ? QStringLiteral("weather.gov") : QStringLiteral("meteoalarm.org"));
         m_warnings.append(m);
@@ -343,7 +344,7 @@ void WeatherApp::rebuild()
         const qint64 a = QDateTime(d.date, QTime(0, 0), tz).toSecsSinceEpoch(), b = a + 86400;
         for (const Warning &w : ws) if (w.onset < b && (w.expires == 0 || w.expires > a)) { warn = true; warnText = tr("%1 warning").arg(w.event.isEmpty() ? levelName(w.level) : w.event); break; }
         m_days.append(QVariantMap{
-            {"label", i == 0 ? tr("Today") : QLocale(QLocale::English).toString(d.date, QStringLiteral("ddd d"))},
+            {"label", i == 0 ? tr("Today") : ferrix::language::date(d.date, QStringLiteral("ddd d"))},
             {"date", d.date.toString(Qt::ISODate)}, {"kind", kindOf(d.sym)}, {"words", wordsOf(d.sym)},
             {"hi", tempValue(d.hi)}, {"lo", tempValue(d.lo)}, {"hiText", temp(d.hi)}, {"loText", temp(d.lo)},
             {"mm", d.mm}, {"mmText", rain(d.mm)}, {"pct", std::isfinite(d.pct) ? d.pct : 0.0}, {"wind", wind(d.wind)},

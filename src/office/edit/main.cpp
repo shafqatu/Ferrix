@@ -13,7 +13,8 @@
 // Ferrix's style (QT_STYLE_OVERRIDE=ferrix, src/office/style), the title bar
 // left to Ferrix (server-side decorations), the settings folder
 // ~/.local/share/ferrix/office/profile, LibreOffice's icons for the theme,
-// "xdg-open" on its PATH meaning Ferrix's link question. Its copies share one
+// "xdg-open" on its PATH meaning Ferrix's link question, and for those who
+// read Urdu or Pashto, LibreOffice's right-to-left tools and documents. Its copies share one
 // /tmp (ferrix-seal's spec "office"), where LibreOffice keeps the pipe a second
 // start hands its documents to the first through. The settings Ferrix locks
 // (macros never run, nothing fetched) come with the add-on
@@ -135,6 +136,49 @@ void setIcons(const std::string &profile)
     ::rename(tmp.c_str(), path.c_str());
 }
 
+// Urdu and Pashto (docs/design.md, "Urdu and Pashto"): for someone who reads
+// either (LANGUAGE, as the shell sets it), LibreOffice shows its right-to-left
+// tools (Format › Right-to-Left, the toolbar's direction buttons, the fonts'
+// "Complex" tab) and a new document's right-to-left text is Urdu or Pashto, in
+// Nastaliq or Naskh (ferrix.xcd). Written once: what the person changes in
+// Tools › Options stays.
+void setLanguages(const std::string &profile)
+{
+    std::string ctl;
+    std::string langs = std::getenv("LANGUAGE") ? std::getenv("LANGUAGE") : "";
+    if (const char *lang = std::getenv("LANG")) langs += std::string(":") + lang;
+    std::stringstream list(langs);
+    for (std::string l; ctl.empty() && std::getline(list, l, ':');) {
+        if (l.rfind("ur", 0) == 0 && (l.size() == 2 || l[2] == '_' || l[2] == '.')) ctl = "ur-PK";
+        else if (l.rfind("ps", 0) == 0 && (l.size() == 2 || l[2] == '_' || l[2] == '.')) ctl = "ps-AF";
+    }
+    if (ctl.empty()) return;
+    const std::string path = profile + "/user/registrymodifications.xcu";
+    struct stat st{};
+    if (::stat(path.c_str(), &st) != 0 || st.st_size > 8 * 1024 * 1024) return;   // (setIcons made it)
+    std::string xcu = readFile(path, 8 * 1024 * 1024);
+    const std::pair<std::string, std::string> items[] = {
+        {"<item oor:path=\"/org.openoffice.Office.Common/I18N/CTL\"><prop oor:name=\"CTLFont\"", "<value>true</value>"},
+        {"<item oor:path=\"/org.openoffice.Office.Linguistic/General\"><prop oor:name=\"DefaultLocale_CTL\"", "<value>" + ctl + "</value>"},
+    };
+    bool changed = false;
+    for (const auto &[head, value] : items) {
+        if (xcu.find(head) != std::string::npos) continue;   // there already, maybe the person's own
+        const size_t close = xcu.rfind("</oor:items>");
+        if (close == std::string::npos) return;
+        xcu.insert(close, head + " oor:op=\"fuse\">" + value + "</prop></item>\n");
+        changed = true;
+    }
+    if (!changed) return;
+    const std::string tmp = path + ".ferrix";
+    {
+        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+        if (!o) return;
+        o << xcu;
+    }
+    ::rename(tmp.c_str(), path.c_str());
+}
+
 int usage()
 {
     std::fprintf(stderr, "usage: ferrix-office-edit FILE… | --new writer|calc|impress|draw | --template FILE\n");
@@ -180,7 +224,10 @@ int main(int argc, char **argv)
             if (std::strncmp(e->d_name, "OSL_PIPE_", 9) == 0) running = true;
         ::closedir(d);
     }
-    if (!running) setIcons(profile);
+    if (!running) {
+        setIcons(profile);
+        setLanguages(profile);
+    }
     args.push_back("-env:UserInstallation=file://" + profile);
 
     ::setenv("SAL_USE_VCLPLUGIN", "qt6", 1);

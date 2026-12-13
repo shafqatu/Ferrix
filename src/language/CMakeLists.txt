@@ -9,6 +9,10 @@ add_library(ferrixlanguage OBJECT
 target_include_directories(ferrixlanguage PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ferrixlanguage PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PRIVATE Qt6::QuickPrivate)
 target_sources(ferrixuiplugin INTERFACE $<TARGET_OBJECTS:ferrixlanguage>)
+# The same words for programs without windows (src/CMakeLists.txt, FERRIX_WINDOWLESS)
+add_library(ferrixlanguagecore OBJECT language.cpp language.h languagecore.cpp)
+target_include_directories(ferrixlanguagecore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ferrixlanguagecore PUBLIC Qt6::Core)
 target_include_directories(ferrixuiplugin INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 
 # The words in Urdu and Pashto: ferrix_ur.qm, ferrix_ps.qm and programs.txt

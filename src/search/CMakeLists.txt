@@ -39,6 +39,8 @@ add_executable(ferrix-search
     service/sums.cpp service/sums.h
     service/kinds.h)
 target_link_libraries(ferrix-search PRIVATE Qt6::Core Qt6::DBus PkgConfig::SEARCH_SQLITE PkgConfig::SEARCH_QALC)
+# Search compares text as Ferrix does (textfold.h, foldtokenizer.h): Urdu and Arabic letter forms alike
+target_include_directories(ferrix-search PRIVATE ${CMAKE_SOURCE_DIR}/common)
 target_compile_options(ferrix-search PRIVATE -Wall -Wextra)
 # A service running from the build tree uses the reader built next to it
 target_compile_definitions(ferrix-search PRIVATE FERRIX_SEARCH_READ_DEV="$<TARGET_FILE:ferrix-search-read>")

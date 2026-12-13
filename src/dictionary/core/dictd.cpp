@@ -1,5 +1,8 @@
 #include "dictd.h"
 
+#include "textfold.h"
+
+#include <QFile>
 #include <QFileInfo>
 
 #include <algorithm>
@@ -147,11 +150,27 @@ QByteArray DictText::read(qint64 offset, qint64 length)
 
 std::string foldKey(const QString &word)
 {
-    const QString folded = word.toCaseFolded();
+    QString folded = word.toCaseFolded();
+    // Arabic-script letters written more than one way are one letter, and
+    // vowel marks go (src/common/textfold.h): ي ى ی, ك ک, ه ة ہ, آ أ ا …
+    // Latin accents stay: Spanish año isn't ano.
+    for (const QChar c : std::as_const(folded))
+        if (c.unicode() >= 0x0600 && c.unicode() <= 0x06FF) {
+            QString arabic;
+            for (const QChar d : folded.normalized(QString::NormalizationForm_KD))
+                if (d.unicode() >= 0x0600 && d.unicode() <= 0x06FF) {
+                    const char32_t f = ferrix::detail::foldLetter(d.unicode());
+                    if (f && !ferrix::detail::foldDropped(d.unicode())) arabic += QChar(char16_t(f));
+                } else {
+                    arabic += d;
+                }
+            folded = arabic.normalized(QString::NormalizationForm_C);
+            break;
+        }
     QString out;
     out.reserve(folded.size());
     bool space = false;
-    for (const QChar c : folded) {
+    for (const QChar c : std::as_const(folded)) {
         if (c.isLetterOrNumber()) {
             if (space && !out.isEmpty()) out.append(u' ');
             space = false;
@@ -163,12 +182,22 @@ std::string foldKey(const QString &word)
     return out.toStdString();
 }
 
+QByteArray readFile(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QByteArray data = f.readAll();
+    if (data.size() > 2 && uchar(data[0]) == 0x1f && uchar(data[1]) == 0x8b) return inflateAll(data, 16 + MAX_WBITS);
+    return data;
+}
+
 bool Dictd::open(const QString &base)
 {
     m_base = base;
-    QFile index(base + QStringLiteral(".index"));
-    if (!index.open(QIODevice::ReadOnly)) return false;
-    m_index = index.readAll();
+    // NAME.index, or gzipped (Ferrix's Urdu and Pashto: NAME.index.gz)
+    m_index = readFile(base + QStringLiteral(".index"));
+    if (m_index.isEmpty()) m_index = readFile(base + QStringLiteral(".index.gz"));
+    if (m_index.isEmpty()) return false;
     m_text = std::make_unique<DictText>();
     if (!m_text->open(base + QStringLiteral(".dict.dz")) && !m_text->open(base + QStringLiteral(".dict"))) return false;
 

@@ -9,6 +9,7 @@
 #include "partimages.h"
 #include "printservice.h"
 #include "rowsmodel.h"
+#include "textfold.h"
 #include "secrets.h"
 #include "sysfacts.h"
 
@@ -541,13 +542,15 @@ QVariantMap MailApp::displayRow(const QVariantMap &row, const Folder *f) const
 
 void MailApp::rebuildList()
 {
-    const QStringList words = m_search.simplified().split(' ', Qt::SkipEmptyParts);
+    // As search compares text (textfold.h): no capitals or accents, Arabic and
+    // Urdu letter forms alike (ك ک, ي ی, ه ہ), vowel marks left out
+    const QStringList words = ferrix::fold(m_search.simplified()).split(' ', Qt::SkipEmptyParts);
     auto matches = [&](const QVariantMap &r) {
         if (words.isEmpty()) return true;
-        const QString hay = r.value("from").toString() + " " + r.value("fromEmail").toString() + " " + r.value("to").toString()
-                            + " " + r.value("subject").toString() + " " + r.value("snippet").toString();
+        const QString hay = ferrix::fold(r.value("from").toString() + " " + r.value("fromEmail").toString() + " " + r.value("to").toString()
+                                         + " " + r.value("subject").toString() + " " + r.value("snippet").toString());
         for (const QString &w : words)
-            if (!hay.contains(w, Qt::CaseInsensitive)) return false;
+            if (!hay.contains(w)) return false;
         return true;
     };
     QVariantList rows;
@@ -2091,7 +2094,7 @@ void MailApp::applyStartup()
         for (const QString &key : m_folders.keys()) {
             const Folder *f = m_folders.value(key);
             for (const QVariantMap &r : f->rows)
-                if (r.value("subject").toString().contains(text, Qt::CaseInsensitive)) {
+                if (ferrix::fold(r.value("subject").toString()).contains(ferrix::fold(text))) {
                     if (f->use != "inbox") setBox(f->key);
                     open(displayRow(r, f).value("key").toString());
                     return;

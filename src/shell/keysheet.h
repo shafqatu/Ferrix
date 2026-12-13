@@ -1,13 +1,13 @@
 #pragma once
 // The shortcut sheet (docs/design.md "The shortcut sheet"; ShortcutSheet.qml): hold
-// Super a second and a drawn keyboard comes up, each key showing what it would
+// Super five seconds and a drawn keyboard comes up, each key showing what it would
 // do now; let go and it's gone. Super+/ keeps it open, to look one up by what
 // it does.
 //
-//   - src/input-plugin counts the second and says what's held; nothing is kept
+//   - src/input-plugin counts the seconds and says what's held; nothing is kept
 //     from apps or from Wayfire, so every key does what it always does, and
 //     the sheet goes when one of its keys was pressed.
-//   - With sticky keys Super is latched by a tap (a11ykeys.h): the second is
+//   - With sticky keys Super is latched by a tap (a11ykeys.h): the seconds are
 //     counted here then.
 //   - What each key does is sheetkeys.h's: this person's own shortcuts, the
 //     app's in front (appkeys.json) and the letters of the keyboard used.

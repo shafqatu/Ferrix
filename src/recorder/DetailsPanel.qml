@@ -96,7 +96,7 @@ SidePanel {
             x: 10; y: 9; width: parent.width - 20
             spacing: 3
             Repeater {
-                model: [[qsTr("Kind"), panel.editor.kindText], [qsTr("Length"), RecorderApp.minutes(panel.editor.duration)],
+                model: [[qsTr("Kind"), panel.editor.kindText], [qsTr("Length", "time"), RecorderApp.minutes(panel.editor.duration)],
                         [qsTr("Size"), panel.editor.sizeText], [qsTr("Where"), panel.editor.where]]
                 Row {
                     required property var modelData

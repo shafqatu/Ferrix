@@ -676,7 +676,8 @@ Column {
             id: sheetCard
             width: parent.width
             padding: 16
-            readonly property string hold: String(Appearance.prefs["sheet.hold"] ?? "1")
+            // (the shell's choices; an older 0.6, 1 or 1.5 is five seconds again: shell.cpp)
+            readonly property string hold: ["off", "2", "3", "5"].indexOf(String(Appearance.prefs["sheet.hold"] ?? "")) >= 0 ? String(Appearance.prefs["sheet.hold"]) : "5"
             readonly property string view: String(Appearance.prefs["sheet.view"] ?? "keys")
             readonly property string superKey: Input.macKeys && Input.macKeyboards.length > 0 ? "⌘" : qsTr("Super")
             function set(key, value) { const why = ControlPanel.setPref(key, value); if (why && page.host) page.host.toast(why) }
@@ -728,7 +729,7 @@ Column {
             }
             Row2 {
                 title: qsTr("Comes after holding"); sub: qsTr("A quick tap still opens Apps")
-                Segmented { options: [{ label: qsTr("Never"), value: "off" }, { label: qsTr("0.6 s"), value: "0.6" }, { label: qsTr("1 second"), value: "1" }, { label: qsTr("1.5 s"), value: "1.5" }]
+                Segmented { options: [{ label: qsTr("Never"), value: "off" }, { label: qsTr("2 s"), value: "2" }, { label: qsTr("3 s"), value: "3" }, { label: qsTr("5 seconds"), value: "5" }]
                             current: sheetCard.hold; onPicked: (v) => sheetCard.set("sheet.hold", v) }
             }
             Row2 {

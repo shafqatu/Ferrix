@@ -17,6 +17,8 @@ function lib(file, give = {}, out = "pages") {
     const text = read(file).replace(/^\.(pragma|import).*$/gm, "")
     return new Function(...Object.keys(give), text + `\nreturn {${out}}`)(...Object.values(give))
 }
+// Outside Qt there's no translation: the pages stay in English
+globalThis.qsTranslate = (context, text) => text
 const topicLibs = {}
 for (const k of Object.keys(files)) topicLibs[k] = lib(path.join(pagesDir, `Pages${k}.js`))
 const Pages = lib(path.join(pagesDir, "Pages.js"), topicLibs, "topics, starters, list, byId, topic, about, shown, find")

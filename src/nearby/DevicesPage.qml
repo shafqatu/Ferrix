@@ -140,7 +140,7 @@ Item {
                     Column {
                         x: 48; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 100
                         Text { width: parent.width; elide: Text.ElideRight; text: qsTr("%1 · not kept").arg(win.deviceName(modelData)); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
-                        Text { width: parent.width; elide: Text.ElideRight; text: qsTr("Sent you something with the code %1. Forgotten after 30 days unless you keep it.").arg(win.ago(modelData.lastSeen))
+                        Text { width: parent.width; elide: Text.ElideRight; text: qsTr("Sent you something with a code, %1. Forgotten after 30 days unless you keep it.").arg(win.ago(modelData.lastSeen))
                                color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
                     }
                     FButton { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Keep"); onClicked: Nearby.keep(modelData.fingerprint) }

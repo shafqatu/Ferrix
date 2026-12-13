@@ -190,7 +190,7 @@ void ReaderSettings::loadVoices()
 
 // The sample, said with the settings Orca will use (the same mapping as Orca's
 // speech-dispatcher driver)
-void ReaderSettings::playSample(const QString &text)
+void ReaderSettings::playSample(const QString &text, const QString &english)
 {
     if (!installed()) return;
     if (m_sample) { m_sample->kill(); return; }
@@ -199,12 +199,19 @@ void ReaderSettings::playSample(const QString &text)
     QStringList args{QStringLiteral("-w"), QStringLiteral("-o"), QStringLiteral("espeak-ng"),
                      QStringLiteral("-r"), QString::number(2 * orcaRate - 98), QStringLiteral("-p"), QString::number(int(20 * pitch - 90))};
     const QVariantMap voice = m_settings.value(QStringLiteral("voice")).toMap();
+    QString said = text;
     if (!voice.value(QStringLiteral("lang")).toString().isEmpty()) {
         const QString d = voice.value(QStringLiteral("dialect")).toString();
         args << QStringLiteral("-l") << voice.value(QStringLiteral("lang")).toString() + (d.isEmpty() ? QString() : QLatin1Char('-') + d);
+    } else {
+        // No voice picked: the sample is in Ferrix's language, so say it in that
+        // language's voice; eSpeak NG has Urdu, but nothing for Pashto (then English)
+        const QString ui = qEnvironmentVariable("LANGUAGE").section(u':', 0, 0).section(u'_', 0, 0);
+        if (ui == QLatin1String("ur")) args << QStringLiteral("-l") << QStringLiteral("ur");
+        else if (ui == QLatin1String("ps") && !english.isEmpty()) said = english;
     }
     if (!voice.value(QStringLiteral("name")).toString().isEmpty()) args << QStringLiteral("-y") << voice.value(QStringLiteral("name")).toString();
-    args << QStringLiteral("--") << text.left(300);
+    args << QStringLiteral("--") << said.left(300);
     m_sample = new QProcess(this);
     connect(m_sample, &QProcess::finished, this, [this] { m_sample->deleteLater(); m_sample = nullptr; m_playing = false; emit playingChanged(); });
     connect(m_sample, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {

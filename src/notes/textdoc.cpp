@@ -1,4 +1,5 @@
 #include "textdoc.h"
+#include "textfold.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QDir>
@@ -92,6 +93,21 @@ bool processIsNotes(qint64 pid)
 }
 
 QTextDocument *textOf(QQuickTextDocument *doc) { return doc ? doc->textDocument() : nullptr; }
+
+// Every place @needle is in @d as search compares text (textfold.h: no
+// capitals or accents, Arabic and Urdu letter forms alike, vowel marks left
+// out), in the document's positions: [start, end), at most @limit
+QList<QPair<int, int>> foldedMatches(QTextDocument *d, const QString &needle, int limit = 9999)
+{
+    QList<QPair<int, int>> out;
+    const QString n = ferrix::fold(needle);
+    if (n.isEmpty()) return out;
+    QList<int> from;
+    const QString hay = ferrix::fold(d->toRawText(), &from);
+    for (qsizetype at = hay.indexOf(n); at >= 0 && out.size() < limit; at = hay.indexOf(n, at + n.size()))
+        out.append({from.at(at), from.at(at + n.size())});
+    return out;
+}
 
 QTextDocument::FindFlags findFlags(bool backward, bool matchCase)
 {
@@ -478,6 +494,18 @@ QVariantMap TextDocument::find(QQuickTextDocument *doc, const QString &needle, i
 {
     QTextDocument *d = textOf(doc);
     if (!d || needle.isEmpty()) return {{"start", -1}};
+    if (!matchCase) {
+        const auto all = foldedMatches(d, needle);
+        if (all.isEmpty()) return {{"start", -1}};
+        if (!backward) {
+            for (const auto &m : all)
+                if (m.first >= from) return {{"start", m.first}, {"end", m.second}, {"wrapped", false}};
+            return {{"start", all.first().first}, {"end", all.first().second}, {"wrapped", true}};
+        }
+        for (qsizetype i = all.size() - 1; i >= 0; --i)
+            if (all.at(i).first < from) return {{"start", all.at(i).first}, {"end", all.at(i).second}, {"wrapped", false}};
+        return {{"start", all.last().first}, {"end", all.last().second}, {"wrapped", true}};
+    }
     const auto flags = findFlags(backward, matchCase);
     QTextCursor c = d->find(needle, from, flags);
     bool wrapped = false;
@@ -493,6 +521,13 @@ QVariantMap TextDocument::matchInfo(QQuickTextDocument *doc, const QString &need
 {
     QTextDocument *d = textOf(doc);
     if (!d || needle.isEmpty()) return {{"total", 0}, {"index", 0}};
+    if (!matchCase) {
+        const auto all = foldedMatches(d, needle);
+        int index = 0;
+        for (qsizetype i = 0; i < all.size(); ++i)
+            if (all.at(i).first == selectionStart) index = int(i) + 1;
+        return {{"total", int(all.size())}, {"index", index}};
+    }
     int total = 0, index = 0;
     QTextCursor c(d);
     const auto flags = findFlags(false, matchCase);
@@ -509,6 +544,20 @@ int TextDocument::replaceAll(QQuickTextDocument *doc, const QString &needle, con
 {
     QTextDocument *d = textOf(doc);
     if (!d || needle.isEmpty()) return 0;
+    if (!matchCase) {
+        const auto all = foldedMatches(d, needle);
+        if (all.isEmpty()) return 0;
+        QTextCursor block(d);
+        block.beginEditBlock();   // one step to undo
+        for (qsizetype i = all.size() - 1; i >= 0; --i) {   // from the end, so the earlier places stay put
+            QTextCursor c(d);
+            c.setPosition(all.at(i).first);
+            c.setPosition(all.at(i).second, QTextCursor::KeepAnchor);
+            c.insertText(replacement);
+        }
+        block.endEditBlock();
+        return int(all.size());
+    }
     int n = 0;
     QTextCursor block(d);
     block.beginEditBlock();   // one step to undo

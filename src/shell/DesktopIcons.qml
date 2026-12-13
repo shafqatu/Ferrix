@@ -19,7 +19,10 @@ Item {
     readonly property int topGap: Shell.barHeight + 12
     // Clear of the dock, whatever its size (Control Panel › Desktop & Dock)
     readonly property int dockPlate: Math.round((34 + Math.round((Shell.prefs["dock.size"] ?? 50) * 0.24)) * 64 / 46)
-    readonly property int rightGap: Shell.dockPosition === "right" ? 8 + dockPlate + 16 : 12
+    // Room for a dock on the icons' side: the right, or in a language read
+    // from the right (the icons turned round to the left) a dock on the left,
+    // which stays where the person put it (Dock.qml)
+    readonly property int rightGap: (Shell.dockPosition === "right") !== Say.rightToLeft ? 8 + dockPlate + 16 : 12
     readonly property int bottomGap: Shell.dockPosition === "bottom" ? 8 + dockPlate + 16 : 12
     readonly property int perColumn: Math.max(1, Math.floor((height - topGap - bottomGap) / cellH))
     readonly property bool classic: t.appRadius === 0

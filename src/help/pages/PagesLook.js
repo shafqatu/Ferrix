@@ -133,7 +133,7 @@ var pages = [
                 at: { page: "language", rows: [["Languages", "English (UK)", "Add a language…"], ["Formats", "Dates, times, numbers and money", "United Kingdom"], ["Time zone", "London", "Change…"], ["24-hour clock", "", "on"]], n: 0, find: ["Add a language"] } },
               { t: "Under Formats, pick the country for dates and money.",
                 at: { page: "language", rows: [["Languages", "English (UK)", "Add a language…"], ["Formats", "Dates, times, numbers and money", "United Kingdom"], ["Time zone", "London", "Change…"], ["24-hour clock", "", "on"]], n: 1, find: ["Formats"] } }],
-      note: "Ferrix itself speaks English for now. The time zone and the clock are on the same page.",
+      note: "Ferrix comes in English, Urdu and Pashto. The time zone and the clock are on the same page.",
       say: "Open Control Panel, then Language & Region.",
       label: "Open Language & Region", open: { page: "language" },
       about: ["page:language"], also: ["language", "word"] },

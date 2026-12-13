@@ -71,7 +71,7 @@ Item {
                 + qsTr("Take %1 by its title and drag it to the left edge.").arg(theirName) + " " + qsTr("Super and the left arrow do the same.")],
             [qsTr("The signs hold the switches"), qsTr("Click them. Wi-Fi, sound, brightness and quiet time are in there.")],
             [qsTr("And this is me"), qsTr("Click my face whenever you’re stuck, and ask.") + " "
-                + (Shell.prefs["sheet.hold"] === "off" ? qsTr("Super and F1 do the same.") : qsTr("To see what each key does, hold Super for a second."))]][Math.max(1, Math.min(5, n))]
+                + (Shell.prefs["sheet.hold"] === "off" ? qsTr("Super and F1 do the same.") : qsTr("To see what each key does, hold Super for %1 seconds.").arg(Say.digits(String(Shell.prefs["sheet.hold"] || "5"))))]][Math.max(1, Math.min(5, n))]
         if (praise)
             return { move: "happy", praise: true, steps: [n, last], title: [, qsTr("There it is."), qsTr("Anything opens that way."), qsTr("Half the screen each."), qsTr("All in one place.")][n] || "",
                      body: "", buttons: [] }

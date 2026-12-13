@@ -839,11 +839,45 @@ QString newUid()
     return QUuid::createUuid().toString(QUuid::WithoutBraces) + QStringLiteral("@ferrix");
 }
 
+// Day and month names in the person's language (the app's translations)
+QString dayName(int d)
+{
+    switch (d) {
+    case 1: return QObject::tr("Monday");
+    case 2: return QObject::tr("Tuesday");
+    case 3: return QObject::tr("Wednesday");
+    case 4: return QObject::tr("Thursday");
+    case 5: return QObject::tr("Friday");
+    case 6: return QObject::tr("Saturday");
+    case 7: return QObject::tr("Sunday");
+    default: return QString();
+    }
+}
+
+QString monthName(int m)
+{
+    switch (m) {
+    case 1: return QObject::tr("January");
+    case 2: return QObject::tr("February");
+    case 3: return QObject::tr("March");
+    case 4: return QObject::tr("April");
+    case 5: return QObject::tr("May");
+    case 6: return QObject::tr("June");
+    case 7: return QObject::tr("July");
+    case 8: return QObject::tr("August");
+    case 9: return QObject::tr("September");
+    case 10: return QObject::tr("October");
+    case 11: return QObject::tr("November");
+    case 12: return QObject::tr("December");
+    default: return QString();
+    }
+}
+
 QString weekdayName(const QString &code)
 {
     static const QHash<QString, int> days{{"MO", 1}, {"TU", 2}, {"WE", 3}, {"TH", 4}, {"FR", 5}, {"SA", 6}, {"SU", 7}};
     const int d = days.value(code, 0);
-    return d ? QLocale(QLocale::English).dayName(d) : code;
+    return d ? dayName(d) : code;
 }
 
 QString ordinal(int n)
@@ -863,12 +897,12 @@ QString ordinal(int n)
 QString nth(int n)
 {
     const int t = n % 100;
-    if (t >= 11 && t <= 13) return QString::number(n) + "th";
+    if (t >= 11 && t <= 13) return QObject::tr("%1th").arg(n);
     switch (n % 10) {
-    case 1: return QString::number(n) + "st";
-    case 2: return QString::number(n) + "nd";
-    case 3: return QString::number(n) + "rd";
-    default: return QString::number(n) + "th";
+    case 1: return QObject::tr("%1st").arg(n);
+    case 2: return QObject::tr("%1nd").arg(n);
+    case 3: return QObject::tr("%1rd").arg(n);
+    default: return QObject::tr("%1th").arg(n);
     }
 }
 }
@@ -1248,7 +1282,6 @@ QString ruleWords(const QString &rrule, qint64 start, bool allDay)
     if (freq.isEmpty()) return {};
     const int interval = qMax(1, r.value("INTERVAL", "1").toInt());
     const QDateTime first = QDateTime::fromSecsSinceEpoch(start);
-    const QLocale en(QLocale::English);
     QStringList days;
     QStringList byday = r.value("BYDAY").split(',', Qt::SkipEmptyParts);
     static const QRegularExpression dayRe("^([+-]?\\d+)?(MO|TU|WE|TH|FR|SA|SU)$");
@@ -1277,7 +1310,7 @@ QString ruleWords(const QString &rrule, qint64 start, bool allDay)
     } else if (freq == "DAILY") {
         w = interval == 1 ? QObject::tr("Every day") : QObject::tr("Every %1 days").arg(interval);
     } else if (freq == "WEEKLY") {
-        const QString on = days.isEmpty() ? en.dayName(first.date().dayOfWeek()) : listed(days);
+        const QString on = days.isEmpty() ? dayName(first.date().dayOfWeek()) : listed(days);
         w = interval == 1 ? QObject::tr("Every week on %1").arg(on) : QObject::tr("Every %1 weeks on %2").arg(interval).arg(on);
     } else if (freq == "MONTHLY") {
         QString on;
@@ -1289,14 +1322,14 @@ QString ruleWords(const QString &rrule, qint64 start, bool allDay)
         } else on = QObject::tr("the %1").arg(nth(first.date().day()));
         w = interval == 1 ? QObject::tr("Every month on %1").arg(on) : QObject::tr("Every %1 months on %2").arg(interval).arg(on);
     } else if (freq == "YEARLY") {
-        w = interval == 1 ? QObject::tr("Every year on %1").arg(QString::number(first.date().day()) + " " + en.monthName(first.date().month()))
+        w = interval == 1 ? QObject::tr("Every year on %1").arg(QString::number(first.date().day()) + " " + monthName(first.date().month()))
                           : QObject::tr("Every %1 years").arg(interval);
     } else {
         w = QObject::tr("Repeats (%1)").arg(freq.toLower());
     }
     if (r.contains("UNTIL")) {
         const QDate u = QDate::fromString(r.value("UNTIL").left(8), "yyyyMMdd");
-        if (u.isValid()) w += QObject::tr(", until %1").arg(en.toString(u, "d MMMM yyyy"));
+        if (u.isValid()) w += QObject::tr(", until %1").arg(QStringLiteral("%1 %2 %3").arg(u.day()).arg(monthName(u.month())).arg(u.year()));
     } else if (r.contains("COUNT")) {
         const int c = r.value("COUNT").toInt();
         w += c == 1 ? QObject::tr(", once") : QObject::tr(", %1 times").arg(c);

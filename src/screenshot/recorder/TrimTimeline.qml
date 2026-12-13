@@ -119,7 +119,7 @@ Item {
     }
     Handle {
         isStart: true
-        label: qsTr("Start")
+        label: qsTr("Start", "noun")
         x: line.xOf(line.start) - line.handleW + 2
     }
     Handle {

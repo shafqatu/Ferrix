@@ -1,4 +1,5 @@
 #include "calapp.h"
+#include "language.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -170,7 +171,7 @@ QString CalendarApp::format(double secs, const QString &fmt, const QString &zone
         const QTimeZone z(zone.toUtf8());
         if (z.isValid()) t = t.toTimeZone(z);
     }
-    return QLocale(QLocale::English, QLocale::UnitedKingdom).toString(t, fmt);
+    return ferrix::language::date(t, fmt);   // the person's day and month names and digits
 }
 
 void CalendarApp::chooseFile(const QString &purpose, const QString &title, bool save, const QString &name)

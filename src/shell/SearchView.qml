@@ -37,11 +37,13 @@ Item {
 
     function appMatches(q) {
         if (!findsApps || q === "") return []
-        const ql = q.toLowerCase(), starts = [], contains = []
+        // As search compares text (Say.fold): no capitals or accents, Arabic and
+        // Urdu letter forms alike, vowel marks left out
+        const ql = Say.fold(q), starts = [], contains = []
         for (const a of Shell.apps) {
-            const name = a.name.toLowerCase()
+            const name = Say.fold(a.name)
             if (name.startsWith(ql) || name.split(/\s+/).some(w => w.startsWith(ql))) starts.push(a)
-            else if (name.indexOf(ql) >= 0 || (a.comment || "").toLowerCase().indexOf(ql) >= 0) contains.push(a)
+            else if (name.indexOf(ql) >= 0 || Say.fold(a.comment || "").indexOf(ql) >= 0) contains.push(a)
         }
         return starts.concat(contains)
     }
@@ -68,15 +70,15 @@ Item {
         const kinds = (launcher ? launcher.pickedKinds : [])
         const onlyFiles = kinds.length > 0 && !kinds.includes("app") && !kinds.includes("setting")
         const apps = onlyFiles ? [] : appMatches(query).slice(0, 4)
-        const settings = onlyFiles || !findsSettings ? [] : SearchSettings.find(query, 4)
+        const settings = onlyFiles || !findsSettings ? [] : SearchSettings.find(query, 4, Say.fold)
         const files = (r.files || []).map(f => Object.assign({}, f, { kind: "file", label: f.kind }))
         const inside = (r.inside || []).map(f => Object.assign({}, f, { kind: "inside", label: f.kind }))
         const drives = (r.drives || []).map(f => Object.assign({}, f, { kind: "file", label: f.kind, drive: true }))
         // The top hit: an app whose name starts so, a file named so, a setting, else what's inside
         let top = null
-        const ql = query.toLowerCase()
+        const ql = Say.fold(query)
         // ("clocks" is Ferrix Clocks: nobody types its family name)
-        const starts = name => name.toLowerCase().startsWith(ql) || name.toLowerCase().replace(/^ferrix /, "").startsWith(ql)
+        const starts = name => Say.fold(name).startsWith(ql) || Say.fold(name).replace(/^ferrix /, "").startsWith(ql)
         if (apps.length && starts(apps[0].name) && ql.length > 0) top = { kind: "app", app: apps.shift() }
         else if (files.length && (files[0].score || 0) >= 100) top = files.shift()
         else if (settings.length && settings[0].score >= 30) top = settings.shift()
@@ -195,10 +197,14 @@ Item {
         return esc(s).replace(/\u0001/g, on).replace(/\u0002/g, off).replace(/\n/g, "<br>")
     }
     function markName(name) {
-        const words = query.split(/\s+/).filter(w => w.length > 0).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+        const words = query.split(/\s+/).filter(w => w.length > 0)
         if (!words.length) return esc(name)
-        const re = new RegExp("(" + words.join("|") + ")", "gi")
-        return esc(name).replace(re, "\u0001$1\u0002").replace(/\u0001/g, mono ? "<b><u>" : "<span style=\"background-color:" + (t.dark ? "#78350F" : "#FDE68A") + "\">").replace(/\u0002/g, mono ? "</u></b>" : "</span>")
+        // Where search found the words (Say.foldFind: كتاب marks کتاب, کتاب marks كِتَاب)
+        const spans = Say.foldFind(name, words)
+        let s = "", at = 0
+        for (let i = 0; i + 1 < spans.length; i += 2) s += name.slice(at, spans[i]) + "\u0001" + name.slice(spans[i], spans[i + 1]) + "\u0002", at = spans[i + 1]
+        s += name.slice(at)
+        return marked(s)
     }
 
     // ---- the list ---------------------------------------------------------------------------------

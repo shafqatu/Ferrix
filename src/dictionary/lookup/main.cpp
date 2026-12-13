@@ -5,6 +5,8 @@
 //   ferrix-dictionary-lookup --card WORD     the card's JSON (first meanings, IPA when eSpeak NG is here)
 //   ferrix-dictionary-lookup --entry WORD    everything, as the app shows it (JSON)
 //   ferrix-dictionary-lookup --list PREFIX   the word list (JSON)
+//   ferrix-dictionary-lookup --in ID WORD    a word in a language dictionary (ferrix-three: Urdu, Pashto and English)
+//   ferrix-dictionary-lookup --list-in ID PREFIX
 //   ferrix-dictionary-lookup --ipa WORD      how it's said, in IPA (eSpeak NG)
 //   ferrix-dictionary-lookup --say WORD      say it aloud (eSpeak NG)
 //   ferrix-dictionary-lookup --selftest      check the dictionaries and the reading of them
@@ -116,6 +118,36 @@ int selftest()
         if (!some.isEmpty()) check(e.entryIn(id, words(some).first()).value("found").toBool(), qPrintable(QStringLiteral("entry in ") + id));
     }
 
+    // Ferrix's Urdu, Pashto and English (in the image unless it's a small test machine)
+    if (!langs.isEmpty() && langs.first().toMap().value("three").toBool()) {
+        auto cards = [](const QVariantMap &m) {
+            QStringList out;
+            for (const QVariant &c : m.value("strip").toList()) {
+                QStringList ws = words(c.toMap().value("words").toList());
+                out << c.toMap().value("code").toString() + QStringLiteral("=") + ws.join(u'/');
+            }
+            return out.join(QStringLiteral("  "));
+        };
+        t.restart();
+        const QVariantMap water = e.entryThree(QStringLiteral("پانی"));
+        check(water.value("found").toBool() && water.value("code") == QLatin1String("urd"), "پانی is Urdu", QString::number(t.elapsed()) + QStringLiteral(" ms"));
+        check(cards(water).contains(QStringLiteral("water")) && cards(water).contains(QStringLiteral("اوبه")), "پانی: water, اوبه", cards(water));
+        const QVariantMap en = e.entryThree(QStringLiteral("water"));
+        check(cards(en).contains(QStringLiteral("پانی")) && cards(en).contains(QStringLiteral("اوبه")), "water: پانی, اوبه", cards(en));
+        check(e.entryThree(QStringLiteral("كتاب")).value("found").toBool(), "Arabic kaf and yeh find کتاب");
+        check(e.entryThree(QStringLiteral("کِتاب")).value("found").toBool(), "vowel marks are left out (کِتاب)");
+        const QVariantMap kor = e.entryThree(QStringLiteral("کور"));
+        check(kor.value("found").toBool() && cards(kor).contains(QStringLiteral("گھر")), "کور (Pashto house): گھر", cards(kor));
+        const QVariantMap form = e.entryThree(QStringLiteral("کتابیں"));
+        check(form.value("found").toBool() && form.value("word") == QStringLiteral("کتاب") && form.value("shownFor") == QStringLiteral("کتابیں"),
+              "کتابیں → کتاب", form.value("word").toString());
+        const QStringList ur = words(e.listThree(QStringLiteral("پان"), 30));
+        check(ur.contains(QStringLiteral("پانی")) && ur.contains(QStringLiteral("پانچ")), "list پان…", ur.mid(0, 8).join(u','));
+        const QVariantMap card = e.card(QStringLiteral("دوست"));
+        check(card.value("found").toBool() && !card.value("senses").toList().isEmpty(), "card for دوست",
+              card.value("senses").toList().value(0).toMap().value("text").toString());
+    }
+
     std::printf("%d failed\n", failures);
     return failures ? 1 : 0;
 }
@@ -126,6 +158,13 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     const QStringList args = app.arguments().mid(1);
     const QString cmd = args.value(0), arg = args.mid(1).join(u' ').left(120);
+    if ((cmd == QLatin1String("--in") || cmd == QLatin1String("--list-in")) && args.size() >= 3) {
+        dict::Engine e;
+        const QString word = args.mid(2).join(u' ').left(120);
+        if (cmd == QLatin1String("--in")) print(e.entryIn(args[1], word));
+        else print(e.listIn(args[1], word, 200));
+        return 0;
+    }
     if (cmd == QLatin1String("--selftest")) return selftest();
     if (cmd.isEmpty() || (arg.isEmpty() && cmd != QLatin1String("--list"))) {
         std::fprintf(stderr, "usage: ferrix-dictionary-lookup --card|--entry|--list|--ipa|--say WORD, or --selftest\n");

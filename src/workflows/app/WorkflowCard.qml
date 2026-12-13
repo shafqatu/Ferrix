@@ -50,7 +50,7 @@ Rectangle {
             Pill {
                 tone: card.w.res === "bad" ? "bad" : card.w.res === "view" ? "warn" : card.w.res === "ok" ? "ok" : "none"
                 icon: card.w.res === "bad" ? Icons.warn : card.w.res === "view" ? Icons.eye : card.w.res === "ok" ? Icons.check : ""
-                text: card.w.res === "bad" ? qsTr("Didn’t finish") : card.w.res === "view" ? qsTr("View only") : card.w.res === "ok" ? qsTr("Fine") : qsTr("New")
+                text: card.w.res === "bad" ? qsTr("Didn’t finish") : card.w.res === "view" ? qsTr("View only") : card.w.res === "ok" ? qsTr("Fine", "result") : qsTr("New")
             }
             Text { anchors.verticalCenter: parent.verticalCenter; text: card.w.lastText; color: card.c.muted; font.pixelSize: Theme.fs(11); font.family: card.t.font }
         }

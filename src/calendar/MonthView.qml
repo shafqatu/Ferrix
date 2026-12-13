@@ -95,7 +95,7 @@ Item {
                         Text {
                             visible: cell.modelData.dow === 0
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "W" + Cal.isoWeek(cell.modelData.secs + 43200)
+                            text: qsTr("W%1").arg(Cal.isoWeek(cell.modelData.secs + 43200))
                             color: Look.mono ? "#000000" : Look.accent; opacity: 0.8
                             font.family: mv.t.font; font.pixelSize: Theme.fs(9.5); font.weight: Font.DemiBold
                         }

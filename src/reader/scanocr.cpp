@@ -29,7 +29,25 @@ namespace scanocr
 bool hasLanguage(const QString &language)
 {
     const QString d = dataDir();
-    return !d.isEmpty() && QFile::exists(d + "/" + language + ".traineddata");
+    if (d.isEmpty() || language.isEmpty()) return false;
+    for (const QString &one : language.split(QLatin1Char('+')))   // "urd+eng": each of them
+        if (!QFile::exists(d + "/" + one + ".traineddata")) return false;
+    return true;
+}
+
+QString readingLanguages()
+{
+    // The person's languages first (LANGUAGE, as the shell sets it), then
+    // English, which most pages have some of
+    QStringList want;
+    const QString langs = qEnvironmentVariable("LANGUAGE") + QLatin1Char(':') + qEnvironmentVariable("LANG");
+    for (const QString &l : langs.split(QLatin1Char(':'), Qt::SkipEmptyParts)) {
+        const QString code = l.section(QLatin1Char('_'), 0, 0).section(QLatin1Char('.'), 0, 0);
+        const QString t = code == QLatin1String("ur") ? QStringLiteral("urd") : code == QLatin1String("ps") ? QStringLiteral("pus") : QString();
+        if (!t.isEmpty() && !want.contains(t) && hasLanguage(t)) want << t;
+    }
+    want << QStringLiteral("eng");
+    return want.join(QLatin1Char('+'));
 }
 
 QByteArray textLayer(const QList<Page> &pages, const QString &language, const std::function<void(int)> &progress,

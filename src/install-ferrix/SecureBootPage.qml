@@ -60,9 +60,9 @@ Item {
                         MokScreen {
                             visible: page.asks
                             anchors.fill: parent
-                            title: qsTr("Shim UEFI key management")
-                            centre: qsTr("Press any key to perform MOK management")
-                            corner: qsTr("Booting in 10 seconds")
+                            title: "Shim UEFI key management"
+                            centre: "Press any key to perform MOK management"
+                            corner: "Booting in 10 seconds"
                             fontSize: 10.5
                         }
                         // The countdown's mark: press a key now
@@ -177,14 +177,15 @@ Item {
             width: parent.width
             spacing: 8
             Repeater {
+                // (the screen's own words stay in English, as MokManager's are)
                 model: [
-                    { title: qsTr("Perform MOK management"), items: [[qsTr("Continue boot"), false], [qsTr("Enroll MOK"), true], [qsTr("Enroll key from disk"), false], [qsTr("Enroll hash from disk"), false]],
-                      say: qsTr("Choose"), key: qsTr("Enroll MOK") },
-                    { title: qsTr("[Enroll MOK]"), items: [[qsTr("View key 0"), false], [qsTr("Continue"), true]], say: qsTr("Choose"), key: qsTr("Continue") },
-                    { title: qsTr("Enroll the key(s)?"), items: [[qsTr("No"), false], [qsTr("Yes"), true]], say: qsTr("Choose"), key: qsTr("Yes") },
-                    { title: qsTr("Enroll the key(s)?"), field: qsTr("Password:"), say: qsTr("Type the code"), key: page.spaced },
-                    { title: qsTr("Perform MOK management"), items: [[qsTr("Reboot"), true], [qsTr("Enroll key from disk"), false], [qsTr("Enroll hash from disk"), false]],
-                      say: qsTr("Choose"), key: qsTr("Reboot") }
+                    { title: "Perform MOK management", items: [["Continue boot", false], ["Enroll MOK", true], ["Enroll key from disk", false], ["Enroll hash from disk", false]],
+                      say: qsTr("Choose"), key: "Enroll MOK" },
+                    { title: "[Enroll MOK]", items: [["View key 0", false], ["Continue", true]], say: qsTr("Choose"), key: "Continue" },
+                    { title: "Enroll the key(s)?", items: [["No", false], ["Yes", true]], say: qsTr("Choose"), key: "Yes" },
+                    { title: "Enroll the key(s)?", field: "Password:", say: qsTr("Type the code"), key: page.spaced },
+                    { title: "Perform MOK management", items: [["Reboot", true], ["Enroll key from disk", false], ["Enroll hash from disk", false]],
+                      say: qsTr("Choose"), key: "Reboot" }
                 ]
                 delegate: Tile {
                     id: screen

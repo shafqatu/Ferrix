@@ -1,4 +1,5 @@
 #include "service.h"
+#include "language.h"
 #include "kinds.h"
 
 #include <QCoreApplication>
@@ -73,11 +74,13 @@ QString kindWord(const QString &w)
 
 QString kindLabel(const QString &k)
 {
-    static const QHash<QString, QString> labels{{"pdf", "PDF"}, {"document", "Documents"}, {"picture", "Pictures"}, {"music", "Music"},
-                                                {"video", "Videos"}, {"sheet", "Spreadsheets"}, {"slides", "Presentations"}, {"text", "Text"},
-                                                {"code", "Code"}, {"ebook", "E-books"}, {"folder", "Folders"}, {"archive", "Archives"},
-                                                {"app", "Apps"}, {"setting", "Settings"}};
-    return labels.value(k, k);
+    static const QHash<QString, const char *> labels{
+        {"pdf", QT_TRANSLATE_NOOP("QObject", "PDF")}, {"document", QT_TRANSLATE_NOOP("QObject", "Documents")}, {"picture", QT_TRANSLATE_NOOP("QObject", "Pictures")},
+        {"music", QT_TRANSLATE_NOOP("QObject", "Music")}, {"video", QT_TRANSLATE_NOOP("QObject", "Videos")}, {"sheet", QT_TRANSLATE_NOOP("QObject", "Spreadsheets")},
+        {"slides", QT_TRANSLATE_NOOP("QObject", "Presentations")}, {"text", QT_TRANSLATE_NOOP("QObject", "Text")}, {"code", QT_TRANSLATE_NOOP("QObject", "Code")},
+        {"ebook", QT_TRANSLATE_NOOP("QObject", "E-books")}, {"folder", QT_TRANSLATE_NOOP("QObject", "Folders")}, {"archive", QT_TRANSLATE_NOOP("QObject", "Archives")},
+        {"app", QT_TRANSLATE_NOOP("QObject", "Apps")}, {"setting", QT_TRANSLATE_NOOP("QObject", "Settings")}};
+    return labels.contains(k) ? QObject::tr(labels.value(k)) : k;
 }
 
 QDate parseDate(const QString &s0)
@@ -198,13 +201,13 @@ void Service::indexNow()
                 if (key == QLatin1String("before")) q.before = t;
                 else q.after = t;
                 q.chips.append(QJsonObject{{"kind", key == QLatin1String("before") ? "before" : "after"}, {"value", value},
-                                           {"label", QStringLiteral("%1 %2").arg(key == QLatin1String("before") ? "before" : "after",
-                                                                                  QLocale::c().toString(d, QStringLiteral("d MMM")))},
+                                           {"label", (key == QLatin1String("before") ? QObject::tr("before %1") : QObject::tr("after %1"))
+                                                         .arg(ferrix::language::date(d, QStringLiteral("d MMM")))},
                                            {"text", m.captured(0).trimmed()}});
             }
         } else if (key == QLatin1String("name")) {
             q.name = value;
-            q.chips.append(QJsonObject{{"kind", "name"}, {"value", value}, {"label", QStringLiteral("name: %1").arg(value)}, {"text", m.captured(0).trimmed()}});
+            q.chips.append(QJsonObject{{"kind", "name"}, {"value", value}, {"label", QObject::tr("name: %1").arg(value)}, {"text", m.captured(0).trimmed()}});
         }
     }
     for (qsizetype i = cut.size() - 1; i >= 0; --i) rest.remove(cut[i].first, cut[i].second);
@@ -223,8 +226,8 @@ void Service::indexNow()
     else if (when == QLatin1String("month")) q.after = QDateTime(QDate(today.year(), today.month(), 1), QTime(0, 0)).toSecsSinceEpoch();
     else if (when.startsWith(QLatin1String("year:"))) q.year = when.mid(5).toInt();
     if (!when.isEmpty()) {
-        const QString label = when == QLatin1String("today") ? QStringLiteral("Today") : when == QLatin1String("week") ? QStringLiteral("This week")
-                              : when == QLatin1String("month") ? QStringLiteral("This month") : when.mid(5);
+        const QString label = when == QLatin1String("today") ? QObject::tr("Today") : when == QLatin1String("week") ? QObject::tr("This week")
+                              : when == QLatin1String("month") ? QObject::tr("This month") : when.mid(5);
         q.chips.append(QJsonObject{{"kind", "when"}, {"value", when}, {"label", label}, {"picked", true}});
     }
     if (const QString where = options.value("where").toString(); !where.isEmpty() && where != QLatin1String("everywhere")) {
@@ -293,7 +296,7 @@ QString Service::Query(const QString &text, const QString &options)
         for (const QString &w : q.words)
             if (name.contains(w, Qt::CaseInsensitive)) {
                 notSearched.append(QJsonObject{{"kind", "leftOut"}, {"title", ::Settings::shorten(d).replace(QLatin1Char('/'), QStringLiteral(" › ")).replace(QStringLiteral("~ › "), QString())},
-                                               {"detail", "You left it out · Control Panel › Search"}});
+                                               {"detail", tr("You left it out · Control Panel › Search")}});
                 break;
             }
     }
@@ -316,8 +319,8 @@ QJsonArray Service::searchDrives(const ::Query &q, int limit) const
             if (!all) continue;
             const kinds::Kind k = e.dir ? kinds::Kind{"", "folder", "Folder", "folder"} : kinds::of(e.name);
             if (!q.kinds.isEmpty() && !q.kinds.contains(QString::fromLatin1(k.filter))) continue;
-            out.append(QJsonObject{{"path", e.path}, {"name", e.name}, {"where", QStringLiteral("On “%1”").arg(d.label)},
-                                   {"kind", QString::fromLatin1(k.label)}, {"drive", d.label}});
+            out.append(QJsonObject{{"path", e.path}, {"name", e.name}, {"where", tr("On “%1”").arg(d.label)},
+                                   {"kind", tr(k.label)}, {"drive", d.label}});
             if (out.size() >= limit) return out;
         }
     }
@@ -588,17 +591,17 @@ void Service::Rebuild()
 QString Service::pauseReason()
 {
     const qint64 until = m_settings.pausedUntil();
-    if (until > now()) return QStringLiteral("Paused until %1").arg(QLocale::c().toString(QDateTime::fromSecsSinceEpoch(until).time(), QStringLiteral("HH:mm")));
-    if (m_settings.pauseFullscreen() && m_holdUntil > now()) return QStringLiteral("Waiting: a full-screen app or a call");
+    if (until > now()) return tr("Paused until %1").arg(ferrix::language::date(QDateTime::fromSecsSinceEpoch(until), QStringLiteral("HH:mm")));
+    if (m_settings.pauseFullscreen() && m_holdUntil > now()) return tr("Waiting: a full-screen app or a call");
     if (m_onBattery) {
-        if (m_settings.battery() == QLatin1String("always")) return QStringLiteral("On battery");
-        if (m_settings.battery() == QLatin1String("below50") && m_batteryPercent < 50) return QStringLiteral("On battery, under 50%");
+        if (m_settings.battery() == QLatin1String("always")) return tr("On battery");
+        if (m_settings.battery() == QLatin1String("below50") && m_batteryPercent < 50) return tr("On battery, under 50%");
     }
     if (m_settings.notBusy()) {
         QFile f(QStringLiteral("/proc/loadavg"));
         if (f.open(QIODevice::ReadOnly)) {
             const double load = f.readAll().split(' ').value(0).toDouble();
-            if (load > QThread::idealThreadCount() * 0.85) return QStringLiteral("The computer is busy");
+            if (load > QThread::idealThreadCount() * 0.85) return tr("The computer is busy");
         }
     }
     return {};
@@ -608,7 +611,7 @@ void Service::pump()
 {
     if (m_reader.busy() || !m_index.isOpen()) return;
     const QString why = m_settings.on() ? pauseReason() : QStringLiteral("off");
-    m_crawler->setPaused(!why.isEmpty() && why != QLatin1String("The computer is busy"));
+    m_crawler->setPaused(!why.isEmpty() && why != tr("The computer is busy"));
     if (why != m_lastReason) {
         m_lastReason = why;
         changedSoon();
@@ -763,8 +766,8 @@ QJsonArray Service::lockedAndShared()
                 const QString fs = d.value("fstype").toString();
                 if ((fs == QLatin1String("crypto_LUKS") || fs == QLatin1String("BitLocker")) && d.value("children").toArray().isEmpty()) {
                     const QString label = d.value("label").toString().isEmpty() ? d.value("name").toString() : d.value("label").toString();
-                    out.append(QJsonObject{{"kind", "locked"}, {"title", QStringLiteral("Drive “%1” is locked").arg(label)},
-                                           {"detail", "Unlock it in Files to search it too"}, {"label", label}});
+                    out.append(QJsonObject{{"kind", "locked"}, {"title", tr("Drive “%1” is locked").arg(label)},
+                                           {"detail", tr("Unlock it in Files to search it too")}, {"label", label}});
                 }
                 walk(d.value("children").toArray());
             }
@@ -782,10 +785,10 @@ QJsonArray Service::lockedAndShared()
             QString mount = QString::fromUtf8(fields[4]);
             mount.replace(QStringLiteral("\\040"), QStringLiteral(" "));
             if (fs == "cifs" || fs == "smb3" || fs.startsWith("fuse.sshfs") || fs.startsWith("nfs")) {
-                out.append(QJsonObject{{"kind", "network"}, {"title", QFileInfo(mount).fileName()}, {"detail", "Network folders aren’t searched"}});
+                out.append(QJsonObject{{"kind", "network"}, {"title", QFileInfo(mount).fileName()}, {"detail", tr("Network folders aren’t searched")}});
             } else if (fs.startsWith("fuse.") && fs != "fuse.portal" && mount.startsWith(QDir::homePath() + QLatin1Char('/'))) {
                 // A cloud drive in the home folder (rclone and the like): listing it would go online
-                out.append(QJsonObject{{"kind", "network"}, {"title", QFileInfo(mount).fileName()}, {"detail", "Online folders aren’t searched"}});
+                out.append(QJsonObject{{"kind", "network"}, {"title", QFileInfo(mount).fileName()}, {"detail", tr("Online folders aren’t searched")}});
             }
         }
     }

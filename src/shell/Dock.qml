@@ -233,8 +233,11 @@ Window {
     function updateInput() {
         // The plate (and a tile grown past it), or a strip along the screen's edge while hidden
         const band = win.shown ? Math.max(win.band, win.tile + win.grow + 24) : 3
-        if (edge === "left") Layer.setInputRect(win, 0, 0, band, win.height)
-        else if (edge === "right") Layer.setInputRect(win, win.width - band, 0, band, win.height)
+        // (Layer turns a rect round with a window read from the right; a side
+        // dock's picture isn't turned, so its rect goes in turned already)
+        const side = (x) => Say.rightToLeft ? win.width - x - band : x
+        if (edge === "left") Layer.setInputRect(win, side(0), 0, band, win.height)
+        else if (edge === "right") Layer.setInputRect(win, side(win.width - band), 0, band, win.height)
         else Layer.setInputRect(win, 0, win.depth - band, win.width, band)
     }
     onShownChanged: updateInput()
@@ -254,6 +257,12 @@ Window {
     Item {
         id: stage
         anchors.fill: parent
+        // In a language read from the right a dock down a side stays on the
+        // side the person chose (keepSides), so its picture isn't turned round
+        // either: turned, it stood at the window's far side, a dock's width
+        // into the screen (13 Dec 2026). Along the bottom it's turned with the
+        // rest: the apps start from the right.
+        property bool upright: win.vertical
         HoverHandler { id: pointer; onHoveredChanged: win.pointerInside = hovered }
         // A drag reaching the dock's edge brings it back, like the pointer does
         DropArea {

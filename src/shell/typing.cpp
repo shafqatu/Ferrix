@@ -40,10 +40,10 @@ const char *kFcitx = "/usr/bin/fcitx5";
 // Fcitx's add-ons, and nothing else (--disable=all): the Wayland frontend and
 // its input-method-v1 link, the candidate list, keyboard layouts, Ferrix's
 // own link, and the language engines in the image (fcitx5-chinese-addons,
-// fcitx5-hangul) or in add-ons (Mozc). Never: dbus, dbusfrontend, kimpanel,
+// fcitx5-hangul, fcitx5-m17n for Pashto phonetic) or in add-ons (Mozc). Never: dbus, dbusfrontend, kimpanel,
 // virtualkeyboard, clipboard, notificationitem, xcb/xim, cloudpinyin.
 const char *kAddons = "wayland,waylandim,classicui,keyboard,ferrix,"
-                      "pinyin,table,punctuation,fullwidth,chttrans,pinyinhelper,hangul,mozc";
+                      "pinyin,table,punctuation,fullwidth,chttrans,pinyinhelper,hangul,mozc,m17n";
 constexpr int kMaxCommit = 32 * 1024;     // bigger text goes by the clipboard
 constexpr int kWaitMs = 600;              // for a text box to have the focus again
 
@@ -251,7 +251,7 @@ void Typing::writeConfig()
         QString second;
         const QString first = qEnvironmentVariable("LANGUAGE", qEnvironmentVariable("LANG")).section(u':', 0, 0).section(u'_', 0, 0).section(u'.', 0, 0);
         if (first == QLatin1String("ur")) second = QStringLiteral("keyboard-pk-urd-crulp");
-        else if (first == QLatin1String("ps")) second = QStringLiteral("keyboard-af-ps");
+        else if (first == QLatin1String("ps")) second = QStringLiteral("m17n_ps_phonetic-pk");
         const QByteArray text = (QStringLiteral("[Groups/0]\nName=Default\nDefault Layout=%1\nDefaultIM=\n\n"
                                                 "[Groups/0/Items/0]\nName=keyboard-%1\nLayout=\n\n")
                                  + (second.isEmpty() ? QString() : QStringLiteral("[Groups/0/Items/1]\nName=%1\nLayout=\n\n").arg(second))
@@ -498,6 +498,12 @@ static QVariantMap methodFrom(const QString &entry)
         else if (id == QLatin1String("mozc")) shortName = QStringLiteral("あ");
         else if (id == QLatin1String("hangul")) shortName = QStringLiteral("한");
         else if (id == QLatin1String("cangjie")) shortName = QStringLiteral("倉");
+        // Pashto phonetic (Ferrix's own map in m17n): the language, its name in the top bar
+        if (id == QLatin1String("m17n_ps_phonetic-pk")) {
+            name = QObject::tr("Pashto (phonetic)");
+            sub = QObject::tr("Urdu phonetic keys, Pashto letters on Shift");
+            shortName = QStringLiteral("پښتو");
+        }
         if ((l.startsWith(QLatin1String("zh")) || l.startsWith(QLatin1String("ja")) || l.startsWith(QLatin1String("ko"))) && !cjkFonts())
             shortName = l.left(2).toUpper();
     }

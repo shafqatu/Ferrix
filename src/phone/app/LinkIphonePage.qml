@@ -148,11 +148,11 @@ Flickable {
                 caption: qsTr("On the iPhone: Settings › Bluetooth")
                 Column {
                     width: parent.width; spacing: 6
-                    Text { text: qsTr("Bluetooth"); color: "#0F172A"; font.pixelSize: 12; font.weight: Font.Bold }
+                    Text { text: "Bluetooth"; color: "#0F172A"; font.pixelSize: 12; font.weight: Font.Bold }
                     Rectangle { width: parent.width; height: 22; radius: 5; color: "#F1F5F9"
-                        Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Bluetooth"); color: "#0F172A"; font.pixelSize: 8 }
+                        Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: "Bluetooth"; color: "#0F172A"; font.pixelSize: 8 }
                         Rectangle { anchors.right: parent.right; anchors.rightMargin: 5; anchors.verticalCenter: parent.verticalCenter; width: 22; height: 13; radius: 7; color: "#16A34A" } }
-                    Text { text: qsTr("OTHER DEVICES"); color: "#64748B"; font.pixelSize: 7 }
+                    Text { text: "OTHER DEVICES"; color: "#64748B"; font.pixelSize: 7 }
                     Rectangle { width: parent.width; height: 26; radius: 5; color: "#F1F5F9"
                         Text { x: 6; anchors.verticalCenter: parent.verticalCenter; text: page.st.btName || page.st.name || ""; color: "#0F172A"; font.pixelSize: 8; font.weight: Font.DemiBold } }
                 }
@@ -166,11 +166,11 @@ Flickable {
             Column {
                 width: parent.width - swMock.width - 24; spacing: 10
                 readonly property var ip: page.ph.iphone || ({})
-                Switch3 { title: qsTr("Texts and iMessages"); sw: qsTr("Show Notifications"); what: qsTr("new ones arrive here, and you can reply")
+                Switch3 { title: qsTr("Texts and iMessages"); sw: "Show Notifications"; what: qsTr("new ones arrive here, and you can reply")
                           mode: parent.ip.map ? "on" : "off"; stateText: parent.ip.map ? qsTr("On · connected") : qsTr("Off: turn it on") }
-                Switch3 { title: qsTr("Other apps’ notifications"); sw: qsTr("Share System Notifications"); what: qsTr("see and clear them here")
+                Switch3 { title: qsTr("Other apps’ notifications"); sw: "Share System Notifications"; what: qsTr("see and clear them here")
                           mode: parent.ip.ancs ? "on" : "off"; stateText: parent.ip.ancs ? qsTr("On") : qsTr("Off: turn it on") }
-                Switch3 { title: qsTr("Names of who wrote"); sw: qsTr("Sync Contacts"); what: qsTr("names for numbers, kept with the messages")
+                Switch3 { title: qsTr("Names of who wrote"); sw: "Sync Contacts"; what: qsTr("names for numbers, kept with the messages")
                           mode: (page.st.kept && page.st.kept.names > 0) ? "on" : "off"
                           stateText: (page.st.kept && page.st.kept.names > 0) ? qsTr("On · %n names", "", page.st.kept.names) : qsTr("Off: turn it on") }
                 Row {
@@ -198,9 +198,9 @@ Flickable {
                 Column {
                     width: parent.width; spacing: 7
                     Text { text: page.st.btName || page.st.name || ""; color: "#0F172A"; font.pixelSize: 11; font.weight: Font.Bold }
-                    Text { text: qsTr("Connected"); color: "#64748B"; font.pixelSize: 7 }
+                    Text { text: "Connected"; color: "#64748B"; font.pixelSize: 7 }
                     Repeater {
-                        model: [[qsTr("Show Notifications"), !!(page.ph.iphone || {}).map], [qsTr("Share System Notifications"), !!(page.ph.iphone || {}).ancs], [qsTr("Sync Contacts"), (page.st.kept || {}).names > 0]]
+                        model: [["Show Notifications", !!(page.ph.iphone || {}).map], ["Share System Notifications", !!(page.ph.iphone || {}).ancs], ["Sync Contacts", (page.st.kept || {}).names > 0]]
                         Rectangle {
                             required property var modelData
                             width: parent.width; height: 24; radius: 5; color: "#F1F5F9"

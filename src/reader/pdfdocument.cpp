@@ -1492,7 +1492,7 @@ void PdfDocument::makeSearchable()
             pages << scanocr::Page{path, dpi};
         }
         if (out.read == 0) return out;
-        const QByteArray text = scanocr::textLayer(pages, QStringLiteral("eng"), [self, n](int i) {
+        const QByteArray text = scanocr::textLayer(pages, scanocr::readingLanguages(), [self, n](int i) {
             QMetaObject::invokeMethod(self, [self, i, n] { if (self) { self->m_reading = (i + 0.5) / n; emit self->readingChanged(); } }, Qt::QueuedConnection);
         }, cancel.get(), &out.error);
         if (text.isEmpty()) return out;

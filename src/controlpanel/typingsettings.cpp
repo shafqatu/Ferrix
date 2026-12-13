@@ -53,8 +53,14 @@ const Offer kOffers[] = {
     {"keyboard-pk-urd-crulp", "اردو", "Urdu (CRULP phonetic)", "ur", "Urdu", "",
      QT_TRANSLATE_NOOP("TypingSettings", "Each letter on the key that sounds like it: ک on K, ب on B. Shift and Right Alt give the rest."),
      "ktab → کتاب", "", ""},
-    {"keyboard-af-ps", "پښتو", "Pashto", "ps", "Pashto", "",
-     QT_TRANSLATE_NOOP("TypingSettings", "The Pashto keyboard; ے, ٹ, ڈ, ڑ, ں and گ are on Right Alt."),
+    // Pashto phonetic: Ferrix's own map for Fcitx's m17n engine
+    // (/usr/share/m17n/ps-phonetic-pk.mim), the Urdu phonetic keys with
+    // Pashto's own letters on Shift; the one Pashto readers get first
+    {"m17n_ps_phonetic-pk", "پښتو", "Pashto (phonetic)", "ps", "Pashto", "",
+     QT_TRANSLATE_NOOP("TypingSettings", "The Urdu phonetic keys, so ک is on K and ب on B; ي is on I. Pashto’s own letters are on Shift: ټ T, ډ D, ړ R, ښ X, ږ Z, ځ J, څ C, ڼ N, ې E, ۍ Y. ` then a key gives Urdu’s ٹ ڈ ڑ گ ں ہ and ژ ض ذ ث."),
+     "pXtw → پښتو", "", ""},
+    {"keyboard-af-ps", "پښتو", "Pashto (Afghanistan)", "ps", "Pashto", "",
+     QT_TRANSLATE_NOOP("TypingSettings", "Afghanistan’s Pashto keyboard; ے, ٹ, ڈ, ڑ, ں and گ are on Right Alt."),
      "", "", ""},
 };
 

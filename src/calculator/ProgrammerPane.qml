@@ -59,7 +59,7 @@ Item {
                         Accessible.name: qsTr("Word size in bits")
                     }
                     Segmented {
-                        options: [{ label: qsTr("Unsigned"), value: false }, { label: qsTr("Signed"), value: true }]
+                        options: [{ label: qsTr("Unsigned"), value: false }, { label: qsTr("Signed", "number"), value: true }]
                         current: Programmer.isSigned
                         onPicked: (v) => Programmer.isSigned = v
                     }

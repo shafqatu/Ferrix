@@ -709,7 +709,7 @@ Window {
         const needle = findBar.needle
         if (!needle) return
         const sel = editor.selectedText
-        const same = findBar.matchCase ? sel === needle : sel.toLowerCase() === needle.toLowerCase()
+        const same = findBar.matchCase ? sel === needle : Say.fold(sel) === Say.fold(needle)
         if (same) {
             const start = editor.selectionStart
             doc.replaceSelection(editor.textDocument, start, editor.selectionEnd, findBar.replacement)
@@ -898,7 +898,7 @@ Window {
         case "codeBlock": codeBlock(); break
         case "picture": insertPicture(); break
         case "table": insertBlock(qsTr("| Column | Column |") + "\n| --- | --- |\n|  |  |", 2, 6); break
-        case "diagram": insertBlock("```mermaid\nflowchart LR\n  A[" + qsTr("Start") + "] --> B[" + qsTr("Finish") + "]\n```", 11, 0); break
+        case "diagram": insertBlock("```mermaid\nflowchart LR\n  A[" + qsTr("Start", "noun") + "] --> B[" + qsTr("Finish") + "]\n```", 11, 0); break
         case "rule": insertBlock("---", -1, 0); break
         }
     }

@@ -241,7 +241,7 @@ QString Ocr::languageName(const QString &code)
         {"hin", "Hindi"}, {"ben", "Bengali"}, {"tha", "Thai"}, {"vie", "Vietnamese"}, {"ind", "Indonesian"},
         {"msa", "Malay"}, {"jpn", "Japanese"}, {"kor", "Korean"}, {"chi_sim", "Chinese (Simplified)"},
         {"chi_tra", "Chinese (Traditional)"}, {"cat", "Catalan"}, {"eus", "Basque"}, {"glg", "Galician"},
-        {"isl", "Icelandic"}, {"gle", "Irish"}, {"cym", "Welsh"}, {"lat", "Latin"},
+        {"isl", "Icelandic"}, {"gle", "Irish"}, {"cym", "Welsh"}, {"lat", "Latin"}, {"urd", "Urdu"}, {"pus", "Pashto"},
     };
     return names.value(code, code);
 }

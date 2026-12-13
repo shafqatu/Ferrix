@@ -204,7 +204,7 @@ Column {
                         text: {
                             if (!page.laptop) return qsTr("This computer runs on mains power: there’s no battery to look after.")
                             const s = page.bat.state
-                            const words = s === "charging" ? qsTr("Charging") : s === "full" ? qsTr("Full") : s === "not-charging" ? qsTr("Plugged in, not charging") : qsTr("On battery")
+                            const words = s === "charging" ? qsTr("Charging") : s === "full" ? qsTr("Full", "battery") : s === "not-charging" ? qsTr("Plugged in, not charging") : qsTr("On battery")
                             return page.bat.time ? words + " · " + page.bat.time : words
                         }
                         color: page.low ? page.c.bad : page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)

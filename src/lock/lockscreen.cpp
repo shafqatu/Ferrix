@@ -1,4 +1,5 @@
 #include "lockscreen.h"
+#include "language.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -32,13 +33,6 @@ QString readFile(const QString &path)
     return QString::fromUtf8(f.readAll()).trimmed();
 }
 
-QString clockFormat(const QLocale &loc)
-{
-    QString f = loc.timeFormat(QLocale::ShortFormat);
-    f.remove(QRegularExpression(":?s+"));
-    f.replace("HH", "H").replace("hh", "h");
-    return f.trimmed();
-}
 }   // namespace
 
 LockScreen::LockScreen(QObject *parent) : QObject(parent)
@@ -230,9 +224,20 @@ void LockScreen::shutDown() { QProcess::startDetached(QStringLiteral("systemctl"
 void LockScreen::tick()
 {
     const QDateTime now = QDateTime::currentDateTime();
-    const QLocale loc = QLocale::system();
-    const QString t = loc.toString(now.time(), clockFormat(loc));
-    const QString d = loc.toString(now.date(), QStringLiteral("dddd, d MMMM"));
+    // As the top bar writes it: Control Panel › Language & Region (24-hour clock,
+    // formats), with the names and digits the person reads (src/language)
+    static QDateTime seen;
+    static QJsonObject prefs;
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + QStringLiteral("/ferrix/shell.json");
+    const QDateTime changed = QFileInfo(path).lastModified();
+    if (changed != seen) {
+        seen = changed;
+        QFile f(path);
+        prefs = f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object().value(QLatin1String("prefs")).toObject() : QJsonObject();
+    }
+    const QString formats = prefs.value(QLatin1String("region.formats")).toString();
+    const QString t = ferrix::language::date(now, prefs.value(QLatin1String("clock.24h")).toBool(true) ? QStringLiteral("H:mm") : QStringLiteral("h:mm ap"), formats);
+    const QString d = ferrix::language::date(now, QStringLiteral("dddd, d MMMM"), formats);
     if (t != m_timeText || d != m_dateText) { m_timeText = t; m_dateText = d; emit clockChanged(); }
 }
 

@@ -6,7 +6,9 @@ import Ferrix.Dictionary
 // Webster's marks), a speaker; then Meanings (WordNet's, then Webster's
 // 1913), Similar words (and opposites) or Word family. A word not found
 // here shows near spellings and, unless switched off, Wiktionary's meanings.
-// Every word is a link. A language add-on's word shows its translations.
+// Every word is a link. A language add-on's word shows its translations;
+// Ferrix's Urdu, Pashto and English shows the word in all three, then each
+// language's meanings with examples, and the words matched through English.
 Item {
     id: view
     signal openSettings()
@@ -15,6 +17,11 @@ Item {
     readonly property var e: Dictionary.entry
     readonly property var web: Dictionary.web
     readonly property bool english: Dictionary.language === ""
+    // Ferrix's Urdu, Pashto and English (engine.cpp's ferrixPair, entryThree)
+    readonly property bool ferrix: e.kind === "ferrix"
+    readonly property bool three: Dictionary.language === "ferrix-three"
+    readonly property var fb: ferrix && found ? ((e.sections || [])[0] || {}).blocks[0] || {} : ({})
+    readonly property string headFont: ferrix ? Look.scriptFont(e.code === "urd" || e.code === "pus" ? e.code : (((e.sections || [])[0] || {}).code || "")) : Look.serif
     readonly property bool found: e.found === true
     readonly property bool started: (e.word || "") !== ""
     readonly property var groups: e.groups || []
@@ -26,6 +33,10 @@ Item {
 
     function go(w) { if (!w) return; Dictionary.query = ""; Dictionary.open(w) }
     function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
+    // A word as a link without an underline (it cuts through Nastaliq's letters)
+    // English inside an Urdu or Pashto line (and the other way round) keeps its own order and full stops
+    function iso(t) { return t ? "\u2068" + t + "\u2069" : "" }
+    function link(w, colour) { return "<a href=\"" + esc(w) + "\" style=\"text-decoration:none; color:" + colour + "\">" + esc(w) + "</a>" }
     function links(words) { return words.map(w => "<a href=\"" + esc(w) + "\">" + esc(w) + "</a>").join(", ") }
     function copyAll() {
         if (!started) return
@@ -39,6 +50,13 @@ Item {
                 for (const b of webster) {
                     out += "\n" + b.pos + "\n"
                     b.senses.forEach((s, i) => { out += (s.number || (i + 1)) + ". " + Dictionary.plain(s.html) + "\n" })
+                }
+        } else if (ferrix) {
+            for (const s of (e.sections || []))
+                for (const b of s.blocks) {
+                    out += "\n" + b.head + (b.rom ? "  " + b.rom : "") + (b.pos ? " (" + b.pos + ")" : "") + "\n"
+                    b.senses.forEach((m, i) => { out += (i + 1) + ". " + m.text + "\n" })
+                    for (const m of b.matches) out += "• " + m.word + (m.rom ? " (" + m.rom + ")" : "") + (m.gloss ? " — " + m.gloss : "") + "\n"
                 }
         } else {
             for (const b of (e.blocks || [])) out += "\n" + b.head + (b.pos ? " (" + b.pos + ")" : "") + "\n" + b.lines.join("\n") + "\n"
@@ -76,7 +94,7 @@ Item {
             id: chipRow
             anchors.centerIn: parent
             spacing: 6
-            Text { text: chip.word; color: Theme.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(12.5) }
+            Text { text: chip.word; color: Theme.c.text; font.family: /[\u0600-\u06FF]/.test(chip.word) ? Look.scriptFont(/[ټډړښږګڼېۍ]/.test(chip.word) ? "pus" : "urd") : view.t.font; font.pixelSize: Theme.fs(12.5) }
             Text { visible: chip.tag !== ""; anchors.verticalCenter: parent.verticalCenter; text: chip.tag; color: Look.pos; font.family: view.t.font; font.pixelSize: Theme.fs(10.5); font.italic: true }
         }
         Rectangle { visible: chip.activeFocus; anchors.fill: parent; anchors.margins: -3; radius: parent.radius + 3; color: "transparent"; border.width: 2; border.color: Theme.c.accent }
@@ -134,7 +152,8 @@ Item {
                         id: headword
                         text: view.e.word || ""
                         color: Theme.c.text
-                        font.family: Look.serif; font.pixelSize: Theme.fs(40); font.weight: Font.DemiBold
+                        font.family: view.headFont; font.pixelSize: Theme.fs(40)
+                        font.weight: view.headFont === Look.serif ? Font.DemiBold : Font.Normal
                         width: Math.min(implicitWidth, body.width - 200)
                         elide: Text.ElideRight
                         Accessible.role: Accessible.Heading
@@ -148,7 +167,7 @@ Item {
                         text: Dictionary.speechState === "getting" ? (Dictionary.speechProgress > 0 ? qsTr("Getting speech… %1%").arg(Dictionary.speechProgress) : qsTr("Getting speech…")) : ""
                         tip: Dictionary.speech ? qsTr("Say “%1”").arg(view.e.word) : qsTr("Say it (speech comes as an add-on, about 11 MB, the first time)")
                         enabled: Dictionary.speechState !== "getting"
-                        onClicked: Dictionary.say(view.english ? view.e.word : (view.e.blocks && view.e.blocks.length ? view.e.blocks[0].head : view.e.word))
+                        onClicked: Dictionary.say(view.english || view.ferrix ? view.e.word : (view.e.blocks && view.e.blocks.length ? view.e.blocks[0].head : view.e.word))
                     }
                 }
                 Text {
@@ -167,6 +186,13 @@ Item {
                             const pos = view.groups.map(g => g.pos)
                             if (!pos.length && view.webster.length) pos.push(view.webster[0].pos)
                             if (pos.length) bits.push("<i>" + view.esc(pos.join(", ")) + "</i>")
+                        } else if (view.ferrix) {
+                            const b = view.fb
+                            if (b.rom) bits.push(view.esc(b.rom))
+                            if (b.ipa) bits.push("/" + view.esc(b.ipa) + "/")
+                            if (b.pos) bits.push("<i>" + view.esc(b.pos) + "</i>")
+                            // (last: written with its vowel marks, and the line stays left to right)
+                            if (b.voc && b.voc !== view.e.word) bits.push(view.esc(b.voc))
                         } else if (view.e.blocks && view.e.blocks.length) {
                             if (view.e.blocks[0].pron) bits.push("/" + view.esc(view.e.blocks[0].pron) + "/")
                             if (view.e.blocks[0].pos) bits.push("<i>" + view.esc(view.e.blocks[0].pos) + "</i>")
@@ -188,7 +214,7 @@ Item {
                     textFormat: Text.StyledText
                     font.pixelSize: Theme.fs(13.5)
                     color: Look.quote
-                    text: "<b>" + qsTr("Origin") + "</b>  " + (view.e.origin || "")
+                    text: "<b>" + qsTr("Origin") + "</b>  " + view.iso(view.e.origin || "")
                 }
             }
 
@@ -310,7 +336,7 @@ Item {
                             visible: (block.modelData.origin || "") !== "" && block.modelData.origin !== view.e.origin
                             textFormat: Text.StyledText
                             font.pixelSize: Theme.fs(13.5); color: Look.quote
-                            text: "<b>" + qsTr("Origin") + "</b>  " + (block.modelData.origin || "")
+                            text: "<b>" + qsTr("Origin") + "</b>  " + view.iso(block.modelData.origin || "")
                         }
                         Repeater {
                             model: block.all ? block.senses : block.senses.slice(0, 6)
@@ -447,9 +473,290 @@ Item {
                 }
             }
 
+            // ---- Ferrix's Urdu, Pashto and English: the word in all three ----
+            Grid {
+                id: strip
+                visible: view.ferrix && view.found && (view.e.strip || []).length > 0
+                width: body.width
+                columns: width > 520 ? 3 : 1
+                columnSpacing: 8; rowSpacing: 8
+                // Side by side, the three cards are as tall as the tallest
+                property real tallest: 74
+                function measure() {
+                    let t = 74
+                    for (let i = 0; i < stripCards.count; i++) { const c = stripCards.itemAt(i); if (c) t = Math.max(t, c.own) }
+                    tallest = t
+                }
+                Repeater {
+                    id: stripCards
+                    model: strip.visible ? view.e.strip : []
+                    delegate: Rectangle {
+                        id: card
+                        required property var modelData
+                        readonly property string code: modelData.code
+                        readonly property bool rtl: code !== "eng"
+                        readonly property color ink: Look.langInk(code)
+                        width: strip.columns === 3 ? (strip.width - 16) / 3 : strip.width
+                        readonly property real own: cardCol.implicitHeight + 18
+                        height: strip.columns === 3 ? strip.tallest : own
+                        onOwnChanged: strip.measure()
+                        Component.onCompleted: strip.measure()
+                        radius: Look.ir
+                        color: Look.langTint(code)
+                        border.width: Look.mono || Look.classic ? 1 : 0; border.color: Look.cardBorder
+                        Column {
+                            id: cardCol
+                            x: 11; y: 9; width: parent.width - 22
+                            spacing: 2
+                            Text {
+                                width: parent.width
+                                horizontalAlignment: card.rtl ? Text.AlignRight : Text.AlignLeft
+                                text: card.modelData.name
+                                color: card.ink; opacity: 0.85
+                                font.family: card.rtl ? Look.scriptFont("pus") : view.t.font; font.pixelSize: Theme.fs(11.5)
+                            }
+                            Text {
+                                width: parent.width
+                                horizontalAlignment: card.rtl ? Text.AlignRight : Text.AlignLeft
+                                visible: card.modelData.words.length > 0
+                                wrapMode: Text.Wrap
+                                textFormat: Text.RichText
+                                text: card.modelData.words.map(w => view.link(w.word, card.ink)).join(card.rtl ? "، " : ", ")
+                                color: card.ink
+                                font.family: Look.scriptFont(card.code)
+                                font.pixelSize: Theme.fs(card.code === "urd" ? 18 : 19)
+                                font.weight: card.rtl ? Font.Normal : Font.DemiBold
+                                onLinkActivated: (w) => view.go(w)
+                                HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                            }
+                            Text {
+                                width: parent.width
+                                horizontalAlignment: card.rtl ? Text.AlignRight : Text.AlignLeft
+                                visible: text !== ""
+                                wrapMode: Text.Wrap
+                                text: card.rtl ? card.modelData.words.map(w => w.rom || "").filter(r => r).join(", ")
+                                               : (card.modelData.words.length ? (card.modelData.words[0].gloss || "") : "")
+                                color: card.ink; opacity: 0.8
+                                font.family: view.t.font; font.pixelSize: Theme.fs(11.5); font.italic: card.rtl
+                                maximumLineCount: 3; elide: Text.ElideRight
+                            }
+                            Text {
+                                visible: card.modelData.words.length === 0
+                                width: parent.width
+                                horizontalAlignment: card.rtl ? Text.AlignRight : Text.AlignLeft
+                                text: "—"
+                                color: card.ink; opacity: 0.6
+                                font.pixelSize: Theme.fs(17)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- Ferrix's Urdu, Pashto and English: each language's part ----
+            Repeater {
+                model: view.ferrix && view.found ? (view.e.sections || []) : []
+                delegate: Column {
+                    id: sec
+                    required property var modelData
+                    required property int index
+                    readonly property string from: modelData.code
+                    readonly property string to: modelData.to
+                    readonly property bool through: from !== "eng" && to !== "eng"
+                    width: body.width
+                    spacing: 8
+                    Rule {}
+                    Row {
+                        spacing: 10
+                        Text {
+                            text: sec.from === "eng" ? (sec.to === "urd" ? qsTr("In Urdu") : qsTr("In Pashto"))
+                                : sec.to === "eng" ? (sec.from === "urd" ? qsTr("As an Urdu word") : qsTr("As a Pashto word"))
+                                : (sec.to === "pus" ? qsTr("Pashto words with the same meaning") : qsTr("Urdu words with the same meaning"))
+                            color: Theme.c.text; font.family: Look.serif; font.pixelSize: Theme.fs(19); font.weight: Font.DemiBold
+                        }
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: pill.implicitWidth + 14; height: pill.implicitHeight + 2
+                            radius: height / 2
+                            readonly property string code: sec.from === "eng" || sec.through ? sec.to : sec.from
+                            color: Look.langTint(code)
+                            Text {
+                                id: pill
+                                anchors.centerIn: parent
+                                text: parent.code === "urd" ? "اردو" : "پښتو"
+                                color: Look.langInk(parent.code)
+                                font.family: Look.scriptFont("pus"); font.pixelSize: Theme.fs(12)
+                            }
+                        }
+                    }
+                    Small {
+                        visible: sec.through
+                        width: body.width
+                        text: qsTr("Matched through their English meanings: check a word before you rely on it.")
+                    }
+                    Repeater {
+                        model: sec.modelData.blocks
+                        delegate: Column {
+                            id: fbl
+                            required property var modelData
+                            required property int index
+                            readonly property var b: modelData
+                            width: body.width
+                            spacing: 6
+                            // A second word written the same way, or the word in another section
+                            Text {
+                                visible: !sec.through && sec.from !== "eng" && (fbl.index > 0 || sec.index > 0)
+                                width: parent.width
+                                wrapMode: Text.Wrap
+                                textFormat: Text.RichText   // (StyledText can't change the font)
+                                // (a left-to-right mark first: the line reads as the page does)
+                                text: "&#x200E;<span style=\"font-family:'" + Look.scriptFont(sec.from) + "'; font-size:" + Math.round(Theme.fs(22)) + "px\">" + view.esc(fbl.b.head) + "</span>"
+                                      + [fbl.b.voc && fbl.b.voc !== fbl.b.head ? view.esc(fbl.b.voc) : "", fbl.b.rom ? view.esc(fbl.b.rom) : "",
+                                         fbl.b.ipa ? "/" + view.esc(fbl.b.ipa) + "/" : "", fbl.b.pos ? "<i>" + view.esc(fbl.b.pos) + "</i>" : ""]
+                                        .filter(x => x).map(x => "  ·  " + x).join("")
+                                color: Look.quote; font.family: Look.serif; font.pixelSize: Theme.fs(15)
+                            }
+                            Small {
+                                width: parent.width
+                                visible: text !== ""
+                                textFormat: Text.StyledText
+                                text: [fbl.b.note ? "<i>" + view.esc(fbl.b.note) + "</i>" : "",
+                                       fbl.b.forms ? "<b>" + qsTr("Forms") + "</b>  " + view.iso(view.esc(fbl.b.forms)) : ""].filter(x => x).join("  ·  ")
+                            }
+                            // Meanings, with their examples
+                            Repeater {
+                                model: fbl.b.senses
+                                delegate: Row {
+                                    id: fs
+                                    required property var modelData
+                                    required property int index
+                                    width: body.width
+                                    spacing: 8
+                                    Text {
+                                        width: 22; horizontalAlignment: Text.AlignRight
+                                        text: fs.index + 1
+                                        color: Look.pos; font.family: Look.serif; font.pixelSize: Theme.fs(15.5); font.weight: Font.DemiBold
+                                    }
+                                    Column {
+                                        id: fsCol
+                                        width: body.width - 30
+                                        spacing: 3
+                                        Reading { width: fsCol.width; textFormat: Text.PlainText; text: fs.modelData.text; color: Theme.c.text }
+                                        Repeater {
+                                            model: fs.modelData.examples.slice(0, 4)
+                                            delegate: Column {
+                                                required property var modelData
+                                                width: fsCol.width
+                                                leftPadding: 10
+                                                Text {
+                                                    width: fsCol.width - 10
+                                                    wrapMode: Text.Wrap
+                                                    text: modelData.text
+                                                    color: Theme.c.text
+                                                    font.family: Look.scriptFont(sec.from); font.pixelSize: Theme.fs(sec.from === "urd" ? 15.5 : 16.5)
+                                                }
+                                                Text {
+                                                    width: fsCol.width - 10
+                                                    wrapMode: Text.Wrap
+                                                    text: (modelData.rom ? modelData.rom + "  ·  " : "") + modelData.translation
+                                                    color: Look.quote; font.family: Look.serif; font.italic: true; font.pixelSize: Theme.fs(13.5)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // The other language's words (English → Urdu, Urdu → Pashto …)
+                            Repeater {
+                                model: fbl.b.matches
+                                delegate: Rectangle {
+                                    id: mrow
+                                    required property var modelData
+                                    readonly property string code: sec.to
+                                    width: body.width
+                                    height: mcol.implicitHeight + 12
+                                    radius: Look.rowR
+                                    color: mmouse.containsMouse ? Theme.c.hover : "transparent"
+                                    Row {
+                                        x: 6; y: 6
+                                        spacing: 14
+                                        Text {
+                                            id: mword
+                                            width: Math.min(implicitWidth, body.width * 0.4)
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: mrow.modelData.word
+                                            elide: Text.ElideRight
+                                            color: Look.langInk(mrow.code)
+                                            font.family: Look.scriptFont(mrow.code); font.pixelSize: Theme.fs(mrow.code === "urd" ? 19 : 20)
+                                        }
+                                        Column {
+                                            id: mcol
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: body.width - mword.width - 30
+                                            Text {
+                                                width: parent.width
+                                                visible: text !== ""
+                                                elide: Text.ElideRight
+                                                textFormat: Text.StyledText
+                                                text: [mrow.modelData.rom ? view.esc(mrow.modelData.rom) : "", mrow.modelData.pos ? "<i>" + view.esc(mrow.modelData.pos) + "</i>" : ""].filter(x => x).join("  ·  ")
+                                                color: Look.quote; font.family: Look.serif; font.pixelSize: Theme.fs(13)
+                                            }
+                                            Text {
+                                                width: parent.width
+                                                visible: text !== ""
+                                                wrapMode: Text.Wrap
+                                                maximumLineCount: 2; elide: Text.ElideRight
+                                                text: sec.through ? qsTr("both mean “%1”").arg(mrow.modelData.gloss) : mrow.modelData.gloss
+                                                color: Theme.c.text; font.family: Look.serif; font.pixelSize: Theme.fs(14)
+                                            }
+                                        }
+                                    }
+                                    MouseArea {
+                                        id: mmouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        Accessible.role: Accessible.Link
+                                        Accessible.name: mrow.modelData.word
+                                        onClicked: view.go(mrow.modelData.word)
+                                    }
+                                }
+                            }
+                            // Words like it, and where it comes from
+                            Text {
+                                visible: (fbl.b.also || []).length > 0
+                                width: parent.width
+                                wrapMode: Text.Wrap
+                                textFormat: Text.RichText
+                                linkColor: Look.link
+                                text: "<b>" + qsTr("Similar words") + "</b>  <span style=\"font-family:'" + Look.scriptFont(sec.from) + "'\">"
+                                      + (fbl.b.also || []).map(w => view.link(w, Look.link)).join("، ") + "</span>"
+                                color: Look.quote; font.family: view.t.font; font.pixelSize: Theme.fs(13.5)
+                                onLinkActivated: (w) => view.go(w)
+                                HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                            }
+                            Reading {
+                                visible: (fbl.b.origin || "") !== ""
+                                width: parent.width
+                                textFormat: Text.StyledText
+                                font.pixelSize: Theme.fs(13)
+                                color: Look.quote
+                                text: "<b>" + qsTr("Origin") + "</b>  " + view.iso(view.esc(fbl.b.origin || ""))
+                            }
+                        }
+                    }
+                }
+            }
+            Small {
+                visible: view.ferrix && view.found
+                width: body.width
+                topPadding: 6
+                text: qsTr("From Wiktionary (CC BY-SA) and OPED, the Austrian Academy of Sciences’ Pashto–English dictionary (CC BY).")
+            }
+
             // ---- A language add-on's word ----
             Repeater {
-                model: !view.english && view.found ? (view.e.blocks || []) : []
+                model: !view.english && !view.ferrix && view.found ? (view.e.blocks || []) : []
                 delegate: Column {
                     id: lb
                     required property var modelData
@@ -580,6 +887,7 @@ Item {
                     Small {
                         anchors.verticalCenter: parent.verticalCenter
                         text: view.english ? ((view.e.sources || []).length ? qsTr("From %1, on this computer.").arg(view.e.sources.join(qsTr(" and "))) : "")
+                                           : view.ferrix ? ""
                                            : qsTr("From FreeDict: %1, on this computer.").arg(view.e.source || view.e.title || "")
                     }
                     Text {
@@ -611,8 +919,9 @@ Item {
         }
         Text {
             width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-            text: Dictionary.hasData ? qsTr("Type in the search on the left. Meanings, similar words and word families come from WordNet, older meanings and origins from Webster’s 1913, all on this computer.")
-                                     : qsTr("Ferrix Dictionary reads WordNet and Webster’s 1913 from /usr/share/ferrix/dictionary, and they’re missing.")
+            text: !Dictionary.hasData ? qsTr("Ferrix Dictionary reads WordNet and Webster’s 1913 from /usr/share/ferrix/dictionary, and they’re missing.")
+                : view.three ? qsTr("Type a word in Urdu, Pashto or English. Its meanings come in all three, from Wiktionary and the Austrian Academy of Sciences’ Pashto dictionary, all on this computer.")
+                : qsTr("Type in the search on the left. Meanings, similar words and word families come from WordNet, older meanings and origins from Webster’s 1913, all on this computer.")
             color: Theme.c.muted; font.family: view.t.font; font.pixelSize: Theme.fs(13); lineHeight: 1.2
         }
         Flow {
@@ -620,7 +929,8 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(parent.width, 360)
             spacing: 6
-            Repeater { model: ["serendipity", "steadfast", "ephemeral", "vault", "candour"]; delegate: Chip { required property string modelData; word: modelData } }
+            Repeater { model: view.three ? ["پانی", "کتاب", "دوست", "کور", "ښار", "water", "friend"] : ["serendipity", "steadfast", "ephemeral", "vault", "candour"]
+                       delegate: Chip { required property string modelData; word: modelData } }
         }
     }
 }

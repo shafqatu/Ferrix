@@ -7,9 +7,16 @@
 //   Say.rightToLeft                       this program's windows are turned round
 //   Say.desktopRightToLeft                the desktop's are (Urdu, Pashto)
 //   Say.language                          "en", "ur", "ps"
+//   Say.fold("كتاب") === Say.fold("کتاب")  text as search compares it
+//                                          (src/common/textfold.h)
+//   Say.foldFind(text, words)             where the words are in the text, as
+//                                          search compares them: [from, to, …]
 #include "language.h"
+#include "../common/textfold.h"
 #include <QDateTime>
 #include <QObject>
+#include <QVariantList>
+#include <algorithm>
 #include <QtQml/qqmlregistration.h>
 
 class Say : public QObject
@@ -31,5 +38,31 @@ public:
     Q_INVOKABLE QString date(const QDateTime &when, const QString &format) const { return ferrix::language::date(when, format); }
     Q_INVOKABLE QString number(double n) const { return ferrix::language::number(qint64(n)); }
     Q_INVOKABLE QString digits(const QString &text) const { return ferrix::language::digits(text); }
+    Q_INVOKABLE QString fold(const QString &text) const { return ferrix::fold(text); }
+    Q_INVOKABLE QVariantList foldFind(const QString &text, const QStringList &words) const
+    {
+        QList<int> from;
+        const QString hay = ferrix::fold(text, &from);
+        QList<QPair<int, int>> spans;
+        for (const QString &w : words) {
+            const QString needle = ferrix::fold(w);
+            if (needle.isEmpty()) continue;
+            for (qsizetype at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.size()))
+                spans.append({from.at(at), from.at(at + needle.size())});
+        }
+        std::sort(spans.begin(), spans.end());
+        QVariantList out;
+        int end = -1;
+        for (const auto &sp : spans) {
+            if (!out.isEmpty() && sp.first <= end) {   // overlapping: one span
+                end = qMax(end, sp.second);
+                out.last() = end;
+                continue;
+            }
+            out << sp.first << sp.second;
+            end = sp.second;
+        }
+        return out;
+    }
     Q_INVOKABLE QString islamicDate(const QDateTime &day, int shift = 0) const { return ferrix::language::islamicDate(day.date(), shift); }
 };

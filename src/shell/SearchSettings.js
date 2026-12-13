@@ -28,8 +28,14 @@ var inPlace = [
       words: "reduce motion animations animation accessibility", icon: "appearance" }
 ]
 
+// The words of a text, as search compares them: with fold (Say.fold, given by
+// SearchView) Urdu, Pashto and Arabic words stay words and their letter forms
+// match; letters from U+00C0 on are word letters, punctuation splits
+var currentFold = null
 function words(text) {
-    return text.toLowerCase().replace(/[-'’]/g, "").split(/[^a-z0-9]+/).filter(function (w) { return w.length > 0 })
+    var t = currentFold ? currentFold(text) : text.toLowerCase()
+    return t.replace(/[-'’]/g, "").split(/[^0-9a-z\u00C0-\u1FFF\u3040-\uFFEF]+|[\u060C\u061B\u061F\u06D4]/)
+            .filter(function (w) { return w.length > 0 })
 }
 
 // How well the words match (0: not at all); the label counts most
@@ -48,7 +54,8 @@ function score(label, more, want) {
 }
 
 // Settings for the words typed: in-place switches first, then pages
-function find(text, limit) {
+function find(text, limit, fold) {
+    currentFold = fold || null
     var want = words(text)
     if (!want.length) return []
     var out = []

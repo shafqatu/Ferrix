@@ -559,7 +559,7 @@ Item {
                             anchors.centerIn: parent
                             spacing: 5
                             PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; lineWidth: 2.8; path: F.icons.check; color: sh.c.mono ? sh.c.text : "#FFFFFF" }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: sh.qrPreview && sh.qrPreview.ok ? qsTr("Read") : qsTr("Read, but not a VPN")
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: sh.qrPreview && sh.qrPreview.ok ? qsTr("Read", "done") : qsTr("Read, but not a VPN")
                                    color: sh.c.mono ? sh.c.text : "#FFFFFF"; font.family: sh.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold }
                         }
                     }
