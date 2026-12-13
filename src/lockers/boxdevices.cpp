@@ -26,8 +26,9 @@
 //
 // `ferrix-box-devices --x11 BOX` (ferrix-box-x11 runs it) does one more
 // thing the same way: it puts Ferrix's X server for boxes
-// (/usr/libexec/ferrix/xwayland-satellite) into that box, read only, for
-// "Apps that need X11".
+// (/usr/libexec/ferrix/xwayland-satellite, or for a box whose glibc is 2.34
+// to 2.38 its copy built on Rocky Linux 9, xwayland-satellite-el9) into that
+// box, read only, for "Apps that need X11".
 //
 // It follows udev's events (netlink), Podman's (a box that starts), the
 // switch file, and looks again every 30 seconds. It tells Lockers what it
@@ -507,6 +508,26 @@ static int bindX11(const QString &box)
     const QStringList f = QString::fromUtf8(p.readAllStandardOutput()).trimmed().split(u' ');
     const pid_t pid = pid_t(f.value(0).toInt());
     if (f.value(1) != QLatin1String("1") || pid <= 1) { fprintf(stderr, "%s isn't a running Linux box\n", qPrintable(box)); return 2; }
+    // Which one its Linux can run: the Debian 13 build needs glibc 2.39, the
+    // Rocky Linux 9 build 2.34 (what the box says only picks one of Ferrix's
+    // two programs, both read only)
+    const char *program = nsbind::kX11Program;
+    {
+        QProcess g;
+        g.start(QStringLiteral("podman"), {QStringLiteral("exec"), box, QStringLiteral("getconf"), QStringLiteral("GNU_LIBC_VERSION")});
+        const QString v = g.waitForFinished(20000) && g.exitCode() == 0
+                              ? QString::fromUtf8(g.readAllStandardOutput()).trimmed().section(u' ', 1, 1) : QString();
+        const int major = v.section(u'.', 0, 0).toInt(), minor = v.section(u'.', 1, 1).toInt();
+        const bool el9 = QFileInfo(QString::fromLatin1(nsbind::kX11ProgramEl9)).isFile();
+        if (major < 2 || (major == 2 && minor < 39)) {
+            if (!el9 || major != 2 || minor < 34) {
+                fprintf(stderr, "The Linux in %s is too old for Ferrix's X server (glibc %s; %s or newer is needed)\n",
+                        qPrintable(box), v.isEmpty() ? "none" : qPrintable(v), el9 ? "2.34" : "2.39");
+                return 4;
+            }
+            program = nsbind::kX11ProgramEl9;
+        }
+    }
     // There already (since this start)?
     for (const QByteArray &l : readSmall(QStringLiteral("/proc/%1/mountinfo").arg(pid)).split('\n'))
         if (l.split(' ').value(4) == nsbind::kX11InBox) return 0;
@@ -514,7 +535,7 @@ static int bindX11(const QString &box)
     for (const QByteArray &l : readSmall(QStringLiteral("/proc/%1/status").arg(pid)).split('\n'))
         if (l.startsWith("PPid:")) conmon = pid_t(l.mid(5).trimmed().toInt());
     std::string err;
-    const auto r = nsbind::run(conmon, pid, {{nsbind::Op::BindFile, nsbind::kX11InBox, nsbind::kX11Program, 0}}, &err);
+    const auto r = nsbind::run(conmon, pid, {{nsbind::Op::BindFile, nsbind::kX11InBox, program, 0}}, &err);
     if (!err.empty() || r.empty() || r[0] != 0) {
         fprintf(stderr, "Couldn't put the X server in %s: %s\n", qPrintable(box), err.empty() ? strerror(r.empty() || r[0] < 0 ? EIO : r[0]) : err.c_str());
         return 1;

@@ -30,7 +30,7 @@ Item {
                                  : qsTr("Root inside is you outside: it can’t change the system, other apps or other containers.") },
             { title: qsTr("Going online"), icon: "globe", tone: w.online ? "info" : "ok", pill: w.online ? qsTr("Asks on Strict") : qsTr("Offline"),
               text: w.online ? qsTr("Through the app firewall: allowed on Standard, asks first on Strict.") : qsTr("It has no network at all.") },
-            { title: qsTr("Coming in"), icon: "arrowIn", tone: open.length ? "warn" : "ok", pill: ports.length === 0 ? qsTr("Closed") : (open.length ? qsTr("Your network") : qsTr("This computer")),
+            { title: qsTr("Coming in", "connections"), icon: "arrowIn", tone: open.length ? "warn" : "ok", pill: ports.length === 0 ? qsTr("Closed") : (open.length ? qsTr("Your network") : qsTr("This computer")),
               text: ports.length === 0 ? qsTr("No ports: nothing outside can reach it.")
                     : open.length ? qsTr("Port %1 is open to the network; the firewall still asks before other computers get in.").arg(open.map(p => p.host).join(", "))
                     : qsTr("Port %1 answers this computer only.").arg(ports.map(p => p.host).join(", ")) }

@@ -16,7 +16,9 @@
 # windows become ordinary windows with Ferrix's frames, copy and paste both
 # ways. It's put into the box read only (ferrix-box-devices --x11, once per
 # start of the box) and runs there with the box's own Xwayland (Debian's
-# xwayland; Lockers adds it when the switch goes on). A copy of Ferrix
+# xwayland; Lockers adds it when the switch goes on). A box whose glibc is
+# 2.34 to 2.38 (Rocky 9) gets the copy built on Rocky Linux 9,
+# xwayland-satellite-el9, at the same place in the box. A copy of Ferrix
 # without it says so and does nothing.
 set -eu
 [ $# -eq 1 ] || { echo "usage: ferrix-box-x11 BOX" >&2; exit 2; }

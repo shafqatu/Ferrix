@@ -31,15 +31,18 @@ struct Op
         Link,      // a symbolic link at path in the box, pointing at target
         Unlink,    // remove the symbolic link at path in the box (never anything else)
         BindFile,  // the host's program at target, read only at path in the box (only Ferrix's
-                   // xwayland-satellite: kX11Program → kX11InBox)
+                   // xwayland-satellite: kX11Program or kX11ProgramEl9 → kX11InBox)
     } kind;
     std::string path;
     std::string target;   // Link: the link's text; BindFile: the host file
     dev_t rdev = 0;       // Bind only: the device numbers the host's file must have
 };
 
-/** The only program BindFile puts into boxes (Lockers' "Apps that need X11") */
+/** The only programs BindFile puts into boxes (Lockers' "Apps that need X11"):
+ *  Ferrix's xwayland-satellite as built on Debian 13 (for boxes with glibc
+ *  2.39 or newer), or the same built on Rocky Linux 9 (glibc 2.34 to 2.38) */
 inline constexpr const char *kX11Program = "/usr/libexec/ferrix/xwayland-satellite";
+inline constexpr const char *kX11ProgramEl9 = "/usr/libexec/ferrix/xwayland-satellite-el9";
 inline constexpr const char *kX11InBox = "/usr/local/libexec/ferrix/xwayland-satellite";
 
 /** Does the steps inside the box whose first process is boxPid, cloning host

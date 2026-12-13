@@ -611,7 +611,14 @@ void Engine::action(const QString &what, const QString &name, const QStringList 
 {
     run("podman", args, [this, what, name](int code, QByteArray, QByteArray err) {
         const bool ok = code == 0;
-        emit done(what, ok, ok ? QString() : tr("Couldn't %1 %2: %3").arg(what, name, QString::fromUtf8(err).trimmed().section('\n', -1)));
+        const QString why = QString::fromUtf8(err).trimmed().section('\n', -1);
+        // (whole sentences, so each language can put the verb where it goes)
+        const QString text = what == QLatin1String("start") ? tr("Couldn't start %1: %2").arg(name, why)
+                           : what == QLatin1String("stop") ? tr("Couldn't stop %1: %2").arg(name, why)
+                           : what == QLatin1String("restart") ? tr("Couldn't restart %1: %2").arg(name, why)
+                           : what == QLatin1String("remove") ? tr("Couldn't remove %1: %2").arg(name, why)
+                           : tr("Couldn't %1 %2: %3").arg(what, name, why);
+        emit done(what, ok, ok ? QString() : text);
         refresh();
     });
 }

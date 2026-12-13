@@ -1,12 +1,19 @@
 #!/bin/bash
 # Builds xwayland-satellite (its source at $SRCDIR/xws, unpacked and checked
 # by scripts/build-xwayland-satellite.sh) and makes a Debian package of it:
-# ferrix-xwayland-satellite_<version>-0ferrix1_<arch>.deb with
-# /usr/libexec/ferrix/xwayland-satellite and its licences in
+# ferrix-xwayland-satellite_<version>-0ferrix2_<arch>.deb with
+# /usr/libexec/ferrix/xwayland-satellite, the same built on Rocky Linux 9 for
+# boxes with an older glibc (/usr/libexec/ferrix/xwayland-satellite-el9, from
+# $SRCDIR/el9: scripts/build-xwayland-satellite.sh builds it first, with
+# el9-build.sh) and its licences in
 # /usr/share/licenses/ferrix-xwayland-satellite (its own MPL-2.0, every
 # crate's, the embedded Open Sans font's OFL-1.1), in $BUILDDIR/deb/.
 set -euo pipefail
+# The package's revision (scripts/build-xwayland-satellite.sh says the same)
+REV=0ferrix2
 SRC="$SRCDIR/xws"
+EL9="$SRCDIR/el9/xwayland-satellite-el9"
+[ -x "$EL9" ] || { echo "No Rocky Linux 9 build at $EL9 (scripts/build-xwayland-satellite.sh makes it)" >&2; exit 1; }
 ARCH=$(dpkg --print-architecture)
 export CARGO_HOME="$BUILDDIR/cargo-home"
 # Two jobs: the build VM shares its memory with other work
@@ -48,6 +55,7 @@ rm -rf "$PKG"
 L="$PKG/usr/share/licenses/ferrix-xwayland-satellite"
 mkdir -p "$PKG/DEBIAN" "$PKG/usr/libexec/ferrix" "$L/crates"
 install -m 0755 "$BIN" "$PKG/usr/libexec/ferrix/xwayland-satellite"
+install -m 0755 "$EL9" "$PKG/usr/libexec/ferrix/xwayland-satellite-el9"
 install -m 0644 LICENSE "$L/LICENSE"
 # The Open Sans font it embeds (title bars it draws itself when a desktop
 # doesn't draw frames) is under the SIL Open Font License 1.1 (full text)
@@ -72,11 +80,14 @@ LICENSE-OpenSans) for title bars it draws itself when a desktop doesn't;
 Ferrix draws the frames.
 Lockers bind-mounts it read-only into the Linux boxes that have "Apps that
 need X11" on (ferrix-box-x11), where it runs the box's own Xwayland.
+xwayland-satellite-el9 is the same source and crates built on Rocky Linux 9
+with Rocky's own rustc and libxcb, so it needs only glibc 2.34; Lockers puts
+it into boxes whose glibc is 2.34 to 2.38 (Rocky, Alma and RHEL 9).
 TXT
 SIZE=$(du -k -s "$PKG/usr" | cut -f1)
 cat > "$PKG/DEBIAN/control" <<CTL
 Package: ferrix-xwayland-satellite
-Version: $VERSION-0ferrix1
+Version: $VERSION-$REV
 Architecture: $ARCH
 Maintainer: Ferrix developers <dev@ferrix.invalid>
 Section: x11
@@ -87,9 +98,10 @@ Description: rootless X server for apps in Ferrix's Linux boxes
  xwayland-satellite runs Xwayland rootless for a Wayland compositor that
  has no X support of its own: each X window becomes an ordinary window.
  Ferrix runs it only inside Linux boxes that ask for it (Lockers), never on
- its own desktop. Built by Ferrix from its own source (MPL-2.0).
+ its own desktop. Built by Ferrix from its own source (MPL-2.0), on Debian 13
+ and, for boxes with glibc 2.34 to 2.38, on Rocky Linux 9.
 CTL
 mkdir -p "$BUILDDIR/deb"
 rm -f "$BUILDDIR/deb/"ferrix-xwayland-satellite_*_"$ARCH".deb
-dpkg-deb --root-owner-group --build "$PKG" "$BUILDDIR/deb/ferrix-xwayland-satellite_${VERSION}-0ferrix1_${ARCH}.deb"
+dpkg-deb --root-owner-group --build "$PKG" "$BUILDDIR/deb/ferrix-xwayland-satellite_${VERSION}-${REV}_${ARCH}.deb"
 ls -l "$BUILDDIR/deb" "$PKG/usr/libexec/ferrix/xwayland-satellite"

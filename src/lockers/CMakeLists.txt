@@ -7,6 +7,7 @@
 # client of QEMU's D-Bus display (GIO's D-Bus, sound with Qt Multimedia).
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(VTERM REQUIRED IMPORTED_TARGET vterm)
+pkg_check_modules(FRIBIDI REQUIRED IMPORTED_TARGET fribidi)
 pkg_check_modules(LOCKERS_GIO REQUIRED IMPORTED_TARGET gio-2.0 gio-unix-2.0)
 find_package(Qt6 REQUIRED COMPONENTS Network Multimedia)
 
@@ -77,7 +78,7 @@ qt_add_qml_module(ferrix-lockers
 target_include_directories(ferrix-lockers PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/terminal)
 target_link_libraries(ferrix-lockers PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Network Qt6::Multimedia
-    PkgConfig::VTERM PkgConfig::LOCKERS_GIO util crypt
+    PkgConfig::VTERM PkgConfig::FRIBIDI PkgConfig::LOCKERS_GIO util crypt
     ferrixuiplugin
 )
 install(TARGETS ferrix-lockers RUNTIME DESTINATION bin)

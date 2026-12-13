@@ -349,15 +349,34 @@ void Boxes::setX11(const QString &name, bool on)
     // aborts at start) and the two X libraries xwayland-satellite uses, from the box's
     // own Linux. Ferrix's xwayland-satellite is built on Debian 13 and needs
     // glibc 2.39 or newer: Debian 13, Ubuntu 24.04 and later, Fedora, Arch,
-    // openSUSE Tumbleweed, Rocky 10; not Rocky 9 or Alpine (musl)
-    const QString script = QStringLiteral(
+    // openSUSE Tumbleweed, Rocky 10. Its copy built on Rocky Linux 9
+    // (xwayland-satellite-el9, ferrix-box-devices picks it) needs 2.34: Rocky,
+    // Alma and RHEL 9. Not Alpine (musl). And xwayland-satellite needs
+    // Xwayland 23.1 or newer: Debian 12 and Ubuntu 22.04 have 22.1, so they're
+    // told so after the install (13 Dec 2026)
+    const bool el9 = QFileInfo(QStringLiteral("/usr/libexec/ferrix/xwayland-satellite-el9")).isExecutable();
+    const QString script = QStringLiteral("el9=%1\n").arg(el9 ? 1 : 0) + QStringLiteral(
         "v=$(getconf GNU_LIBC_VERSION 2>/dev/null | cut -d' ' -f2)\n"
-        "case \"$v\" in 2.39|2.[4-9]?|2.[4-9]?.*|2.39.*|[3-9].*) ;; *) echo \"Its Linux is too old for Ferrix's X server (glibc ${v:-none}; 2.39 or newer is needed).\" >&2; exit 4 ;; esac\n"
+        "maj=${v%%.*}; min=${v#*.}; min=${min%%.*}\n"
+        "case \"$maj$min\" in ''|*[!0-9]*) maj=0; min=0 ;; esac\n"
+        "need=2.39; [ \"$el9\" = 1 ] && need=2.34\n"
+        "if [ \"$maj\" -lt 2 ] || { [ \"$maj\" -eq 2 ] && [ \"$min\" -lt \"${need#2.}\" ]; }; then\n"
+        "  echo \"Its Linux is too old for Ferrix's X server (glibc ${v:-none}; $need or newer is needed).\" >&2; exit 4; fi\n"
         "if command -v apt-get >/dev/null; then apt-get update -q >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends xwayland libxcb1 libxcb-cursor0 libegl1 libegl-mesa0 libgl1-mesa-dri\n"
         "elif command -v dnf >/dev/null; then dnf install -y -q xorg-x11-server-Xwayland libxcb xcb-util-cursor mesa-libEGL mesa-dri-drivers\n"
         "elif command -v pacman >/dev/null; then pacman -Sy --noconfirm --needed xorg-xwayland libxcb xcb-util-cursor mesa\n"
         "elif command -v zypper >/dev/null; then zypper -n -q install xwayland libxcb1 libxcb-cursor0 Mesa-libEGL1 Mesa-dri\n"
-        "else echo 'No package manager for Xwayland' >&2; exit 1; fi\n");
+        "else echo 'No package manager for Xwayland' >&2; exit 1; fi\n"
+        // a failed install ends here with the package manager's own last words
+        "st=$?; [ \"$st\" = 0 ] || exit \"$st\"\n"
+        "command -v Xwayland >/dev/null || { echo \"Xwayland isn't in the box after the install.\" >&2; exit 5; }\n"
+        // xwayland-satellite needs Xwayland 23.1 or newer
+        "line=$(Xwayland -version 2>&1 | grep -m 1 -i 'version')\n"
+        "xv=$(printf '%s\\n' \"$line\" | sed -n 's/.*[Vv]ersion \\([0-9][0-9]*\\.[0-9][0-9]*\\).*/\\1/p')\n"
+        "xmaj=${xv%%.*}; xmin=${xv#*.}\n"
+        "case \"$xmaj$xmin\" in ''|*[!0-9]*) xmaj=0; xmin=0 ;; esac\n"
+        "if [ \"$xmaj\" -lt 23 ] || { [ \"$xmaj\" -eq 23 ] && [ \"$xmin\" -lt 1 ]; }; then\n"
+        "  echo \"Its Xwayland is too old for Ferrix's X server (${xv:-${line:-none}}; 23.1 or newer is needed).\" >&2; exit 5; fi\n");
     Engine::instance()->run("podman", {"exec", "--user", "root", name, "sh", "-c", script}, [this, name, write](int code, QByteArray, QByteArray err) {
         m_addingX11 = {};
         if (code != 0) {

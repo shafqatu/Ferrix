@@ -181,7 +181,7 @@ std::vector<int> run(pid_t conmonPid, pid_t boxPid, const std::vector<Op> &ops, 
         const bool linkOk = (o.kind == Op::Link || o.kind == Op::Unlink) && o.path.rfind("/dev/serial/", 0) == 0
                             && o.path.find("/..") == std::string::npos;
         // Ferrix's X server for boxes, and nothing else, at its one place
-        const bool x11Ok = o.kind == Op::BindFile && o.path == kX11InBox && o.target == kX11Program;
+        const bool x11Ok = o.kind == Op::BindFile && o.path == kX11InBox && (o.target == kX11Program || o.target == kX11ProgramEl9);
         if (o.kind == Op::BindFile && !x11Ok) {
             if (error) *error = "not a file Ferrix puts in boxes: " + o.target;
             return results;
