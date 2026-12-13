@@ -108,6 +108,7 @@ function takes(type, key) {
     case "opacity": return type !== "frame" && type !== ""
     case "text": case "size": return words
     case "ends": return type === "arrow"
+    case "jumps": case "path": return linear
     }
     return false
 }

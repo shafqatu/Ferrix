@@ -89,6 +89,17 @@ void WhiteboardApp::loadSettings()
                                {"exportPaper", "light"}, {"exportSize", 2}, {"exportEmbed", true}};
     for (auto it = defaults.begin(); it != defaults.end(); ++it)
         if (!m_settings.contains(it.key())) m_settings.insert(it.key(), it.value());
+    // New shapes start in the normal style with words in the normal type (13 Dec
+    // 2026; they started sketchy and hand-drawn). The Style card is saved whole, so
+    // a saved "sketchy" or "hand" may only be the old default: each becomes normal
+    // once, and what's picked from now on stays.
+    if (!m_settings.value("normalFirst").toBool()) {
+        QVariantMap style = m_settings.value("defaults").toMap();
+        if (style.value("style").toString() == QLatin1String("sketchy")) style.insert("style", "normal");
+        if (style.value("text").toString() == QLatin1String("hand")) style.insert("text", "normal");
+        if (!style.isEmpty()) m_settings.insert("defaults", style);
+        m_settings.insert("normalFirst", true);
+    }
 }
 
 void WhiteboardApp::writeSettings()

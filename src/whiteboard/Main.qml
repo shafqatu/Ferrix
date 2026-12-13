@@ -140,7 +140,7 @@ Window {
     function run(id) {
         textEditor.finish()
         switch (id) {
-        case "new": newSheet.sketchy = canvas.defaults.style !== "normal"; newSheet.open(); break
+        case "new": newSheet.sketchy = canvas.defaults.style !== "normal"; newSheet.hand = canvas.defaults.text !== "normal"; newSheet.open(); break
         case "open": openSheet.open(); break
         case "rename": renaming = true; nameField.text = board.name; nameField.input.forceActiveFocus(); nameField.input.selectAll(); break
         case "showInFiles": WhiteboardApp.showInFiles(board.path || WhiteboardApp.boardsFolder); break
@@ -206,7 +206,7 @@ Window {
             { separator: true },
             { id: "front", label: qsTr("Bring to Front"), shortcut: "Ctrl+Shift+]", enabled: !locked },
             { id: "back", label: qsTr("Send to Back"), shortcut: "Ctrl+Shift+[", enabled: !locked },
-            { id: "group", label: canvas.selectionGrouped ? qsTr("Ungroup") : qsTr("Group"), shortcut: canvas.selectionGrouped ? "Ctrl+Shift+G" : "Ctrl+G",
+            { id: "group", label: canvas.selectionGrouped ? qsTr("Ungroup") : qsTr("Group", "verb"), shortcut: canvas.selectionGrouped ? "Ctrl+Shift+G" : "Ctrl+G",
               enabled: !locked && (canvas.selectionGrouped || canvas.selectionCount > 1) },
             { id: "lock", label: locked ? qsTr("Unlock") : qsTr("Lock"), shortcut: "Ctrl+Shift+L" },
             { separator: true },

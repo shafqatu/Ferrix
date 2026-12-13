@@ -153,11 +153,23 @@ void testFile(const QString &dir)
     const Element *moved = b.find(aid);
     check(moved && std::abs(moved->points.last().x() - (500 - 4 - 1)) < 0.6 && std::abs(moved->points.last().y() - 290) < 0.6,
           "an arrow's joined end follows its shape");
-    check(moved && !linearIsStraight(*moved), "an arrow bends when the sides it joins don't face each other");
+    check(moved && linearIsStraight(*moved), "a joined arrow stays straight when the sides it joins don't face each other");
     b.undo();
     check(b.find(e)->box.left() == 400, "undo puts the shape back");
     check(std::abs(b.find(aid)->points.last().x() - 395) < 0.6, "…and the arrow with it");
     b.redo();
+    // Curved only when asked: then it bends to leave each shape square to its edge
+    b.begin();
+    b.edit(aid)->curved = true;
+    b.commit();
+    check(!linearIsStraight(*b.find(aid)), "asked to curve, it bends to leave each shape square to its edge");
+    Element plain;
+    check(fromJson(toJson(*b.find(aid)), &plain) && plain.curved, "…and stays curved in the file");
+    QJsonObject older = toJson(*b.find(aid));
+    older.remove("curved");
+    older["owner"] = 77;
+    check(fromJson(older, &plain) && plain.curved, "a Mermaid diagram's arrows from an older file still curve");
+    b.undo();
     // Pictures go inside the file
     QImage pic(64, 48, QImage::Format_RGB32);
     pic.fill(QColor("#3B82F6"));
@@ -205,6 +217,201 @@ void testFile(const QString &dir)
     const QByteArray bytes = pdf.readAll();
     check(bytes.count("/Type /Page\n") + bytes.count("/Type /Page ") + bytes.count("/Type /Page>") + bytes.count("/Type/Page") >= 2
               || bytes.count("/Page") >= 3, "…one page per frame");
+}
+
+qreal gapOf(QPointF a, QPointF b) { return std::hypot(a.x() - b.x(), a.y() - b.y()); }
+
+// Arrows join a shape at the spot they were drawn from, and keep it
+void testSpots(const QString &dir)
+{
+    Board b;
+    const int r = b.add(shape(Type::Rect, {0, 0, 200, 120}, true));
+    const int t1 = b.add(shape(Type::Rect, {420, -80, 120, 60}, true));
+    const int t2 = b.add(shape(Type::Rect, {420, 40, 120, 60}, true));
+    const int t3 = b.add(shape(Type::Rect, {420, 160, 120, 60}, true));
+    // Ends put on the right side at three heights: three spots, where they were put
+    const QPointF s1 = spotNear(*b.find(r), QPointF(203, 30)), s2 = spotNear(*b.find(r), QPointF(197, 60)),
+                  s3 = spotNear(*b.find(r), QPointF(206, 90));
+    check(s1 == QPointF(1, 0.25) && s2 == QPointF(1, 0.5) && s3 == QPointF(1, 0.75), "an arrow's end joins the outline where it's put");
+    auto arrow = [&](QPointF at, int to) {
+        Element a;
+        a.type = Type::Arrow;
+        a.points = {anchorPoint(*b.find(r), at), anchorPoint(*b.find(to), QPointF(0, 0.5))};
+        a.start = Bind{r, at};
+        a.end = Bind{to, QPointF(0, 0.5)};
+        return b.add(a);
+    };
+    const int a1 = arrow(s1, t1), a2 = arrow(s2, t2), a3 = arrow(s3, t3);
+    b.refresh();
+    auto closest = [&]() {
+        const QPointF p1 = b.find(a1)->points.first(), p2 = b.find(a2)->points.first(), p3 = b.find(a3)->points.first();
+        return std::min({gapOf(p1, p2), gapOf(p2, p3), gapOf(p1, p3)});
+    };
+    const qreal before = closest();
+    Export::Options o;
+    o.look.normalFont = "DejaVu Sans";
+    b.begin();
+    b.edit(r)->box.translate(-60, 180);
+    b.commit();
+    check(b.find(a1)->start.at == s1 && b.find(a2)->start.at == s2 && b.find(a3)->start.at == s3 && before > 25
+              && std::abs(closest() - before) < 0.01,
+          "two arrows from different spots on one box stay apart after the box moves");
+    Export::render(b, o, 1).save(dir + "/spots-moved.png");
+    // Bigger and turned: each end stays on its own spot of the outline
+    b.begin();
+    b.edit(r)->box = QRectF(-60, 180, 300, 180);
+    b.edit(r)->angle = 20;
+    b.commit();
+    const Element *rr = b.find(r), *e1 = b.find(a1);
+    const QPointF want = anchorPoint(*rr, s1) + anchorNormal(*rr, s1) * (4 + e1->width / 2);
+    check(gapOf(e1->points.first(), want) < 0.6 && closest() > 40, "…and when it grows and turns");
+    // Saved and read back, every spot is the same
+    Board c;
+    QString error;
+    c.fromJson(b.toJson(), &error);
+    check(c.find(a1) && c.find(a1)->start.at == s1 && c.find(a3)->start.at == s3, "the spots are saved with the board");
+    Element odd;
+    odd.type = Type::Arrow;
+    odd.points = {QPointF(0, 0), QPointF(10, 10)};
+    odd.id = 9;
+    odd.start = Bind{r, QPointF(1, 0.33337)};
+    Element back;
+    check(fromJson(toJson(odd), &back) && std::abs(back.start.at.y() - 0.33337) < 1e-4, "…finely (a spot anywhere along a side)");
+
+    // A spot on the top of a wide box leaves upwards: the side it's on, not the one it faces most
+    const Element wide = shape(Type::Rect, {0, 0, 300, 60}, true);
+    check(anchorNormal(wide, QPointF(0.1, 0)) == QPointF(0, -1), "a spot near a wide box's corner leaves from its own side");
+    const Element ell = shape(Type::Ellipse, {0, 0, 200, 100}, true);
+    const QPointF es = spotNear(ell, QPointF(100 + 110 * std::cos(-0.8), 50 + 55 * std::sin(-0.8)));
+    const QPointF en = anchorNormal(ell, es);
+    check(en.x() > 0.3 && en.y() < -0.3 && std::abs(std::hypot(en.x(), en.y()) - 1) < 1e-6, "on an ellipse, an end leaves square to the curve");
+    const Element dia = shape(Type::Diamond, {0, 0, 200, 100}, true);
+    const QPointF dn = anchorNormal(dia, QPointF(0.75, 0.25));
+    check(dn.x() > 0.3 && dn.y() < -0.3, "…and on a diamond's edge, square to the edge");
+    // The side middles face as they always did: Mermaid's drawings and templates look the same
+    bool same = true;
+    for (const Element &s : {wide, ell, dia, shape(Type::Triangle, {0, 0, 160, 120}, true), shape(Type::Sticky, {0, 0, 120, 120}, true)})
+        for (const QPointF &at : anchorsOf(s)) {
+            const QPointF d((at.x() - 0.5) * s.box.width(), (at.y() - 0.5) * s.box.height());
+            const QPointF old = std::abs(d.x()) >= std::abs(d.y()) ? QPointF(d.x() >= 0 ? 1 : -1, 0) : QPointF(0, d.y() >= 0 ? 1 : -1);
+            same = same && gapOf(anchorNormal(s, at), old) < 1e-9;
+        }
+    check(same, "the four side middles face the way they always did (Mermaid unchanged)");
+    // Pressed well inside: the end leaves where the line towards the other end does
+    QPointF along;
+    const Element *box3 = b.find(t3);
+    check(spotAlong(*box3, box3->box.center(), box3->box.center() + QPointF(-400, -100), &along) && std::abs(along.x()) < 1e-9
+              && along.y() > 0.2 && along.y() < 0.5,
+          "pressed inside a shape, the end leaves it towards the other end");
+    check(outlineDepth(*box3, box3->box.center()) > 25 && outlineDepth(*box3, box3->box.topLeft() - QPointF(5, 0)) < 0,
+          "…inside and outside told apart");
+}
+
+// Boards saved before spots were kept: they open, and keep what they had
+void testOldBoards(const QString &dir)
+{
+    // Two arrows saved at the same side middle (as the arrow tool used to join
+    // them), and one whose start named only its shape
+    const QByteArray old = R"({"format":"ferrix-board","version":1,"app":"Ferrix Whiteboard","name":"Old board","elements":[
+        {"id":1,"type":"rect","x":0,"y":0,"w":160,"h":80,"stroke":"#1e293b","sketchy":true,"rough":1,"width":2,"seed":5},
+        {"id":2,"type":"rect","x":400,"y":-100,"w":120,"h":60,"seed":6},
+        {"id":3,"type":"rect","x":400,"y":100,"w":120,"h":60,"seed":7},
+        {"id":4,"type":"arrow","points":[165,40,395,-70],"start":{"id":1,"x":1,"y":0.5},"end":{"id":2,"x":0,"y":0.5},"ends":"end","seed":8},
+        {"id":5,"type":"arrow","points":[165,40,395,130],"start":{"id":1,"x":1,"y":0.5},"end":{"id":3,"x":0,"y":0.5},"ends":"end","seed":9},
+        {"id":6,"type":"arrow","points":[165,20,395,115],"start":{"id":1},"end":{"id":3,"x":0,"y":0.25},"ends":"end","seed":10}]})";
+    Board b;
+    QString error;
+    const bool opened = b.fromJson(old, &error);
+    check(opened && b.count() == 6 && error.isEmpty(), "a board saved before arrows kept their spots opens");
+    const Element *a4 = b.find(4), *a5 = b.find(5), *a6 = b.find(6);
+    check(a4 && a5 && a4->start == Bind{1, QPointF(1, 0.5)} && a5->start == Bind{1, QPointF(1, 0.5)} && a4->end.id == 2,
+          "…its arrows keep the spots they were saved with");
+    check(a6 && a6->start.id == 1 && a6->start.placed() && gapOf(a6->start.at, QPointF(1, 0.25)) < 1e-6,
+          "…an end saved with only its shape gets the spot where it sat");
+    b.begin();
+    b.edit(1)->box.translate(30, 200);
+    b.commit();
+    a6 = b.find(6);
+    check(a6->start.at == QPointF(1, 0.25) && gapOf(a6->points.first(), QPointF(190 + 5, 220)) < 0.6
+              && gapOf(b.find(4)->points.first(), QPointF(195, 240)) < 0.6,
+          "…and keeps it when the shape moves");
+    Board c;
+    c.fromJson(b.toJson(), &error);
+    check(c.find(6) && c.find(6)->start.placed() && c.find(6)->start.at == QPointF(1, 0.25), "…saved again, the spot is in the file");
+    // Pasted the same way (a copy from an older Whiteboard)
+    Board d;
+    const QList<int> pasted = d.paste(old, QPointF(0, 0));
+    bool placed = pasted.size() == 6;
+    for (const Element &e : d.elements())
+        if (isLinear(e.type)) placed = placed && e.start.placed() && e.end.placed();
+    check(placed, "…and pasted, its arrows are joined at their spots");
+    Q_UNUSED(dir);
+}
+
+// Wire jumps: a line with jumps on hops over the lines under it that it crosses
+void testJumps(const QString &dir)
+{
+    Board b;
+    auto line = [&](QPointF a, QPointF z, bool jumps, Type t = Type::Line) {
+        Element e;
+        e.type = t;
+        e.points = {a, z};
+        e.jumps = jumps;
+        e.sketchy = false;
+        return b.add(e);
+    };
+    const int h1 = line({0, 100}, {400, 100}, false);
+    const int h2 = line({0, 160}, {400, 160}, false);
+    const int v = line({200, 20}, {200, 260}, true, Type::Arrow);
+    b.refresh();
+    check(b.find(v)->hops.size() == 2 && b.find(h1)->hops.isEmpty(), "a line with wire jumps hops over the two lines it crosses");
+    const QPointF hop = b.find(v)->hops.value(0);
+    check(std::abs((hop.x() + hop.y()) / 2 - 80) < 0.5, "…where it crosses them");
+    // A line under the jumping one doesn't hop, nor does a line drawn later without jumps
+    const int later = line({100, 40}, {300, 40}, false);
+    b.refresh();
+    check(b.find(later)->hops.isEmpty() && b.find(v)->hops.size() == 2, "a line over it, without jumps, just crosses");
+    // Lines that meet at an end don't hop: one ending on another, or crossing it at its very end
+    const int tee = line({300, 130}, {300, 100}, true);
+    const int corner = line({380, 60}, {420, 140}, true);
+    b.refresh();
+    check(b.find(tee)->hops.isEmpty() && b.find(corner)->hops.isEmpty(), "lines meeting at an end don't hop");
+    Export::Options o;
+    o.look.normalFont = "DejaVu Sans";
+    QImage plain = Export::render(b, o, 1);
+    // Off again: the hops go; moved: they follow
+    b.begin();
+    b.edit(v)->jumps = false;
+    b.commit();
+    check(b.find(v)->hops.isEmpty(), "turned off, the hops go");
+    b.begin();
+    b.edit(v)->jumps = true;
+    b.edit(h2)->points = {QPointF(0, 220), QPointF(400, 220)};
+    b.commit();
+    check(b.find(v)->hops.size() == 2 && std::abs((b.find(v)->hops.value(1).x() + b.find(v)->hops.value(1).y()) / 2 - 200) < 0.5,
+          "a crossing line moved: the hop moves with it");
+    Element back;
+    check(fromJson(toJson(*b.find(v)), &back) && back.jumps && !fromJson(QJsonObject(), &back), "wire jumps are saved with the line");
+    check(!plain.isNull() && inkPixels(plain) > 500, "lines with wire jumps draw");
+    // A picture: wires with jumps over a bus, sketchy and normal
+    Board w;
+    auto wire = [&](QList<QPointF> pts, bool jumps, bool sketchy, Type t = Type::Line) {
+        Element e;
+        e.type = t;
+        e.points = pts;
+        e.jumps = jumps;
+        e.sketchy = sketchy;
+        e.width = 2;
+        return w.add(e);
+    };
+    for (bool sketchy : {true, false}) {
+        const qreal x0 = sketchy ? 0 : 460;
+        for (int k = 0; k < 3; ++k) wire({QPointF(x0, 60 + k * 50), QPointF(x0 + 400, 60 + k * 50)}, false, sketchy);
+        for (int k = 0; k < 3; ++k) wire({QPointF(x0 + 80 + k * 110, 20), QPointF(x0 + 80 + k * 110, 240)}, true, sketchy, Type::Arrow);
+        wire({QPointF(x0 + 20, 250), QPointF(x0 + 380, 30)}, true, sketchy, Type::Arrow);
+    }
+    w.refresh();
+    Export::render(w, o, 2).save(dir + "/jumps.png");
 }
 
 void testTemplates(const QString &dir)
@@ -437,6 +644,9 @@ int runSelfTest(const QString &folder)
     QDir().mkpath(folder);
     testDrawing(folder);
     testFile(folder);
+    testSpots(folder);
+    testOldBoards(folder);
+    testJumps(folder);
     testTemplates(folder);
     testDetection();
     testMermaid(folder);

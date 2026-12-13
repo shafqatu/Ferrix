@@ -78,6 +78,7 @@ Popover {
                                     paper: false
                                     padding: 4
                                     symbol: tile.modelData.id
+                                    sketchy: !panel.canvas || panel.canvas.defaults.style !== "normal"
                                     ink: Tokens.mono ? Tokens.text : (Tokens.dark ? "#E2E8F0" : "#1E293B")
                                 }
                                 Text {

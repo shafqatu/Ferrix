@@ -114,6 +114,7 @@ void resolveJoins(Board &board, int diagramId, const Mermaid::Result &r, const Q
             if (ta.isNull()) ta = t2;
         }
         e = board.edit(id);
+        e->curved = true;   // the layout plans its arrows' curves (mm_graph.cpp course())
         QList<QPointF> pts = it.e.points;
         if (pts.size() < 2) pts = {QPointF(), QPointF(1, 1)};
         for (QPointF &p : pts) p += offset;

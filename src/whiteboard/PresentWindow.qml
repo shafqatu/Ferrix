@@ -134,7 +134,7 @@ Window {
             BarButton { label: qsTr("Laser"); dot: true; checked: view.mode === "laser"; onClicked: view.mode = "laser" }
             BarButton { label: qsTr("Pen"); checked: view.mode === "pen"; onClicked: view.mode = "pen" }
             Rectangle { width: 1; height: 22; anchors.verticalCenter: parent.verticalCenter; color: bar.ink; opacity: 0.3 }
-            BarButton { label: qsTr("End"); onClicked: win.end() }
+            BarButton { label: qsTr("End", "verb"); onClicked: win.end() }
         }
     }
 }

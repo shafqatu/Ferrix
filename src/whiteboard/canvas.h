@@ -219,7 +219,9 @@ class Canvas : public QQuickPaintedItem
   private:
     enum class Drag { None, Pan, Marquee, Move, Resize, Rotate, Create, CreateLinear, Draw, Erase, EndPoint, Bend, Crop, Pinch };
     struct Handle { int kind = -1; QPointF at; };   // kind: 0..7 box handles (NW N NE E SE S SW W), 8 turn, 9 start, 10 end, 11 bend
-    struct Target { int id = 0; QPointF at; QPointF point; };
+    // Where an arrow end joins a shape: its spot on the outline (a fraction of
+    // the box), that spot on the board, and whether it was pressed well inside
+    struct Target { int id = 0; QPointF at; QPointF point; bool deep = false; };
 
     void press(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifiers mods, qreal pressure, bool tablet, bool eraserEnd);
     void move(QPointF pos, Qt::KeyboardModifiers mods, qreal pressure, bool tablet);
@@ -240,7 +242,7 @@ class Canvas : public QQuickPaintedItem
     QRectF selectionBounds() const;               // board, axis-aligned
     QList<Handle> handles() const;
     int handleAt(QPointF itemPos) const;
-    Target bindTarget(QPointF b, int exclude) const;
+    Target bindTarget(QPointF b, int exclude, const QPointF *toward = nullptr) const;
     QList<int> movingSet() const;                 // selection plus frames' contents and mind map branches
     void applyMove(QPointF delta);
     void applyResize(QPointF b, Qt::KeyboardModifiers mods);
@@ -295,6 +297,7 @@ class Canvas : public QQuickPaintedItem
     QRectF m_marquee;            // board
     QList<int> m_marqueeBase;
     Target m_target;             // where an arrow end would join
+    bool m_startDeep = false;    // the arrow being drawn was started well inside a shape
     int m_hoverShape = 0;        // a shape whose joining points show
     bool m_space = false;
     int m_cropId = 0;

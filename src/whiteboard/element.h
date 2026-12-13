@@ -20,10 +20,15 @@ enum class Dash { Solid, Dashed, Dotted };
 enum class Ends { None, End, Both };
 
 // One end of a line or arrow joined to a shape: the shape's id and the
-// joining point, as a fraction of the shape's unrotated box (0.5, 0 = top middle)
+// joining spot, as a fraction of the shape's unrotated box (0.5, 0 = top
+// middle). The spot is where the end was drawn, on the shape's outline; it is
+// kept as the shape moves, turns or changes size, so arrows joined at
+// different spots stay apart. A spot below 0 isn't placed yet (a file that
+// only named the shape): the board places it once, where the end is.
 struct Bind {
     int id = 0;
     QPointF at;
+    bool placed() const { return at.x() >= 0 && at.y() >= 0; }
     bool operator==(const Bind &) const = default;
 };
 
@@ -33,6 +38,9 @@ struct Bind {
 //       Diamond and Triangle: `points` are their corners as fractions of the box.
 //   Line, Arrow: `points` = start and end on the board (never turned: angle 0);
 //       `bend` bows the middle out along the normal; `box` follows the points.
+//       `jumps`: where it crosses a line or arrow under it, it hops over.
+//       Straight from end to end unless asked: `bend` (the middle handle), or
+//       `curved`, which leaves each joined shape square to its edge.
 //   Pen, Highlighter: `points` on the board, `pressure` one per point (empty: none);
 //       `box` follows the points.
 //   Polygon: `points` are its corners as fractions of the box (any number, 3 or more).
@@ -50,6 +58,8 @@ struct Element {
     qreal bend = 0;
     Bind start, end;
     Ends ends = Ends::End;
+    bool jumps = false;         // lines and arrows: hop over the lines they cross (wire jumps)
+    bool curved = false;        // lines and arrows: leave joined shapes square to their edges, bending as needed
     QColor stroke = QColor(0x1E, 0x29, 0x3B);
     QColor fill = QColor(0xBF, 0xDB, 0xFE);
     Fill fillKind = Fill::None;
@@ -77,8 +87,10 @@ struct Element {
     QJsonObject extra;          // Mermaid: what the person changed by hand
     quint32 seed = 1;           // the sketchy look's randomness, fixed per element
     quint64 rev = 0;            // bumped on every change (drawing caches)
-    // Worked out by the board, not saved: which way a joined end leaves its shape
+    // Worked out by the board, not saved: which way a joined end leaves its shape,
+    // and where a line with jumps hops (spans along its course, from its start)
     QPointF startNormal, endNormal;
+    QList<QPointF> hops;
 
     qreal roughness() const { return sketchy ? rough : 0; }
 };
@@ -105,10 +117,24 @@ void fitBoxToPoints(Element &e);                 // linear and freehand: box = t
 QList<QPointF> linearPath(const Element &e, int steps = 24);   // a line or arrow's course, sampled
 bool linearIsStraight(const Element &e);
 
-// Where a joining point is on the board, and which way it faces
+// Where a joining point is on the board, and which way it faces (square to the
+// outline there; at a corner, or off the outline, the side it is nearest)
 QPointF anchorPoint(const Element &target, QPointF at);
 QPointF anchorNormal(const Element &target, QPointF at);
-QList<QPointF> anchorsOf(const Element &target);  // the four joining points, as fractions
+QList<QPointF> anchorsOf(const Element &target);  // the four side middles, as fractions
+
+// Joining spots anywhere on a shape's outline (all as fractions of its box)
+qreal cornerRadius(const Element &e);            // round corners, board pixels
+QPolygonF joinOutline(const Element &e);         // the outline as drawn, unrotated (round corners too)
+QPointF spotNear(const Element &target, QPointF board);              // the outline's nearest spot
+bool spotAlong(const Element &target, QPointF inside, QPointF toward, QPointF *at);   // where a ray leaves it
+qreal outlineDepth(const Element &target, QPointF board);           // > 0 inside, < 0 outside, in pixels
+
+// Wire jumps: the spans of a line's course (from its start) that hop over the
+// lines under it, and its course with the hops drawn in
+qreal hopRadius(const Element &e);
+QList<QPointF> hopSpans(const Element &e, const QList<QPointF> &path, const QList<QList<QPointF>> &under);
+QList<QPointF> hoppedPath(const QList<QPointF> &path, const QList<QPointF> &spans, qreal radius);
 
 QJsonObject toJson(const Element &e);
 bool fromJson(const QJsonObject &o, Element *e);

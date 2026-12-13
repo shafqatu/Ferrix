@@ -301,6 +301,11 @@ void Board::refresh()
                 return;
             }
             const Element &target = m_elements[t];
+            // A file that only named the shape: the spot is where the end is now, from here on
+            if (!b.placed()) {
+                b.at = spotNear(target, point);
+                moved = true;
+            }
             const QPointF n = anchorNormal(target, b.at);
             const QPointF p = anchorPoint(target, b.at) + n * (4 + e.width / 2);
             if ((p - point).manhattanLength() > 0.01 || n != normal) {
@@ -314,6 +319,38 @@ void Board::refresh()
         if (moved) {
             e.rev = ++m_rev;
             fitBoxToPoints(e);
+        }
+    }
+    refreshJumps();
+}
+
+// Wire jumps: a line or arrow with jumps on hops over every line and arrow
+// under it (earlier in the list) that it crosses
+void Board::refreshJumps()
+{
+    bool any = false;
+    for (const Element &e : m_elements) any = any || (e.jumps && isLinear(e.type)) || !e.hops.isEmpty();
+    if (!any) return;
+    QList<QList<QPointF>> paths(m_elements.size());
+    QList<QRectF> reach(m_elements.size());
+    for (int i = 0; i < m_elements.size(); ++i) {
+        const Element &e = m_elements[i];
+        if (!isLinear(e.type) || e.points.size() < 2) continue;
+        paths[i] = linearPath(e, 24);
+        reach[i] = QPolygonF(paths[i]).boundingRect().adjusted(-1, -1, 1, 1);
+    }
+    for (int i = 0; i < m_elements.size(); ++i) {
+        Element &e = m_elements[i];
+        QList<QPointF> spans;
+        if (e.jumps && !paths[i].isEmpty()) {
+            QList<QList<QPointF>> under;
+            for (int j = 0; j < i; ++j)
+                if (!paths[j].isEmpty() && reach[j].intersects(reach[i])) under << paths[j];
+            spans = hopSpans(e, paths[i], under);
+        }
+        if (spans != e.hops) {
+            e.hops = spans;
+            e.rev = ++m_rev;
         }
     }
 }

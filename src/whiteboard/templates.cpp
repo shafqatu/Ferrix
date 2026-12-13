@@ -68,7 +68,7 @@ void Board::applyTemplate(const QString &name, const Element &style)
 
     if (name == QLatin1String("flowchart")) {
         words({40, 40}, tr("Flowchart"), 56, QColor(), true);
-        const int start = add(shape(Type::Ellipse, {50, 166, 140, 68}, tr("Start"), Fill::Hatched, kLightBlue));
+        const int start = add(shape(Type::Ellipse, {50, 166, 140, 68}, tr("Start", "noun"), Fill::Hatched, kLightBlue));
         const int s1 = add(shape(Type::Rect, {240, 168, 170, 64}, tr("First step"), Fill::Solid, kLightBlue));
         const int s2 = add(shape(Type::Rect, {470, 168, 170, 64}, tr("Next step")));
         const int dec = add(shape(Type::Diamond, {680, 144, 160, 112}, tr("Works?"), Fill::Hatched, kLightAmber));

@@ -84,10 +84,10 @@ QList<QPointF> smoothed(const QList<QPointF> &pts)
 const QVariantMap &styleDefaults()
 {
     static const QVariantMap d{
-        {"style", "sketchy"}, {"rough", "medium"}, {"stroke", "#1E293B"}, {"fillKind", "none"}, {"fill", "#BFDBFE"},
-        {"width", "medium"}, {"dash", "solid"}, {"corners", "sharp"}, {"opacity", 100}, {"text", "hand"}, {"size", "m"},
+        {"style", "normal"}, {"rough", "medium"}, {"stroke", "#1E293B"}, {"fillKind", "none"}, {"fill", "#BFDBFE"},
+        {"width", "medium"}, {"dash", "solid"}, {"corners", "sharp"}, {"opacity", 100}, {"text", "normal"}, {"size", "m"},
         {"ends", "end"}, {"penColour", "#2563EB"}, {"penWidth", "medium"}, {"hlColour", "#FACC15"}, {"hlWidth", "medium"},
-        {"stickyColour", "#FDE68A"}};
+        {"stickyColour", "#FDE68A"}, {"jumps", "off"}, {"path", "straight"}};
     return d;
 }
 }
@@ -419,6 +419,8 @@ QVariantMap Canvas::selectionStyle() const
     s["text"] = e->hand ? "hand" : "normal";
     s["size"] = near(e->fontSize, {{18, "s"}, {24, "m"}, {36, "l"}, {56, "xl"}});
     s["ends"] = e->ends == Ends::None ? "none" : e->ends == Ends::Both ? "both" : "end";
+    s["jumps"] = e->jumps ? "on" : "off";
+    s["path"] = e->curved || e->bend != 0 ? "curved" : "straight";
     s["locked"] = e->locked;
     return s;
 }
@@ -517,7 +519,14 @@ int Canvas::elementAt(QPointF b, bool includeLocked) const
     return 0;
 }
 
-Canvas::Target Canvas::bindTarget(QPointF b, int exclude) const
+// The shape an arrow end at `b` joins (the topmost under it), and the spot:
+// where on its outline the end was put, not one of a few fixed points, so
+// arrows drawn from different places stay apart. Pressed well inside the
+// shape, the end leaves it where the line towards `toward` (the other end)
+// does. Within a few pixels of a side's middle, or of a spot another line
+// already joins, it takes that spot exactly: lines share a spot only when
+// they're drawn from it.
+Canvas::Target Canvas::bindTarget(QPointF b, int exclude, const QPointF *toward) const
 {
     Target t;
     if (!m_board) return t;
@@ -529,16 +538,27 @@ Canvas::Target Canvas::bindTarget(QPointF b, int exclude) const
         const QPointF c = e.box.center();
         const QPointF local = e.angle != 0 ? rotateAround(b, c, -e.angle) : b;
         if (!e.box.adjusted(-reach, -reach, reach, reach).contains(local)) continue;
-        qreal best = 1e18;
-        for (const QPointF &at : anchorsOf(e)) {
-            const QPointF p = anchorPoint(e, at);
-            if (dist(p, b) < best) {
-                best = dist(p, b);
-                t.id = e.id;
-                t.at = at;
-                t.point = p;
+        t.id = e.id;
+        t.deep = outlineDepth(e, b) > 14 / m_zoom;
+        QPointF at;
+        if (!t.deep || !toward || dist(*toward, b) < 2 / m_zoom || !spotAlong(e, b, *toward, &at)) at = spotNear(e, b);
+        const QPointF p = anchorPoint(e, at);
+        qreal best = 7 / m_zoom;
+        auto magnet = [&](QPointF m) {
+            const qreal d = dist(anchorPoint(e, m), p);
+            if (d < best) {
+                best = d;
+                at = m;
             }
+        };
+        for (const QPointF &m : anchorsOf(e)) magnet(m);
+        for (const Element &o : all) {
+            if (o.id == exclude || !isLinear(o.type)) continue;
+            if (o.start.id == e.id && o.start.placed()) magnet(o.start.at);
+            if (o.end.id == e.id && o.end.placed()) magnet(o.end.at);
         }
+        t.at = at;
+        t.point = anchorPoint(e, at);
         return t;
     }
     return t;
@@ -693,7 +713,7 @@ void Canvas::updateHover(QPointF pos)
     // Lines and arrows: show where they can join
     if (m_tool == "arrow" || m_tool == "line") {
         const Target t = bindTarget(b, 0);
-        if (t.id != m_hoverShape || t.at != m_target.at) {
+        if (t.id != m_hoverShape || t.at != m_target.at || t.deep != m_target.deep) {
             m_hoverShape = t.id;
             m_target = t;
             update();
@@ -963,6 +983,8 @@ Element Canvas::styled(Type type) const
     e.fontSize = sizeFor(d.value("size").toString());
     const QString ends = d.value("ends").toString();
     e.ends = ends == "none" ? Ends::None : ends == "both" ? Ends::Both : Ends::End;
+    e.jumps = isLinear(type) && d.value("jumps").toString() == "on";
+    e.curved = isLinear(type) && d.value("path").toString() == "curved";
     switch (type) {
     case Type::Pen:
         e.stroke = colourOf(d.value("penColour"), QColor(0x25, 0x63, 0xEB));
@@ -1048,6 +1070,7 @@ void Canvas::press(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifiers mo
         const QPointF start = t.id ? t.point : b;
         e.points = {start, start};
         if (t.id) e.start = Bind{t.id, t.at};
+        m_startDeep = t.id && t.deep;
         m_board->begin();
         m_activeId = m_board->add(e);
         m_drag = Drag::CreateLinear;
@@ -1208,8 +1231,17 @@ void Canvas::move(QPointF pos, Qt::KeyboardModifiers mods, qreal pressure, bool 
         const Element *cur = m_board->find(id);
         if (!cur) break;
         const bool atStart = m_drag == Drag::EndPoint && m_handle == 9;
-        const QPointF other = atStart ? cur->points.last() : cur->points.first();
-        Target t = (mods & Qt::AltModifier) ? Target() : bindTarget(b, id);
+        QPointF other = atStart ? cur->points.last() : cur->points.first();
+        // Started well inside a shape: the start leaves it towards where the end is now
+        if (m_drag == Drag::CreateLinear && m_startDeep && cur->start.id) {
+            const Target ts = bindTarget(m_pressBoard, id, &b);
+            if (ts.id == cur->start.id && ts.at != cur->start.at) {
+                Element *e = m_board->edit(id);
+                e->start.at = ts.at;
+                e->points.first() = other = ts.point;
+            }
+        }
+        Target t = (mods & Qt::AltModifier) ? Target() : bindTarget(b, id, &other);
         QPointF p = t.id ? t.point : b;
         if (!t.id && (mods & Qt::ShiftModifier)) {
             const qreal a = std::round(angleOf(b - other) / 15) * 15 * M_PI / 180, l = dist(b, other);
@@ -1443,7 +1475,7 @@ void Canvas::finishStroke(Qt::KeyboardModifiers mods)
                 s.bend = dot(r.points[2] - (a + b) / 2, QPointF(-d.y() / l, d.x() / l));
             }
             // Drawn from one shape to another: joined to both
-            const Target ts = bindTarget(a, rawId), te = bindTarget(b, rawId);
+            const Target ts = bindTarget(a, rawId, &b), te = bindTarget(b, rawId, &a);
             if (ts.id) { s.points.first() = ts.point; s.start = Bind{ts.id, ts.at}; }
             if (te.id && te.id != ts.id) { s.points.last() = te.point; s.end = Bind{te.id, te.at}; }
         }
@@ -1833,15 +1865,34 @@ void Canvas::paintOverlay(QPainter *p)
             }
         }
     }
-    // Where an arrow can join a shape
+    // Where an arrow joins a shape: the spot it would take, anywhere on the
+    // outline, and the side middles, which pull it in when it's near. Pointing
+    // well inside, before drawing: the outline lights up (the end leaves the
+    // shape where the arrow does)
     if (m_hoverShape && m_board) {
         if (const Element *e = m_board->find(m_hoverShape)) {
+            const bool drawing = m_drag == Drag::CreateLinear || m_drag == Drag::EndPoint;
+            const bool whole = m_target.id == e->id && m_target.deep && !drawing;
+            if (whole) {
+                QPolygonF o;
+                for (const QPointF &q : Wb::rotation(*e).map(joinOutline(*e))) o << itemAt(q);
+                QColor glow = m_accent;
+                glow.setAlphaF(0.55f);
+                p->setPen(QPen(glow, 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                p->setBrush(Qt::NoBrush);
+                p->drawPolygon(o);
+            }
             for (const QPointF &at : anchorsOf(*e)) {
-                const bool chosen = m_target.id == e->id && m_target.at == at;
-                const qreal s = chosen ? 16 : 11;
-                p->setPen(QPen(m_accent, 2));
-                p->setBrush(chosen ? m_accent : QColor(Qt::white));
-                p->drawEllipse(itemAt(anchorPoint(*e, at)), s / 2 - 1, s / 2 - 1);
+                if (m_target.id == e->id && m_target.at == at && !whole) continue;
+                p->setPen(QPen(m_accent, 1.5));
+                p->setBrush(QColor(Qt::white));
+                p->drawEllipse(itemAt(anchorPoint(*e, at)), 3.5, 3.5);
+            }
+            if (m_target.id == e->id && !whole) {
+                const QPointF at = itemAt(m_target.point);
+                p->setPen(QPen(QColor(Qt::white), 2));
+                p->setBrush(m_accent);
+                p->drawEllipse(at, 6.5, 6.5);
             }
         }
     }

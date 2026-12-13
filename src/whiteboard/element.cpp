@@ -165,6 +165,7 @@ bool linearIsStraight(const Element &e)
 {
     if (e.points.size() < 2) return true;
     if (e.bend != 0) return false;
+    if (!e.curved) return true;   // straight unless asked to curve
     const QPointF dir = unit(e.points.last() - e.points.first());
     const bool startOk = e.startNormal.isNull() || dot(e.startNormal, dir) > 0.97;
     const bool endOk = e.endNormal.isNull() || dot(e.endNormal, -dir) > 0.97;
@@ -234,19 +235,258 @@ QPointF anchorPoint(const Element &target, QPointF at)
     return rotation(target).map(QPointF(b.x() + at.x() * b.width(), b.y() + at.y() * b.height()));
 }
 
-QPointF anchorNormal(const Element &target, QPointF at)
+namespace
 {
-    const QPointF d((at.x() - 0.5) * std::max<qreal>(1, target.box.width()),
-                    (at.y() - 0.5) * std::max<qreal>(1, target.box.height()));
-    QPointF n;
-    if (std::abs(d.x()) >= std::abs(d.y())) n = QPointF(d.x() >= 0 ? 1 : -1, 0);
-    else n = QPointF(0, d.y() >= 0 ? 1 : -1);
+// The side a point of the box faces most (the first rule, kept for the four
+// side middles and spots off the outline: Mermaid's drawings count on it)
+QPointF sideNormal(QPointF at, qreal w, qreal h)
+{
+    const QPointF d((at.x() - 0.5) * w, (at.y() - 0.5) * h);
+    if (std::abs(d.x()) >= std::abs(d.y())) return QPointF(d.x() >= 0 ? 1 : -1, 0);
+    return QPointF(0, d.y() >= 0 ? 1 : -1);
+}
+
+QPointF nearestOn(QPointF p, QPointF a, QPointF b)
+{
+    const QPointF ab = b - a;
+    const qreal l2 = dot(ab, ab);
+    if (l2 < 1e-12) return a;
+    return a + ab * std::clamp(dot(p - a, ab) / l2, 0.0, 1.0);
+}
+
+// The outline's corners as fractions of the box (Diamond, Triangle, Polygon, Symbol)
+QPolygonF unitOutline(const Element &e)
+{
+    if (e.type == Type::Symbol) return Rough::symbolOutline(e.symbol, QRectF(0, 0, 1, 1));
+    return unitPolygon(e);
+}
+
+QPointF fractionOf(const Element &e, QPointF local)
+{
+    const QRectF &b = e.box;
+    const qreal fx = b.width() > 1e-9 ? (local.x() - b.x()) / b.width() : 0.5;
+    const qreal fy = b.height() > 1e-9 ? (local.y() - b.y()) / b.height() : 0.5;
+    return QPointF(std::clamp(fx, 0.0, 1.0), std::clamp(fy, 0.0, 1.0));
+}
+
+QPointF unturned(const Element &e, QPointF board)
+{
+    return e.angle != 0 && canRotate(e.type) ? rotation(e).inverted().map(board) : board;
+}
+
+QPointF anchorNormalTurned(const Element &target, QPointF n)
+{
     if (target.angle != 0 && canRotate(target.type)) {
         QTransform t;
         t.rotate(target.angle);
         n = t.map(n);
     }
     return n;
+}
+}
+
+QPointF anchorNormal(const Element &target, QPointF at)
+{
+    const qreal w = std::max<qreal>(1, target.box.width()), h = std::max<qreal>(1, target.box.height());
+    QPointF n = sideNormal(at, w, h);
+    switch (target.type) {
+    case Type::Ellipse: {
+        // On the ellipse: square to it there
+        const qreal ex = (at.x() - 0.5) * 2, ey = (at.y() - 0.5) * 2;
+        if (std::abs(ex * ex + ey * ey - 1) < 0.04) n = unit(QPointF(ex / w, ey / h));
+        break;
+    }
+    case Type::Diamond:
+    case Type::Triangle:
+    case Type::Polygon:
+    case Type::Symbol: {
+        // On an edge, away from its corners: square to that edge. The side
+        // middles keep the side they face (Mermaid draws with those).
+        for (const QPointF &a : anchorsOf(target))
+            if (std::abs(a.x() - at.x()) < 1e-3 && std::abs(a.y() - at.y()) < 1e-3) return anchorNormalTurned(target, n);
+        const QPolygonF u = unitOutline(target);
+        if (u.size() < 3) break;
+        const QPointF p(at.x() * w, at.y() * h);
+        qreal best = 1e18;
+        QPointF edge, from;
+        bool nearCorner = false;
+        for (int i = 0; i < u.size(); ++i) {
+            const QPointF a(u[i].x() * w, u[i].y() * h), b(u[(i + 1) % u.size()].x() * w, u[(i + 1) % u.size()].y() * h);
+            const qreal d = len(nearestOn(p, a, b) - p);
+            if (d < best) {
+                best = d;
+                edge = b - a;
+                from = a;
+            }
+        }
+        for (const QPointF &c : u) nearCorner = nearCorner || len(QPointF(c.x() * w, c.y() * h) - p) < 1.5;
+        if (best > 1.5 || nearCorner || len(edge) < 1e-6) break;
+        QPointF en = unit(QPointF(edge.y(), -edge.x()));
+        // Outward: away from the middle of the outline
+        QPointF mid;
+        for (const QPointF &c : u) mid += QPointF(c.x() * w, c.y() * h);
+        mid /= u.size();
+        if (dot(en, p - mid) < 0) en = -en;
+        n = en;
+        break;
+    }
+    default: {
+        // Box shapes: the side the spot is on (nearest), not the one it faces most
+        const qreal top = at.y() * h, bottom = (1 - at.y()) * h, left = at.x() * w, right = (1 - at.x()) * w;
+        const qreal m = std::min({top, bottom, left, right});
+        int count = 0;
+        for (qreal v : {top, bottom, left, right}) count += v - m < 0.5;
+        if (count != 1) break;
+        n = m == top ? QPointF(0, -1) : m == bottom ? QPointF(0, 1) : m == left ? QPointF(-1, 0) : QPointF(1, 0);
+        break;
+    }
+    }
+    return anchorNormalTurned(target, n);
+}
+
+// ---- joining spots anywhere on the outline ----------------------------------------
+
+qreal cornerRadius(const Element &e) { return std::min<qreal>(24, std::min(e.box.width(), e.box.height()) * 0.2); }
+
+QPolygonF joinOutline(const Element &e)
+{
+    if (e.type == Type::Ellipse) return Rough::ellipsePts(e.box, 120);
+    const QPolygonF pts = outline(e);
+    if (e.round && (e.type == Type::Rect || e.type == Type::Diamond || e.type == Type::Triangle || e.type == Type::Polygon))
+        return Rough::roundPolyOutline(pts, cornerRadius(e));
+    return pts;
+}
+
+QPointF spotNear(const Element &target, QPointF board)
+{
+    const QPointF p = unturned(target, board);
+    const QPolygonF poly = joinOutline(target);
+    QPointF best = target.box.center();
+    qreal bestD = 1e18;
+    for (int i = 0; i < poly.size(); ++i) {
+        const QPointF q = nearestOn(p, poly[i], poly[(i + 1) % poly.size()]);
+        if (len(q - p) < bestD) {
+            bestD = len(q - p);
+            best = q;
+        }
+    }
+    return fractionOf(target, best);
+}
+
+bool spotAlong(const Element &target, QPointF inside, QPointF toward, QPointF *at)
+{
+    const QPointF p = unturned(target, inside), ray = unturned(target, toward) - p;
+    if (len(ray) < 1e-6) return false;
+    const QPolygonF poly = joinOutline(target);
+    qreal best = 1e18;
+    for (int i = 0; i < poly.size(); ++i) {
+        const QPointF a = poly[i], s = poly[(i + 1) % poly.size()] - a;
+        const qreal den = ray.x() * s.y() - ray.y() * s.x();
+        if (std::abs(den) < 1e-12) continue;
+        const QPointF ap = a - p;
+        const qreal t = (ap.x() * s.y() - ap.y() * s.x()) / den;     // along the ray
+        const qreal u = (ap.x() * ray.y() - ap.y() * ray.x()) / den; // along the edge
+        if (t > 1e-9 && u >= 0 && u <= 1) best = std::min(best, t);
+    }
+    if (best > 1e17) return false;
+    *at = fractionOf(target, p + ray * best);
+    return true;
+}
+
+qreal outlineDepth(const Element &target, QPointF board)
+{
+    const QPointF p = unturned(target, board);
+    const QPolygonF poly = joinOutline(target);
+    qreal d = 1e18;
+    for (int i = 0; i < poly.size(); ++i) d = std::min(d, len(nearestOn(p, poly[i], poly[(i + 1) % poly.size()]) - p));
+    return poly.containsPoint(p, Qt::OddEvenFill) ? d : -d;
+}
+
+// ---- wire jumps ---------------------------------------------------------------------
+
+qreal hopRadius(const Element &e) { return 5 + 1.5 * e.width; }
+
+QList<QPointF> hopSpans(const Element &e, const QList<QPointF> &path, const QList<QList<QPointF>> &under)
+{
+    if (path.size() < 2) return {};
+    QList<qreal> along{0};
+    for (int i = 1; i < path.size(); ++i) along << along.last() + len(path[i] - path[i - 1]);
+    const qreal total = along.last(), r = hopRadius(e);
+    // Never under an arrowhead, nor so near an end that the hop would leave it
+    const bool heads = e.type == Type::Arrow || !e.headStart.isEmpty() || !e.headEnd.isEmpty();
+    const qreal room = r + 4 + (heads ? 9 + 2 * e.width : 0);
+    QList<qreal> at;
+    for (const QList<QPointF> &o : under) {
+        if (o.size() < 2) continue;
+        qreal oAlong = 0, oTotal = 0;
+        for (int j = 1; j < o.size(); ++j) oTotal += len(o[j] - o[j - 1]);
+        for (int j = 0; j + 1 < o.size(); ++j) {
+            const QPointF c = o[j], dc = o[j + 1] - o[j];
+            const qreal lc = len(dc);
+            for (int i = 0; i + 1 < path.size(); ++i) {
+                const QPointF a = path[i], da = path[i + 1] - path[i];
+                const qreal la = len(da);
+                const qreal den = da.x() * dc.y() - da.y() * dc.x();
+                // Lines lying along each other don't cross
+                if (la < 1e-9 || lc < 1e-9 || std::abs(den) < 0.15 * la * lc) continue;
+                const QPointF ac = c - a;
+                const qreal t = (ac.x() * dc.y() - ac.y() * dc.x()) / den;
+                const qreal u = (ac.x() * da.y() - ac.y() * da.x()) / den;
+                if (t < 0 || t >= 1 || u < 0 || u >= 1) continue;
+                const qreal s = along[i] + t * la, so = oAlong + u * lc;
+                // Lines meeting at an end (one joined where the other starts) touch, they don't cross
+                if (so < 6 || oTotal - so < 6) continue;
+                if (s < room || s > total - room) continue;
+                at << s;
+            }
+            oAlong += lc;
+        }
+    }
+    std::sort(at.begin(), at.end());
+    // Crossings close together share one longer hop
+    QList<QPointF> spans;
+    for (qreal s : at) {
+        if (!spans.isEmpty() && s - r <= spans.last().y() + r * 0.5) spans.last().setY(s + r);
+        else spans << QPointF(s - r, s + r);
+    }
+    return spans;
+}
+
+QList<QPointF> hoppedPath(const QList<QPointF> &path, const QList<QPointF> &spans, qreal radius)
+{
+    if (path.size() < 2 || spans.isEmpty()) return path;
+    QList<qreal> along{0};
+    for (int i = 1; i < path.size(); ++i) along << along.last() + len(path[i] - path[i - 1]);
+    auto pointAt = [&](qreal s, QPointF *dir) {
+        int i = 0;
+        while (i + 2 < path.size() && along[i + 1] < s) ++i;
+        const qreal l = std::max<qreal>(1e-9, along[i + 1] - along[i]);
+        const qreal t = std::clamp((s - along[i]) / l, 0.0, 1.0);
+        if (dir) *dir = unit(path[i + 1] - path[i]);
+        return path[i] + (path[i + 1] - path[i]) * t;
+    };
+    QList<QPointF> out;
+    int next = 0;   // the path's next point not yet written
+    for (const QPointF &span : spans) {
+        const qreal a = span.x(), b = span.y();
+        while (next < path.size() && along[next] < a - radius * 0.6) out << path[next++];
+        // A short straight run into the hop, so the curve through the points stays on the line
+        out << pointAt(a - radius * 0.6, nullptr);
+        QPointF dir;
+        pointAt((a + b) / 2, &dir);
+        // The hop rises up the page (or to the left, for a line going straight down)
+        QPointF n(dir.y(), -dir.x());
+        if (n.y() > 1e-9 || (std::abs(n.y()) <= 1e-9 && n.x() > 0)) n = -n;
+        const int k = std::max(8, int((b - a) / radius * 5));
+        for (int j = 0; j <= k; ++j) {
+            const qreal f = qreal(j) / k;
+            out << pointAt(a + (b - a) * f, nullptr) + n * radius * std::sin(M_PI * f);
+        }
+        out << pointAt(b + radius * 0.6, nullptr);
+        while (next < path.size() && along[next] <= b + radius * 0.6) ++next;
+    }
+    while (next < path.size()) out << path[next++];
+    return out;
 }
 
 // ---- JSON -----------------------------------------------------------------------
@@ -275,9 +515,11 @@ QList<QPointF> pointsFrom(const QJsonArray &a)
     for (int i = 0; i + 1 < a.size(); i += 2) pts << QPointF(a[i].toDouble(), a[i + 1].toDouble());
     return pts;
 }
+qreal r4(qreal v) { return std::round(v * 10000) / 10000; }
 QJsonObject bindJson(const Bind &b)
 {
-    return QJsonObject{{"id", b.id}, {"x", r2(b.at.x())}, {"y", r2(b.at.y())}};
+    if (!b.placed()) return QJsonObject{{"id", b.id}};
+    return QJsonObject{{"id", b.id}, {"x", r4(b.at.x())}, {"y", r4(b.at.y())}};
 }
 Bind bindFrom(const QJsonValue &v)
 {
@@ -285,6 +527,12 @@ Bind bindFrom(const QJsonValue &v)
     if (!v.isObject()) return b;
     const QJsonObject o = v.toObject();
     b.id = o.value("id").toInt();
+    // Only the shape named (no spot): placed by the board, where the end is
+    if (!o.value("x").isDouble() || !o.value("y").isDouble() || !std::isfinite(o.value("x").toDouble())
+        || !std::isfinite(o.value("y").toDouble())) {
+        b.at = QPointF(-1, -1);
+        return b;
+    }
     b.at = QPointF(std::clamp(o.value("x").toDouble(), 0.0, 1.0), std::clamp(o.value("y").toDouble(), 0.0, 1.0));
     return b;
 }
@@ -317,6 +565,9 @@ QJsonObject toJson(const Element &e)
         if (e.start.id) o["start"] = bindJson(e.start);
         if (e.end.id) o["end"] = bindJson(e.end);
         if (e.type == Type::Arrow) o["ends"] = endsName(e.ends);
+        if (e.jumps) o["jumps"] = true;
+        // Said either way for a Mermaid diagram's lines (older files' curve by themselves)
+        if (e.curved || e.owner) o["curved"] = e.curved;
     }
     o["stroke"] = colourName(e.stroke);
     if (canFill(e.type) || e.type == Type::Sticky) {
@@ -377,6 +628,7 @@ bool fromJson(const QJsonObject &o, Element *out)
     e.start = bindFrom(o.value("start"));
     e.end = bindFrom(o.value("end"));
     e.ends = endsFrom(o.value("ends").toString());
+    e.jumps = isLinear(e.type) && o.value("jumps").toBool();
     e.stroke = colourFrom(o.value("stroke"), e.stroke);
     e.fill = colourFrom(o.value("fill"), e.fill);
     e.fillKind = fillFrom(o.value("fillKind").toString());
@@ -399,6 +651,9 @@ bool fromJson(const QJsonObject &o, Element *out)
     e.locked = o.value("locked").toBool();
     e.parent = o.value("parent").toInt();
     e.owner = o.value("owner").toInt();
+    // Lines curved by themselves before 13 Dec 2026; now only when asked. A Mermaid
+    // diagram's lines still do (its layout plans the curves): older files don't say
+    e.curved = isLinear(e.type) && (o.contains("curved") ? o.value("curved").toBool() : e.owner != 0);
     e.key = o.value("key").toString().left(200);
     e.headStart = o.value("headStart").toString().left(20);
     e.headEnd = o.value("headEnd").toString().left(20);

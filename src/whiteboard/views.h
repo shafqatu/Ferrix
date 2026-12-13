@@ -24,6 +24,7 @@ class BoardThumb : public QQuickPaintedItem
     Q_PROPERTY(QVariantList only MEMBER m_only NOTIFY changed)            // just these elements
     Q_PROPERTY(QString templateName READ templateName WRITE setTemplateName NOTIFY changed)
     Q_PROPERTY(bool sketchy MEMBER m_sketchy NOTIFY changed)              // templates: the style they're drawn in
+    Q_PROPERTY(bool hand MEMBER m_hand NOTIFY changed)                    // templates: words in the hand-drawn type
     Q_PROPERTY(QString symbol MEMBER m_symbol NOTIFY changed)             // a library shape's icon
     Q_PROPERTY(QColor ink MEMBER m_ink NOTIFY changed)
     Q_PROPERTY(bool darkPaper MEMBER m_dark NOTIFY changed)
@@ -57,7 +58,7 @@ class BoardThumb : public QQuickPaintedItem
     QVariantList m_only;
     QString m_template, m_symbol, m_mermaid, m_ownKey;
     qreal m_maxScale = 0;
-    bool m_sketchy = true, m_dark = false, m_paper = true;
+    bool m_sketchy = true, m_hand = true, m_dark = false, m_paper = true;
     QColor m_ink = QColor(0x1E, 0x29, 0x3B);
     qreal m_padding = 8;
     QString m_normalFont = QStringLiteral("Inter"), m_handFont = QStringLiteral("Caveat");

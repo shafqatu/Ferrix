@@ -88,8 +88,9 @@ class Board : public QObject
     void toBack(const QList<int> &ids);
     void forward(const QList<int> &ids);
     void backward(const QList<int> &ids);
-    // Lines and arrows follow the shapes they join; called by commit() and
-    // while dragging. Ends joined to shapes that are gone come loose.
+    // Lines and arrows follow the shapes they join, each end at its own spot;
+    // called by commit() and while dragging. Ends joined to shapes that are
+    // gone come loose; lines with wire jumps hop where they cross others.
     void refresh();
     int newGroupId();
     quint32 newSeed();
@@ -151,6 +152,7 @@ class Board : public QObject
   private:
     void touched();
     void reindex() const;
+    void refreshJumps();
     void scheduleSave();
     void setSaveState(const QString &state, const QString &error = QString());
     void layoutSide(int id, bool right, qreal x, qreal centreY, int level);

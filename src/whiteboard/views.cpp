@@ -72,10 +72,15 @@ void BoardThumb::updatePolish()
             placeDiagram(*m_own, m_mermaid, Mermaid::parse(m_mermaid.left(200000), o), QPointF(), st);
         }
     } else if (!m_template.isEmpty()) {
-        if (!m_own) {
+        // Drawn again when the style or the type changes
+        const QString key = m_template + QChar(0) + (m_sketchy ? "s" : "n") + (m_hand ? "h" : "t");
+        if (!m_own || m_ownKey != key) {
+            delete m_own;
             m_own = new Board(this);
+            m_ownKey = key;
             Element style;
             style.sketchy = m_sketchy;
+            style.hand = m_hand;
             m_own->applyTemplate(m_template, style);
         }
     }

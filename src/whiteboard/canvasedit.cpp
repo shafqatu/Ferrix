@@ -88,6 +88,11 @@ void Canvas::setStyle(const QString &key, const QVariant &value)
         else if (key == "text" && takesLabel(t)) { e->hand = v != "normal"; fitText(*e); }
         else if (key == "size" && takesLabel(t)) { e->fontSize = sizeFor(v); fitText(*e); }
         else if (key == "ends" && t == Type::Arrow) e->ends = v == "none" ? Ends::None : v == "both" ? Ends::Both : Ends::End;
+        else if (key == "jumps" && isLinear(t)) e->jumps = v == "on";
+        else if (key == "path" && isLinear(t)) {
+            e->curved = v == "curved";
+            if (!e->curved) e->bend = 0;   // Straight takes out a bow from the middle handle too
+        }
     }
     m_board->commit();
     emit selectionChanged();

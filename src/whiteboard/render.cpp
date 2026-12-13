@@ -158,7 +158,7 @@ QSizeF Renderer::measure(const QString &text, const QFont &f, qreal wrapWidth)
 
 qreal Renderer::cornerRadius(const Element &e)
 {
-    return std::min<qreal>(24, std::min(e.box.width(), e.box.height()) * 0.2);
+    return Wb::cornerRadius(e);
 }
 
 namespace
@@ -286,7 +286,8 @@ const Renderer::Paths &Renderer::paths(const Element &e)
     case Type::Line:
     case Type::Arrow: {
         const QList<QPointF> pts = linearPath(e);
-        Rough::curve(c.stroke, pts, e.seed, rough);
+        // Wire jumps: the line hops over the lines it crosses (the board works out where)
+        Rough::curve(c.stroke, e.hops.isEmpty() ? pts : hoppedPath(linearPath(e, 24), e.hops, hopRadius(e)), e.seed, rough);
         if (pts.size() >= 2) {
             const qreal head = 9 + 2 * e.width;
             const bool styledHeads = !e.headStart.isEmpty() || !e.headEnd.isEmpty();

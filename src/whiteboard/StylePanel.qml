@@ -142,9 +142,29 @@ Popover {
             label: qsTr("Arrowheads")
             Choice {
                 width: parent.width
-                options: panel.opts([[qsTr("None"), "none"], [qsTr("End"), "end"], [qsTr("Both"), "both"]])
+                options: panel.opts([[qsTr("None"), "none"], [qsTr("End", "arrow"), "end"], [qsTr("Both"), "both"]])
                 current: panel.s.ends
                 onPicked: (v) => panel.set("ends", v)
+            }
+        }
+        StyleRow {
+            visible: panel.takes("path")
+            label: qsTr("Path")
+            Choice {
+                width: parent.width
+                options: panel.opts([[qsTr("Straight"), "straight"], [qsTr("Curved"), "curved"]])
+                current: panel.s.path || "straight"
+                onPicked: (v) => panel.set("path", v)
+            }
+        }
+        StyleRow {
+            visible: panel.takes("jumps")
+            label: qsTr("Wire jumps")
+            Choice {
+                width: parent.width
+                options: panel.opts([[qsTr("Off"), "off"], [qsTr("Hop over"), "on"]])
+                current: panel.s.jumps || "off"
+                onPicked: (v) => panel.set("jumps", v)
             }
         }
         StyleRow {
@@ -223,7 +243,7 @@ Popover {
             model: [
                 { icon: "back", tip: qsTr("Send to back"), act: "back" },
                 { icon: "front", tip: qsTr("Bring to front"), act: "front" },
-                { icon: "group", tip: panel.canvas.selectionGrouped ? qsTr("Ungroup") : qsTr("Group"), act: "group",
+                { icon: "group", tip: panel.canvas.selectionGrouped ? qsTr("Ungroup") : qsTr("Group", "verb"), act: "group",
                   on: panel.canvas.selectionGrouped, off: panel.canvas.selectionCount < 2 && !panel.canvas.selectionGrouped },
                 { icon: panel.locked ? "lock" : "unlock", tip: panel.locked ? qsTr("Unlock") : qsTr("Lock"), act: "lock", on: panel.locked }
             ]

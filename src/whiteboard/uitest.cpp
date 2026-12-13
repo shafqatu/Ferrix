@@ -3,6 +3,7 @@
 #include "app.h"
 #include "board.h"
 #include "canvas.h"
+#include "export.h"
 #include "ferrixapp.h"
 #include "mermaidboard.h"
 #include "mermaidedit.h"
@@ -355,6 +356,108 @@ void mermaidUi(Driver &d, QObject *root, WhiteboardApp *app, Board *b)
 }
 }
 
+// ---- arrows keep the spots they're drawn from ---------------------------------------------
+// One box, three arrows drawn with the arrow tool from three spots on its right
+// side to three other boxes; then the box is moved. Pictures of the board go to
+// arrows-drawn.png and arrows-moved.png.
+void arrowsUi(Driver &d, WhiteboardApp *app, Board *b)
+{
+    app->newBoard(QString());
+    d.win->requestActivate();
+    wait(200);
+    d.click(QPointF(900, 60));
+    // The default style (earlier steps changed it), in the normal style both before and after
+    d.canvas->setDefaults(QVariantMap{{"style", "normal"}});
+    auto box = [&](QRectF r, const QString &words) {
+        d.key("R");
+        d.drag(r.topLeft(), r.bottomRight());
+        const Element *e = lastOf(b, Type::Rect);
+        if (!e) return 0;
+        const int id = e->id;
+        b->begin();
+        b->edit(id)->text = words;
+        b->commit();
+        return id;
+    };
+    const int hub = box(QRectF(160, 180, 170, 150), QStringLiteral("Router"));
+    const int t1 = box(QRectF(560, 110, 140, 60), QStringLiteral("Laptop"));
+    const int t2 = box(QRectF(560, 250, 140, 60), QStringLiteral("Phone"));
+    const int t3 = box(QRectF(560, 390, 140, 60), QStringLiteral("Printer"));
+    if (!hub || !t1 || !t2 || !t3) {
+        check(false, "four boxes for the arrows");
+        return;
+    }
+    // Pointing with the arrow tool: the spot it would join, and well inside, the whole outline
+    d.key("A");
+    d.move(QPointF(329, 228));
+    d.shot("arrows-hover-edge");
+    d.move(QPointF(245, 255));
+    d.shot("arrows-hover-inside");
+    QList<int> arrows;
+    const QList<std::pair<qreal, int>> drawn = {{210, t1}, {255, t2}, {300, t3}};
+    for (const auto &[y, to] : drawn) {
+        d.key("A");
+        const QRectF tr = d.canvas->itemRectOf(to);
+        d.drag(QPointF(328, y), QPointF(tr.left() + 10, tr.center().y()));
+        const Element *a = lastOf(b, Type::Arrow);
+        if (a && !arrows.contains(a->id)) arrows << a->id;
+    }
+    bool joined = arrows.size() == 3;
+    for (int id : arrows) joined = joined && b->find(id)->start.id == hub && b->find(id)->end.id != 0;
+    check(joined, "three arrows drawn from one box to three others join both ends");
+    auto apart = [&]() {
+        qreal closest = 1e9;
+        for (int i = 0; i < arrows.size(); ++i)
+            for (int j = i + 1; j < arrows.size(); ++j)
+                closest = std::min(closest, std::hypot(b->find(arrows[i])->points.first().x() - b->find(arrows[j])->points.first().x(),
+                                                       b->find(arrows[i])->points.first().y() - b->find(arrows[j])->points.first().y()));
+        return closest;
+    };
+    check(joined && apart() > 25, QStringLiteral("…each from the spot it was drawn from, apart (closest %1 px)").arg(apart(), 0, 'f', 1));
+    Export::Options o;
+    o.look.normalFont = QStringLiteral("DejaVu Sans");
+    o.scale = 1;
+    Export::render(*b, o, 1).save(g_dir + "/arrows-drawn.png");
+    QList<QPointF> spots;
+    for (int id : arrows) spots << b->find(id)->start.at;
+    // Move the box down and to the left: the arrows go with it, each from its own spot
+    d.key("V");
+    const QRectF hr = d.canvas->itemRectOf(hub);
+    d.drag(hr.center(), hr.center() + QPointF(-40, 170));
+    const Element *h = b->find(hub);
+    bool kept = joined && h && h->box.top() > 0;
+    for (int i = 0; kept && i < arrows.size(); ++i) {
+        const Element *a = b->find(arrows[i]);
+        const QPointF n = anchorNormal(*h, a->start.at);
+        const QPointF want = anchorPoint(*h, a->start.at) + n * (4 + a->width / 2);
+        kept = a->start.id == hub && a->start.at == spots[i] && std::hypot(a->points.first().x() - want.x(), a->points.first().y() - want.y()) < 0.6;
+    }
+    check(kept, "the box moved, each arrow keeps its own spot on it");
+    check(joined && apart() > 25, QStringLiteral("…and they stay apart (closest %1 px)").arg(apart(), 0, 'f', 1));
+    Export::render(*b, o, 1).save(g_dir + "/arrows-moved.png");
+    d.shot("arrows-moved");
+    // Drawn from the very spot another arrow starts at, the two share it
+    if (joined) {
+        const QPointF from = d.canvas->toItem(b->find(arrows[0])->points.first().x(), b->find(arrows[0])->points.first().y());
+        d.key("A");
+        const QRectF tr = d.canvas->itemRectOf(t2);
+        d.drag(from, QPointF(tr.left() + 10, tr.center().y() + 12));
+        const Element *a = lastOf(b, Type::Arrow);
+        check(a && a->id != arrows[0] && a->start.id == hub && a->start.at == b->find(arrows[0])->start.at,
+              "an arrow drawn from the spot another starts at shares it");
+        // Wire jumps from the Style card: it hops over the arrow it crosses
+        if (a) {
+            const int fourth = a->id;
+            d.canvas->selectIds({fourth});
+            d.canvas->setStyle("jumps", "on");
+            check(b->find(fourth)->jumps && b->find(fourth)->hops.size() == 1, "Wire jumps: the arrow hops over the one it crosses");
+            d.shot("arrows-wire-jumps");
+            Export::render(*b, o, 1).save(g_dir + "/arrows-jumps.png");
+        }
+    }
+    d.key("V");
+}
+
 int runUiTest(const QString &folder)
 {
     g_dir = folder;
@@ -382,6 +485,11 @@ int runUiTest(const QString &folder)
     d.shot("01-empty");
     if (qEnvironmentVariable("WB_UI_ONLY") == QLatin1String("mermaid")) {
         mermaidUi(d, root, app, b);
+        std::printf("\nwindow: %d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("WB_UI_ONLY") == QLatin1String("arrows")) {
+        arrowsUi(d, app, b);
         std::printf("\nwindow: %d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
     }
@@ -459,8 +567,17 @@ int runUiTest(const QString &folder)
     const Element *ell2 = b->find(ellId);
     arrow = lastOf(b, Type::Arrow);
     check(ell2 && arrow && std::abs(arrow->points.last().x() - (ell2->box.left() - 5)) < 1.5, "the arrow follows the shape it joins");
-    check(arrow && !linearIsStraight(*arrow), "…bending as needed");
-    d.shot("05-arrow-follows");
+    check(arrow && linearIsStraight(*arrow), "…in a straight line, as drawn");
+    if (arrow) {
+        const int arrowId = arrow->id;
+        d.canvas->selectIds({arrowId});
+        d.canvas->setStyle("path", "curved");
+        check(!linearIsStraight(*b->find(arrowId)), "Path: Curved bends it to leave each shape square to its edge");
+        d.shot("05-arrow-follows");
+        d.canvas->setStyle("path", "straight");
+        check(linearIsStraight(*b->find(arrowId)), "…Straight puts it back");
+        d.canvas->clearSelection();
+    }
 
     // ---- words, sticky notes -----------------------------------------------------------------------
     d.key("T");
@@ -638,6 +755,9 @@ int runUiTest(const QString &folder)
     const int di = lastOf(b, Type::Diamond)->id;
     d.key("V");
     d.canvas->selectIds({di});
+    check(!b->find(di)->sketchy && !b->find(di)->hand, "new shapes start in the normal style, their words in the normal type");
+    d.canvas->setStyle("style", "sketchy");
+    check(b->find(di)->sketchy, "Style: Sketchy");
     d.canvas->setStyle("style", "normal");
     check(!b->find(di)->sketchy, "Style: Normal");
     d.canvas->setStyle("style", "sketchy");
@@ -825,6 +945,7 @@ int runUiTest(const QString &folder)
         check(false, "the mind map template has a branch with its own branches");
     }
 
+    arrowsUi(d, app, b);
     mermaidUi(d, root, app, b);
 
     // ---- every theme, light and dark ---------------------------------------------------------------

@@ -8,6 +8,7 @@ Sheet {
     id: sheet
     property string chosen: "blank"
     property bool sketchy: true
+    property bool hand: true
     signal openBoardsRequested()
     title: qsTr("New board")
     cardWidth: 1020
@@ -59,6 +60,7 @@ Sheet {
                             visible: tile.modelData.id !== "blank"
                             templateName: tile.modelData.id === "blank" ? "" : tile.modelData.id
                             sketchy: sheet.sketchy
+                            hand: sheet.hand
                             darkPaper: Tokens.dark
                             paper: false
                             padding: 10
