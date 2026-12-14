@@ -19,6 +19,32 @@ Popover {
     readonly property bool locked: forSelection && canvas.selectionLocked
     readonly property bool sketchy: s.style !== "normal"
     readonly property string title: forSelection ? canvas.selectionLabel : (toolType ? qsTr("New %1").arg(toolName(toolType)) : "")
+    // A part (parts.h): its settings; a wire: its bus width
+    readonly property var part: forSelection ? canvas.partInfo : ({})
+    readonly property bool isPart: part.part !== undefined
+    function partLabel(key) {
+        return ({ inputs: qsTr("Inputs"), ways: qsTr("Ways"), bits: qsTr("Bits"), iec: qsTr("Symbol"), invert: qsTr("Inverted"),
+                  negClock: qsTr("Clock edge"), setReset: qsTr("Set, reset"), ports: qsTr("Ports"), lanes: qsTr("Lanes"),
+                  wave: qsTr("Wave"), cycles: qsTr("Cycles"), duty: qsTr("Duty"), axes: qsTr("Axes") })[key] || key
+    }
+    function partOptions(key) {
+        const nums = (list) => list.map((n) => ({ label: String(n), value: n }))
+        switch (key) {
+        case "inputs": return nums([2, 3, 4, 5, 6, 8])
+        case "ways": return nums([2, 4, 8, 16])
+        case "bits": return nums([1, 4, 8, 16, 32, 64])
+        case "ports": return nums([2, 3, 4, 6, 8])
+        case "lanes": return nums([2, 3, 4, 5, 6])
+        case "iec": return opts([[qsTr("ANSI"), false], [qsTr("IEC"), true]])
+        case "invert": return opts([[qsTr("No"), false], [qsTr("Yes"), true]])
+        case "negClock": return opts([[qsTr("Rising"), false], [qsTr("Falling"), true]])
+        case "setReset": return opts([[qsTr("No"), false], [qsTr("Yes"), true]])
+        case "cycles": return nums([1, 2, 3, 4, 6, 8])
+        case "duty": return [10, 25, 50, 75].map((n) => ({ label: n + "%", value: n }))
+        case "axes": return opts([[qsTr("No"), false], [qsTr("Yes"), true]])
+        }
+        return []
+    }
     width: 294
     padding: 12
     spacing: 6
@@ -32,6 +58,7 @@ Popover {
         return Icons.takes(type, key)
     }
     function opts(list) { return list.map(([label, value]) => ({ label: label, value: value })) }
+    function focusWaveText() { waveText.forceActiveFocus(); waveText.cursorPosition = waveText.text.length }
     function set(key, value) { panel.canvas.setStyle(key, value) }
 
     Item {
@@ -47,6 +74,123 @@ Popover {
             color: Tokens.muted
             font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
         }
+    }
+
+    // The part's own settings, its label, turning and flipping
+    Column {
+        objectName: "partSettings"
+        visible: panel.isPart
+        width: parent.width
+        spacing: 2
+        enabled: !panel.locked
+        opacity: panel.locked ? 0.5 : 1
+        // An analog wave: which, as pictures
+        StyleRow {
+            visible: panel.isPart && panel.part.part === "analogWave"
+            label: qsTr("Wave")
+            Flow {
+                objectName: "waveKinds"
+                width: parent.width
+                spacing: 3
+                Repeater {
+                    model: Icons.waves
+                    delegate: ToolButton {
+                        required property var modelData
+                        width: 30; height: 26; iconSize: 18
+                        icon: modelData.path
+                        tip: qsTranslate("Whiteboard", modelData.name)
+                        checked: panel.isPart && panel.part.settings.wave === modelData.value
+                        onClicked: panel.canvas.setPartSetting("wave", modelData.value)
+                    }
+                }
+            }
+        }
+        // A timing diagram: its text, WaveDrom's way or a lane a line
+        StyleRow {
+            visible: panel.isPart && panel.part.part === "timing"
+            label: qsTr("Waves")
+            Column {
+                width: parent.width
+                spacing: 4
+                Rectangle {
+                    width: parent.width; height: 150
+                    radius: 6
+                    color: Tokens.codeBg
+                    border.color: waveText.activeFocus ? Tokens.hi : Tokens.line
+                    Flickable {
+                        id: waveFlick
+                        anchors.fill: parent; anchors.margins: 6
+                        contentWidth: waveText.paintedWidth; contentHeight: waveText.paintedHeight
+                        clip: true
+                        TextEdit {
+                            id: waveText
+                            objectName: "waveText"
+                            width: waveFlick.width
+                            text: panel.isPart && panel.part.part === "timing" ? panel.part.text : ""
+                            color: Tokens.text
+                            font.family: "Menlo"; font.pixelSize: Theme.fs(11.5)
+                            selectByMouse: true
+                            wrapMode: TextEdit.NoWrap
+                            Accessible.name: qsTr("Timing diagram text")
+                            onTextChanged: if (activeFocus) panel.canvas.setPartText(text)
+                            Keys.onEscapePressed: focus = false
+                        }
+                    }
+                }
+                Text {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: panel.isPart && panel.part.problem ? panel.part.problem
+                          : qsTr("A lane a line: name: p..1.0  (p n clock, 0 1 low high, x unknown, z off, = value, . same). WaveJSON works too.")
+                    color: panel.isPart && panel.part.problem ? Tokens.err : Tokens.muted
+                    font.family: Theme.t.font; font.pixelSize: Theme.fs(11)
+                }
+            }
+        }
+        Repeater {
+            model: panel.isPart ? panel.part.keys : []
+            delegate: StyleRow {
+                id: partRow
+                required property string modelData
+                visible: panel.partOptions(modelData).length > 0 && (modelData !== "duty" || panel.part.settings.wave === "pwm")
+                label: panel.partLabel(modelData)
+                Choice {
+                    width: parent.width
+                    options: panel.partOptions(partRow.modelData)
+                    current: panel.part.settings[partRow.modelData]
+                    onPicked: (v) => panel.canvas.setPartSetting(partRow.modelData, v)
+                }
+            }
+        }
+        StyleRow {
+            visible: panel.isPart && panel.part.ref !== ""
+            label: qsTr("Label")
+            Field {
+                objectName: "partRef"
+                width: parent.width
+                text: panel.part.ref || ""
+                name: qsTr("Part label")
+                onAccepted: panel.canvas.setPartSetting("ref", text)
+                input.onActiveFocusChanged: if (!input.activeFocus && text !== panel.part.ref) panel.canvas.setPartSetting("ref", text)
+            }
+        }
+        Row {
+            spacing: 4
+            topPadding: 2; bottomPadding: 4
+            Repeater {
+                model: [["rotate", "rotate", qsTr("Turn a quarter"), "Ctrl+R"], ["flipH", "flipH", qsTr("Flip across"), "Shift+H"],
+                        ["flipV", "flipV", qsTr("Flip up and down"), "Shift+V"]]
+                delegate: ToolButton {
+                    required property var modelData
+                    width: 34; height: 28; iconSize: 16
+                    icon: Icons.icons[modelData[0]]
+                    tip: modelData[2]
+                    key: modelData[3]
+                    onClicked: modelData[1] === "rotate" ? panel.canvas.rotateSelection(90) : panel.canvas.flipSelection(modelData[1] === "flipH")
+                }
+            }
+        }
+        Rectangle { width: parent.width; height: 1; color: Tokens.line }
     }
 
     Column {
@@ -152,9 +296,32 @@ Popover {
             label: qsTr("Path")
             Choice {
                 width: parent.width
-                options: panel.opts([[qsTr("Straight"), "straight"], [qsTr("Curved"), "curved"]])
+                options: panel.opts([[qsTr("Straight"), "straight"], [qsTr("Curved"), "curved"], [qsTr("Square", "a wire's path"), "elbow"]])
                 current: panel.s.path || "straight"
                 onPicked: (v) => panel.set("path", v)
+            }
+        }
+        StyleRow {
+            visible: panel.part.wire === true
+            label: qsTr("Net name")
+            Field {
+                objectName: "wireName"
+                width: parent.width
+                text: panel.part.name || ""
+                placeholder: qsTr("CLK, D[7:0]…")
+                name: qsTr("Net name")
+                onAccepted: panel.canvas.setPartSetting("name", text)
+                input.onActiveFocusChanged: if (!input.activeFocus && text !== (panel.part.name || "")) panel.canvas.setPartSetting("name", text)
+            }
+        }
+        StyleRow {
+            visible: panel.part.wire === true
+            label: qsTr("Bus")
+            Choice {
+                width: parent.width
+                options: panel.opts([[qsTr("Wire"), 0], ["4", 4], ["8", 8], ["16", 16], ["32", 32], ["64", 64]])
+                current: panel.part.bus > 1 ? panel.part.bus : 0
+                onPicked: (v) => panel.canvas.setPartSetting("bus", v)
             }
         }
         StyleRow {

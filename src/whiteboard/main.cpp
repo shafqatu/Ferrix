@@ -8,13 +8,18 @@
 //   ferrix-whiteboard --add-picture FILE  the same, for Screenshot's "Send to Whiteboard"
 //   ferrix-whiteboard --new               a new board
 //   ferrix-whiteboard --selftest DIR      tests without a screen (developers)
+//   ferrix-whiteboard --policies          the organization's settings in force (policy.h)
+//   ferrix-whiteboard --mcp | --ai-call | --ai-schema | --ai-skills   for AI apps (mcpserver.h)
 #include "app.h"
 #include "board.h"
 #include "appactivation.h"
 #include "ferrixapp.h"
+#include "mcpserver.h"
+#include "policy.h"
 #include "selftest.h"
 
 #include <QCommandLineParser>
+#include <cstdio>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
@@ -42,6 +47,7 @@ QString localPath(const QString &arg)
 int main(int argc, char *argv[])
 {
     ferrix::prepareRendering();
+    Wb::Mcp::prepare(argc, argv);   // (AI apps' commands: no window)
     QGuiApplication app(argc, argv);
     app.setApplicationName("ferrix-whiteboard");
     app.setOrganizationName("Ferrix");
@@ -61,11 +67,19 @@ int main(int argc, char *argv[])
     const QCommandLineOption mmOpt("mermaid-png", QObject::tr("Developers: draw a Mermaid file to a PNG (files: IN OUT)"));
     const QCommandLineOption mmNormalOpt("normal", QObject::tr("With --mermaid-png: the normal style"));
     const QCommandLineOption mmAllOpt("mermaid-templates", QObject::tr("Developers: draw every Mermaid template into a folder"), "folder");
-    parser.addOptions({addOpt, newOpt, testOpt, mmOpt, mmNormalOpt, mmAllOpt});
+    const QCommandLineOption policyOpt("policies", QObject::tr("Say which of the organization's settings are in force (/etc/ferrix/whiteboard.conf)"));
+    parser.addOptions({addOpt, newOpt, testOpt, mmOpt, mmNormalOpt, mmAllOpt, policyOpt});
+    parser.addOptions(Wb::Mcp::options());
     parser.addPositionalArgument("files", QObject::tr("Boards to open, or pictures to add"), "[files…]");
     parser.process(app);
 
     if (parser.isSet(testOpt)) return Wb::runSelfTest(parser.value(testOpt));
+    if (parser.isSet(policyOpt)) {
+        std::fputs(qPrintable(Wb::Policy::instance()->describe()), stdout);
+        return 0;
+    }
+    // For AI apps (mcpserver.h): before the one-copy check, as each AI app starts its own
+    if (const int done = Wb::Mcp::runIfAsked(parser); done >= 0) return done;
     if (parser.isSet(mmOpt) && parser.positionalArguments().size() == 2)
         return Wb::renderMermaidFile(parser.positionalArguments()[0], parser.positionalArguments()[1], parser.isSet(mmNormalOpt));
     if (parser.isSet(mmAllOpt)) return Wb::renderMermaidTemplates(parser.value(mmAllOpt));
@@ -74,6 +88,11 @@ int main(int argc, char *argv[])
     QStringList pictures;
     for (const QString &p : parser.values(addOpt)) pictures << localPath(p);
     for (const QString &arg : parser.positionalArguments()) {
+        // A shared board's link (ferrix-whiteboard://join?…): the window asks to join
+        if (Wb::Share::isLink(arg)) {
+            if (open.isEmpty()) open = arg;
+            continue;
+        }
         const QString p = localPath(arg);
         if (open.isEmpty() && isBoardFile(p)) open = p;
         else pictures << p;

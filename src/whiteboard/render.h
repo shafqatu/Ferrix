@@ -3,12 +3,14 @@
 // every export (PNG, SVG, PDF) use this same code, so what is exported is
 // what was on screen.
 #include "element.h"
+#include "parts.h"
 
 #include <QColor>
 #include <QFont>
 #include <QHash>
 #include <QPainterPath>
 #include <QSet>
+#include <climits>
 
 class QPainter;
 
@@ -28,6 +30,7 @@ struct Look {
     QSet<int> only;              // empty: everything
     QRectF visible;              // empty: everything
     qreal zoom = 1;              // screen pixels per board pixel (keeps frame names readable)
+    int page = INT_MIN;          // the page drawn (Board::kHere: the one shown); `only` overrides it
 };
 
 class Renderer
@@ -52,12 +55,17 @@ class Renderer
     static QSizeF measure(const QString &text, const QFont &font, qreal wrapWidth = 0);
     static qreal cornerRadius(const Element &e);
     static bool labelBelow(const Element &e);
+    // A part's small words (pin names), in the element's type at `px` pixels
+    static QFont labelFont(const Element &e, const Look &look, qreal px, bool bold);
 
   private:
     struct Paths {
         quint64 rev = 0;
         QPainterPath stroke, fill, hatch;
         QPainterPath inkFill, paperFill;   // arrowheads: filled in the line's colour, or in the paper's
+        QPainterPath dashed;               // parts: their dashed lines
+        QList<Parts::Label> labels;        // parts: their pin names and words
+        QList<Parts::Tint> tints;          // parts: areas in colours of their own
         bool fillIsStroke = false;   // pressure ink: the stroke is a filled outline
     };
     const Paths &paths(const Element &e);

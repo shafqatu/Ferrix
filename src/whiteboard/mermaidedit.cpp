@@ -1,4 +1,5 @@
 #include "mermaidedit.h"
+#include "mermaidcomplete.h"
 
 #include "mermaidboard.h"
 
@@ -307,6 +308,15 @@ int MermaidEditor::positionOf(QQuickTextDocument *doc, int line, int column) con
     const QTextBlock b = doc->textDocument()->findBlockByNumber(std::max(0, line - 1));
     if (!b.isValid()) return std::max(0, doc->textDocument()->characterCount() - 1);
     return b.position() + std::clamp(column, 0, std::max(0, b.length() - 1));
+}
+
+QVariantMap MermaidEditor::complete(const QString &text, int position, bool forced) const
+{
+    const MermaidComplete::Result r = MermaidComplete::complete(text, position, forced);
+    QVariantList items;
+    for (const MermaidComplete::Item &it : r.items)
+        items << QVariantMap{{"label", it.label}, {"insert", it.insert}, {"caret", it.caret}, {"detail", it.detail}, {"kind", it.kind}};
+    return {{"from", r.from}, {"to", r.to}, {"context", r.context}, {"items", items}};
 }
 
 QVariantList MermaidEditor::lineColumnOf(QQuickTextDocument *doc, int position) const

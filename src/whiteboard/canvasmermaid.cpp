@@ -149,7 +149,8 @@ int Canvas::addDiagram(const QString &text, qreal x, qreal y, bool linked, int s
         const QList<int> mine = ownedBy(*m_board, id);
         const QSet<int> skip(mine.begin(), mine.end());
         for (const Element &e : m_board->elements())
-            if (e.id != id && !skip.contains(e.id) && e.type != Type::Frame && e.type != Type::Mermaid) taken << bounds(e).adjusted(-24, -24, 24, 24);
+            if (e.id != id && !skip.contains(e.id) && e.type != Type::Frame && e.type != Type::Mermaid && m_board->onPage(e))
+                taken << bounds(e).adjusted(-24, -24, 24, 24);
         const qreal step = std::max(80.0, std::max(b.width(), b.height()) * 0.5);
         auto freeAt = [&](QPointF c) {
             QRectF r = b;
@@ -246,6 +247,7 @@ void Canvas::makeDiagramPlain(int id)
 
 bool Canvas::copyDiagramText(int id)
 {
+    if (!mayCopy()) return false;
     const QString text = diagramText(id);
     if (text.isEmpty()) return false;
     QGuiApplication::clipboard()->setText(text);

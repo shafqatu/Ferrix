@@ -3,8 +3,11 @@
 // (~/.config/ferrix/whiteboard.json), recent boards, exports, the picture
 // picker's folders, and the D-Bus service org.ferrix.Whiteboard that
 // Screenshot's "Send to Whiteboard" (and `ferrix-whiteboard --add-picture`) use.
+#include "aibridge.h"
+#include "aiconnect.h"
 #include "board.h"
 #include "canvas.h"
+#include "share.h"
 
 #ifdef QT_DBUS_LIB
 #include <QDBusContext>
@@ -14,6 +17,7 @@
 #include <QQmlEngine>
 #include <QStringList>
 #include <QVariantMap>
+#include <utility>
 
 namespace Wb
 {
@@ -23,6 +27,10 @@ class WhiteboardApp : public QObject
     QML_NAMED_ELEMENT(WhiteboardApp)
     QML_SINGLETON
     Q_PROPERTY(Wb::Board *board READ board CONSTANT)
+    Q_PROPERTY(Wb::Share *share READ share CONSTANT)
+    Q_PROPERTY(Wb::Policy *policy READ policy CONSTANT)     // the organization's settings (policy.h)
+    Q_PROPERTY(Wb::AiBridge *ai READ ai CONSTANT)           // AI apps on the board (aibridge.h)
+    Q_PROPERTY(Wb::AiConnect *aiApps READ aiApps CONSTANT)  // Connect to AI… (aiconnect.h)
     Q_PROPERTY(Wb::Canvas *canvas READ canvas WRITE setCanvas NOTIFY canvasChanged)
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList recentBoards READ recentBoards NOTIFY recentChanged)
@@ -31,9 +39,14 @@ class WhiteboardApp : public QObject
 
   public:
     static WhiteboardApp *instance();
+    static QString settingsFile();   // where Whiteboard keeps one's settings (the last board…)
     static WhiteboardApp *create(QQmlEngine *, QJSEngine *);
 
     Board *board() const { return m_board; }
+    Share *share() const { return m_share; }
+    AiBridge *ai() const { return m_ai; }
+    AiConnect *aiApps() const { return m_aiApps; }
+    Policy *policy() const { return Policy::instance(); }
     Canvas *canvas() const { return m_canvas; }
     void setCanvas(Canvas *c);
     QVariantMap settings() const { return m_settings; }
@@ -60,6 +73,7 @@ class WhiteboardApp : public QObject
     Q_INVOKABLE QString printPdf(const QVariantMap &options);
     Q_INVOKABLE QString when(const QString &path) const;   // "Today, 15:10"
     Q_INVOKABLE void saveNow();
+    Q_INVOKABLE QString takePendingLink() { return std::exchange(m_pendingLink, QString()); }
 
   signals:
     void canvasChanged();
@@ -67,13 +81,20 @@ class WhiteboardApp : public QObject
     void recentChanged();
     void toast(const QString &text, const QString &path);   // path: Show in Files
     void raiseRequested();
+    void joinRequested(const QString &link);   // a shared board's link was opened
 
   private:
     explicit WhiteboardApp(QObject *parent = nullptr);
     void loadSettings();
+    void endSharing();
     void writeSettings();
     void remember(const QString &path);
 
+    Share *m_share = nullptr;
+    AiBridge *m_ai = nullptr;
+    AiConnect *m_aiApps = nullptr;
+    QString m_ownBoard;
+    QString m_pendingLink;   // a guest's own board, set aside while on someone else's
     Board *m_board = nullptr;
     QPointer<Canvas> m_canvas;
     QVariantMap m_settings;

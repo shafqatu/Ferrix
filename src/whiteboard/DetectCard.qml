@@ -27,14 +27,16 @@ Popover {
             onToggled: (on) => card.canvas.detectShapes = on
         }
     }
-    Row {
+    Grid {
         width: parent.width
+        columns: 5
+        rowSpacing: 8
         opacity: card.canvas.detectShapes ? 1 : 0.4
         Repeater {
             model: Icons.known
             Column {
                 required property var modelData
-                width: (card.width - 2 * card.padding) / Icons.known.length
+                width: (card.width - 2 * card.padding) / 5
                 spacing: 4
                 PathIcon {
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -54,7 +56,7 @@ Popover {
         width: parent.width
         wrapMode: Text.WordWrap
         lineHeight: 1.3
-        text: Tokens.keys(qsTr("Lift the pen to tidy. Ctrl+Z keeps your drawing; Shift makes perfect squares, circles and straight lines."))
+        text: Tokens.keys(qsTr("Lift the pen to tidy. A head drawn on a line's end makes it an arrow; lines join the shapes they're drawn between. Keep as drawn (or Ctrl+Z) gives your drawing back; Shift makes perfect squares, circles and straight lines."))
         color: Tokens.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
     }
 }

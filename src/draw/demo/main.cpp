@@ -335,6 +335,19 @@ int shapes()
         arc << polyline({tip, tip + QPointF(-18, -24), tip, tip + QPointF(16, -26)}, 8);
         cases << Case{"arrow", jitter(arc, 1.2, 5)};
     }
+    // Head first: the head drawn (wing, tip, wing, tip), then the shaft away from it
+    cases << Case{"arrow", jitter(polyline({{270, 42}, {300, 60}, {276, 86}, {300, 60}, {20, 200}}, 12), 1.5, 19)};
+    // Head first, one wing: the wing, then the shaft
+    cases << Case{"arrow", jitter(polyline({{275, 38}, {300, 60}, {20, 200}}, 16), 1.2, 20)};
+    // Lines with little hooks where the pen landed and lifted
+    cases << Case{"line", jitter(polyline({{30, 288}, {40, 300}, {500, 322}, {507, 311}}, 30), 1.2, 21)};
+    // A short line, a long one with a gentle wave
+    cases << Case{"line", jitter(polyline({{10, 10}, {70, 15}}, 12), 1.2, 22)};
+    {
+        QList<QPointF> wave;
+        for (int i = 0; i <= 120; ++i) wave << QPointF(20 + i * 7.5, 300 + 11 * std::sin(i / 120.0 * 3 * M_PI));
+        cases << Case{"line", jitter(wave, 1.5, 23)};
+    }
     cases << Case{"rectangle", jitter(polyline({{50, 50}, {350, 50}, {350, 200}, {50, 200}, {52, 55}}, 25), 2, 6)};
     {
         QList<QPointF> c{{0, 0}, {260, 0}, {260, 120}, {0, 120}, {2, 4}};

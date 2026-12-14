@@ -14,7 +14,7 @@
 
 namespace Wb
 {
-enum class Type { Rect, Ellipse, Diamond, Triangle, Line, Arrow, Pen, Highlighter, Text, Sticky, Picture, Frame, Symbol, Polygon, Mermaid };
+enum class Type { Rect, Ellipse, Diamond, Triangle, Line, Arrow, Pen, Highlighter, Text, Sticky, Picture, Frame, Symbol, Polygon, Mermaid, Page };
 enum class Fill { None, Solid, Hatched };
 enum class Dash { Solid, Dashed, Dotted };
 enum class Ends { None, End, Both };
@@ -39,8 +39,11 @@ struct Bind {
 //   Line, Arrow: `points` = start and end on the board (never turned: angle 0);
 //       `bend` bows the middle out along the normal; `box` follows the points.
 //       `jumps`: where it crosses a line or arrow under it, it hops over.
-//       Straight from end to end unless asked: `bend` (the middle handle), or
-//       `curved`, which leaves each joined shape square to its edge.
+//       Straight from end to end unless asked: `bend` (the middle handle),
+//       `curved`, which leaves each joined shape square to its edge, or `elbow`:
+//       right angles only, leaving joined shapes (and parts' pins) square.
+//   Symbol: a library shape or a part (parts.h): `symbol` its id, a part's
+//       settings in `extra`.
 //   Pen, Highlighter: `points` on the board, `pressure` one per point (empty: none);
 //       `box` follows the points.
 //   Polygon: `points` are its corners as fractions of the box (any number, 3 or more).
@@ -48,6 +51,9 @@ struct Bind {
 //       its title, `box` the drawing's extent; it isn't drawn itself. The
 //       elements it drew have `owner` = its id and a `key` from the text, and
 //       `extra` keeps what the person changed by hand ("pins": key → [dx, dy]).
+//   Page: one of the board's pages, never drawn: `name`, and `order` its place
+//       among them. `page` is the number the elements on it carry (board.h).
+// Every other element is on the page whose number is its `page`.
 struct Element {
     int id = 0;
     Type type = Type::Rect;
@@ -60,6 +66,7 @@ struct Element {
     Ends ends = Ends::End;
     bool jumps = false;         // lines and arrows: hop over the lines they cross (wire jumps)
     bool curved = false;        // lines and arrows: leave joined shapes square to their edges, bending as needed
+    bool elbow = false;         // lines and arrows: right angles only (a wire), routed around as the ends move
     QColor stroke = QColor(0x1E, 0x29, 0x3B);
     QColor fill = QColor(0xBF, 0xDB, 0xFE);
     Fill fillKind = Fill::None;
@@ -76,7 +83,8 @@ struct Element {
     QString picture;            // picture id in the board's store
     QRectF crop;                // picture: the part shown, in the picture's pixels (empty: all of it)
     QString name;               // frame
-    int order = 0;              // frame: its place among the slides
+    int order = 0;              // frame: its place among the slides; page: among the pages
+    int page = 0;               // the page it is on (a page: the number it stands for)
     int group = 0;              // elements sharing a group move and select together
     bool locked = false;
     int parent = 0;             // mind map: the idea this one branches from
@@ -87,10 +95,15 @@ struct Element {
     QJsonObject extra;          // Mermaid: what the person changed by hand
     quint32 seed = 1;           // the sketchy look's randomness, fixed per element
     quint64 rev = 0;            // bumped on every change (drawing caches)
+    quint64 stamp = 0;          // the step that last changed it, not saved (undo leaves others' changes alone)
     // Worked out by the board, not saved: which way a joined end leaves its shape,
     // and where a line with jumps hops (spans along its course, from its start)
     QPointF startNormal, endNormal;
     QList<QPointF> hops;
+    QList<QPointF> dots;        // a wire's ends that meet another wire part way along (junction dots)
+    qreal autoMid = -1;         // a right-angle wire's middle run, moved clear of shapes in its way (-1: midway)
+    char autoAxis = 0;          // …or a way round them: 'y' a run level at autoAt, 'x' one upright there
+    qreal autoAt = 0;
 
     qreal roughness() const { return sketchy ? rough : 0; }
 };
@@ -115,11 +128,17 @@ QPolygonF outline(const Element &e);             // shapes: the outline in board
 QPolygonF unitPolygon(const Element &e);         // Diamond/Triangle corners as fractions
 void fitBoxToPoints(Element &e);                 // linear and freehand: box = the points' bounds
 QList<QPointF> linearPath(const Element &e, int steps = 24);   // a line or arrow's course, sampled
+// Right angles from p0 to p1, leaving along n0 and arriving along n1; `mid`: where
+// the middle run goes between them (0 to 1), saved as the wire's extra "mid"
+QList<QPointF> elbowPath(QPointF p0, QPointF p1, QPointF n0, QPointF n1, qreal mid = 0.5, char detour = 0, qreal at = 0);
 bool linearIsStraight(const Element &e);
 
 // Where a joining point is on the board, and which way it faces (square to the
 // outline there; at a corner, or off the outline, the side it is nearest)
 QPointF anchorPoint(const Element &target, QPointF at);
+// How far short of a shape a joined end stops: a little, or none on a part's pin
+qreal joinGap(const Element &target, QPointF at, const Element &line);
+bool isPin(const Element &target, QPointF at);
 QPointF anchorNormal(const Element &target, QPointF at);
 QList<QPointF> anchorsOf(const Element &target);  // the four side middles, as fractions
 

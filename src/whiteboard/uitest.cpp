@@ -1,5 +1,6 @@
 // The real Whiteboard window, driven by synthetic pointer, tablet and keys
 // (part of --selftest). Pictures of each step go to the test folder.
+#include "aibridge.h"
 #include "app.h"
 #include "board.h"
 #include "canvas.h"
@@ -7,6 +8,10 @@
 #include "ferrixapp.h"
 #include "mermaidboard.h"
 #include "mermaidedit.h"
+#include "parts.h"
+#include <QRandomGenerator>
+#include "policy.h"
+#include "testcerts.h"
 
 #include <QClipboard>
 #include <QDir>
@@ -18,6 +23,8 @@
 #include <QJsonObject>
 #include <QKeySequence>
 #include <QPointer>
+#include <QProcess>
+#include <QJsonArray>
 #include <QPointingDevice>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
@@ -157,6 +164,8 @@ const Element *lastOf(const Board *b, Type t)
     return found;
 }
 
+qreal gapOf(QPointF a, QPointF b) { return std::hypot(a.x() - b.x(), a.y() - b.y()); }
+
 int countOf(const Board *b, Type t)
 {
     int n = 0;
@@ -184,6 +193,102 @@ QString textOf(const Board *b, int diagram)
 {
     const Element *d = b->find(diagram);
     return d ? d->text : QString();
+}
+
+// ---- Mermaid suggestions while typing: kinds, directions, names after an arrow, shapes, end ----
+void mermaidCompleteUi(Driver &d, QObject *root, WhiteboardApp *app, Board *b)
+{
+    app->newBoard(QString());
+    wait(200);
+    auto *ed = root->findChild<MermaidEditor *>("mermaidEditor");
+    auto *panel = root->findChild<QQuickItem *>("mermaidPanel");
+    if (!ed || !panel) return;
+    d.click(QPointF(600, 380));
+    d.key("M");
+    d.key("M");
+    wait(400);
+    const int dg = ed->diagramId();
+    QQuickItem *list = nullptr;
+    for (QQuickItem *it : panel->findChildren<QQuickItem *>(QStringLiteral("suggestions"))) list = it;
+    check(dg && list, "the editor has a suggestion list");
+    if (!dg || !list) return;
+    auto shown = [&]() {
+        wait(120);
+        return list->isVisible();
+    };
+    auto items = [&]() {
+        const QVariantMap s = list->parentItem()->property("suggestions").toMap();
+        QStringList l;
+        for (const QVariant &v : s.value("items").toList()) l << v.toMap().value("label").toString();
+        return l;
+    };
+    // (what's in the editor now: the board has it a moment later)
+    QQuickItem *area = list->parentItem();
+    auto text = [&]() {
+        QObject *edit = area ? area->property("edit").value<QObject *>() : nullptr;
+        return edit ? edit->property("text").toString() : textOf(b, dg);
+    };
+    d.key("Ctrl+A");
+    d.type("flo");
+    check(shown() && items().value(0) == "flowchart", "typing flo: flowchart offered first");
+    d.shot("mm-ac-01-kind");
+    d.key("Tab");
+    {
+        QObject *edit = area->property("edit").value<QObject *>();
+        check(shown() && items().contains("LR"), QStringLiteral("…Tab takes it, and the directions follow (%1 | %2 | focus %3)")
+              .arg(text().left(30), items().join(' ')).arg(edit && edit->property("activeFocus").toBool()));
+    }
+    d.type("L");
+    check(shown() && items() == QStringList{"LR"}, "…L narrows them");
+    d.key("Return");
+    wait(500);
+    check(text().startsWith("flowchart LR") && !list->isVisible(), "…Return takes LR");
+    d.key("Return");
+    d.type("  start[Start] --> check{Ready?}");
+    check(!list->isVisible(), "the list goes away inside a shape's words");
+    d.key("Return");
+    d.type("  check -->|yes| ship[Ship it]");
+    d.key("Return");
+    d.type("  ship --> ");
+    check(shown() && items().value(0) == "check" && items().value(1) == "start" && items().last() == "ship",
+          QStringLiteral("after an arrow: the names so far, the most used first, the one it's from last (%1)").arg(items().join(' ')));
+    d.shot("mm-ac-02-names");
+    d.key("Down");
+    d.key("Return");
+    wait(500);
+    check(text().contains("  ship --> start"), "…Down and Return take the next one");
+    d.key("Return");
+    d.type("  check -->|no| fix(");
+    check(shown() && items().value(0) == "( )", "a bracket after a new name: the shapes");
+    d.shot("mm-ac-03-shapes");
+    d.key("Down");
+    d.key("Tab");
+    wait(200);
+    d.type("Fix it");
+    wait(500);
+    check(text().contains("fix((Fix it))"), QStringLiteral("…a shape taken leaves the caret between its brackets (%1)").arg(text().section('\n', -1)));
+    d.key("End");
+    d.key("Return");
+    d.type("  subgraph Team");
+    d.key("Return");
+    d.type("    ");
+    d.key("Ctrl+Space");
+    const bool asked = shown() && items().value(0) == "end";
+    d.key("Escape");
+    check(asked && !list->isVisible() && panel->isVisible(), "Ctrl+Space on a new line lists what can go there; Escape closes it, and leaves the editor open");
+    d.type("fix --> ship");
+    if (shown()) d.key("Escape");
+    d.key("Return");
+    d.type("    e");
+    check(shown() && items().value(0) == "end", QStringLiteral("in an open subgraph, e offers end first (%1 | %2)").arg(items().join(' '), text()));
+    d.shot("mm-ac-04-end");
+    d.key("Return");
+    wait(600);
+    check(text().endsWith("\n  end"), "…lined up with its subgraph");
+    check(ed->errorCount() == 0, "what was typed with the suggestions draws with no mistakes");
+    d.shot("mm-ac-05-done");
+    d.key("Escape");
+    wait(200);
 }
 
 // ---- Mermaid: the menu, the editor, the block, both-way edits, templates, paste ------------------
@@ -458,9 +563,1202 @@ void arrowsUi(Driver &d, WhiteboardApp *app, Board *b)
     d.key("V");
 }
 
+// ---- sharing: the app's window as the host, then as a guest (other ends in this process)
+// Zoom is on the board only (bottom right); its figure opens the zoom menu
+void zoomUi(Driver &d, QObject *root)
+{
+    QObject *figure = root->findChild<QObject *>(QStringLiteral("zoomFigure"));
+    auto openMenu = [&]() -> QQuickItem * {
+        for (QQuickItem *i : root->findChildren<QQuickItem *>())
+            if (QString::fromLatin1(i->metaObject()->className()).startsWith(QLatin1String("ContextMenu")) && i->isVisible()) return i;
+        return nullptr;
+    };
+    check(figure && !openMenu(), "the zoom figure is on the board");
+    if (!figure) return;
+    QMetaObject::invokeMethod(figure, "openMenu");
+    wait(120);
+    QQuickItem *menu = openMenu();
+    check(menu && menu->property("entries").toList().size() == 4, "…and opens Zoom In, Zoom Out, Actual Size, Show Everything");
+    d.shot("38-zoom-menu");
+    if (menu) QMetaObject::invokeMethod(menu, "close");
+    wait(80);
+}
+
+// ---- pages: the sidebar, its menu, renaming, going between them ------------------------------
+// The Shapes library in the sidebar, parts with pins, wires between them
+// ---- drawing lines and arrows by hand: hooks, heads drawn after, right angles, curves ----
+QList<QPointF> byHand(const QList<QPointF> &corners, int perSide, qreal shake, quint32 seed)
+{
+    QRandomGenerator rng(seed);
+    QList<QPointF> o;
+    for (int i = 0; i + 1 < corners.size(); ++i)
+        for (int k = 0; k < perSide; ++k) {
+            const QPointF p = corners[i] + (corners[i + 1] - corners[i]) * (qreal(k) / perSide);
+            o << p + QPointF(rng.bounded(2 * shake) - shake, rng.bounded(2 * shake) - shake);
+        }
+    o << corners.last();
+    return o;
+}
+
+void detectUi(Driver &d, QObject *root, Board *b)
+{
+    auto run = [&](const char *id) {
+        QMetaObject::invokeMethod(root, "run", Q_ARG(QVariant, QVariant(QString::fromLatin1(id))));
+        wait(150);
+    };
+    auto newest = [&]() -> const Element * {
+        const Element *last = nullptr;
+        for (const Element &e : b->elements())
+            if (e.page == b->page() && e.type != Type::Page && (!last || e.id > last->id)) last = &e;
+        return last;
+    };
+    auto count = [&](Type t) {
+        int n = 0;
+        for (const Element &e : b->elements()) n += e.page == b->page() && e.type == t;
+        return n;
+    };
+    run("newPage");
+    wait(200);
+    d.origin = d.canvas->mapToScene(QPointF(0, 0));
+    d.canvas->setDetectShapes(true);
+    d.canvas->setTool(QStringLiteral("select"));
+    d.click(QPointF(600, 40));
+    // Two boxes to draw between
+    d.key("R");
+    d.drag(QPointF(330, 160), QPointF(470, 240));
+    const Element *ra = lastOf(b, Type::Rect);
+    const int boxA = ra ? ra->id : -1;
+    d.key("R");
+    d.drag(QPointF(780, 160), QPointF(920, 240));
+    const Element *rb = lastOf(b, Type::Rect);
+    const int boxB = rb ? rb->id : -1;
+    check(ra && rb && boxA != boxB, QStringLiteral("two boxes to draw between (tool %1)").arg(d.canvas->tool()));
+    d.shot("53a-boxes");
+    if (!ra || !rb || boxA == boxB) return;
+    d.key("R");
+    d.drag(QPointF(780, 300), QPointF(920, 380));
+    const Element *rc = lastOf(b, Type::Rect);
+    const int boxC = rc ? rc->id : -1;
+    d.key("Escape");
+    d.key("P");
+
+    // A line from one box to the other, with a hook where the pen lifted: a line, joined to both
+    d.path(byHand({{474, 198}, {772, 206}, {766, 196}}, 40, 1.4, 41));
+    wait(60);
+    const Element *line = newest();
+    const int lineId = line ? line->id : 0;
+    check(line && line->type == Type::Line && line->start.id == boxA && line->end.id == boxB,
+          "a hooked line drawn between two boxes becomes a line joined to both");
+    // A V drawn at its end: the line becomes an arrow (the same line, the V gone)
+    if (!lineId) return;
+    const int pens = count(Type::Pen);
+    const QPointF tip = d.canvas->toItem(b->find(lineId)->points.last().x(), b->find(lineId)->points.last().y());
+    d.path(byHand({tip + QPointF(-18, -14), tip + QPointF(1, 0), tip + QPointF(-17, 15)}, 8, 0.6, 42));
+    wait(60);
+    line = b->find(lineId);
+    check(line && line->type == Type::Arrow && line->ends == Ends::End && line->end.id == boxB && count(Type::Pen) == pens,
+          "a V drawn at the line's end makes it an arrow");
+    d.shot("53-head-merged");
+    // …and one at the other end, a double arrow
+    if (!line) return;
+    const QPointF tail = d.canvas->toItem(line->points.first().x(), line->points.first().y());
+    d.path(byHand({tail + QPointF(18, -14), tail + QPointF(-1, 0), tail + QPointF(17, 15)}, 8, 0.6, 43));
+    wait(60);
+    line = b->find(lineId);
+    check(line && line->ends == Ends::Both, "…a V at the other end, a double arrow");
+    d.key("Ctrl+Z");
+    line = b->find(lineId);
+    check(line && line->ends == Ends::End && count(Type::Pen) == pens + 1, "…and Ctrl+Z gives the V back as drawn");
+    d.key("Ctrl+Shift+Z");
+
+    // A free line, then two wings drawn one at a time
+    d.path(byHand({{340, 440}, {600, 490}}, 30, 1.2, 44));
+    wait(60);
+    const Element *free = newest();
+    const int freeId = free && free->type == Type::Line ? free->id : 0;
+    if (freeId) {
+        const QPointF e = d.canvas->toItem(free->points.last().x(), free->points.last().y());
+        d.path(byHand({e, e + QPointF(-20, -8)}, 6, 0.4, 45));
+        wait(60);
+        check(b->find(freeId)->type == Type::Line, "one wing alone waits");
+        d.path(byHand({e + QPointF(-14, 14), e + QPointF(0, 1)}, 6, 0.4, 46));
+        wait(60);
+    }
+    check(freeId && b->find(freeId)->type == Type::Arrow && b->find(freeId)->ends == Ends::End,
+          "two wings drawn one after the other make an arrow");
+
+    // An arrow drawn head first, in one stroke
+    d.path(byHand({{700, 430}, {730, 450}, {706, 474}, {730, 450}, {440, 610}}, 10, 1.0, 47));
+    wait(60);
+    const Element *headFirst = newest();
+    const QPointF hf = headFirst && headFirst->type == Type::Arrow ? d.canvas->toItem(headFirst->points.last().x(), headFirst->points.last().y()) : QPointF();
+    check(headFirst && headFirst->type == Type::Arrow && gapOf(hf, QPointF(730, 450)) < 8, "an arrow drawn head first points where its head is");
+
+    // An L from under one box to the side of another: a right-angle line, joined to both
+    d.path(byHand({{400, 244}, {401, 340}, {772, 341}}, 30, 1.0, 48));
+    wait(60);
+    const Element *ell = newest();
+    check(ell && ell->type == Type::Line && ell->elbow && ell->start.id == boxA && ell->end.id == boxC && linearPath(*ell).size() >= 3,
+          "an L drawn between boxes becomes a right-angle line, joined to both");
+    // A bow: a curved line
+    {
+        QList<QPointF> arc;
+        for (int i = 0; i <= 40; ++i) {
+            const qreal a = M_PI * (1 - i / 40.0);
+            arc << QPointF(900 + 110 * std::cos(a), 620 - 60 * std::sin(a));
+        }
+        d.path(byHand(arc, 1, 0.8, 49));
+        wait(60);
+    }
+    const Element *bow = newest();
+    check(bow && bow->type == Type::Line && bow->bend != 0, "a bow becomes a curved line");
+    d.shot("54-lines-by-hand");
+
+    // Keep as drawn, on the chip
+    d.path(wobblyLoop(QPointF(1020, 470), 50, 34, false));
+    wait(60);
+    QQuickItem *chip = root->findChild<QQuickItem *>(QStringLiteral("detectedChip"));
+    const bool tidied = newest() && newest()->type == Type::Ellipse;
+    d.shot("55-keep-as-drawn");
+    if (chip && chip->isVisible()) {
+        const QPointF right = chip->mapToScene(QPointF(chip->width() - 30, chip->height() / 2)) - d.origin;
+        d.click(right);
+        wait(100);
+    }
+    check(tidied && chip && newest() && newest()->type == Type::Pen && !chip->isVisible(),
+          "the chip's Keep as drawn gives the drawing back");
+    d.key("Escape");
+    QMetaObject::invokeMethod(root, "goToPageAt", Q_ARG(QVariant, QVariant(0)));
+    wait(200);
+}
+
+// ---- waveforms: a timing diagram written as text, an analog wave set from the card ----
+void wavesUi(Driver &d, QObject *root, Board *b)
+{
+    auto run = [&](const char *id) {
+        QMetaObject::invokeMethod(root, "run", Q_ARG(QVariant, QVariant(QString::fromLatin1(id))));
+        wait(150);
+    };
+    run("newPage");
+    wait(200);
+    d.origin = d.canvas->mapToScene(QPointF(0, 0));
+    d.canvas->setTool(QStringLiteral("select"));
+    const int tid = d.canvas->addItem(QStringLiteral("timing"), 380, 200, {});
+    const Element *t = b->find(tid);
+    check(t && t->symbol == QLatin1String("timing"), "a timing diagram goes on the board");
+    if (!t) return;
+    const qreal wasW = t->box.width();
+    // Double-click: its text, beside it, ready to type in
+    const QPointF mid = d.canvas->toItem(t->box.center().x(), t->box.center().y());
+    d.doubleClick(mid);
+    wait(250);
+    QQuickItem *text = root->findChild<QQuickItem *>(QStringLiteral("waveText"));
+    check(text && text->isVisible() && text->hasActiveFocus(), "double-clicking it puts the caret in its text");
+    if (text && text->hasActiveFocus()) {
+        d.key("Ctrl+End");
+        d.key("Return");
+        d.type(QStringLiteral("rdy: 1.0...1...0..."));
+        wait(200);
+    }
+    t = b->find(tid);
+    check(t && t->text.endsWith(QLatin1String("rdy: 1.0...1...0...")) && t->box.width() > wasW + 20,
+          "typing a longer lane redraws it, and it grows to fit");
+    d.shot("56-timing-text");
+    d.key("Escape");
+    d.canvas->forceActiveFocus();
+    // An analog wave: the card's pictures pick which
+    const int wid = d.canvas->addItem(QStringLiteral("wave.sine"), 380, 470, {});
+    wait(150);
+    QQuickItem *kinds = root->findChild<QQuickItem *>(QStringLiteral("waveKinds"));
+    QQuickItem *square = nullptr;
+    if (kinds) {
+        std::function<void(QQuickItem *)> walk = [&](QQuickItem *it) {
+            if (!square && it->property("tip").toString() == QLatin1String("Square")) square = it;
+            for (QQuickItem *c : it->childItems()) walk(c);
+        };
+        walk(kinds);
+    }
+    check(kinds && kinds->isVisible() && square, "an analog wave's card shows the waves as pictures");
+    if (square) {
+        d.click(square->mapToScene(QPointF(square->width() / 2, square->height() / 2)) - d.origin);
+        wait(150);
+    }
+    const Element *w = b->find(wid);
+    check(w && w->extra.value(QStringLiteral("wave")).toString() == QLatin1String("square"), "…and clicking one changes it");
+    d.shot("57-analog-wave");
+    QMetaObject::invokeMethod(root, "goToPageAt", Q_ARG(QVariant, QVariant(0)));
+    wait(200);
+}
+
+// ---- wiring: quick add at the pointer, a wire from a pin, its net name, dots, going round ----
+void wiringUi(Driver &d, QObject *root, Board *b)
+{
+    auto run = [&](const char *id) {
+        QMetaObject::invokeMethod(root, "run", Q_ARG(QVariant, QVariant(QString::fromLatin1(id))));
+        wait(150);
+    };
+    run("newPage");
+    wait(200);
+    d.origin = d.canvas->mapToScene(QPointF(0, 0));
+    d.canvas->setTool(QStringLiteral("select"));
+    auto newest = [&](const QString &symbol) -> const Element * {
+        const Element *found = nullptr;
+        for (const Element &e : b->elements())
+            if (e.page == b->page() && e.symbol == symbol) found = &e;
+        return found;
+    };
+    // "/" where the pointer is, "nand3", Return
+    const QPointF spot(300, 230);
+    d.move(spot + QPointF(20, 20));
+    wait(80);
+    d.move(spot);
+    wait(80);
+    d.canvas->forceActiveFocus();
+    d.key("/", "/");
+    wait(250);
+    QQuickItem *qa = root->findChild<QQuickItem *>(QStringLiteral("quickAdd"));
+    check(qa && qa->isVisible(), "/ opens quick add by the pointer");
+    d.type(QStringLiteral("nand3"));
+    wait(250);
+    d.shot("58-quick-add");
+    d.key("Return");
+    wait(250);
+    const Element *nand = newest(QStringLiteral("and"));
+    const QPointF at = nand ? d.canvas->toItem(nand->box.center().x(), nand->box.center().y()) : QPointF();
+    check(nand && Parts::settingsOf(*nand).value("inputs").toInt() == 3 && Parts::settingsOf(*nand).value("invert").toBool()
+              && QLineF(at, spot).length() < 30 && qa && !qa->isVisible(),
+          QStringLiteral("…typing nand3 and Return puts a 3-input NAND there (%1 away)").arg(QLineF(at, spot).length()));
+    if (!nand) return;
+    const int nandId = nand->id;
+    // A flip-flop, lower and to the right; a wire dragged from the NAND's output pin to its D
+    const int ffId = d.canvas->addItem(QStringLiteral("dff"), 720, 380, {});
+    wait(150);
+    auto pinAt = [&](int id, int index) {
+        const Element *e = b->find(id);
+        const QList<Parts::Pin> pins = Parts::pins(*e);
+        const QPointF p = anchorPoint(*e, pins.value(index).at);
+        return d.canvas->toItem(p.x(), p.y());
+    };
+    const QPointF out = pinAt(nandId, Parts::outputPin(*b->find(nandId))), dIn = pinAt(ffId, 0);
+    d.move(out);
+    wait(80);
+    d.drag(out, dIn, {}, 16);
+    wait(200);
+    const Element *wire = nullptr;
+    for (const Element &e : b->elements())
+        if (e.page == b->page() && e.type == Type::Line && e.start.id == nandId) wire = &e;
+    check(wire && wire->elbow && wire->end.id == ffId, "a wire dragged from a pin to a pin joins them, at right angles");
+    if (!wire) return;
+    const int wireId = wire->id;
+    // Its net name: D[7:0] makes it a bus eight wide
+    d.canvas->selectIds({wireId});
+    wait(200);
+    QQuickItem *name = root->findChild<QQuickItem *>(QStringLiteral("wireName"));
+    check(name && name->isVisible(), "a wire's card has its net name");
+    if (name) {
+        d.click(name->mapToScene(QPointF(name->width() / 2, name->height() / 2)) - d.origin);
+        d.type(QStringLiteral("D[7:0]"));
+        d.key("Return");
+        wait(200);
+    }
+    wire = b->find(wireId);
+    check(wire && wire->text == QLatin1String("D[7:0]") && wire->extra.value(QStringLiteral("bus")).toInt() == 8,
+          "…D[7:0] names it and makes it a bus 8 wide");
+    // A second wire from the same pin: a dot where they meet
+    d.canvas->forceActiveFocus();
+    d.key("Escape");
+    d.move(out);
+    wait(80);
+    d.drag(out, out + QPointF(120, -130), {}, 14);
+    wait(200);
+    int dots = 0;
+    for (const Element &e : b->elements())
+        if (e.page == b->page()) dots += int(e.dots.size());
+    check(dots == 1, QStringLiteral("two wires from one pin: a junction dot (%1)").arg(dots));
+    // A register dropped on the wire's upright run: the wire goes round it
+    QList<QPointF> course = linearPath(*b->find(wireId));
+    QPointF upright;
+    for (int k = 1; k < course.size(); ++k)
+        if (std::abs(course[k].x() - course[k - 1].x()) < 0.5) upright = (course[k] + course[k - 1]) / 2;
+    const QPointF drop = d.canvas->toItem(upright.x(), upright.y());
+    const int regId = d.canvas->addItem(QStringLiteral("register"), drop.x(), drop.y(), {});
+    wait(200);
+    course = linearPath(*b->find(wireId));
+    const QRectF in = b->find(regId)->box.adjusted(3, 3, -3, -3);
+    bool clear = true;
+    for (int k = 1; k < course.size(); ++k)
+        for (qreal t = 0; t <= 1; t += 0.02) clear = clear && !in.contains(QLineF(course[k - 1], course[k]).pointAt(t));
+    check(!upright.isNull() && clear, "a part put on a right-angle wire's way: the wire goes round it");
+    d.canvas->selectIds({});
+    wait(150);
+    d.shot("59-wiring");
+    QMetaObject::invokeMethod(root, "goToPageAt", Q_ARG(QVariant, QVariant(0)));
+    wait(200);
+}
+
+// AI apps: an MCP server as an AI app starts it, changing the board in the
+// window; the bot's sign, Stop and Allow; Connect to AI… in a home of the test's own
+void aiUi(Driver &d, QObject *root, WhiteboardApp *app, Board *b)
+{
+    auto run = [&](const char *id) {
+        QMetaObject::invokeMethod(root, "run", Q_ARG(QVariant, QVariant(QString::fromLatin1(id))));
+        wait(200);
+    };
+    // (by the items' tree: a Repeater's rows aren't QObject children)
+    std::function<QQuickItem *(QQuickItem *, const QString &)> item = [&](QQuickItem *in, const QString &name) -> QQuickItem * {
+        if (in->objectName() == name) return in;
+        for (QQuickItem *c : in->childItems())
+            if (QQuickItem *f = item(c, name)) return f;
+        return nullptr;
+    };
+    auto byName = [&](const char *name) { return item(d.win->contentItem(), QString::fromLatin1(name)); };
+    auto shown = [&](const char *name) {
+        QQuickItem *i = byName(name);
+        return i && i->isVisible() && i->opacity() > 0;
+    };
+    run("newPage");
+    d.canvas->zoomTo(60);
+    wait(200);
+    AiBridge *ai = app->ai();
+    check(ai->listening(), "AI apps can reach the board, on a socket of this account's only");
+    QProcess mcp;
+    mcp.setProgram(QCoreApplication::applicationFilePath());
+    mcp.setArguments({QStringLiteral("--mcp")});
+    mcp.setProcessChannelMode(QProcess::SeparateChannels);
+    mcp.start();
+    check(mcp.waitForStarted(5000), "an AI app starts Whiteboard's MCP server");
+    int seq = 0;
+    auto rpc = [&](const QString &method, const QJsonObject &params) -> QJsonObject {
+        mcp.write(QJsonDocument(QJsonObject{{"jsonrpc", "2.0"}, {"id", ++seq}, {"method", method}, {"params", params}}).toJson(QJsonDocument::Compact) + '\n');
+        QElapsedTimer t;
+        t.start();
+        while (!mcp.canReadLine() && t.elapsed() < 30000) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            mcp.waitForReadyRead(5);
+        }
+        return QJsonDocument::fromJson(mcp.readLine()).object().value("result").toObject();
+    };
+    auto call = [&](const char *tool, const QJsonObject &args) {
+        const QJsonObject r = rpc(QStringLiteral("tools/call"), {{"name", QString::fromLatin1(tool)}, {"arguments", args}});
+        wait(60);
+        return r;
+    };
+    auto text = [](const QJsonObject &r) { return r.value("content").toArray().first().toObject().value("text").toString(); };
+    rpc(QStringLiteral("initialize"), {{"protocolVersion", "2025-06-18"}, {"capabilities", QJsonObject()}, {"clientInfo", QJsonObject{{"name", "claude-ai"}}}});
+    const QRectF view = d.canvas->visibleArea();
+    const int before = int(b->elements().size());
+    const QJsonObject t = call("add_template", {{"template", "chip.multicore"}});
+    check(!t.value("isError").toBool() && b->elements().size() > before + 10 && b->undoName().startsWith(QLatin1String("Claude: placed")),
+          QStringLiteral("Claude places a template on the board in the window, one undo step in its name (%1)").arg(b->undoName()));
+    QRectF placed;
+    for (const Element &e : b->elements())
+        if (e.page == b->page() && e.type != Type::Page) placed = placed.isNull() ? bounds(e) : placed.united(bounds(e));
+    check(view.contains(placed.center()) && QLineF(placed.center(), view.center()).length() < 40, QStringLiteral("…where the person is looking (view %1,%2 %3×%4; placed %5,%6 %7×%8)")
+                                       .arg(view.x()).arg(view.y()).arg(view.width()).arg(view.height())
+                                       .arg(placed.x()).arg(placed.y()).arg(placed.width()).arg(placed.height()));
+    const QJsonObject p1 = call("add_part", {{"part", "nand2"}, {"x", view.left() + 40}, {"y", view.top() + 40}});
+    const QJsonObject p2 = call("add_part", {{"part", "dff"}, {"x", view.left() + 260}, {"y", view.top() + 30}});
+    const int id1 = QJsonDocument::fromJson(text(p1).toUtf8()).object().value("id").toInt();
+    const int id2 = QJsonDocument::fromJson(text(p2).toUtf8()).object().value("id").toInt();
+    call("connect", {{"from", QJsonObject{{"id", id1}}}, {"to", QJsonObject{{"id", id2}, {"pin", "D"}}}});
+    wait(150);
+    check(ai->editing() && ai->client() == QLatin1String("Claude") && !ai->glow().isEmpty(), "while it works: the bot's name and what it changed");
+    QQuickItem *pillText = root->findChild<QQuickItem *>(QStringLiteral("botPillText"));
+    check(shown("botPill") && shown("botSign") && pillText && pillText->property("text").toString().startsWith(QLatin1String("Claude is changing the board")),
+          QStringLiteral("…a bot at work with its name, and “%1”").arg(pillText ? pillText->property("text").toString() : QString()));
+    d.shot("60-ai-editing");
+    setLook("Frosted", true);
+    wait(700);
+    d.shot("60-ai-editing-dark");
+    setLook("Frosted", false);
+    wait(400);
+    // Stop
+    QQuickItem *stop = root->findChild<QQuickItem *>(QStringLiteral("botStop"));
+    if (stop) d.click(stop->mapToScene(QPointF(stop->width() / 2, stop->height() / 2)) - d.origin);
+    wait(200);
+    const int n = int(b->elements().size());
+    const QJsonObject refused = call("add_shape", {{"shape", "rectangle"}, {"text", "Not now"}});
+    check(ai->stopped() && refused.value("isError").toBool() && text(refused).contains(QLatin1String("Stop")) && b->elements().size() == n
+              && !shown("botPill") && shown("botStopped"),
+          "Stop: its changes are refused, and the board says so");
+    d.shot("61-ai-stopped");
+    QQuickItem *allow = root->findChild<QQuickItem *>(QStringLiteral("botAllow"));
+    if (allow) d.click(allow->mapToScene(QPointF(allow->width() / 2, allow->height() / 2)) - d.origin);
+    wait(150);
+    const QJsonObject again = call("add_shape", {{"shape", "sticky"}, {"text", "Allowed again"}});
+    check(!ai->stopped() && !again.value("isError").toBool() && b->elements().size() == n + 1, "Allow: it can change the board again");
+    const QJsonObject look = call("view_board", {});
+    check(look.value("content").toArray().size() == 2, "it can look at the board as a picture");
+    const QJsonObject undo = call("undo", {});
+    check(!undo.value("isError").toBool() && b->elements().size() == n, "it can take back its own step");
+    {
+        // The person draws something
+        b->begin();
+        Element mine;
+        mine.type = Type::Ellipse;
+        mine.page = b->page();
+        mine.box = QRectF(view.left() + 500, view.top() + 60, 80, 60);
+        b->add(mine);
+        b->commit();
+    }
+    wait(100);
+    const QJsonObject notMine = call("undo", {});
+    check(notMine.value("isError").toBool() && b->elements().size() == n + 1 && !b->undoName().startsWith(QLatin1String("Claude")), "…never the person's");
+    mcp.closeWriteChannel();
+    mcp.waitForFinished(5000);
+    for (int k = 0; k < 60 && ai->editing(); ++k) wait(100);
+    check(!ai->editing() && !shown("botPill"), "a few seconds after, the sign fades");
+
+    // Connect to AI…, in a home of the test's own (test.sh gives one)
+    const QString home = QDir::homePath();
+    qputenv("WB_AI_ONLY_HOME", "1");
+    QDir().mkpath(home + QStringLiteral("/.codex"));
+    QDir().mkpath(home + QStringLiteral("/.claude"));
+    QDir().mkpath(home + QStringLiteral("/.kiro"));
+    run("connectAI");
+    wait(300);
+    check(shown("aiSheet") && shown("aiApp_claude-code") && shown("aiApp_codex") && shown("aiApp_kiro") && !shown("aiApp_cursor"),
+          "Connect to AI: the AI apps that are here");
+    QQuickItem *add = byName("aiAdd_claude-code");
+    if (add) d.click(add->mapToScene(QPointF(add->width() / 2, add->height() / 2)) - d.origin);
+    wait(250);
+    QFile cfg(home + QStringLiteral("/.claude.json"));
+    cfg.open(QIODevice::ReadOnly);
+    const QJsonObject server = QJsonDocument::fromJson(cfg.readAll()).object().value("mcpServers").toObject().value("whiteboard").toObject();
+    check(server.value("command").toString() == QCoreApplication::applicationFilePath() && server.value("args").toArray().first() == QLatin1String("--mcp")
+              && QFile::exists(home + QStringLiteral("/.claude/skills/whiteboard-diagrams/SKILL.md")),
+          "…one click on Add puts Whiteboard and its skills into Claude Code");
+    d.shot("62-connect-ai");
+    setLook("Frosted", true);
+    wait(700);
+    d.shot("62-connect-ai-dark");
+    setLook("Frosted", false);
+    wait(400);
+    QQuickItem *other = root->findChild<QQuickItem *>(QStringLiteral("aiOtherButton"));
+    if (other) d.click(other->mapToScene(QPointF(other->width() / 2, other->height() / 2)) - d.origin);
+    wait(250);
+    check(shown("aiOther"), "Other App…: the lines to paste");
+    d.shot("63-connect-ai-other");
+    QObject *sheet = root->findChild<QObject *>(QStringLiteral("aiSheet"));
+    QMetaObject::invokeMethod(sheet, "close");
+    wait(100);
+    // The organization turns it off
+    Policy::instance()->setForTest({{"AllowAI", false}});
+    wait(100);
+    run("connectAI");
+    wait(200);
+    check(!ai->listening() && shown("aiBarred") && !shown("aiApps"), "AllowAI false: no AI app reaches the board, and Connect to AI says why");
+    d.shot("64-ai-barred");
+    QMetaObject::invokeMethod(sheet, "close");
+    Policy::instance()->setForTest({});
+    wait(150);
+    check(ai->listening(), "…and back on when the organization allows it");
+    qunsetenv("WB_AI_ONLY_HOME");
+    d.canvas->zoomTo(100);
+    QMetaObject::invokeMethod(root, "goToPageAt", Q_ARG(QVariant, QVariant(0)));
+    wait(200);
+}
+
+void partsUi(Driver &d, QObject *root, Board *b)
+{
+    auto run = [&](const char *id) {
+        QMetaObject::invokeMethod(root, "run", Q_ARG(QVariant, QVariant(QString::fromLatin1(id))));
+        wait(200);
+    };
+    auto findVisible = [&](const std::function<bool(QQuickItem *)> &want) -> QQuickItem * {
+        QQuickItem *found = nullptr;
+        std::function<void(QQuickItem *)> walk = [&](QQuickItem *it) {
+            if (found || !it->isVisible()) return;
+            if (want(it)) { found = it; return; }
+            for (QQuickItem *c : it->childItems()) walk(c);
+        };
+        walk(d.win->contentItem());
+        return found;
+    };
+    auto centreOf = [&](QQuickItem *i) { return i->mapToScene(QPointF(i->width() / 2, i->height() / 2)) - d.origin; };
+    auto onItem = [&](QPointF board) { return d.canvas->toItem(board.x(), board.y()); };
+    run("newPage");
+    d.canvas->setTool("select");
+    QQuickItem *lib = root->findChild<QQuickItem *>(QStringLiteral("shapesLibrary"));
+    QQuickItem *button = findVisible([](QQuickItem *i) { return i->property("tip").toString() == QLatin1String("Shapes"); });
+    check(button && lib && !lib->isVisible(), "the toolbar has a Shapes button");
+    if (!button || !lib) return;
+    d.click(centreOf(button));
+    wait(300);
+    d.origin = d.canvas->mapToScene(QPointF(0, 0));
+    check(lib->isVisible() && d.origin.x() > 200, "…which opens the Shapes library in the sidebar, beside the board");
+    d.shot("43-shapes");
+
+    // Search, and Return puts the best match
+    QQuickItem *search = root->findChild<QQuickItem *>(QStringLiteral("shapeSearch"));
+    if (search) d.click(centreOf(search));
+    d.key("Ctrl+A");
+    d.type(QStringLiteral("nand3"));
+    wait(300);
+    d.shot("44-shapes-search");
+    d.key("Return");
+    wait(150);
+    const Element *nand = lastOf(b, Type::Symbol);
+    check(nand && nand->symbol == "and" && Parts::settingsOf(*nand).value("inputs").toInt() == 3 && Parts::settingsOf(*nand).value("invert").toBool(),
+          "typing \"nand3\" and Return puts a 3-input NAND in the middle");
+    check(nand && nand->extra.value("ref").toString() == "U1", "…numbered U1");
+    const int nandId = nand ? nand->id : 0;
+
+    // A shape dragged from the library lands where it's let go
+    if (search) {
+        d.click(centreOf(search));
+        d.key("Ctrl+A");
+        d.type(QStringLiteral("d flip"));
+        wait(300);
+    }
+    QQuickItem *tile = findVisible([](QQuickItem *i) { return i->property("item").toString() == QLatin1String("dff"); });
+    const QPointF dropAt = d.canvas->toItem(nand ? nand->box.right() + 220 : 400, nand ? nand->box.center().y() + 40 : 300);
+    if (tile) d.drag(centreOf(tile), dropAt, {}, 24);
+    wait(150);
+    const Element *dff = lastOf(b, Type::Symbol);
+    check(tile && dff && dff->symbol == "dff" && gapOf(onItem(dff->box.center()), dropAt) < 3, "a flip-flop dragged from the library lands where it's let go");
+    check(dff && dff->extra.value("ref").toString() == "U2", "…numbered U2");
+    const int dffId = dff ? dff->id : 0;
+    run("everything");
+
+    // A wire from the NAND's output to the flip-flop's D, drawn from the pin with the select tool
+    if (nandId && dffId) {
+        const Element *n = b->find(nandId), *f = b->find(dffId);
+        const QList<Parts::Pin> np = Parts::pins(*n), fp = Parts::pins(*f);
+        const Parts::Pin out = np.value(Parts::outputPin(*n)), din = fp.value(0);
+        const QPointF from = onItem(anchorPoint(*n, out.at)), to = onItem(anchorPoint(*f, din.at));
+        d.move(from);
+        wait(100);
+        d.shot("45-pin-hover");
+        d.drag(from, to, {}, 16);
+        wait(120);
+        const Element *w = lastOf(b, Type::Line);
+        check(w && w->elbow && w->start.id == nandId && w->start.at == out.at && w->end.id == dffId && w->end.at == din.at,
+              "dragging from a pin draws a right-angle wire to the other pin");
+        const int wid = w ? w->id : 0;
+        d.canvas->clearSelection();
+        d.shot("46-wire");
+        // The flip-flop moved down: the wire goes with it, square
+        const QRectF fr = d.canvas->itemRectOf(dffId);
+        d.drag(fr.center() + QPointF(0, 10), fr.center() + QPointF(0, 90));
+        f = b->find(dffId);
+        w = b->find(wid);
+        check(w && f && gapOf(w->points.last(), anchorPoint(*f, din.at)) < 0.6, "moving a part takes its wires along");
+        const QList<QPointF> course = w ? linearPath(*w) : QList<QPointF>();
+        bool square = course.size() >= 3;
+        for (int i = 1; i < course.size(); ++i)
+            square = square && (std::abs(course[i].x() - course[i - 1].x()) < 0.01 || std::abs(course[i].y() - course[i - 1].y()) < 0.01);
+        check(square, "…still right angles only");
+        d.shot("47-wire-moved");
+
+        // Turning and flipping
+        d.canvas->selectIds({dffId});
+        d.key("Ctrl+R");
+        check(b->find(dffId)->angle == 90, "Ctrl+R turns a part a quarter");
+        d.key("Ctrl+Z");
+        d.key("Shift+H");
+        check(b->find(dffId)->extra.value("flipH").toBool(), "Shift+H flips it");
+        d.key("Ctrl+Z");
+        check(!b->find(dffId)->extra.value("flipH").toBool() && b->find(dffId)->angle == 0, "…both undone");
+
+        // Settings: a fourth input
+        d.canvas->selectIds({nandId});
+        d.canvas->setPartSetting(QStringLiteral("inputs"), 4);
+        check(Parts::pins(*b->find(nandId)).size() == 5, "a gate's inputs can be changed");
+        wait(200);
+        d.shot("47b-part-settings");
+        QQuickItem *settings = root->findChild<QQuickItem *>(QStringLiteral("partSettings"));
+        check(settings && settings->isVisible(), "…in the style card's Part settings");
+    }
+
+    // A part dropped on a wire goes into it
+    {
+        Element line;
+        line.type = Type::Line;
+        line.points = {QPointF(0, 500), QPointF(500, 500)};
+        b->begin();
+        const int lid = b->add(line);
+        b->commit();
+        run("everything");
+        const int linesBefore = countOf(b, Type::Line);
+        const QPointF at = d.canvas->toItem(250, 500);
+        const int buf = d.canvas->addItem(QStringLiteral("buffer"), at.x(), at.y());
+        const Element *l = b->find(lid);
+        check(buf && countOf(b, Type::Line) == linesBefore + 1 && l->end.id == buf && lastOf(b, Type::Line)->start.id == buf,
+              "a buffer dropped on a wire goes into it");
+        d.shot("48-inline");
+    }
+
+    // S: the library, searching
+    d.click(QPointF(40, 40));
+    d.canvas->clearSelection();
+    d.key("S");
+    wait(200);
+    QQuickItem *input = search ? search->property("input").value<QQuickItem *>() : nullptr;
+    check(lib->isVisible() && input && input->hasActiveFocus(), "S opens the library, ready to search");
+    if (search) {
+        d.key("Ctrl+A");
+        d.type(QStringLiteral("cache"));
+        wait(300);
+        d.shot("49-shapes-cache");
+    }
+    // A chip template: a new page, search "soc", drag the tile in; it all comes, wired and selected
+    run("newPage");
+    if (search) {
+        d.click(centreOf(search));
+        d.key("Ctrl+A");
+        d.type(QStringLiteral("system on chip"));
+        wait(300);
+    }
+    QQuickItem *chip = findVisible([](QQuickItem *i) { return i->property("templateName").toString() == QLatin1String("chip.soc"); });
+    d.shot("51-chip-search");
+    const QPointF chipAt(d.canvas->width() / 2, d.canvas->height() / 2);
+    if (chip) d.drag(centreOf(chip), chipAt, {}, 24);
+    wait(300);
+    int parts = 0, joined = 0, onPage = 0;
+    for (const Element &e : b->elements()) {
+        if (e.page != b->page() || e.type == Type::Page) continue;
+        ++onPage;
+        if (e.type == Type::Symbol) ++parts;
+        if (isLinear(e.type) && e.start.id && e.end.id) ++joined;
+    }
+    const int selected = d.canvas->property("selectionCount").toInt();
+    check(chip && parts >= 25 && joined >= 20 && selected == onPage,
+          QStringLiteral("the SoC template drags in whole: %1 blocks, %2 wires, %3 of %4 selected").arg(parts).arg(joined).arg(selected).arg(onPage));
+    run("everything");
+    wait(300);
+    d.shot("52-chip-soc");
+    // Still editable: a block moves and its wires follow
+    const Element *gpu = nullptr;
+    for (const Element &e : b->elements())
+        if (e.type == Type::Symbol && e.text == QLatin1String("GPU")) gpu = &e;
+    if (gpu) {
+        const int gid = gpu->id;
+        int wire = 0;
+        QPointF before;
+        for (const Element &e : b->elements())
+            if (isLinear(e.type) && e.start.id == gid) { wire = e.id; before = e.points.first(); }
+        d.canvas->selectIds(QVariantList{gid});
+        d.canvas->forceActiveFocus();
+        for (int i = 0; i < 6; ++i) d.key("Shift+Up");
+        wait(150);
+        const Element *w = b->find(wire);
+        check(w && std::abs(w->points.first().y() - before.y() + 60) < 1, "…and stays editable: a block moved takes its wires along");
+        run("undo");
+    }
+    run("shapes");
+    d.origin = d.canvas->mapToScene(QPointF(0, 0));
+    check(!lib->isVisible(), "the Shapes button again closes it");
+
+    // A narrow window: the lesser tools go in a menu, the rest still fit
+    const QSize was = d.win->size();
+    d.win->resize(800, was.height());
+    wait(400);
+    QQuickItem *more = root->findChild<QQuickItem *>(QStringLiteral("moreTools"));
+    QQuickItem *present = root->findChild<QQuickItem *>(QStringLiteral("presentButton"));
+    QQuickItem *detect = root->findChild<QQuickItem *>(QStringLiteral("detectButton"));
+    const qreal detectRight = detect ? detect->mapToScene(QPointF(detect->width(), 0)).x() : 1e9;
+    const qreal presentLeft = present ? present->mapToScene(QPointF(0, 0)).x() : 0;
+    check(more && more->isVisible() && detectRight + 8 < presentLeft, "a narrow window: More Tools, and nothing overlaps");
+    d.shot("50-narrow");
+    d.win->resize(was);
+    wait(400);
+    d.origin = d.canvas->mapToScene(QPointF(0, 0));
+    QMetaObject::invokeMethod(root, "goToPageAt", Q_ARG(QVariant, QVariant(0)));
+    wait(200);
+}
+
+void pagesUi(Driver &d, QObject *root, Board *b)
+{
+    auto run = [&](const char *id) {
+        QMetaObject::invokeMethod(root, "run", Q_ARG(QVariant, QVariant(QString::fromLatin1(id))));
+        wait(150);
+    };
+    auto goTo = [&](int key) {
+        QMetaObject::invokeMethod(root, "goToPage", Q_ARG(QVariant, QVariant(key)));
+        wait(120);
+    };
+    auto shown = [&](const char *className) -> QQuickItem * {
+        for (QQuickItem *i : root->findChildren<QQuickItem *>())
+            if (QString::fromLatin1(i->metaObject()->className()).startsWith(QLatin1String(className)) && i->isVisible()) return i;
+        return nullptr;
+    };
+    // Window points, through the driver (which counts from the board)
+    auto clickOn = [&](QQuickItem *i, QPointF local, bool twice = false) {
+        const QPointF p = i->mapToScene(local) - d.origin;
+        if (twice) d.doubleClick(p);
+        else d.click(p);
+        wait(150);
+    };
+    QQuickItem *panel = root->findChild<QQuickItem *>(QStringLiteral("pagesPanel"));
+    QQuickItem *toggle = root->findChild<QQuickItem *>(QStringLiteral("pagesToggle"));
+    QQuickItem *list = root->findChild<QQuickItem *>(QStringLiteral("pageList"));
+    auto entry = [&](int i) {
+        QQuickItem *item = nullptr;
+        if (list) QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, i));
+        return item;
+    };
+    const int first = b->page();
+    check(panel && toggle && list && !panel->isVisible() && b->pageCount() == 1, "one page: no Pages sidebar");
+    if (!panel || !toggle || !list) return;
+    clickOn(toggle, QPointF(toggle->width() / 2, toggle->height() / 2));
+    check(panel->isVisible() && d.canvas->mapToScene(QPointF()).x() >= panel->width() - 1, "the Pages button shows the sidebar, beside the board");
+    d.shot("39-pages-one");
+
+    run("newPage");
+    const int two = b->page();
+    check(b->pageCount() == 2 && two != first && b->idsOn().isEmpty(), "New Page: a second page, empty, and shown");
+    Element note;
+    note.type = Type::Sticky;
+    note.box = QRectF(-260, -110, 220, 170);
+    note.fill = QColor(0xFE, 0xF0, 0x8A);
+    note.text = QStringLiteral("Launch plan\n· pricing\n· the demo");
+    b->add(note);
+    Element ring;
+    ring.type = Type::Ellipse;
+    ring.box = QRectF(20, -100, 220, 150);
+    ring.text = QStringLiteral("Week 1");
+    b->add(ring);
+    b->renamePage(two, QStringLiteral("Launch"));
+    run("newPage");
+    const int three = b->page();
+    goTo(two);
+    d.canvas->showEverything();
+    check(b->pageCount() == 3 && b->page() == two && b->pageKeys().indexOf(three) == 2, "a third page, after the one shown");
+    d.shot("40-pages");
+
+    QQuickItem *top = entry(0);
+    if (top) clickOn(top, QPointF(top->width() / 2, 40));
+    check(top && b->page() == first, "clicking a page in the sidebar shows it");
+
+    QQuickItem *second = entry(1);
+    QQuickItem *more = second ? second->findChild<QQuickItem *>(QStringLiteral("pageMore")) : nullptr;
+    if (second) d.move(second->mapToScene(QPointF(second->width() / 2, 40)) - d.origin);
+    wait(120);
+    check(more && more->isVisible(), "pointing at a page shows its ⋯");
+    if (more) clickOn(more, QPointF(more->width() / 2, more->height() / 2));
+    QQuickItem *menu = shown("ContextMenu");
+    const QVariantList entries = menu ? menu->property("entries").toList() : QVariantList();
+    check(entries.size() == 7 && entries.first().toMap().value("id") == QLatin1String("pageRename"), "…which opens the page's menu");
+    d.shot("41-page-menu");
+    if (menu) QMetaObject::invokeMethod(menu, "close");
+    wait(100);
+
+    QQuickItem *third = entry(2);
+    if (third) clickOn(third, QPointF(60, third->height() - 10), true);
+    QQuickItem *field = third ? third->findChild<QQuickItem *>(QStringLiteral("pageName")) : nullptr;
+    check(field && field->isVisible(), "double-clicking a page's name renames it");
+    d.type(QStringLiteral("Notes"));
+    d.key(QStringLiteral("Return"));
+    wait(100);
+    check(b->pageName(three) == QLatin1String("Notes"), "…to what is typed");
+
+    goTo(first);
+    run("nextPage");
+    check(b->page() == two, "Next Page");
+    run("previousPage");
+    check(b->page() == first, "Previous Page");
+
+    root->setProperty("menuPage", three);
+    run("pageDelete");
+    check(b->pageCount() == 2 && !b->hasPage(three), "an empty page is deleted straight away");
+    root->setProperty("menuPage", two);
+    run("pageDelete");
+    QQuickItem *ask = shown("ConfirmDialog");
+    check(ask && b->pageCount() == 2, "…one with things on it asks first");
+    d.shot("42-delete-page");
+    if (ask) QMetaObject::invokeMethod(ask, "close");
+    wait(100);
+
+    run("pages");
+    check(!panel->isVisible() && b->pageCount() == 2, "the Pages button hides the sidebar; the pages stay");
+    goTo(first);
+
+    // A Mermaid diagram stays on its page: clicking the same spot on another page doesn't pick it
+    const int diagram = d.canvas->addDiagram(QStringLiteral("flowchart TD\n  a[Start] --> b[One]\n  a --> c[Two]\n"));
+    const QRectF spot = d.canvas->itemRectOf(diagram);
+    d.canvas->clearSelection();
+    goTo(two);
+    const QPointF room = spot.topLeft() + QPointF(spot.width() * 0.08, spot.height() * 0.12);   // beside Start, above One: empty
+    d.click(room);   // the diagram's empty room, were it here
+    wait(150);
+    check(d.canvas->property("diagramBox").toRectF().isEmpty() && !d.canvas->property("diagramWhole").toBool(),
+          "a click on another page where a diagram is on this one doesn't pick the diagram (nor show its frame)");
+    d.shot("40b-pages-no-other-diagram");
+    goTo(first);
+    d.click(room);
+    wait(150);
+    check(d.canvas->property("diagramWhole").toBool(), "…on its own page, the same click does");
+    d.canvas->clearSelection();
+}
+
+// An item by objectName under another, Repeater rows included (they aren't QObject children)
+QQuickItem *byName(QObject *in, const QString &name)
+{
+    auto *at = qobject_cast<QQuickItem *>(in);
+    if (auto *w = qobject_cast<QQuickWindow *>(in)) at = w->contentItem();
+    if (!at) return nullptr;
+    if (at->objectName() == name) return at;
+    for (QQuickItem *c : at->childItems())
+        if (QQuickItem *f = byName(c, name)) return f;
+    return nullptr;
+}
+
+void sharingUi(Driver &d, QObject *root, WhiteboardApp *app, Board *b)
+{
+    Share *share = app->share();
+    auto run = [&](const char *id) {
+        QMetaObject::invokeMethod(root, "run", Q_ARG(QVariant, QVariant(QString::fromLatin1(id))));
+        wait(150);
+    };
+    auto until = [](const std::function<bool()> &done, int ms = 6000) {
+        for (int t = 0; t < ms && !done(); t += 20) wait(20);
+        return done();
+    };
+    QObject *shareSheet = root->findChild<QObject *>(QStringLiteral("shareSheet"));
+    QObject *joinSheet = root->findChild<QObject *>(QStringLiteral("joinSheet"));
+    if (!shareSheet || !joinSheet) {
+        check(false, "the Share and Join sheets are in the window");
+        return;
+    }
+    app->newBoard("mindmap");
+    wait(200);
+    run("share");
+    check(shareSheet->property("visible").toBool() && share->state() == QLatin1String("off"), "Share… opens the Share sheet");
+    d.shot("20-share");
+    check(share->start(QStringLiteral("Ada"), {QStringLiteral("127.0.0.1")}), "sharing starts from the sheet's window");
+    wait(150);
+    d.shot("21-sharing");
+
+    Board sb, lb;
+    Share sam(&sb), lee(&lb);
+    sam.join(share->link(), QStringLiteral("Sam"));
+    check(until([&] { return share->waitingCount() == 1; }), "someone asks to join");
+    wait(100);
+    {
+        QQuickItem *row = byName(root, QStringLiteral("person_0"));
+        QQuickItem *who = row ? byName(row, QStringLiteral("personWho")) : nullptr;
+        QQuickItem *status = row ? byName(row, QStringLiteral("personStatus")) : nullptr;
+        const QString code = share->people().value(0).toMap().value("code").toString();
+        check(who && status && who->property("text").toString().contains(QStringLiteral("127.0.0.1"))
+                  && status->property("text").toString().contains(QStringLiteral("First time from this computer"))
+                  && code.size() == 7 && who->property("text").toString().contains(QString(code).replace(QLatin1Char(' '), QChar(0xA0))),
+              QStringLiteral("…shown with their computer and address, that it's new, and the code (%1 | %2)")
+                  .arg(who ? who->property("text").toString() : QString(), status ? status->property("text").toString() : QString()));
+        check(until([&] { return sam.myCode() == code; }), "…the guest sees the same code");
+    }
+    d.shot("22-sharing-knock");
+    QMetaObject::invokeMethod(shareSheet, "close");
+    lee.join(share->link(), QStringLiteral("Lee"));
+    check(until([&] { return root->property("knocking").toList().size() == 1; }), "with the sheet shut, a knock shows over the board");
+    wait(100);
+    d.shot("23-knock-banner");
+    {
+        // The knock card: the host corrects the name and lets them in
+        QQuickItem *card = byName(root, QStringLiteral("knock_0"));
+        QQuickItem *field = card ? byName(card, QStringLiteral("knockName")) : nullptr;
+        QQuickItem *letIn = card ? byName(card, QStringLiteral("knockLetIn")) : nullptr;
+        check(field && letIn && field->property("text").toString() == QLatin1String("Lee"), "the knock card offers the name they typed");
+        if (field && letIn) {
+            field->setProperty("text", QStringLiteral("Lee Chan"));
+            QMetaObject::invokeMethod(letIn, "clicked");
+        }
+        check(until([&] { return lee.state() == QLatin1String("guest"); }) && lee.myName() == QLatin1String("Lee Chan"),
+              "…corrected before letting them in, it's the guest's name on the board");
+    }
+    for (const QVariant &p : share->people()) share->allow(p.toMap().value("peer").toInt());
+    check(until([&] { return sam.state() == QLatin1String("guest") && lee.state() == QLatin1String("guest"); })
+              && root->property("knocking").toList().isEmpty() && sb.count() == b->count(),
+          "let in, both have the board and the knock goes");
+    sb.begin();
+    Element e;
+    e.type = Type::Ellipse;
+    e.box = QRectF(-200, 200, 140, 90);
+    e.text = QStringLiteral("Sam's idea");
+    const int samsId = sb.add(e);
+    sb.commit();
+    check(until([&] { return b->find(samsId) && lb.find(samsId); }), "what a guest draws shows on the host's board and the other guest's");
+    d.canvas->showEverything();
+    d.shot("24-host-sees-guest");
+
+    // Pointers, with names; Follow me
+    auto *layer = root->findChild<QQuickItem *>(QStringLiteral("pointers"));
+    QObject *pill = root->findChild<QObject *>(QStringLiteral("followPill"));
+    QObject *edge = root->findChild<QObject *>(QStringLiteral("followEdge"));
+    auto shownPointers = [&] {
+        int n = 0;
+        if (layer)
+            for (QQuickItem *i : layer->childItems()) n += i->isVisible() && !i->property("name").toString().isEmpty();
+        return n;
+    };
+    const QRectF idea = b->find(samsId) ? b->find(samsId)->box : QRectF();
+    sam.movePointer(idea.right() - 10, idea.bottom() - 12);
+    lee.movePointer(idea.left() - 120, idea.top() - 60);
+    check(layer && pill && edge && until([&] { return shownPointers() == 2; }), "the guests' pointers show on the board, with their names");
+    check(pill->property("visible").toBool() && pill->property("people").toList().size() == 3 && pill->property("action").toString() == QLatin1String("Follow Me"),
+          "…and who's here, with Follow Me");
+    wait(120);
+    d.shot("29-pointers");
+    QMetaObject::invokeMethod(pill, "act");
+    check(share->leading() && until([&] { return sam.following() && lee.following() && !sam.leaderView().isEmpty(); }),
+          "Follow Me: the guests follow the window");
+    const QRectF mine = d.canvas->viewArea();
+    check(until([&] { return std::abs(sam.leaderView().x() - mine.x()) < 0.2 && std::abs(sam.leaderView().width() - mine.width()) < 0.2; }),
+          "…seeing what the window sees");
+    check(pill->property("status").toString() == QLatin1String("Everyone is following you") && edge->property("visible").toBool(),
+          "…which says so, edged in its colour");
+    wait(80);
+    d.shot("30-leading");
+    QMetaObject::invokeMethod(pill, "act");
+    check(until([&] { return sam.leader() == -1; }) && !share->leading(), "Stop: no one follows");
+    const QRectF samSees(idea.left() - 40, idea.top() - 40, idea.width() + 80, idea.height() + 80);
+    sam.moveView(samSees);
+    sam.lead();
+    check(until([&] { return share->following() && d.canvas->followArea() == samSees; }), "a guest leads: the window follows");
+    const QRectF seen = d.canvas->viewArea();
+    check(seen.contains(samSees.adjusted(0.5, 0.5, -0.5, -0.5)) && (std::abs(seen.width() - samSees.width()) < 1 || std::abs(seen.height() - samSees.height()) < 1),
+          "…showing all the guest sees, as big as it fits");
+    check(pill->property("status").toString() == QLatin1String("Following Sam") && edge->property("visible").toBool(), "…and says whom it follows");
+    wait(80);
+    d.shot("31-following");
+    d.canvas->zoomOut();
+    check(!share->following() && d.canvas->followArea().isEmpty() && pill->property("action").toString() == QLatin1String("Follow"),
+          "zooming oneself stops following, with Follow to go back");
+    wait(80);
+    d.shot("32-broke-away");
+    QMetaObject::invokeMethod(pill, "act");
+    check(share->following() && d.canvas->followArea() == samSees, "Follow: back with the leader");
+    sam.stopLeading();
+    check(until([&] { return share->leader() == -1; }) && !share->following() && !edge->property("visible").toBool(), "the guest stops leading");
+    sam.hidePointer();
+    check(until([&] { return shownPointers() == 1; }), "a guest's pointer that leaves the board goes");
+
+    // Who they are (identity.h): the names the host gave, renaming, another computer, a certificate
+    share->rename(share->people().value(0).toMap().value("peer").toInt(), QStringLiteral("Sam Ortiz"));
+    check(until([&] { return sam.myName() == QLatin1String("Sam Ortiz"); }), "the host renames a guest on the board");
+    run("share");
+    {
+        QQuickItem *row = byName(root, QStringLiteral("person_0"));
+        QQuickItem *name = row ? byName(row, QStringLiteral("personName")) : nullptr;
+        check(name && name->property("text").toString() == QLatin1String("Sam Ortiz"), "the Share sheet lists them by the names the host gave");
+    }
+    d.shot("65-share-people");
+    setLook("Mono", true);
+    wait(700);
+    d.shot("65-share-people-mono-dark");
+    setLook("Frosted", false);
+    wait(400);
+    QMetaObject::invokeMethod(shareSheet, "close");
+    wait(100);
+    const QByteArray ownKey = qgetenv("WB_DEVICE_KEY_FILE");
+    qputenv("WB_DEVICE_KEY_FILE", (g_dir + QStringLiteral("/ui-other-device.pem")).toLocal8Bit());
+    QFile::remove(g_dir + QStringLiteral("/ui-other-device.pem"));
+    {
+        Board xb;
+        Share other(&xb);
+        other.join(share->link(), QStringLiteral("Sam Ortiz"));
+        check(until([&] { return root->property("knocking").toList().size() == 1; }), "another computer knocks with a name the host gave");
+        wait(100);
+        QQuickItem *who = byName(root, QStringLiteral("knockWho"));
+        check(who && who->property("text").toString().contains(QStringLiteral("Not the computer Sam Ortiz used before")),
+              QStringLiteral("…the knock card warns it isn't the computer that name used (%1)").arg(who ? who->property("text").toString() : QString()));
+        d.shot("66-knock-other-computer");
+        share->turnAway(root->property("knocking").toList().value(0).toMap().value("peer").toInt());
+        until([&] { return other.state() == QLatin1String("ended"); });
+    }
+    qputenv("WB_DEVICE_KEY_FILE", ownKey);
+    {
+        const QString idFile = g_dir + QStringLiteral("/ui-rita-identity.pem");
+        QFile f(idFile);
+        if (f.open(QIODevice::WriteOnly)) f.write(TestCerts::kRita);
+        f.close();
+        qputenv("WB_IDENTITY_FILE", idFile.toLocal8Bit());
+        Policy::instance()->setForTest({{"TrustedCertificateAuthority", QString::fromLatin1(TestCerts::kCa)}});
+        Board vb;
+        Share ver(&vb);
+        ver.join(share->link(), QStringLiteral("rita"));
+        check(until([&] { return root->property("knocking").toList().size() == 1; }), "someone with the organization's certificate knocks");
+        wait(100);
+        QQuickItem *who = byName(root, QStringLiteral("knockWho"));
+        QQuickItem *field = byName(root, QStringLiteral("knockName"));
+        check(who && field && who->property("text").toString().contains(QStringLiteral("Certificate from Example Org Test CA"))
+                  && field->property("text").toString() == QLatin1String("Rita Ortiz"),
+              "…the knock card says so, with the certificate's name");
+        d.shot("67-knock-verified");
+        setLook("Frosted", true);
+        wait(700);
+        d.shot("67-knock-verified-dark");
+        setLook("Frosted", false);
+        wait(400);
+        share->turnAway(root->property("knocking").toList().value(0).toMap().value("peer").toInt());
+        until([&] { return ver.state() == QLatin1String("ended"); });
+        qunsetenv("WB_IDENTITY_FILE");
+        Policy::instance()->setForTest({});
+    }
+    share->stop();
+    check(until([&] { return sam.state() == QLatin1String("ended") && lee.state() == QLatin1String("ended"); }) && sb.count() == 0,
+          "Stop Sharing takes the board off the guests'");
+
+    // The window as a guest, view only
+    app->saveNow();
+    const QString own = b->path();
+    const int ownCount = b->count();
+    Board hb;
+    Share ada(&hb);
+    Element r;
+    r.type = Type::Rect;
+    r.box = QRectF(0, 0, 220, 120);
+    r.text = QStringLiteral("Ada's plan");
+    hb.add(r);
+    ada.setGuestsEdit(false);
+    ada.setGuestsWatermark(true);
+    ada.start(QStringLiteral("Ada"), {QStringLiteral("127.0.0.1")});
+    QMetaObject::invokeMethod(joinSheet, "openWith", Q_ARG(QVariant, QVariant(ada.link())));
+    if (QQuickItem *name = byName(root, QStringLiteral("joinName"))) name->setProperty("text", QStringLiteral("Sam"));
+    QMetaObject::invokeMethod(joinSheet, "join");
+    check(until([&] { return ada.waitingCount() == 1; }), "the window asks to join");
+    check(until([&] { QQuickItem *c = byName(root, QStringLiteral("joinCode")); return c && c->isVisible(); }) && byName(root, QStringLiteral("joinCodeText"))->property("text").toString()
+                                                         == ada.people().first().toMap().value("code").toString(),
+          "…showing the code the host sees");
+    wait(100);
+    d.shot("68-join-code");
+    ada.allow(ada.people().first().toMap().value("peer").toInt());
+    check(until([&] { return share->state() == QLatin1String("guest"); }) && b->guest() && b->readOnly() && b->count() == 1,
+          "let in, the window shows the shared board, to look at only");
+    check(!app->exportBoard({}).value("ok").toBool() && app->printPdf({}).isEmpty(), "…and can't export or print it");
+    const QRectF on = d.canvas->itemRectOf(hb.elements().first().id);
+    d.drag(on.center(), on.center() + QPointF(80, 40));
+    wait(200);
+    check(hb.elements().first().box.topLeft() == QPointF(0, 0) && b->elements().first().box.topLeft() == QPointF(0, 0),
+          "…a drag only pans");
+    d.shot("25-guest-view-only");
+    {
+        QQuickItem *mark = byName(root, QStringLiteral("watermark"));
+        check(mark && mark->isVisible() && share->myName() == QLatin1String("Sam Ortiz")
+                  && mark->property("label").toString().startsWith(QStringLiteral("Sam Ortiz  ·  ")),
+              QStringLiteral("the host's watermark: the guest's name (known by its computer, as the host named it) and the time across the board (%1)")
+                  .arg(mark ? mark->property("label").toString() : QString()));
+        d.shot("69-guest-watermark");
+        ada.setGuestsWatermark(false);
+        check(until([&] { return mark && !mark->isVisible(); }), "…gone when the host turns it off");
+    }
+    check(!share->mayLead(), "…and doesn't lead");
+    const QRectF adaSees(-60, -40, 340, 200);
+    ada.moveView(adaSees);
+    ada.lead();
+    ada.movePointer(180, 90);
+    check(until([&] { return d.canvas->followArea() == adaSees && shownPointers() == 1; }), "the host leads: the window follows, and shows the host's pointer");
+    wait(120);
+    d.shot("33-guest-following");
+    ada.stopLeading();
+    ada.setGuestsEdit(true);
+    check(until([&] { return !b->readOnly(); }), "the host lets guests edit");
+    wait(100);
+    d.shot("26-guest-editing");
+    ada.stop();
+    check(until([&] { return share->state() == QLatin1String("ended"); }) && joinSheet->property("visible").toBool(),
+          "sharing ends: the window says so");
+    check(!b->guest() && b->path() == own && b->count() == ownCount, "…and its own board is back");
+    d.shot("27-sharing-ended");
+    QMetaObject::invokeMethod(joinSheet, "close");
+    check(share->state() == QLatin1String("off"), "…until dismissed");
+    run("join");
+    check(joinSheet->property("visible").toBool(), "Join a Board… opens the Join sheet");
+    d.shot("28-join");
+    QMetaObject::invokeMethod(joinSheet, "close");
+    wait(100);
+#ifndef Q_OS_MACOS
+    // Ferrix: a certificate locked with a password (the .p12 the engine checks made): the Join
+    // sheet asks for it before knocking, says when it's wrong, and empties the field after
+    if (const QString p12 = g_dir + QStringLiteral("/sam-identity.p12"); QFile::exists(p12)) {
+        Policy::instance()->setForTest({{"TrustedCertificateAuthority", QString::fromLatin1(TestCerts::kCa)}});
+        qputenv("WB_IDENTITY_FILE", p12.toLocal8Bit());
+        Board lb;
+        Share lena(&lb);
+        lena.start(QStringLiteral("Lena"), {QStringLiteral("127.0.0.1")});
+        QMetaObject::invokeMethod(joinSheet, "openWith", Q_ARG(QVariant, QVariant(lena.link())));
+        if (QQuickItem *name = byName(root, QStringLiteral("joinName"))) name->setProperty("text", QStringLiteral("Sam"));
+        QMetaObject::invokeMethod(joinSheet, "join");
+        auto visible = [&](const char *name) {
+            QQuickItem *i = byName(root, QLatin1String(name));
+            return i && i->isVisible();
+        };
+        QQuickItem *secret = byName(root, QStringLiteral("joinSecret"));
+        check(until([&] { return visible("joinSecret") && visible("joinCertificate"); }) && !visible("joinCode") && lena.waitingCount() == 0,
+              "a locked certificate: the Join sheet asks for its password before knocking");
+        wait(100);
+        d.shot("70-join-password");
+        secret->setProperty("text", QStringLiteral("wrong"));
+        QMetaObject::invokeMethod(joinSheet, "unlock");
+        check(until([&] { return visible("joinCertificateProblem"); }) && secret->property("text").toString().isEmpty() && lena.waitingCount() == 0,
+              "…a wrong one: it says so, and the field is emptied");
+        wait(100);
+        d.shot("71-join-password-wrong");
+        setLook("Frosted", true);
+        wait(700);
+        d.shot("71-join-password-wrong-dark");
+        setLook("Frosted", false);
+        wait(400);
+        secret->setProperty("text", QStringLiteral("corr3ct horse"));
+        QMetaObject::invokeMethod(joinSheet, "unlock");
+        check(until([&] { return lena.waitingCount() == 1 && visible("joinCode"); }) && !visible("joinSecret")
+                  && lena.people().value(0).toMap().value("verified").toBool(),
+              "…the right one: it knocks, verified, and the sheet waits with the code");
+        lena.stop();
+        until([&] { return share->state() == QLatin1String("ended"); });
+        QMetaObject::invokeMethod(joinSheet, "close");
+        wait(100);
+        qunsetenv("WB_IDENTITY_FILE");
+        Policy::instance()->setForTest({});
+    }
+#endif
+
+    // The organization's settings (policy.h)
+    Policy *policy = Policy::instance();
+    auto shown = [&](const char *name) {
+        QObject *o = root->findChild<QObject *>(QLatin1String(name));
+        return o && o->property("visible").toBool();
+    };
+    policy->setForTest({{"AllowSharing", false}, {"AllowJoining", false}});
+    run("share");
+    check(shareSheet->property("visible").toBool() && shown("shareBarred") && !shown("startSharing"),
+          "sharing turned off by the organization: the Share sheet says so, with no Start");
+    d.shot("34-share-barred");
+    QMetaObject::invokeMethod(shareSheet, "close");
+    run("join");
+    check(joinSheet->property("visible").toBool() && shown("joinBarred"), "…and joining: the Join sheet says so");
+    d.shot("35-join-barred");
+    QMetaObject::invokeMethod(joinSheet, "close");
+    wait(100);
+    policy->setForTest({{"GuestsCanEdit", false}, {"GuestsCanKeepCopy", false}, {"MaxGuests", 8}, {"SharingTimeLimit", 45},
+                        {"UseAccountName", true}, {"AllowedNetworks", "127.0.0.0/8"}, {"GuestWatermark", true}});
+    run("share");
+    QObject *nameField = root->findChild<QObject *>(QStringLiteral("shareName"));
+    QObject *editSwitch = root->findChild<QObject *>(QStringLiteral("guestsEditSwitch"));
+    check(nameField && nameField->property("text").toString() == Share::defaultName() && editSwitch && editSwitch->property("fixed").toBool()
+              && !editSwitch->property("checked").toBool() && shown("shareLimits") && shown("startSharing"),
+          "settings the organization fixes: the account's name, switches set and fixed, the limits in words");
+    QObject *markSwitch = root->findChild<QObject *>(QStringLiteral("watermarkSwitch"));
+    check(markSwitch && markSwitch->property("fixed").toBool() && markSwitch->property("checked").toBool(), "…the watermark forced on");
+    d.shot("36-share-managed");
+    check(share->start(Share::defaultName(), {QStringLiteral("127.0.0.1")}) && share->endsAt().isValid() && !share->guestsEdit(),
+          "sharing with them: guests watch only, and it has an end");
+    wait(150);
+    d.shot("37-sharing-managed");
+    share->stop();
+    QMetaObject::invokeMethod(shareSheet, "close");
+    policy->setForTest({});
+    wait(100);
+}
+
 int runUiTest(const QString &folder)
 {
     g_dir = folder;
+    // This computer's key and the guests it knows, in the test's own files (never the keychain)
+    qputenv("WB_DEVICE_KEY_FILE", (folder + QStringLiteral("/ui-device-key.pem")).toLocal8Bit());
+    qputenv("WB_GUESTS_FILE", (folder + QStringLiteral("/ui-known-guests.json")).toLocal8Bit());
+    QFile::remove(folder + QStringLiteral("/ui-device-key.pem"));
+    QFile::remove(folder + QStringLiteral("/ui-known-guests.json"));
     setLook("Frosted", false);
     QQmlApplicationEngine engine;
     ferrix::registerAppTypes(engine);
@@ -485,6 +1783,39 @@ int runUiTest(const QString &folder)
     d.shot("01-empty");
     if (qEnvironmentVariable("WB_UI_ONLY") == QLatin1String("mermaid")) {
         mermaidUi(d, root, app, b);
+        mermaidCompleteUi(d, root, app, b);
+        std::printf("\nwindow: %d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("WB_UI_ONLY") == QLatin1String("sharing")) {
+        zoomUi(d, root);
+        sharingUi(d, root, app, b);
+        pagesUi(d, root, b);
+        std::printf("\nwindow: %d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("WB_UI_ONLY") == QLatin1String("ai")) {
+        aiUi(d, root, app, b);
+        std::printf("\nwindow: %d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("WB_UI_ONLY") == QLatin1String("wiring")) {
+        wiringUi(d, root, b);
+        std::printf("\nwindow: %d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("WB_UI_ONLY") == QLatin1String("waves")) {
+        wavesUi(d, root, b);
+        std::printf("\nwindow: %d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("WB_UI_ONLY") == QLatin1String("detect")) {
+        detectUi(d, root, b);
+        std::printf("\nwindow: %d passed, %d failed\n", g_passed, g_failed);
+        return g_failed ? 1 : 0;
+    }
+    if (qEnvironmentVariable("WB_UI_ONLY") == QLatin1String("parts")) {
+        partsUi(d, root, b);
         std::printf("\nwindow: %d passed, %d failed\n", g_passed, g_failed);
         return g_failed ? 1 : 0;
     }
@@ -674,8 +2005,10 @@ int runUiTest(const QString &folder)
 
     // ---- library shapes ---------------------------------------------------------------------------------
     d.canvas->setTool("library");
-    wait(80);
+    wait(300);
     d.shot("11-library");
+    QMetaObject::invokeMethod(root, "run", Q_ARG(QVariant, QVariant(QStringLiteral("shapes"))));
+    wait(200);
     d.canvas->addSymbol("server", 1100, 400);
     check(lastOf(b, Type::Symbol) && lastOf(b, Type::Symbol)->symbol == "server", "a library shape lands on the board");
 
@@ -898,13 +2231,17 @@ int runUiTest(const QString &folder)
         check(d.canvas->zoom() > z1 * 1.5, QStringLiteral("two fingers pinch to zoom (%1 → %2)").arg(z1).arg(d.canvas->zoom()));
     }
     d.canvas->showEverything();
-    // A shape dragged from the library onto the board
+    // A shape dragged from the library onto the board (the old library tool opens the sidebar's Shapes)
     d.canvas->setTool("library");
-    wait(100);
+    wait(200);
+    d.origin = d.canvas->mapToScene(QPointF(0, 0));
     QQuickItem *tile = nullptr;
-    {
+    if (QQuickItem *search = root->findChild<QQuickItem *>(QStringLiteral("shapeSearch"))) {
+        d.click(search->mapToScene(QPointF(search->width() / 2, search->height() / 2)) - d.origin);
+        d.type(QStringLiteral("router"));
+        wait(300);
         std::function<void(QQuickItem *)> walk = [&](QQuickItem *it) {
-            if (it->property("symbol").toString() == "router" && it->isVisible()) tile = it;
+            if (it->property("item").toString() == "router" && it->isVisible()) tile = it;
             for (QQuickItem *c : it->childItems()) walk(c);
         };
         walk(win->contentItem());
@@ -912,12 +2249,15 @@ int runUiTest(const QString &folder)
     const int symbolsBefore = countOf(b, Type::Symbol);
     if (tile) {
         const QPointF from = tile->mapToScene(QPointF(tile->width() / 2, tile->height() / 2)) - d.origin;
-        d.drag(from, QPointF(900, 400), {}, 20);
+        d.drag(from, QPointF(700, 400), {}, 20);
         check(countOf(b, Type::Symbol) == symbolsBefore + 1 && lastOf(b, Type::Symbol)->symbol == "router",
               "a library shape dragged onto the board lands there");
     } else {
         check(false, "the library panel shows its shapes");
     }
+    QMetaObject::invokeMethod(root, "run", Q_ARG(QVariant, QVariant(QStringLiteral("shapes"))));
+    wait(200);
+    d.origin = d.canvas->mapToScene(QPointF(0, 0));
     // Frames: the second one moved to the front of the list
     d.canvas->setTool("select");
     const QList<int> order = b->slides();
@@ -947,6 +2287,15 @@ int runUiTest(const QString &folder)
 
     arrowsUi(d, app, b);
     mermaidUi(d, root, app, b);
+    mermaidCompleteUi(d, root, app, b);
+    zoomUi(d, root);
+    sharingUi(d, root, app, b);
+    pagesUi(d, root, b);
+    partsUi(d, root, b);
+    detectUi(d, root, b);
+    wavesUi(d, root, b);
+    wiringUi(d, root, b);
+    aiUi(d, root, app, b);
 
     // ---- every theme, light and dark ---------------------------------------------------------------
     d.canvas->clearSelection();

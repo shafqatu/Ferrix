@@ -3,27 +3,33 @@
 // (canvas boards Whiteboard and WhiteboardMore).
 
 var tools = [
-    { id: "select", name: "Select", key: "V", path: "M5 3l14 8-6 1.5L10 19z" },
+    { id: "select", name: "Select", key: "V", path: "M5 3.5l5.6 16.2 2.3-6.9 6.9-2.3z" },
     { id: "hand", name: "Hand", key: "H", path: "M8 13V5.5a1.5 1.5 0 0 1 3 0V12 M11 11V4.5a1.5 1.5 0 0 1 3 0V12 M14 11.5V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7L3.6 14a1.5 1.5 0 0 1 2.4-1.8L8 15" },
-    { id: "pen", name: "Pen", key: "P", path: "M3 21l1.5-5L16 4.5l3.5 3.5L8 19.5z M13.5 7l3.5 3.5" },
-    { id: "highlighter", name: "Highlighter", key: "", path: "M9 15l-4 4h6l1-1 M8 12l6-8 6 6-8 6z" },
+    { id: "pen", name: "Pen", key: "P", path: "M3 21l1.5-5L16 4.5l3.5 3.5L8 19.5z M13.5 7l3.5 3.5", sep: true },
+    { id: "highlighter", name: "Highlighter", key: "", minor: true, path: "M9 15l-4 4h6l1-1 M8 12l6-8 6 6-8 6z" },
     { id: "eraser", name: "Eraser", key: "E", path: "M4 20h16 M7 16l9-11 4 4-8 7H7z" },
     { id: "line", name: "Line", key: "L", path: "M5 19L19 5", sep: true },
     { id: "arrow", name: "Arrow", key: "A", path: "M5 19L19 5 M10 5h9v9" },
-    { id: "rect", name: "Rectangle", key: "R", path: "M4 6h16v12H4z" },
-    { id: "ellipse", name: "Ellipse", key: "O", path: "M12 6c4.4 0 8 2.7 8 6s-3.6 6-8 6-8-2.7-8-6 3.6-6 8-6z" },
-    { id: "diamond", name: "Diamond", key: "D", path: "M12 3l9 9-9 9-9-9z" },
-    { id: "triangle", name: "Triangle", key: "", path: "M12 4l9 16H3z" },
-    { id: "text", name: "Text", key: "T", path: "M5 6V4h14v2 M12 4v16 M9 20h6", sep: true },
+    { id: "rect", name: "Rectangle", key: "R", path: "M6 5h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" },
+    { id: "ellipse", name: "Ellipse", key: "O", path: "M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16z" },
+    { id: "text", name: "Text", key: "T", path: "M5 7V4.5h14V7 M12 4.5v15 M9 19.5h6", sep: true },
     { id: "sticky", name: "Sticky note", key: "N", path: "M4 4h16v11l-5 5H4z M15 20v-5h5" },
-    { id: "picture", name: "Picture", key: "", path: "M3 5h18v14H3z M3 16l5-5 4 4 3-3 6 6 M15.5 9.5h.01" },
-    { id: "frame", name: "Frame", key: "F", path: "M7 3v18 M17 3v18 M3 7h18 M3 17h18" },
-    { id: "library", name: "Shapes library", key: "", path: "M4 4h7v7H4z M17.5 4a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z M4 20l3.5-6 3.5 6z M14 14h7v7h-7z", sep: true },
+    { id: "shapes", name: "Shapes", key: "S", path: "M4 4h7v7H4z M17.5 4a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z M4 20l3.5-6 3.5 6z M14 14h7v7h-7z", sep: true },
+    { id: "picture", name: "Picture", key: "", minor: true, path: "M3 5h18v14H3z M3 16l5-5 4 4 3-3 6 6 M15.5 9.5h.01" },
+    { id: "frame", name: "Frame", key: "F", minor: true, path: "M7 3v18 M17 3v18 M3 7h18 M3 17h18" },
     { id: "mermaid", name: "Mermaid", key: "M", path: "M4 5h7 M4 9h5 M4 13h7 M4 17h4 M15 4h5v4h-5z M15 16h5v4h-5z M17.5 8v8" }
 ]
 
 var icons = {
-    detect: "M3 15c2-4 4-5 6-3s4 1 5-1 M14 5h7v7h-7z M16 16a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z",
+    detect: "M4 20L15 9 M14 6l4 4 M7.5 3v3 M6 4.5h3 M18.5 13v3 M17 14.5h3 M12.5 2.5v2 M11.5 3.5h2",
+    present: "M3 4h18v12H3z M12 16v4 M8 20h8 M10 7.5v5l4.2-2.5z",
+    share: "M18 2.8a2.7 2.7 0 1 1 0 5.4 2.7 2.7 0 0 1 0-5.4z M6 9.3a2.7 2.7 0 1 1 0 5.4 2.7 2.7 0 0 1 0-5.4z M18 15.8a2.7 2.7 0 1 1 0 5.4 2.7 2.7 0 0 1 0-5.4z M8.4 13.3l7.2 4.1 M15.6 6.6l-7.2 4.1",
+    leave: "M10 4H5v16h5 M14.5 8l4 4-4 4 M18.5 12H9",
+    rotate: "M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7",
+    flipH: "M12 3v18 M9 7L4 17h5z M15 7l5 10h-5z",
+    flipV: "M3 12h18 M7 9L17 4v5z M7 15l10 5v-5z",
+    chevronRight: "M9 6l6 6-6 6",
+    bot: "M12 3v3 M6 7h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z M9 12h.01 M15 12h.01 M9.5 15.5h5 M2 11v3 M22 11v3",
     undo: "M9 14L4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-3",
     redo: "M15 14l5-5-5-5 M20 9H10a6 6 0 0 0 0 12h3",
     play: "M7 5l12 7-12 7z",
@@ -58,14 +64,34 @@ var icons = {
     code: "M8 7l-5 5 5 5 M16 7l5 5-5 5 M13.5 5l-3 14",
     plain: "M4 4h7v7H4z M13 13h7v7h-7z M11 7.5h3a2.5 2.5 0 0 1 2.5 2.5v3",
     side: "M3 5h18v14H3z M14 5v14",
+    pages: "M3 5h18v14H3z M9 5v14 M5 8.5h2 M5 12h2",
+    more: "M6 12h.01 M12 12h.01 M18 12h.01",
     below: "M3 5h18v14H3z M3 13h18",
     backArrow: "M15 5l-7 7 7 7"
 }
 
 // Detected shapes (the Detect shapes card)
+// Analog waves (the part analogWave's "wave" setting)
+var waves = [
+    { value: "sine", name: "Sine", path: "M2 12c2.3-6 4.7-6 7 0s4.7 6 7 0 4.7-6 6-3" },
+    { value: "square", name: "Square", path: "M2 16V8h5v8h5V8h5v8h5" },
+    { value: "triangle", name: "Triangle", path: "M2 16l5-8 5 8 5-8 5 8" },
+    { value: "sawtooth", name: "Sawtooth", path: "M2 16L9 8v8l7-8v8l6-7" },
+    { value: "pwm", name: "PWM", path: "M2 16h2V8h2v8h6V8h2v8h6" },
+    { value: "damped", name: "Damped", path: "M2 12c1.5-8 3-8 4.5 0s3 5 4.5 0 3-3 4.5 0 3 1.5 4.5 0" },
+    { value: "am", name: "AM", path: "M2 12c1-2 2-2 3 0s2 4 3 0 2-7 3 0 2 7 3 0 2-4 3 0 2 2 3 0" },
+    { value: "rc", name: "RC", path: "M3 17C5 8 8 7 11 7c2 8 5 10 10 10" },
+    { value: "step", name: "Step", path: "M2 17h7V7h13" },
+    { value: "ramp", name: "Ramp", path: "M2 17h5l12-10h3" },
+    { value: "noise", name: "Noise", path: "M2 12l2-3 2 5 2-6 2 7 2-4 2 3 2-5 2 6 2-2 2 1" }
+]
+
 var known = [
     { name: "Line", path: "M4 18L20 6" },
     { name: "Arrow", path: "M4 18L20 6 M13 6h7v7" },
+    { name: "Both ways", path: "M4 18L20 6 M13 6h7v7 M4 11v7h7" },
+    { name: "Right angle", path: "M3 6h9v12h9" },
+    { name: "Curve", path: "M3 18C7 5 17 5 21 18" },
     { name: "Rectangle", path: "M4 6h16v12H4z" },
     { name: "Circle", path: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z" },
     { name: "Ellipse", path: "M12 7c4.4 0 9 2.2 9 5s-4.6 5-9 5-9-2.2-9-5 4.6-5 9-5z" },

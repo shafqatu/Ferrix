@@ -1,6 +1,7 @@
 // New boards from a template (board WhiteboardMore › Templates): a flowchart,
 // a mind map, a task board and meeting notes, each drawn in the chosen style.
 #include "board.h"
+#include "chiptemplates.h"
 #include "render.h"
 
 #include <QDate>
@@ -18,6 +19,10 @@ void Board::applyTemplate(const QString &name, const Element &style)
 {
     if (name.isEmpty() || name == QLatin1String("blank")) return;
     begin();
+    if (ChipTemplates::build(*this, name, style)) {
+        commit();
+        return;
+    }
     auto shape = [&](Type t, QRectF box, const QString &text, Fill fill = Fill::None, QColor fillColour = QColor()) {
         Element e = style;
         e.id = 0;

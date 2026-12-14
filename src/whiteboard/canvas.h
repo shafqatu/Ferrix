@@ -11,6 +11,7 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QPointer>
+#include <QHash>
 #include <QQuickPaintedItem>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
@@ -36,6 +37,11 @@ class Canvas : public QQuickPaintedItem
     Q_PROPERTY(QString handFont READ handFont WRITE setHandFont NOTIFY lookChanged)
     Q_PROPERTY(qreal zoom READ zoom NOTIFY viewChanged)
     Q_PROPERTY(int zoomPercent READ zoomPercent NOTIFY viewChanged)
+    Q_PROPERTY(QRectF viewArea READ viewArea NOTIFY viewChanged)                    // the board in view
+    // Following someone on a shared board: the part of the board they see,
+    // kept in view (fitted, again when this one is resized). Moving the view
+    // oneself stops it (brokeAway). Empty: not following.
+    Q_PROPERTY(QRectF followArea READ followArea WRITE setFollowArea NOTIFY followAreaChanged)
     Q_PROPERTY(QVariantMap defaults READ defaults WRITE setDefaults NOTIFY defaultsChanged)
     Q_PROPERTY(QVariantList selection READ selection NOTIFY selectionChanged)
     Q_PROPERTY(int selectionCount READ selectionCount NOTIFY selectionChanged)
@@ -56,6 +62,8 @@ class Canvas : public QQuickPaintedItem
     Q_PROPERTY(QRectF diagramBox READ diagramBox NOTIFY selectionBoxChanged)       // item pixels
     Q_PROPERTY(QString diagramName READ diagramName NOTIFY selectionChanged)
     Q_PROPERTY(bool diagramSketchy READ diagramSketchy NOTIFY selectionChanged)
+    // The part selected (canvasparts.cpp): {part, name, keys, settings, ref}; or a wire's {bus}; empty: neither
+    Q_PROPERTY(QVariantMap partInfo READ partInfo NOTIFY selectionChanged)
 
   public:
     explicit Canvas(QQuickItem *parent = nullptr);
@@ -85,6 +93,9 @@ class Canvas : public QQuickPaintedItem
     void setHandFont(const QString &f);
     qreal zoom() const { return m_zoom; }
     int zoomPercent() const { return int(std::lround(m_zoom * 100)); }
+    QRectF viewArea() const;
+    QRectF followArea() const { return m_follow; }
+    void setFollowArea(const QRectF &area);
     QVariantMap defaults() const { return m_defaults; }
     void setDefaults(const QVariantMap &map);
     QVariantList selection() const;
@@ -101,6 +112,12 @@ class Canvas : public QQuickPaintedItem
     QPointF hintAt() const { return m_hintAt; }
     bool tabletSeen() const { return m_tabletSeen; }
     QList<int> selectedIds() const { return m_sel; }
+    // ---- for AI apps (aibridge.h) ----
+    Element styleFor(Type type) const { return styled(type); }      // new things' look, as the person set it
+    QRectF visibleArea() const;                                      // the board in sight (board pixels)
+    void bringIntoView(const QList<int> &ids, bool select);          // zoomed out to fit if need be, never in
+    // What an AI changed lately: drawn with a soft glow
+    Q_INVOKABLE void setGlow(const QVariantList &ids);
     const Look &look() const { return m_look; }
     int diagramId() const;
     bool diagramWhole() const;
@@ -123,6 +140,7 @@ class Canvas : public QQuickPaintedItem
     // ---- editing ----------------------------------------------------------------
     Q_INVOKABLE void setStyle(const QString &key, const QVariant &value);   // the selection's, and the next shapes'
     Q_INVOKABLE void undo();
+    Q_INVOKABLE void keepAsDrawn();                    // the shape just tidied goes back to the drawing
     Q_INVOKABLE void redo();
     Q_INVOKABLE void deleteSelected();
     Q_INVOKABLE void duplicate();
@@ -153,6 +171,19 @@ class Canvas : public QQuickPaintedItem
     Q_INVOKABLE bool addPictureImage(const QImage &image, qreal x = -1, qreal y = -1);
     bool addPictureBytes(const QByteArray &data, qreal x = -1, qreal y = -1);
     Q_INVOKABLE void addSymbol(const QString &id, qreal x = -1, qreal y = -1);
+
+    // ---- the Shapes library and parts (canvasparts.cpp) --------------------------------
+    // The library's items: all of them, or the best matches for `query` ({id, part, name, category, settings})
+    Q_INVOKABLE QVariantList shapeItems(const QString &query = QString()) const;
+    Q_INVOKABLE QStringList shapeCategories() const;
+    // Puts an item on the board, centred at x, y (item pixels; -1: the middle of the view). Dropped on a
+    // wire, a part with an input and an output goes into it. Returns its id (0: no such item).
+    Q_INVOKABLE int addItem(const QString &id, qreal x = -1, qreal y = -1, const QVariantMap &settings = {});
+    Q_INVOKABLE void rotateSelection(qreal degrees);
+    Q_INVOKABLE void flipSelection(bool horizontal);
+    Q_INVOKABLE void setPartSetting(const QString &key, const QVariant &value);   // the selected parts' (or wires' "bus")
+    Q_INVOKABLE void setPartText(const QString &text);  // a timing diagram's text: it redraws, and takes the size it needs
+    QVariantMap partInfo() const;
     Q_INVOKABLE void addFrame();
     Q_INVOKABLE void applyTemplate(const QString &name);
     Q_INVOKABLE void renameFrame(int id, const QString &name);
@@ -181,6 +212,9 @@ class Canvas : public QQuickPaintedItem
     static qreal sizeFor(const QString &name);
 
   signals:
+    void shapesRequested();      // S: the Shapes library
+    void waveTextRequested();    // a timing diagram double-clicked: its text, to edit
+    void quickAddRequested(qreal x, qreal y);    // / or Ctrl+K: a part by name, put where the pointer is (item pixels)
     void boardChanged();
     void toolChanged();
     void optionsChanged();
@@ -200,6 +234,11 @@ class Canvas : public QQuickPaintedItem
     void diagramPasted(int id);                                       // plain Ctrl+V of Mermaid text
     void diagramEditRequested(int id);                                // double-click: its text in the editor
     void mermaidMenuRequested();                                      // M
+    void followAreaChanged();
+    void brokeAway();                                                 // the view moved while following
+    // Where the pointer is on the board (board points), for others on a shared board
+    void pointerMoved(qreal x, qreal y);
+    void pointerLeft();
 
   protected:
     void mousePressEvent(QMouseEvent *e) override;
@@ -217,6 +256,7 @@ class Canvas : public QQuickPaintedItem
     void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
 
   private:
+    bool mayCopy();
     enum class Drag { None, Pan, Marquee, Move, Resize, Rotate, Create, CreateLinear, Draw, Erase, EndPoint, Bend, Crop, Pinch };
     struct Handle { int kind = -1; QPointF at; };   // kind: 0..7 box handles (NW N NE E SE S SW W), 8 turn, 9 start, 10 end, 11 bend
     // Where an arrow end joins a shape: its spot on the outline (a fraction of
@@ -227,6 +267,7 @@ class Canvas : public QQuickPaintedItem
     void move(QPointF pos, Qt::KeyboardModifiers mods, qreal pressure, bool tablet);
     void release(QPointF pos, Qt::KeyboardModifiers mods);
     void finishStroke(Qt::KeyboardModifiers mods);
+    bool mergeHead(const QList<QPointF> &stroke, int strokeId);
     void finishCreate(Qt::KeyboardModifiers mods);
     void updateHover(QPointF pos);
     void restoreCursor();
@@ -254,6 +295,7 @@ class Canvas : public QQuickPaintedItem
     void setHint(const QString &text, QPointF at = QPointF());
     void zoomAt(qreal factor, QPointF itemPos);
     void setView(QPointF origin, qreal zoom);
+    void fitFollowArea();
     void storeView();
     void startEdit(int id, bool fresh);
     void fitText(Element &e) const;
@@ -262,6 +304,7 @@ class Canvas : public QQuickPaintedItem
     void paintOverlay(QPainter *p);
     void paintHandle(QPainter *p, QPointF at, bool round, qreal size = 10) const;
     void boardChangedSlot();
+    void pageShown();
     void emitSelection();
     int diagramOf(int id) const;                  // the Mermaid diagram an element belongs to (or is)
     QList<int> removeWithText(const QList<int> &ids);   // inside a step: diagrams' text follows
@@ -272,12 +315,23 @@ class Canvas : public QQuickPaintedItem
     Look m_look;
     QString m_tool = QStringLiteral("select");
     bool m_detect = true, m_pressure = true, m_smooth = true, m_grid = true;
+    // Shape detection: the line it just made (a head drawn at an end of it in the
+    // next few seconds joins it), a lone wing waiting for the other, and the step
+    // "Keep as drawn" takes back
+    struct Recent { int id = 0; qint64 at = 0; int wing = 0, wingEnd = -1, wingSide = 0; };
+    Recent m_recentLine;
+    int m_detectedStep = -1;
     QColor m_accent = QColor(0x25, 0x63, 0xEB);
     bool m_square = false;
     QPointF m_origin;            // the board point at the item's top-left
     qreal m_zoom = 1;
     bool m_viewSet = false;
+    QRectF m_follow;             // followArea
+    int m_shownPage = 0;         // the page in view
+    QHash<int, std::pair<QPointF, qreal>> m_pageViews;   // where each page was last seen, and how big
+    bool m_fitting = false;      // the view moving to the follow area, not by hand
     QVariantMap m_defaults;
+    QList<int> m_glow;               // changed by an AI just now (a soft glow)
     QList<int> m_sel;
 
     // the gesture in progress
@@ -299,6 +353,10 @@ class Canvas : public QQuickPaintedItem
     Target m_target;             // where an arrow end would join
     bool m_startDeep = false;    // the arrow being drawn was started well inside a shape
     int m_hoverShape = 0;        // a shape whose joining points show
+    int m_hoverPart = 0;         // a part under the pointer: its pins show
+    Target pinTarget(QPointF board) const;          // a part's pin within reach of the pointer
+    QString nextRef(const QString &prefix) const;   // U4, R2…
+    bool insertIntoWire(int partId);
     bool m_space = false;
     int m_cropId = 0;
     int m_drawOnPicture = 0;

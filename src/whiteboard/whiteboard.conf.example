@@ -1,0 +1,45 @@
+# /etc/ferrix/whiteboard.conf: an organization's settings for Whiteboard
+# (policy.h), which the people using it can't change. Key=Value lines; # for
+# notes. Leave a setting out (or this whole file) and each person decides it.
+# A value that can't be read counts as the strictest it could be.
+# Check what is in force with: ferrix-whiteboard --policies
+
+# false: boards can't be shared from this computer
+#AllowSharing=true
+
+# false: others' boards can't be joined from it
+#AllowJoining=true
+
+# Guests may (true) or may not (false) change a board shared from here;
+# the Share sheet's switch is fixed
+#GuestsCanEdit=false
+
+# Guests may (true) or may not (false) export, print, copy and keep it
+#GuestsCanKeepCopy=false
+
+# At most this many people on a board shared from here (1-64)
+#MaxGuests=20
+
+# Sharing stops by itself after this many minutes (0: no limit)
+#SharingTimeLimit=120
+
+# Only these networks, for sharing and joining (commas between them)
+#AllowedNetworks=10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10
+
+# true: names on shared boards are the computer account's full name
+#UseAccountName=true
+
+# false: AI apps (Claude, Codex, Kiro, local models…) can't reach Whiteboard's
+# boards, and Connect to AI… is off
+#AllowAI=true
+
+# true: guests always see their name and the time across a shared board
+#GuestWatermark=true
+
+# true: only guests with a certificate from the organization can join
+# (TrustedCertificateAuthority below)
+#RequireVerifiedGuests=true
+
+# The organization's certificate authorities, PEM files (commas between them);
+# guests' certificates must chain to one for the ✓ beside their name
+#TrustedCertificateAuthority=/etc/ferrix/whiteboard-ca.pem

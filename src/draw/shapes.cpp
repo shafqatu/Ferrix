@@ -41,6 +41,63 @@ qreal angleAt(QPointF prev, QPointF at, QPointF next)
 }
 
 qreal cross(QPointF a, QPointF b) { return a.x() * b.y() - a.y() * b.x(); }
+qreal dotOf(QPointF a, QPointF b) { return a.x() * b.x() + a.y() * b.y(); }
+
+// Distance from the endless line through a and b
+qreal lineDistance(QPointF p, QPointF a, QPointF b)
+{
+    const QPointF ab = b - a;
+    const qreal l = std::hypot(ab.x(), ab.y());
+    return l < 1e-9 ? dist(p, a) : std::abs(cross(ab, p - a)) / l;
+}
+
+// The stroke without the little hooks a pen makes as it lands and lifts: a short
+// tail at either end that leaves the way the rest of the stroke goes
+QList<QPointF> unhooked(const QList<QPointF> &pts)
+{
+    const int n = int(pts.size());
+    if (n < 12) return pts;
+    const QPointF a = pts[n / 6], b = pts[n - 1 - n / 6];
+    const qreal span = dist(a, b);
+    if (span < 1e-6) return pts;
+    const qreal tol = std::max<qreal>(3, 0.015 * span);
+    const qreal most = std::min<qreal>(0.08 * pathLength(pts), 40);   // a hook is short
+    const qreal on = std::max<qreal>(2.5, 0.01 * span);       // back on the line (a hand's wobble)
+    auto trim = [&](int start, int step) {
+        // Only when the very end is off the line: the stroke proper begins where,
+        // within a hook's reach, it is back on the line
+        if (lineDistance(pts[start], a, b) <= tol) return start;
+        qreal walked = 0;
+        for (int i = start + step; i >= 0 && i < n; i += step) {
+            walked += dist(pts[i - step], pts[i]);
+            if (walked > most) break;
+            if (lineDistance(pts[i], a, b) <= on) return i;
+        }
+        return start;
+    };
+    const int from = trim(0, 1), to = trim(n - 1, -1);
+    if (to - from < n / 2) return pts;
+    return pts.mid(from, to - from + 1);
+}
+
+// Straight enough to be a line: the wobble allowed grows with length, more slowly
+// than the length (a short line may wander more for its size than a long one),
+// and the stroke never doubles back far
+bool straight(const QList<QPointF> &pts)
+{
+    const QPointF first = pts.first(), last = pts.last();
+    const qreal chord = dist(first, last);
+    if (chord < 10) return false;
+    const QPointF u = (last - first) / chord;
+    qreal worst = 0, reach = 0, back = 0;
+    for (const QPointF &p : pts) {
+        worst = std::max(worst, segmentDistance(p, first, last));
+        const qreal t = dotOf(p - first, u);
+        if (t < reach) back = std::max(back, reach - t);
+        else reach = t;
+    }
+    return worst < 3 + 0.06 * chord && back < 0.1 * chord;
+}
 
 QPointF centroid(const QList<QPointF> &pts)
 {
@@ -126,6 +183,180 @@ Result fitEllipse(const QList<QPointF> &pts, qreal *error)
     r.recognized = true;
     return r;
 }
+
+// An arrow drawn shaft first: the shaft, then the head at its far end
+Result arrowShaftFirst(const QList<QPointF> &pts, qreal length, qreal diag)
+{
+    Result none;
+    const QPointF first = pts.first();
+    // The tip is the first sharp turn back past the stroke's middle (the
+    // shaft ends and a wing begins); failing that, the point farthest
+    // from the start
+    int tip = 0;
+    {
+        const QList<QPointF> bends = simplify(pts, std::max<qreal>(1.5, 0.025 * diag));
+        const qreal total = pathLength(bends);
+        qreal walked = 0;
+        for (int v = 1; v + 1 < bends.size(); ++v) {
+            walked += dist(bends[v - 1], bends[v]);
+            if (walked >= 0.45 * total && angleAt(bends[v - 1], bends[v], bends[v + 1]) < 75) {
+                qreal best = 1e18;
+                for (int i = 0; i < pts.size(); ++i)
+                    if (dist(pts[i], bends[v]) < best) { best = dist(pts[i], bends[v]); tip = i; }
+                break;
+            }
+        }
+    }
+    if (tip == 0) {
+        qreal farthest = 0;
+        for (int i = 0; i < pts.size(); ++i) {
+            const qreal d = dist(first, pts[i]);
+            if (d > farthest + 1e-6) { farthest = d; tip = i; }
+        }
+    }
+    const QList<QPointF> shaft = pts.mid(0, tip + 1);
+    const QList<QPointF> head = pts.mid(tip);
+    const qreal shaftLen = pathLength(shaft), headLen = pathLength(head);
+    if (tip > 4 && head.size() >= 3 && headLen > 0.08 * length && headLen < 1.2 * shaftLen) {
+        const QPointF tipPt = pts[tip];
+        qreal reach = 0;
+        for (const QPointF &p : head) reach = std::max(reach, dist(p, tipPt));
+        const QList<QPointF> corners = simplify(head, std::max<qreal>(2, reach * 0.18));
+        // The wings are judged against the end of the shaft (a curved shaft
+        // arrives from a different direction than its start)
+        QPointF behind = first;
+        for (int i = tip, walked = 0; i > 0; --i) {
+            walked += dist(pts[i], pts[i - 1]);
+            if (walked >= std::max(reach * 1.2, shaftLen * 0.12)) { behind = pts[i - 1]; break; }
+        }
+        const QPointF back = behind - tipPt;
+        int left = 0, right = 0;
+        for (int i = 1; i < corners.size(); ++i) {
+            const QPointF wing = corners[i] - tipPt;
+            const qreal wl = std::hypot(wing.x(), wing.y());
+            if (wl < reach * 0.35) continue;      // (back at the tip between the wings)
+            const qreal ang = angleAt(corners[i], tipPt, behind);
+            if (ang < 8) continue;                // (back along the shaft)
+            if (ang > 85) { left = right = -100; break; }
+            if (cross(back, wing) > 0) ++left; else ++right;
+        }
+        const bool wingsOk = left >= 0 && right >= 0 && (left + right) >= 1 && left <= 2 && right <= 2
+                          && reach < 0.6 * dist(first, tipPt);
+        if (wingsOk) {
+            Result r;
+            r.recognized = true;
+            r.kind = Kind::Arrow;
+            r.name = QStringLiteral("arrow");
+            r.points = {first, tipPt};
+            // A bent shaft becomes a curved arrow through the shaft's middle
+            qreal bend = 0;
+            for (const QPointF &p : shaft) bend = std::max(bend, segmentDistance(p, first, tipPt));
+            if (bend > 0.08 * dist(first, tipPt)) {
+                const QList<QPointF> even = resample(shaft, 33);
+                r.points << even[16];
+            }
+            return r;
+        }
+    }
+    return none;
+}
+
+// A right-angle connector drawn as an L (one corner) or a Z (two, the ends
+// leaving the same way): its corners, start and end included
+Result elbow(const QList<QPointF> &pts, qreal diag)
+{
+    Result none;
+    QList<QPointF> c = simplify(pts, std::max<qreal>(3, 0.07 * diag));
+    // Corners on a straight run, or too close together, aren't corners
+    for (int i = 1; i + 1 < c.size();) {
+        if (angleAt(c[i - 1], c[i], c[i + 1]) > 155 || dist(c[i - 1], c[i]) < 0.08 * diag) c.removeAt(i);
+        else ++i;
+    }
+    if (c.size() != 3 && c.size() != 4) return none;
+    // Every run level or upright, each turn square
+    QList<bool> level;
+    for (int i = 1; i < c.size(); ++i) {
+        const QPointF d = c[i] - c[i - 1];
+        const qreal a = std::abs(std::atan2(d.y(), d.x()) * 180 / M_PI);
+        const bool h = a < 20 || a > 160, v = std::abs(a - 90) < 20;
+        if (!h && !v) return none;
+        level << h;
+        if (std::hypot(d.x(), d.y()) < 0.12 * diag) return none;
+    }
+    for (int i = 1; i + 1 < c.size(); ++i)
+        if (std::abs(angleAt(c[i - 1], c[i], c[i + 1]) - 90) > 28) return none;
+    for (int i = 1; i < level.size(); ++i)
+        if (level[i] == level[i - 1]) return none;
+    if (c.size() == 4) {
+        // A Z or an S step: the first and last runs go the same way (a U is something else)
+        const QPointF d0 = c[1] - c[0], d2 = c[3] - c[2];
+        if (dotOf(d0, d2) <= 0) return none;
+    }
+    // The fit: the stroke keeps close to the runs
+    qreal err = 0;
+    for (const QPointF &p : pts) {
+        qreal best = 1e18;
+        for (int i = 1; i < c.size(); ++i) best = std::min(best, segmentDistance(p, c[i - 1], c[i]));
+        err += best;
+    }
+    if (err / pts.size() > 3 + 0.03 * diag) return none;
+    // Square it up: each corner shares its runs' level and upright lines
+    for (int i = 1; i < c.size(); ++i) {
+        if (level[i - 1]) c[i].setY(c[i - 1].y());
+        else c[i].setX(c[i - 1].x());
+    }
+    Result r;
+    r.recognized = true;
+    r.kind = Kind::Line;
+    r.name = QStringLiteral("elbow");
+    r.points = c;
+    return r;
+}
+
+// One smooth bow, no corners, bending one way: start, end and the point midway along
+Result curve(const QList<QPointF> &pts)
+{
+    Result none;
+    const QPointF a = pts.first(), b = pts.last();
+    const qreal chord = dist(a, b);
+    if (chord < 24) return none;
+    qreal bow = 0;
+    int left = 0, right = 0;
+    for (const QPointF &p : pts) {
+        bow = std::max(bow, lineDistance(p, a, b));
+        const qreal side = cross(b - a, p - a);
+        if (side > chord * 0.5) ++left;
+        else if (side < -chord * 0.5) ++right;
+    }
+    if (bow < 0.05 * chord || bow > 0.6 * chord) return none;
+    if (std::min(left, right) > pts.size() / 12) return none;      // an S
+    const QList<QPointF> corners = simplify(pts, std::max<qreal>(2, 0.04 * chord));
+    for (int i = 1; i + 1 < corners.size(); ++i)
+        if (angleAt(corners[i - 1], corners[i], corners[i + 1]) < 120) return none;
+    // As the whiteboard draws one: a curve through the start, the end and the middle
+    const QList<QPointF> even = resample(pts, 33);
+    const QPointF mid = even[16];
+    const QPointF c = 2 * mid - (a + b) / 2;
+    qreal err = 0;
+    for (const QPointF &p : pts) {
+        qreal best = 1e18;
+        QPointF prev = a;
+        for (int i = 1; i <= 24; ++i) {
+            const qreal t = i / 24.0, u = 1 - t;
+            const QPointF q = u * u * a + 2 * u * t * c + t * t * b;
+            best = std::min(best, segmentDistance(p, prev, q));
+            prev = q;
+        }
+        err += best;
+    }
+    if (err / pts.size() > 2 + 0.025 * chord) return none;
+    Result r;
+    r.recognized = true;
+    r.kind = Kind::Line;
+    r.name = QStringLiteral("curve");
+    r.points = {a, b, mid};
+    return r;
+}
 }
 
 qreal pathLength(const QList<QPointF> &pts)
@@ -188,7 +419,54 @@ QList<QPointF> simplify(const QList<QPointF> &pts, qreal tol)
     return out;
 }
 
-Result recognize(const QList<QPointF> &stroke)
+int headAt(const QList<QPointF> &stroke, QPointF tip, QPointF from, qreal near, int *side)
+{
+    if (stroke.size() < 2 || pathLength(stroke) < 6) return 0;
+    const QPointF back = from - tip;
+    const qreal backLen = std::hypot(back.x(), back.y());
+    if (backLen < 1e-6) return 0;
+    const QPointF u = back / backLen;       // from the tip back along the line
+    const QRectF box = QPolygonF(stroke).boundingRect();
+    const qreal size = std::hypot(box.width(), box.height());
+    if (size > 0.9 * backLen + near) return 0;      // bigger than a head for this line
+    const QList<QPointF> pts = resample(stroke, 48);
+    QList<QPointF> c = simplify(pts, std::max<qreal>(1.5, 0.12 * size));
+    // A wing: out from the tip, back along the line at a slant, to one side
+    auto wing = [&](QPointF at, QPointF end) -> int {
+        const QPointF w = end - at;
+        const qreal wl = std::hypot(w.x(), w.y());
+        if (wl < 5 || wl > 0.7 * backLen) return 0;
+        const qreal ang = std::acos(std::clamp(dotOf(w, u) / wl, -1.0, 1.0)) * 180 / M_PI;
+        if (ang < 10 || ang > 80) return 0;
+        return cross(u, w) > 0 ? 1 : -1;
+    };
+    // Both wings: a V or a "<", its point (the sharpest corner) at the tip
+    if (c.size() >= 3) {
+        int apex = -1;
+        qreal sharpest = 180;
+        for (int i = 1; i + 1 < c.size(); ++i) {
+            const qreal a = angleAt(c[i - 1], c[i], c[i + 1]);
+            if (a < sharpest) { sharpest = a; apex = i; }
+        }
+        if (apex > 0 && sharpest < 125 && dist(c[apex], tip) < near) {
+            const int s0 = wing(c[apex], c.first()), s1 = wing(c[apex], c.last());
+            const qreal l0 = dist(c[apex], c.first()), l1 = dist(c[apex], c.last());
+            if (s0 && s1 && s0 != s1 && std::max(l0, l1) < 3 * std::min(l0, l1)) return 2;
+        }
+        return 0;
+    }
+    // One wing: a short stroke from the tip (either way round)
+    const QPointF a = c.first(), z = c.last();
+    const bool fromTip = dist(a, tip) <= dist(z, tip);
+    const QPointF at = fromTip ? a : z, end = fromTip ? z : a;
+    if (dist(at, tip) >= near) return 0;
+    const int s = wing(at, end);
+    if (!s) return 0;
+    if (side) *side = s;
+    return 1;
+}
+
+Result recognize(const QList<QPointF> &stroke, const Options &options)
 {
     Result none;
     if (stroke.size() < 3) return none;
@@ -200,97 +478,50 @@ Result recognize(const QList<QPointF> &stroke)
     const QPointF first = pts.first(), last = pts.last();
     const qreal gap = dist(first, last);
 
-    // ---- open strokes: a line, or an arrow drawn shaft first ----
+    // ---- open strokes: a line, or an arrow drawn shaft first or head first ----
     const bool closed = gap < 0.25 * diag && length > 1.8 * diag;
     if (!closed) {
-        qreal deviation = 0;
-        for (const QPointF &p : pts) deviation = std::max(deviation, segmentDistance(p, first, last));
-        if (gap / length > 0.9 && deviation < 0.07 * gap) {
+        if (Result r = arrowShaftFirst(pts, length, diag); r.recognized) return r;
+        // Head first: the same, read backwards (the head is still where it was drawn)
+        {
+            QList<QPointF> backwards(pts.rbegin(), pts.rend());
+            if (Result r = arrowShaftFirst(backwards, length, diag); r.recognized) return r;
+        }
+        const QList<QPointF> line = unhooked(pts);
+        if (straight(line)) {
             Result r;
             r.recognized = true;
             r.kind = Kind::Line;
             r.name = QStringLiteral("line");
-            QPointF end = last;
-            const qreal a = std::atan2(last.y() - first.y(), last.x() - first.x()) * 180 / M_PI;
+            // The line that fits the whole stroke best, from end to end of it
+            const QPointF mid = centroid(line);
+            QPointF u = line.last() - line.first();
+            {
+                const qreal t = principalAngle(line, mid) * M_PI / 180;
+                QPointF fit(std::cos(t), std::sin(t));
+                if (dotOf(fit, u) < 0) fit = -fit;
+                u = fit;
+            }
+            const QPointF a = mid + u * dotOf(line.first() - mid, u);
+            QPointF end = mid + u * dotOf(line.last() - mid, u);
+            const qreal chord = dist(a, end);
+            const qreal ang = std::atan2(end.y() - a.y(), end.x() - a.x()) * 180 / M_PI;
             // Nearly level or upright lines come out exactly so
             for (int k = -4; k <= 4; ++k) {
-                if (std::abs(a - k * 45) < 4 && k % 2 == 0) {
+                if (std::abs(ang - k * 45) < 4 && k % 2 == 0) {
                     const qreal t = k * 45 * M_PI / 180;
-                    end = first + gap * QPointF(std::cos(t), std::sin(t));
+                    end = a + chord * QPointF(std::cos(t), std::sin(t));
                 }
             }
-            r.points = {first, end};
+            r.points = {a, end};
             return r;
         }
-
-        // The tip is the first sharp turn back past the stroke's middle (the
-        // shaft ends and a wing begins); failing that, the point farthest
-        // from the start
-        int tip = 0;
-        {
-            const QList<QPointF> bends = simplify(pts, std::max<qreal>(1.5, 0.025 * diag));
-            const qreal total = pathLength(bends);
-            qreal walked = 0;
-            for (int v = 1; v + 1 < bends.size(); ++v) {
-                walked += dist(bends[v - 1], bends[v]);
-                if (walked >= 0.45 * total && angleAt(bends[v - 1], bends[v], bends[v + 1]) < 75) {
-                    qreal best = 1e18;
-                    for (int i = 0; i < pts.size(); ++i)
-                        if (dist(pts[i], bends[v]) < best) { best = dist(pts[i], bends[v]); tip = i; }
-                    break;
-                }
-            }
+        // (hooks are trimmed against a straight line: these take the stroke whole)
+        if (options.elbows) {
+            if (Result r = elbow(pts, diag); r.recognized) return r;
         }
-        if (tip == 0) {
-            qreal farthest = 0;
-            for (int i = 0; i < pts.size(); ++i) {
-                const qreal d = dist(first, pts[i]);
-                if (d > farthest + 1e-6) { farthest = d; tip = i; }
-            }
-        }
-        const QList<QPointF> shaft = pts.mid(0, tip + 1);
-        const QList<QPointF> head = pts.mid(tip);
-        const qreal shaftLen = pathLength(shaft), headLen = pathLength(head);
-        if (tip > 4 && head.size() >= 3 && headLen > 0.08 * length && headLen < 1.2 * shaftLen) {
-            const QPointF tipPt = pts[tip];
-            qreal reach = 0;
-            for (const QPointF &p : head) reach = std::max(reach, dist(p, tipPt));
-            const QList<QPointF> corners = simplify(head, std::max<qreal>(2, reach * 0.18));
-            // The wings are judged against the end of the shaft (a curved shaft
-            // arrives from a different direction than its start)
-            QPointF behind = first;
-            for (int i = tip, walked = 0; i > 0; --i) {
-                walked += dist(pts[i], pts[i - 1]);
-                if (walked >= std::max(reach * 1.2, shaftLen * 0.12)) { behind = pts[i - 1]; break; }
-            }
-            const QPointF back = behind - tipPt;
-            int left = 0, right = 0;
-            for (int i = 1; i < corners.size(); ++i) {
-                const QPointF wing = corners[i] - tipPt;
-                const qreal wl = std::hypot(wing.x(), wing.y());
-                if (wl < reach * 0.35) continue;      // (back at the tip between the wings)
-                const qreal ang = angleAt(corners[i], tipPt, behind);
-                if (ang < 8) continue;                // (back along the shaft)
-                if (ang > 85) { left = right = -100; break; }
-                if (cross(back, wing) > 0) ++left; else ++right;
-            }
-            const bool wingsOk = left >= 0 && right >= 0 && (left + right) >= 1 && left <= 2 && right <= 2
-                              && reach < 0.6 * dist(first, tipPt);
-            if (wingsOk) {
-                Result r;
-                r.recognized = true;
-                r.kind = Kind::Arrow;
-                r.name = QStringLiteral("arrow");
-                r.points = {first, tipPt};
-                // A bent shaft becomes a curved arrow through the shaft's middle
-                qreal bend = 0;
-                for (const QPointF &p : shaft) bend = std::max(bend, segmentDistance(p, first, tipPt));
-                if (bend > 0.08 * dist(first, tipPt)) {
-                    const QList<QPointF> even = resample(shaft, 33);
-                    r.points << even[16];
-                }
-                return r;
-            }
+        if (options.curves) {
+            if (Result r = curve(pts); r.recognized) return r;
         }
         return none;
     }

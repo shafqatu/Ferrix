@@ -1,4 +1,7 @@
 #include "views.h"
+#include "parts.h"
+#include <QJsonDocument>
+#include <QJsonValue>
 
 #include "mermaidboard.h"
 
@@ -30,7 +33,17 @@ void BoardThumb::setBoard(Board *b)
     if (m_board == b) return;
     if (m_board) disconnect(m_board, nullptr, this, nullptr);
     m_board = b;
-    if (m_board) connect(m_board, &Board::changed, this, [this] { update(); });
+    m_drawn = 0;
+    if (m_board)
+        connect(m_board, &Board::changed, this, [this] {
+            // A page's thumbnail, beside others: drawn again only when that page changed
+            if (m_page != Board::kHere && !m_frameId && m_only.isEmpty() && m_template.isEmpty() && m_mermaid.isEmpty()) {
+                const quint64 stamp = m_board->pageStamp(m_page);
+                if (stamp == m_drawn) return;
+                m_drawn = stamp;
+            }
+            update();
+        });
     emit changed();
 }
 
@@ -71,6 +84,28 @@ void BoardThumb::updatePolish()
             st.hand = m_sketchy;
             placeDiagram(*m_own, m_mermaid, Mermaid::parse(m_mermaid.left(200000), o), QPointF(), st);
         }
+    } else if (!m_item.isEmpty()) {
+        const QString key = m_item + QChar(0) + (m_sketchy ? "s" : "n") + (m_hand ? "h" : "t") + m_ink.name()
+                            + QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(m_itemSettings)).toJson(QJsonDocument::Compact));
+        if (!m_own || m_ownKey != key) {
+            delete m_own;
+            m_own = new Board(this);
+            m_ownKey = key;
+            Parts::Item it;
+            if (const Parts::Item *known = Parts::item(m_item)) it = *known;
+            else it = Parts::quick(m_item);
+            for (auto i = m_itemSettings.begin(); i != m_itemSettings.end(); ++i) it.settings.insert(i.key(), QJsonValue::fromVariant(i.value()));
+            Element style;
+            style.sketchy = m_sketchy;
+            style.hand = m_hand;
+            style.stroke = m_ink;
+            style.width = 2;
+            if (!it.id.isEmpty()) {
+                Element e = Parts::make(it, QPointF(), style);
+                e.seed = 400 + quint32(qHash(m_item) % 97);
+                m_own->add(e);
+            }
+        }
     } else if (!m_template.isEmpty()) {
         // Drawn again when the style or the type changes
         const QString key = m_template + QChar(0) + (m_sketchy ? "s" : "n") + (m_hand ? "h" : "t");
@@ -99,7 +134,7 @@ void BoardThumb::paint(QPainter *p)
         p->drawPath(path);
         return;
     }
-    const Board *board = !m_mermaid.isEmpty() || !m_template.isEmpty() ? m_own : m_board.data();
+    const Board *board = !m_mermaid.isEmpty() || !m_template.isEmpty() || !m_item.isEmpty() ? m_own : m_board.data();
     if (!board) return;
     Look look;
     look.darkPaper = m_dark;
@@ -112,11 +147,13 @@ void BoardThumb::paint(QPainter *p)
         area = f->box;
         look.frameChrome = false;
         look.hidden.insert(m_frameId);
+        look.page = board->pageOf(*f);
     } else {
         QSet<int> only;
         for (const QVariant &v : m_only) only.insert(v.toInt());
         look.only = only;
-        area = board->contentBounds(only);
+        look.page = m_page;
+        area = board->contentBounds(only, m_page);
     }
     if (area.isNull() || area.isEmpty()) return;
     qreal z = std::min(room.width() / area.width(), room.height() / area.height());
@@ -208,7 +245,19 @@ void PresentView::setBoard(Board *b)
 int PresentView::slideCount() const
 {
     if (!m_board) return 0;
-    return std::max<qsizetype>(1, m_board->slides().size());
+    return int(m_board->presentation().size());
+}
+
+Board::Slide PresentView::current() const
+{
+    if (!m_board) return {};
+    const QList<Board::Slide> all = m_board->presentation();
+    return all.value(std::clamp(m_slide, 0, int(all.size()) - 1));
+}
+
+int PresentView::slidePage() const
+{
+    return current().page;
 }
 
 void PresentView::setSlide(int s)
@@ -225,10 +274,9 @@ void PresentView::setSlide(int s)
 QString PresentView::slideName() const
 {
     if (!m_board) return {};
-    const QList<int> slides = m_board->slides();
-    if (slides.isEmpty()) return m_board->name();
-    const Element *f = m_board->find(slides.value(m_slide));
-    return f ? f->name : QString();
+    const Board::Slide s = current();
+    if (const Element *f = m_board->find(s.frame)) return f->name;
+    return m_board->pageCount() > 1 ? m_board->pageName(s.page) : m_board->name();
 }
 
 void PresentView::setMode(const QString &m)
@@ -251,13 +299,13 @@ void PresentView::clearInk()
 QRectF PresentView::slideArea() const
 {
     if (!m_board) return {};
-    const QList<int> slides = m_board->slides();
-    if (slides.isEmpty()) {
-        const QRectF r = m_board->contentBounds();
-        return r.isNull() ? QRectF(0, 0, 320, 200) : r.adjusted(-24, -24, 24, 24);
+    const Board::Slide s = current();
+    if (s.frame) {
+        const Element *f = m_board->find(s.frame);
+        return f ? f->box : QRectF();
     }
-    const Element *f = m_board->find(slides.value(m_slide));
-    return f ? f->box : QRectF();
+    const QRectF r = m_board->contentBounds({}, s.page);
+    return r.isNull() ? QRectF(0, 0, 320, 200) : r.adjusted(-24, -24, 24, 24);
 }
 
 QTransform PresentView::toScreen() const
@@ -300,6 +348,7 @@ void PresentView::paint(QPainter *p)
         look.frameChrome = false;
         look.zoom = t.m11();
         look.visible = a;
+        look.page = slidePage();
         c.setTransform(t, true);
         c.setClipRect(a);
         m_renderer.paint(&c, *m_board, look);
@@ -335,8 +384,16 @@ void PresentView::paint(QPainter *p)
     }
 }
 
+void PresentView::pointAt(QPointF screen)
+{
+    bool ok = false;
+    const QPointF b = toScreen().inverted(&ok).map(screen);
+    if (ok) emit pointerMoved(b.x(), b.y());
+}
+
 void PresentView::addTrail(QPointF at)
 {
+    pointAt(at);
     m_dot = at;
     m_showDot = true;
     m_trail << TrailPoint{at, m_clock.elapsed()};
@@ -350,8 +407,12 @@ void PresentView::hoverMoveEvent(QHoverEvent *e)
     const bool overBar = m_barArea.contains(e->position());
     hidePointer(m_mode == "laser" && !overBar);
     reapplyPointer();
-    if (m_mode == "laser" && !overBar) addTrail(e->position());
-    else if (m_showDot) {
+    if (m_mode == "laser" && !overBar) {
+        addTrail(e->position());
+        return;
+    }
+    pointAt(e->position());
+    if (m_showDot) {
         m_showDot = false;   // the real pointer is back over the bar
         update();
     }
@@ -359,6 +420,7 @@ void PresentView::hoverMoveEvent(QHoverEvent *e)
 
 void PresentView::hoverLeaveEvent(QHoverEvent *)
 {
+    emit pointerLeft();
     hidePointer(false);
     m_showDot = false;
     update();
@@ -388,6 +450,8 @@ void PresentView::mouseMoveEvent(QMouseEvent *e)
         update();
     } else if (m_mode == "laser") {
         addTrail(e->position());
+    } else {
+        pointAt(e->position());
     }
 }
 

@@ -36,7 +36,7 @@ QtObject {
     readonly property real btnRadius: square ? 0 : 6
     readonly property real pillRadius: square ? 0 : 12
     readonly property bool hardShadow: square
-    // Dark chips: "Rectangle · Ctrl+Z keeps your drawing"
+    // Dark chips: "Rectangle · Keep as drawn"
     readonly property color chip: mono ? (dark ? "#FFFFFF" : "#000000") : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.86)
     readonly property color chipText: mono && dark ? "#000000" : "#FFFFFF"
     // Tools
@@ -51,6 +51,7 @@ QtObject {
     readonly property color numFg: mono ? ink : dark ? "#64748B" : unix ? "#3F4555" : "#64748B"
     readonly property color curLine: mono ? "transparent" : (dark ? Qt.rgba(96 / 255, 165 / 255, 250 / 255, 0.1) : Qt.rgba(37 / 255, 99 / 255, 235 / 255, 0.07))
     readonly property color err: mono ? ink : dark ? "#F87171" : "#DC2626"
+    readonly property color ok: mono ? ink : dark ? "#4ADE80" : "#15803D"     // verified, done
     readonly property color errBg: mono ? (dark ? "#000000" : "#FFFFFF") : dark ? Qt.rgba(248 / 255, 113 / 255, 113 / 255, 0.13) : "#FEF2F2"
     readonly property color errBorder: mono ? ink : dark ? Qt.rgba(248 / 255, 113 / 255, 113 / 255, 0.4) : "#FECACA"
     readonly property color errText: mono ? ink : dark ? "#FCA5A5" : "#991B1B"

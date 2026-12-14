@@ -2,10 +2,12 @@
 #include "mermaidboard.h"
 
 #include "mark.h"     // Ferrix.Draw
+#include "parts.h"
 #include "shapes.h"   // Ferrix.Draw: shape detection
 #include "roughpen.h"
 
 #include <QCursor>
+#include <QDateTime>
 #include <QGuiApplication>
 #include <QHoverEvent>
 #include <QKeyEvent>
@@ -128,6 +130,9 @@ void Canvas::setBoard(Board *board)
     m_sel.clear();
     if (m_board) {
         connect(m_board, &Board::changed, this, &Canvas::boardChangedSlot);
+        connect(m_board, &Board::pageChanged, this, &Canvas::pageShown);
+        m_shownPage = m_board->page();
+        m_pageViews.clear();
         connect(m_board, &Board::loaded, this, [this] {
             m_renderer.clear();
             if (m_editingId && !m_board->find(m_editingId)) {
@@ -137,7 +142,13 @@ void Canvas::setBoard(Board *board)
             pruneSelection();
         });
         connect(m_board, &Board::pathChanged, this, [this] {
-            // A different board: its own view, or everything on it
+            // A different board: its own view, or everything on it (unless following someone)
+            m_pageViews.clear();
+            m_shownPage = m_board->page();
+            if (!m_follow.isEmpty()) {
+                fitFollowArea();
+                return;
+            }
             m_viewSet = false;
             const QVariantMap v = m_board->view();
             if (v.contains("zoom") && width() > 0) {
@@ -150,6 +161,27 @@ void Canvas::setBoard(Board *board)
     }
     emit boardChanged();
     emitSelection();
+    update();
+}
+
+// A different page shown: what was going on on the last one ends, and this
+// one comes back as it was last seen here (or all of it, the first time)
+void Canvas::pageShown()
+{
+    if (!m_board || m_board->page() == m_shownPage) return;
+    if (m_editingId) cancelEdit();
+    if (m_cropId) endCrop();
+    m_pageViews.insert(m_shownPage, {m_origin, m_zoom});
+    m_shownPage = m_board->page();
+    m_hoverShape = 0;
+    setSelection({});
+    if (!m_follow.isEmpty()) {
+        fitFollowArea();   // the leader's view, on the leader's page
+    } else if (const auto it = m_pageViews.constFind(m_shownPage); it != m_pageViews.cend()) {
+        setView(it->first, it->second);
+    } else {
+        showEverything();
+    }
     update();
 }
 
@@ -230,10 +262,42 @@ void Canvas::setView(QPointF origin, qreal zoom)
     m_origin = origin;
     m_zoom = std::clamp(zoom, kMinZoom, kMaxZoom);
     storeView();
+    if (!m_fitting && !m_follow.isEmpty()) {
+        // Moved by hand (or a command): no longer following
+        m_follow = QRectF();
+        emit followAreaChanged();
+        emit brokeAway();
+    }
     emit viewChanged();
+    if (m_pointerInside) emit pointerMoved(boardAt(m_pointer).x(), boardAt(m_pointer).y());
     emit selectionBoxChanged();
     if (m_editingId) emit editingChanged();
     update();
+}
+
+QRectF Canvas::viewArea() const
+{
+    return QRectF(m_origin, QSizeF(width(), height()) / m_zoom);
+}
+
+void Canvas::setFollowArea(const QRectF &area)
+{
+    const QRectF a = area.isEmpty() ? QRectF() : area;
+    if (a == m_follow) return;
+    m_follow = a;
+    emit followAreaChanged();
+    fitFollowArea();
+}
+
+// All of the followed area in view, as big as it fits, its middle in the middle
+void Canvas::fitFollowArea()
+{
+    if (m_follow.isEmpty() || width() <= 0 || height() <= 0) return;
+    const qreal z = std::clamp(std::min(width() / m_follow.width(), height() / m_follow.height()), kMinZoom, kMaxZoom);
+    m_fitting = true;
+    m_viewSet = true;
+    setView(m_follow.center() - QPointF(width(), height()) / (2 * z), z);
+    m_fitting = false;
 }
 
 void Canvas::storeView()
@@ -279,6 +343,8 @@ void Canvas::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry
         if (v.contains("zoom")) setView(QPointF(v.value("x").toDouble(), v.value("y").toDouble()), v.value("zoom").toDouble());
         else showEverything();
     }
+    if (!m_follow.isEmpty() && newGeometry.size() != oldGeometry.size()) fitFollowArea();
+    else if (newGeometry.size() != oldGeometry.size()) emit viewChanged();   // a different part of the board in view
     emit selectionBoxChanged();
 }
 
@@ -295,13 +361,19 @@ QList<int> Canvas::withGroups(const QList<int> &ids) const
         if (const Element *e = m_board->find(id); e && e->group) groups.insert(e->group);
     QList<int> out;
     for (const Element &e : m_board->elements())
-        if (want.contains(e.id) || (e.group && groups.contains(e.group))) out << e.id;
+        if (want.contains(e.id) || (e.group && groups.contains(e.group) && m_board->onPage(e))) out << e.id;
     return out;
 }
 
 void Canvas::setSelection(const QList<int> &ids)
 {
-    QList<int> next = withGroups(ids);
+    // Only what's on the page shown: a diagram on another page must not bring its frame here
+    QList<int> here;
+    for (int id : ids) {
+        const Element *e = m_board ? m_board->find(id) : nullptr;
+        if (!e || m_board->onPage(*e)) here << id;
+    }
+    QList<int> next = withGroups(here);
     if (next == m_sel) return;
     m_sel = next;
     if (m_cropId && !m_sel.contains(m_cropId)) endCrop();
@@ -319,7 +391,7 @@ void Canvas::pruneSelection()
     QList<int> ordered;
     const QSet<int> k(keep.begin(), keep.end());
     for (const Element &e : m_board->elements())
-        if (k.contains(e.id)) ordered << e.id;
+        if (k.contains(e.id) && m_board->onPage(e)) ordered << e.id;
     if (ordered != m_sel) {
         m_sel = ordered;
         if (m_cropId && !m_sel.contains(m_cropId)) m_cropId = 0, emit croppingChanged();
@@ -359,6 +431,7 @@ QString Canvas::selectionLabel() const
     if (!m_board || m_sel.isEmpty()) return {};
     if (m_sel.size() == 1) {
         const Element *e = m_board->find(m_sel.first());
+        if (e && e->type == Type::Symbol && Parts::isPart(e->symbol)) return Parts::nameOf(*e);
         if (e && e->type == Type::Symbol) return m_board->labelOf(e->id) == typeLabel(e->type) ? tr("Shape") : typeLabel(e->type);
         return e ? typeLabel(e->type) : QString();
     }
@@ -420,7 +493,7 @@ QVariantMap Canvas::selectionStyle() const
     s["size"] = near(e->fontSize, {{18, "s"}, {24, "m"}, {36, "l"}, {56, "xl"}});
     s["ends"] = e->ends == Ends::None ? "none" : e->ends == Ends::Both ? "both" : "end";
     s["jumps"] = e->jumps ? "on" : "off";
-    s["path"] = e->curved || e->bend != 0 ? "curved" : "straight";
+    s["path"] = e->elbow ? "elbow" : e->curved || e->bend != 0 ? "curved" : "straight";
     s["locked"] = e->locked;
     return s;
 }
@@ -458,7 +531,7 @@ void Canvas::selectAll()
     if (!m_board) return;
     QList<int> all;
     for (const Element &e : m_board->elements())
-        if (!e.locked) all << e.id;
+        if (!e.locked && m_board->onPage(e)) all << e.id;
     setTool("select");
     setSelection(all);
 }
@@ -507,13 +580,13 @@ int Canvas::elementAt(QPointF b, bool includeLocked) const
     for (int i = all.size() - 1; i >= 0; --i) {
         const Element &e = all[i];
         if (e.locked && !includeLocked) continue;
-        if (e.type == Type::Mermaid) continue;
+        if (e.type == Type::Mermaid || !m_board->onPage(e)) continue;
         if (hits(e, b, t)) return e.id;
     }
-    // A Mermaid diagram's empty room between its shapes takes the whole diagram
+    // A Mermaid diagram's empty room between its shapes takes the whole diagram (one on this page)
     for (int i = all.size() - 1; i >= 0; --i) {
         const Element &e = all[i];
-        if (e.type != Type::Mermaid || (e.locked && !includeLocked)) continue;
+        if (e.type != Type::Mermaid || (e.locked && !includeLocked) || !m_board->onPage(e)) continue;
         if (e.box.adjusted(-8, -8, 8, 8).contains(b)) return e.id;
     }
     return 0;
@@ -534,16 +607,27 @@ Canvas::Target Canvas::bindTarget(QPointF b, int exclude, const QPointF *toward)
     const qreal reach = 18 / m_zoom;
     for (int i = all.size() - 1; i >= 0; --i) {
         const Element &e = all[i];
-        if (e.id == exclude || !canBind(e.type)) continue;
+        if (e.id == exclude || !canBind(e.type) || !m_board->onPage(e)) continue;
         const QPointF c = e.box.center();
         const QPointF local = e.angle != 0 ? rotateAround(b, c, -e.angle) : b;
         if (!e.box.adjusted(-reach, -reach, reach, reach).contains(local)) continue;
         t.id = e.id;
+        // A part's pin near the pointer: that, first
+        if (e.type == Type::Symbol && Parts::isPart(e.symbol)) {
+            const int k = Parts::pinNear(e, b, 14 / m_zoom);
+            if (k >= 0) {
+                t.at = Parts::pins(e)[k].at;
+                t.point = anchorPoint(e, t.at);
+                t.deep = false;
+                return t;
+            }
+        }
         t.deep = outlineDepth(e, b) > 14 / m_zoom;
         QPointF at;
         if (!t.deep || !toward || dist(*toward, b) < 2 / m_zoom || !spotAlong(e, b, *toward, &at)) at = spotNear(e, b);
         const QPointF p = anchorPoint(e, at);
-        qreal best = 7 / m_zoom;
+        const bool part = e.type == Type::Symbol && Parts::isPart(e.symbol);
+        qreal best = (part ? 16 : 7) / m_zoom;   // a part's pins pull from further
         auto magnet = [&](QPointF m) {
             const qreal d = dist(anchorPoint(e, m), p);
             if (d < best) {
@@ -593,7 +677,7 @@ QList<Canvas::Handle> Canvas::handles() const
         if (isLinear(e->type)) {
             const QList<QPointF> path = linearPath(*e, 24);
             out << Handle{9, e->points.first()} << Handle{10, e->points.last()};
-            out << Handle{11, path.size() > 2 ? path[path.size() / 2] : (e->points.first() + e->points.last()) / 2};
+            if (!e->elbow) out << Handle{11, path.size() > 2 ? path[path.size() / 2] : (e->points.first() + e->points.last()) / 2};
             return out;
         }
         if (isBoxType(e->type)) {
@@ -641,7 +725,7 @@ void Canvas::mouseReleaseEvent(QMouseEvent *e)
 
 void Canvas::mouseDoubleClickEvent(QMouseEvent *e)
 {
-    if (!m_board || e->button() != Qt::LeftButton) return;
+    if (!m_board || e->button() != Qt::LeftButton || m_board->readOnly()) return;
     if (m_tool != "select") return;
     const QPointF b = boardAt(e->position());
     const int id = elementAt(b, false);
@@ -678,6 +762,8 @@ void Canvas::hoverMoveEvent(QHoverEvent *e)
     m_pointer = e->position();
     m_pointerInside = true;
     updateHover(e->position());
+    const QPointF b = boardAt(m_pointer);
+    emit pointerMoved(b.x(), b.y());
 }
 
 bool Canvas::event(QEvent *e)
@@ -685,7 +771,8 @@ bool Canvas::event(QEvent *e)
     switch (e->type()) {
     case QEvent::HoverLeave:
         m_pointerInside = false;
-        if (m_hoverShape && m_drag == Drag::None) { m_hoverShape = 0; update(); }
+        emit pointerLeft();
+        if ((m_hoverShape || m_hoverPart) && m_drag == Drag::None) { m_hoverShape = m_hoverPart = 0; update(); }
         break;
     case QEvent::NativeGesture: {
         auto *g = static_cast<QNativeGestureEvent *>(e);
@@ -736,7 +823,20 @@ void Canvas::updateHover(QPointF pos)
         return;
     }
     const int id = elementAt(b);
-    setCursor(id ? Qt::SizeAllCursor : Qt::ArrowCursor);
+    // Over a part: its pins show; on a pin, a wire can be drawn from it
+    int part = 0;
+    if (const Target t = pinTarget(b); t.id) {
+        part = t.id;
+        setCursor(Qt::CrossCursor);
+    } else {
+        const Element *e = id ? m_board->find(id) : nullptr;
+        part = e && e->type == Type::Symbol && Parts::isPart(e->symbol) ? id : 0;
+        setCursor(id ? Qt::SizeAllCursor : Qt::ArrowCursor);
+    }
+    if (part != m_hoverPart) {
+        m_hoverPart = part;
+        update();
+    }
 }
 
 void Canvas::wheelEvent(QWheelEvent *e)
@@ -854,6 +954,13 @@ void Canvas::keyPressEvent(QKeyEvent *e)
         case Qt::Key_Plus: zoomIn(); return;
         case Qt::Key_Minus: zoomOut(); return;
         case Qt::Key_0: zoomTo(100); return;
+        // Turning a quarter (back, with Shift); quick add
+        case Qt::Key_R: if (!m_sel.isEmpty()) { rotateSelection(shift ? -90 : 90); return; } break;
+        case Qt::Key_K: {
+            const QPointF at = m_pointerInside ? m_pointer : QPointF(width() / 2, height() / 2);
+            emit quickAddRequested(at.x(), at.y());
+            return;
+        }
         default: break;
         }
         QQuickPaintedItem::keyPressEvent(e);
@@ -910,6 +1017,20 @@ void Canvas::keyPressEvent(QKeyEvent *e)
         if (shift) { showEverything(); return; }
         break;
     default: break;
+    }
+    // Flipping (Shift+H, Shift+V), the Shapes library (S), quick add (/)
+    if (!m_sel.isEmpty() && mods == Qt::ShiftModifier && (key == Qt::Key_H || key == Qt::Key_V)) {
+        flipSelection(key == Qt::Key_H);
+        return;
+    }
+    if (mods == Qt::NoModifier && key == Qt::Key_S) {
+        emit shapesRequested();
+        return;
+    }
+    if (key == Qt::Key_Slash && (mods == Qt::NoModifier || mods == Qt::ShiftModifier)) {
+        const QPointF at = m_pointerInside ? m_pointer : QPointF(width() / 2, height() / 2);
+        emit quickAddRequested(at.x(), at.y());
+        return;
     }
     if (mods == Qt::NoModifier || mods == Qt::ShiftModifier) {
         static const QHash<int, QString> tools = {
@@ -985,6 +1106,7 @@ Element Canvas::styled(Type type) const
     e.ends = ends == "none" ? Ends::None : ends == "both" ? Ends::Both : Ends::End;
     e.jumps = isLinear(type) && d.value("jumps").toString() == "on";
     e.curved = isLinear(type) && d.value("path").toString() == "curved";
+    e.elbow = isLinear(type) && d.value("path").toString() == "elbow";
     switch (type) {
     case Type::Pen:
         e.stroke = colourOf(d.value("penColour"), QColor(0x25, 0x63, 0xEB));
@@ -1033,7 +1155,10 @@ void Canvas::press(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifiers mo
     m_eraserEnd = eraserEnd;
     const QPointF b = m_pressBoard;
 
-    if (button == Qt::MiddleButton || (button == Qt::LeftButton && (m_space || m_tool == "hand"))) {
+    // Someone else's board, to look at only: every press pans
+    const bool viewOnly = m_board->readOnly();
+    if (viewOnly && button == Qt::RightButton) return;
+    if (button == Qt::MiddleButton || (button == Qt::LeftButton && (m_space || m_tool == "hand" || viewOnly))) {
         m_drag = Drag::Pan;
         m_snapshot.clear();
         m_startBounds = QRectF(m_origin, QSizeF());
@@ -1063,6 +1188,22 @@ void Canvas::press(QPointF pos, Qt::MouseButton button, Qt::KeyboardModifiers mo
         m_strokeHasPressure = tablet && pressure >= 0 && m_pressure && m_tool == "pen";
         update();
         return;
+    }
+    // A part's pin, with the select tool: a wire starts from it
+    if (m_tool == "select" && !m_cropId && handleAt(pos) < 0 && !(mods & (Qt::ShiftModifier | Qt::ControlModifier | Qt::MetaModifier))) {
+        const Target t = pinTarget(b);
+        if (t.id) {
+            Element e = styled(Type::Line);
+            e.elbow = true;
+            e.points = {t.point, t.point};
+            e.start = Bind{t.id, t.at};
+            m_startDeep = false;
+            m_board->begin();
+            m_activeId = m_board->add(e);
+            m_drag = Drag::CreateLinear;
+            m_hoverPart = 0;
+            return;
+        }
     }
     if (m_tool == "line" || m_tool == "arrow") {
         Element e = styled(m_tool == "arrow" ? Type::Arrow : Type::Line);
@@ -1179,6 +1320,7 @@ void Canvas::move(QPointF pos, Qt::KeyboardModifiers mods, qreal pressure, bool 
     m_pointer = pos;
     if (!m_board) return;
     const QPointF b = boardAt(pos);
+    emit pointerMoved(b.x(), b.y());
     if (m_drag == Drag::None) {
         updateHover(pos);
         if (m_tool == "eraser") update();
@@ -1193,7 +1335,7 @@ void Canvas::move(QPointF pos, Qt::KeyboardModifiers mods, qreal pressure, bool 
         m_marquee = QRectF(m_pressBoard, b).normalized();
         QList<int> inside = m_marqueeBase;
         for (const Element &e : m_board->elements()) {
-            if (e.locked) continue;
+            if (e.locked || !m_board->onPage(e)) continue;
             const QRectF r = isLinear(e.type) ? QPolygonF(linearPath(e)).boundingRect() : corners(e).boundingRect();
             if (m_marquee.contains(r)) inside << e.id;
         }
@@ -1451,7 +1593,11 @@ void Canvas::finishStroke(Qt::KeyboardModifiers mods)
     m_board->commit();
 
     if (e.type != Type::Pen || !m_detect) return;
-    const FerrixDraw::Shapes::Result r = FerrixDraw::Shapes::recognize(raw);
+    // A head drawn at the end of the line just made: an arrow
+    if (mergeHead(raw, rawId)) return;
+    FerrixDraw::Shapes::Options options;
+    options.elbows = options.curves = true;
+    const FerrixDraw::Shapes::Result r = FerrixDraw::Shapes::recognize(raw, options);
     if (!r.recognized || r.points.size() < 2) return;
     const bool perfect = mods & Qt::ShiftModifier;
     const QString pw = m_defaults.value("penWidth").toString();
@@ -1462,23 +1608,40 @@ void Canvas::finishStroke(Qt::KeyboardModifiers mods)
     case FerrixDraw::Kind::Line:
     case FerrixDraw::Kind::Arrow: {
         s = styled(r.kind == FerrixDraw::Kind::Arrow ? Type::Arrow : Type::Line);
-        QPointF a = r.points[0], b = r.points[1];
-        if (perfect) {
+        const bool elbow = r.name == QLatin1String("elbow");
+        const QList<QPointF> &c = r.points;
+        QPointF a = c.first(), b = elbow ? c.last() : c[1];
+        if (perfect && !elbow) {
             const qreal ang = std::round(angleOf(b - a) / 45) * 45 * M_PI / 180, l = dist(a, b);
             b = a + QPointF(std::cos(ang), std::sin(ang)) * l;
         }
         s.points = {a, b};
-        if (r.kind == FerrixDraw::Kind::Arrow) {
-            if (r.points.size() > 2 && !perfect) {
-                const QPointF d = b - a;
-                const qreal l = std::max(1e-6, std::hypot(d.x(), d.y()));
-                s.bend = dot(r.points[2] - (a + b) / 2, QPointF(-d.y() / l, d.x() / l));
+        s.bend = 0;
+        if (elbow) {
+            // Right angles: leaving and arriving the way it was drawn, the middle run where it was
+            s.elbow = true;
+            auto level = [](QPointF p, QPointF q) { return std::abs(q.y() - p.y()) < std::abs(q.x() - p.x()); };
+            const bool h0 = level(c[0], c[1]);
+            s.extra.insert(QStringLiteral("leave"), h0 ? QStringLiteral("h") : QStringLiteral("v"));
+            s.extra.insert(QStringLiteral("arrive"), level(c[c.size() - 2], c.last()) ? QStringLiteral("h") : QStringLiteral("v"));
+            if (c.size() == 4) {
+                const qreal from = (h0 ? a.x() : a.y()), to = (h0 ? b.x() : b.y()), sign = to >= from ? 1 : -1;
+                const qreal span = (to - from) - 2 * 18 * sign;      // between the stubs (elbowPath)
+                if (std::abs(span) > 1)
+                    s.extra.insert(QStringLiteral("mid"), std::clamp(((h0 ? c[1].x() : c[1].y()) - from - 18 * sign) / span, 0.0, 1.0));
             }
-            // Drawn from one shape to another: joined to both
-            const Target ts = bindTarget(a, rawId, &b), te = bindTarget(b, rawId, &a);
-            if (ts.id) { s.points.first() = ts.point; s.start = Bind{ts.id, ts.at}; }
-            if (te.id && te.id != ts.id) { s.points.last() = te.point; s.end = Bind{te.id, te.at}; }
+        } else if (c.size() > 2 && !perfect) {
+            // A bow: through the stroke's middle
+            s.elbow = false;
+            const QPointF d = b - a;
+            const qreal l = std::max(1e-6, std::hypot(d.x(), d.y()));
+            s.bend = dot(c[2] - (a + b) / 2, QPointF(-d.y() / l, d.x() / l));
         }
+        // Drawn from one shape to another: joined to both
+        const QPointF afterStart = elbow ? c[1] : b, beforeEnd = elbow ? c[c.size() - 2] : a;
+        const Target ts = bindTarget(a, rawId, &afterStart), te = bindTarget(b, rawId, &beforeEnd);
+        if (ts.id) { s.points.first() = ts.point; s.start = Bind{ts.id, ts.at}; }
+        if (te.id && te.id != ts.id) { s.points.last() = te.point; s.end = Bind{te.id, te.at}; }
         break;
     }
     case FerrixDraw::Kind::Rect:
@@ -1524,12 +1687,95 @@ void Canvas::finishStroke(Qt::KeyboardModifiers mods)
     m_board->begin();
     m_board->remove({rawId});
     const int sid = m_board->add(s);
+    m_board->refresh();
     m_board->commit();
+    m_detectedStep = m_board->undoDepth();
+    if (isLinear(s.type)) m_recentLine = Recent{sid, QDateTime::currentMSecsSinceEpoch()};
+    else m_recentLine = Recent();
     static const QHash<QString, QString> names = {
         {"line", tr("Line")}, {"arrow", tr("Arrow")}, {"rectangle", tr("Rectangle")}, {"square", tr("Square")},
-        {"ellipse", tr("Ellipse")}, {"circle", tr("Circle")}, {"triangle", tr("Triangle")}, {"diamond", tr("Diamond")}};
+        {"ellipse", tr("Ellipse")}, {"circle", tr("Circle")}, {"triangle", tr("Triangle")}, {"diamond", tr("Diamond")},
+        {"elbow", tr("Right-angle line")}, {"curve", tr("Curved line")}};
     const QRectF ir = itemRectOf(sid);
     emit shapeDetected(names.value(name, name), ir.left(), ir.bottom() + 10);
+}
+
+// A head drawn on its own at an end of the line detection just made: in one
+// stroke (a V or a "<") or two (a wing each side), within a few seconds. The
+// line becomes an arrow, or a double arrow when the other end has one already
+bool Canvas::mergeHead(const QList<QPointF> &stroke, int strokeId)
+{
+    Recent &r = m_recentLine;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const Element *line = r.id ? m_board->find(r.id) : nullptr;
+    if (!line || !isLinear(line->type) || line->points.size() < 2 || now - r.at > 4000 || !m_board->onPage(*line)) {
+        r = Recent();
+        return false;
+    }
+    const QList<QPointF> path = linearPath(*line, 32);
+    // A point back along the line from an end, for which way it arrives
+    auto behind = [&](bool atEnd) {
+        qreal walked = 0;
+        const int n = int(path.size());
+        for (int k = 1; k < n; ++k) {
+            const QPointF p = atEnd ? path[n - 1 - k] : path[k], q = atEnd ? path[n - k] : path[k - 1];
+            walked += dist(p, q);
+            if (walked >= 30) return p;
+        }
+        return atEnd ? path.first() : path.last();
+    };
+    const qreal near = 20 / m_zoom;
+    for (int end = 1; end >= 0; --end) {
+        const bool arrow = line->type == Type::Arrow && line->ends != Ends::None;
+        if (end == 1 ? arrow : (arrow && line->ends == Ends::Both)) continue;      // has a head there
+        const QPointF tip = end ? path.last() : path.first();
+        int side = 0;
+        const int got = FerrixDraw::Shapes::headAt(stroke, tip, behind(end == 1), near, &side);
+        const bool pair = got == 1 && r.wing && r.wingEnd == end && r.wingSide == -side && m_board->find(r.wing);
+        if (got == 2 || pair) {
+            const int lineId = r.id;
+            QList<int> gone{strokeId};
+            if (pair) gone << r.wing;
+            m_board->begin();
+            Element *l = m_board->edit(lineId);
+            if (l->type == Type::Arrow && l->ends != Ends::None) {
+                l->ends = Ends::Both;
+            } else {
+                l->type = Type::Arrow;
+                l->ends = Ends::End;
+                if (end == 0) {
+                    // The head goes where it was drawn: the line turned round
+                    std::reverse(l->points.begin(), l->points.end());
+                    std::swap(l->start, l->end);
+                    std::swap(l->startNormal, l->endNormal);
+                    l->bend = -l->bend;
+                    const QJsonValue leave = l->extra.value(QStringLiteral("leave")), arrive = l->extra.value(QStringLiteral("arrive"));
+                    if (!leave.isUndefined()) l->extra.insert(QStringLiteral("arrive"), leave);
+                    if (!arrive.isUndefined()) l->extra.insert(QStringLiteral("leave"), arrive);
+                    if (l->extra.contains(QStringLiteral("mid")))
+                        l->extra.insert(QStringLiteral("mid"), 1 - l->extra.value(QStringLiteral("mid")).toDouble());
+                }
+            }
+            const bool both = l->ends == Ends::Both;
+            m_board->remove(gone);
+            m_board->refresh();
+            m_board->commit();
+            m_detectedStep = m_board->undoDepth();
+            r = Recent{lineId, now};
+            const QRectF ir = itemRectOf(lineId);
+            emit shapeDetected(both ? tr("Double arrow") : tr("Arrow"), ir.left(), ir.bottom() + 10);
+            return true;
+        }
+        if (got == 1) {
+            // One wing: as drawn, until the other comes
+            r.wing = strokeId;
+            r.wingEnd = end;
+            r.wingSide = side;
+            r.at = now;
+            return true;
+        }
+    }
+    return false;
 }
 
 void Canvas::eraseAlong(QPointF from, QPointF to)
@@ -1539,7 +1785,7 @@ void Canvas::eraseAlong(QPointF from, QPointF to)
     const int steps = std::max(1, int(len / (radius / 2)));
     bool any = false;
     for (const Element &e : m_board->elements()) {
-        if (e.locked || m_erasing.contains(e.id)) continue;
+        if (e.locked || m_erasing.contains(e.id) || !m_board->onPage(e)) continue;
         if (e.type == Type::Frame || e.type == Type::Mermaid) continue;   // frames and whole diagrams go with Delete
         if (!bounds(e).adjusted(-radius, -radius, radius, radius).intersects(QRectF(from, to).normalized().adjusted(-1, -1, 1, 1))) continue;
         for (int i = 0; i <= steps; ++i) {
@@ -1789,10 +2035,71 @@ void Canvas::paintHandle(QPainter *p, QPointF at, bool round, qreal size) const
     else p->drawRect(r.adjusted(1, 1, -1, -1));
 }
 
+QRectF Canvas::visibleArea() const
+{
+    return QRectF(boardAt(QPointF(0, 0)), boardAt(QPointF(width(), height()))).normalized();
+}
+
+void Canvas::bringIntoView(const QList<int> &ids, bool select)
+{
+    if (!m_board || width() <= 0 || height() <= 0) return;
+    QRectF all;
+    QList<int> here;
+    for (int id : ids) {
+        const Element *e = m_board->find(id);
+        if (!e || !m_board->onPage(*e)) continue;
+        here << id;
+        all = all.isNull() ? bounds(*e) : all.united(bounds(*e));
+    }
+    if (all.isNull()) return;
+    if (select) setSelection(withGroups(here));
+    if (visibleArea().contains(all)) return;
+    const qreal margin = 60;
+    qreal z = m_zoom;
+    if (all.width() * z > width() - 2 * margin || all.height() * z > height() - 2 * margin)
+        z = std::clamp(std::min((width() - 2 * margin) / all.width(), (height() - 2 * margin) / all.height()), 0.1, m_zoom);
+    setView(QPointF(all.center().x() - width() / (2 * z), all.center().y() - height() / (2 * z)), z);
+}
+
+void Canvas::setGlow(const QVariantList &ids)
+{
+    QList<int> list;
+    for (const QVariant &v : ids) list << v.toInt();
+    if (list == m_glow) return;
+    m_glow = list;
+    update();
+}
+
 void Canvas::paintOverlay(QPainter *p)
 {
     p->setRenderHint(QPainter::Antialiasing, true);
     const bool round = !m_square;
+    // What an AI just changed: a soft violet glow round each
+    if (!m_glow.isEmpty() && m_board) {
+        const QColor glow(0x8B, 0x5C, 0xF6);
+        for (int id : m_glow) {
+            const Element *e = m_board->find(id);
+            if (!e || !m_board->onPage(*e)) continue;
+            QPainterPath path;
+            if (isLinear(e->type)) {
+                const QList<QPointF> pts = linearPath(*e);
+                path.moveTo(itemAt(pts.first()));
+                for (const QPointF &q : pts) path.lineTo(itemAt(q));
+            } else {
+                QPolygonF poly;
+                for (const QPointF &q : corners(*e)) poly << itemAt(q);
+                path.addPolygon(poly);
+                path.closeSubpath();
+            }
+            for (int k = 3; k >= 1; --k) {
+                QColor c = glow;
+                c.setAlphaF(0.10 + 0.08 * (3 - k));
+                p->setPen(QPen(c, 4.0 * k, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                p->setBrush(Qt::NoBrush);
+                p->drawPath(path);
+            }
+        }
+    }
     paintDiagramBlock(p);
     // Selection
     if (!m_sel.isEmpty() && !m_editingId && !diagramWhole()) {
@@ -1894,6 +2201,35 @@ void Canvas::paintOverlay(QPainter *p)
                 p->setBrush(m_accent);
                 p->drawEllipse(at, 6.5, 6.5);
             }
+        }
+    }
+    // A part's pins, under the pointer
+    if (m_hoverPart && m_hoverPart != m_hoverShape && m_drag == Drag::None) {
+        if (const Element *e = m_board->find(m_hoverPart)) {
+            const Target t = pinTarget(boardAt(m_pointer));
+            for (const Parts::Pin &pin : Parts::pins(*e)) {
+                const QPointF at = itemAt(anchorPoint(*e, pin.at));
+                const bool here = t.id == e->id && t.at == pin.at;
+                p->setPen(QPen(m_accent, 1.5));
+                p->setBrush(here ? QBrush(m_accent) : QBrush(QColor(Qt::white)));
+                p->drawEllipse(at, here ? 5 : 3.2, here ? 5 : 3.2);
+            }
+            if (t.id == e->id)
+                for (const Parts::Pin &pin : Parts::pins(*e))
+                    if (pin.at == t.at) {
+                        QFont f;
+                        f.setPixelSize(11);
+                        f.setWeight(QFont::DemiBold);
+                        p->setFont(f);
+                        const QPointF at = itemAt(anchorPoint(*e, pin.at)) + QPointF(8, -10);
+                        const QString label = pin.name;
+                        const QRectF r(at, QSizeF(QFontMetricsF(f).horizontalAdvance(label) + 10, 18));
+                        p->setPen(Qt::NoPen);
+                        p->setBrush(m_accent);
+                        p->drawRoundedRect(r, 4, 4);
+                        p->setPen(Qt::white);
+                        p->drawText(r, Qt::AlignCenter, label);
+                    }
         }
     }
     // The marquee

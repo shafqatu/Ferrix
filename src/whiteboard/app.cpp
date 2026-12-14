@@ -17,6 +17,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QGuiApplication>
 #include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -61,6 +62,8 @@ WhiteboardApp *WhiteboardApp::create(QQmlEngine *, QJSEngine *)
     return app;
 }
 
+QString WhiteboardApp::settingsFile() { return configPath(); }
+
 WhiteboardApp::WhiteboardApp(QObject *parent) : QObject(parent)
 {
     m_settingsPath = configPath();
@@ -77,6 +80,39 @@ WhiteboardApp::WhiteboardApp(QObject *parent) : QObject(parent)
         emit recentChanged();
     });
     connect(qApp, &QCoreApplication::aboutToQuit, this, &WhiteboardApp::saveNow);
+    // Sharing (share.h). A guest's own board is saved and set aside while they
+    // are on someone else's, and comes back when that ends
+    m_share = new Share(m_board, this);
+    m_ai = new AiBridge(m_board, this);
+    m_aiApps = new AiConnect(this);
+    connect(m_ai, &AiBridge::openRequested, this, [this](const QString &path) { openBoard(path); });
+    connect(m_ai, &AiBridge::activityChanged, this, [this] {
+        if (m_canvas) m_canvas->setGlow(m_ai->glow());
+        // Guests see the bot's sign too
+        m_share->showBot(m_ai->editing() ? QVariantMap{{"name", m_ai->client()}, {"x", m_ai->x()}, {"y", m_ai->y()}, {"page", m_ai->page()}, {"ids", m_ai->glow()}}
+                                         : QVariantMap{});
+    });
+    connect(m_share, &Share::joining, this, [this] {
+        if (m_board->hasUnsavedChanges() || (m_board->path().isEmpty() && m_board->count() > 0)) m_board->save();
+        m_ownBoard = m_board->path();
+    });
+    connect(m_share, &Share::left, this, [this] {
+        QString error;
+        if (!m_ownBoard.isEmpty() && QFileInfo(m_ownBoard).isFile()) m_board->open(m_ownBoard, &error);
+        m_ownBoard.clear();
+        if (m_canvas) m_canvas->clearSelection();
+        emit recentChanged();
+    });
+    connect(qApp, &QCoreApplication::aboutToQuit, m_share, [this] {
+        if (m_share->hosting()) m_share->stop();
+        else if (m_share->active()) m_share->leave();
+    });
+    // The organization's settings again whenever Whiteboard comes to the front
+    // (a profile or the file may have changed meanwhile)
+    if (auto *gui = qobject_cast<QGuiApplication *>(QCoreApplication::instance()))
+        connect(gui, &QGuiApplication::applicationStateChanged, this, [](Qt::ApplicationState s) {
+            if (s == Qt::ApplicationActive) Policy::instance()->reload();
+        });
 }
 
 void WhiteboardApp::loadSettings()
@@ -136,6 +172,7 @@ void WhiteboardApp::setCanvas(Canvas *c)
 {
     if (m_canvas == c) return;
     m_canvas = c;
+    m_ai->setCanvas(c);
     if (m_canvas) {
         m_canvas->setDefaults(m_settings.value("defaults").toMap());
         m_canvas->setDetectShapes(m_settings.value("detectShapes").toBool());
@@ -163,8 +200,11 @@ void WhiteboardApp::setCanvas(Canvas *c)
 
 void WhiteboardApp::start(const QString &openPath, const QStringList &pictures, bool fresh)
 {
+    m_ai->start();
     bool opened = false;
-    if (!openPath.isEmpty()) opened = openBoard(openPath);
+    // A shared board's link: one's own board opens as usual, and the window asks to join
+    if (Share::isLink(openPath)) m_pendingLink = openPath.trimmed();
+    else if (!openPath.isEmpty()) opened = openBoard(openPath);
     if (!opened && !fresh) {
         const QString last = m_settings.value("lastBoard").toString();
         if (!last.isEmpty() && QFileInfo(last).isFile()) {
@@ -190,8 +230,16 @@ QString WhiteboardApp::handFont() const
 
 // ---- boards --------------------------------------------------------------------------------
 
+// Another board ends sharing: the host stops, a guest leaves
+void WhiteboardApp::endSharing()
+{
+    if (m_share->hosting()) m_share->stop();
+    else if (m_share->active()) m_share->leave();
+}
+
 bool WhiteboardApp::newBoard(const QString &templateName)
 {
+    endSharing();
     m_board->startNew();
     if (m_canvas && !templateName.isEmpty() && templateName != QLatin1String("blank")) m_canvas->applyTemplate(templateName);
     else if (m_canvas) m_canvas->showEverything();
@@ -202,8 +250,13 @@ bool WhiteboardApp::newBoard(const QString &templateName)
 
 bool WhiteboardApp::openBoard(const QString &pathOrUrl)
 {
+    if (Share::isLink(pathOrUrl)) {
+        emit joinRequested(pathOrUrl.trimmed());
+        return true;
+    }
     const QString path = pathOrUrl.startsWith("file:") ? QUrl(pathOrUrl).toLocalFile() : QFileInfo(pathOrUrl).absoluteFilePath();
     if (path == m_board->path() && !path.isEmpty()) return true;
+    endSharing();
     QString error;
     if (!m_board->open(path, &error)) {
         emit toast(error, QString());
@@ -373,6 +426,7 @@ Export::Options optionsFrom(const QVariantMap &m, Canvas *canvas)
     }
     if (o.what == "selection" && o.selection.isEmpty()) o.what = "board";
     if (o.what == "frames" && o.format != "pdf") o.what = "board";
+    if (o.what == "pages" && o.format != "pdf") o.what = "board";
     return o;
 }
 }
@@ -398,13 +452,14 @@ QVariantMap WhiteboardApp::exportInfo(const QVariantMap &options) const
     } else {
         bytes = m_board->toJson().size() / 2 + 20000;
     }
-    const int pages = o.format == "pdf" && o.what == "frames" ? int(m_board->slides().size()) : 1;
+    const int pages = o.format != "pdf" ? 1 : o.what == "frames" ? int(m_board->slides().size()) : o.what == "pages" ? m_board->pageCount() : 1;
     return {{"width", size.width()}, {"height", size.height()}, {"bytes", bytes}, {"pages", pages},
             {"frames", int(m_board->slides().size())}, {"hasSelection", m_canvas && !m_canvas->selectedIds().isEmpty()}};
 }
 
 QVariantMap WhiteboardApp::exportBoard(const QVariantMap &options)
 {
+    if (!m_board->mayCopy()) return {{"ok", false}, {"error", tr("The person sharing this board hasn't let guests export it.")}};
     const Export::Options o = optionsFrom(options, m_canvas);
     QString folder = QStandardPaths::writableLocation(o.format == "pdf" ? QStandardPaths::DocumentsLocation : QStandardPaths::PicturesLocation);
     if (folder.isEmpty()) folder = QDir::homePath();
@@ -424,6 +479,7 @@ QVariantMap WhiteboardApp::exportBoard(const QVariantMap &options)
 
 QString WhiteboardApp::printPdf(const QVariantMap &options)
 {
+    if (!m_board->mayCopy()) return {};
     Export::Options o = optionsFrom({{"format", "pdf"}}, m_canvas);
     const QString path = PrintService::newWorkFile();
     if (path.isEmpty()) return {};
@@ -463,6 +519,7 @@ bool Service::AddPicture(const QString &path)
 
 bool Service::Open(const QString &path)
 {
+    if (Share::isLink(path)) return m_app->openBoard(path);   // a shared board's link: the window asks to join
     const QFileInfo info(path);
     if (!info.isAbsolute() || !info.isFile()) {
         sendErrorReply(QDBusError::InvalidArgs, QStringLiteral("Open needs the full path of a board"));

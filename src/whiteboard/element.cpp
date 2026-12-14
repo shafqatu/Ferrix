@@ -1,5 +1,6 @@
 #include "element.h"
 
+#include "parts.h"
 #include "roughpen.h"
 
 #include <QJsonArray>
@@ -16,7 +17,7 @@ constexpr TypeInfo kTypes[] = {
     {Type::Rect, "rect"}, {Type::Ellipse, "ellipse"}, {Type::Diamond, "diamond"}, {Type::Triangle, "triangle"},
     {Type::Line, "line"}, {Type::Arrow, "arrow"}, {Type::Pen, "pen"}, {Type::Highlighter, "highlighter"},
     {Type::Text, "text"}, {Type::Sticky, "sticky"}, {Type::Picture, "picture"}, {Type::Frame, "frame"},
-    {Type::Symbol, "symbol"}, {Type::Polygon, "polygon"}, {Type::Mermaid, "mermaid"},
+    {Type::Symbol, "symbol"}, {Type::Polygon, "polygon"}, {Type::Mermaid, "mermaid"}, {Type::Page, "page"},
 };
 
 qreal r2(qreal v) { return std::round(v * 100) / 100; }
@@ -70,6 +71,7 @@ QString typeLabel(Type t)
     case Type::Symbol: return QObject::tr("Shape");
     case Type::Polygon: return QObject::tr("Shape");
     case Type::Mermaid: return QObject::tr("Mermaid diagram");
+    case Type::Page: return QObject::tr("Page");
     }
     return {};
 }
@@ -82,13 +84,13 @@ bool canFill(Type t)
     return t == Type::Rect || t == Type::Ellipse || t == Type::Diamond || t == Type::Triangle || t == Type::Symbol
         || t == Type::Polygon;
 }
-bool canRotate(Type t) { return isBoxType(t) && t != Type::Frame && t != Type::Mermaid; }
+bool canRotate(Type t) { return isBoxType(t) && t != Type::Frame && t != Type::Mermaid && t != Type::Page; }
 bool takesLabel(Type t)
 {
     return t == Type::Rect || t == Type::Ellipse || t == Type::Diamond || t == Type::Triangle || t == Type::Symbol
         || t == Type::Sticky || t == Type::Text || t == Type::Polygon || t == Type::Line || t == Type::Arrow;
 }
-bool canBind(Type t) { return isBoxType(t) && t != Type::Frame && t != Type::Mermaid; }
+bool canBind(Type t) { return isBoxType(t) && t != Type::Frame && t != Type::Mermaid && t != Type::Page; }
 
 QPointF centre(const Element &e) { return e.box.center(); }
 
@@ -143,8 +145,8 @@ QPolygonF outline(const Element &e)
         return out;
     }
     case Type::Symbol: {
-        const QPolygonF s = Rough::symbolOutline(e.symbol, b);
-        return s.isEmpty() ? Rough::rectPts(b) : s;
+        const QPolygonF s = Parts::isPart(e.symbol) ? Parts::draw(e).body : Rough::symbolOutline(e.symbol, b);
+        return s.size() < 3 ? Rough::rectPts(b) : s;
     }
     default: return Rough::rectPts(b);
     }
@@ -165,11 +167,81 @@ bool linearIsStraight(const Element &e)
 {
     if (e.points.size() < 2) return true;
     if (e.bend != 0) return false;
+    if (e.elbow) {
+        const QPointF d = e.points.last() - e.points.first();
+        return std::abs(d.x()) < 0.5 || std::abs(d.y()) < 0.5 ? (e.startNormal.isNull() || std::abs(std::abs(dot(e.startNormal, unit(d))) - 1) < 1e-3)
+                                                                   && (e.endNormal.isNull() || std::abs(std::abs(dot(e.endNormal, unit(d))) - 1) < 1e-3)
+                                                              : false;
+    }
     if (!e.curved) return true;   // straight unless asked to curve
     const QPointF dir = unit(e.points.last() - e.points.first());
     const bool startOk = e.startNormal.isNull() || dot(e.startNormal, dir) > 0.97;
     const bool endOk = e.endNormal.isNull() || dot(e.endNormal, -dir) > 0.97;
     return startOk && endOk;
+}
+
+// A wire's course: out of each end square to its shape (or pin), then right
+// angles only, the corners midway
+QList<QPointF> elbowPath(QPointF p0, QPointF p1, QPointF n0, QPointF n1, qreal mid, char detour, qreal at)
+{
+    auto axis = [](QPointF n) {
+        return std::abs(n.x()) >= std::abs(n.y()) ? QPointF(n.x() >= 0 ? 1 : -1, 0) : QPointF(0, n.y() >= 0 ? 1 : -1);
+    };
+    const QPointF d = p1 - p0;
+    const bool across = std::abs(d.x()) >= std::abs(d.y());
+    const QPointF d0 = n0.isNull() ? axis(across ? QPointF(d.x(), 0) : QPointF(0, d.y())) : axis(n0);
+    const QPointF d1 = n1.isNull() ? -d0 : axis(n1);
+    const qreal stub0 = n0.isNull() ? 0 : 18, stub1 = n1.isNull() ? 0 : 18;
+    const QPointF a = p0 + d0 * stub0, b = p1 + d1 * stub1;
+    QList<QPointF> pts{p0, a};
+    const bool h0 = d0.y() == 0, h1 = d1.y() == 0;
+    if (detour == 'y') {
+        // Round what's in the way: a level run at `at`
+        pts << QPointF(a.x(), at) << QPointF(b.x(), at);
+    } else if (detour == 'x') {
+        pts << QPointF(at, a.y()) << QPointF(at, b.y());
+    } else if (d0 == d1 && !n0.isNull() && !n1.isNull()) {
+        // Both leave the same way: out to the further one, across, and back
+        if (h0) {
+            const qreal x = d0.x() > 0 ? std::max(a.x(), b.x()) : std::min(a.x(), b.x());
+            pts << QPointF(x, a.y()) << QPointF(x, b.y());
+        } else {
+            const qreal y = d0.y() > 0 ? std::max(a.y(), b.y()) : std::min(a.y(), b.y());
+            pts << QPointF(a.x(), y) << QPointF(b.x(), y);
+        }
+    } else if (h0 && h1) {
+        if ((b.x() - a.x()) * d0.x() >= 0) {
+            const qreal mx = a.x() + (b.x() - a.x()) * mid;
+            pts << QPointF(mx, a.y()) << QPointF(mx, b.y());
+        } else {
+            const qreal my = a.y() + (b.y() - a.y()) * mid;
+            pts << QPointF(a.x(), my) << QPointF(b.x(), my);
+        }
+    } else if (!h0 && !h1) {
+        if ((b.y() - a.y()) * d0.y() >= 0) {
+            const qreal my = a.y() + (b.y() - a.y()) * mid;
+            pts << QPointF(a.x(), my) << QPointF(b.x(), my);
+        } else {
+            const qreal mx = a.x() + (b.x() - a.x()) * mid;
+            pts << QPointF(mx, a.y()) << QPointF(mx, b.y());
+        }
+    } else if (h0) {
+        pts << ((b.x() - a.x()) * d0.x() >= 0 ? QPointF(b.x(), a.y()) : QPointF(a.x(), b.y()));
+    } else {
+        pts << ((b.y() - a.y()) * d0.y() >= 0 ? QPointF(a.x(), b.y()) : QPointF(b.x(), a.y()));
+    }
+    pts << b << p1;
+    // No repeats, no corners in a straight run
+    QList<QPointF> out;
+    for (const QPointF &p : pts) {
+        if (!out.isEmpty() && len(p - out.last()) < 0.01) continue;
+        if (out.size() >= 2) {
+            const QPointF u = out.last() - out[out.size() - 2], v = p - out.last();
+            if (std::abs(u.x() * v.y() - u.y() * v.x()) < 0.01 && dot(u, v) >= 0) out.removeLast();
+        }
+        out << p;
+    }
+    return out;
 }
 
 QList<QPointF> linearPath(const Element &e, int steps)
@@ -178,6 +250,22 @@ QList<QPointF> linearPath(const Element &e, int steps)
     const QPointF p0 = e.points.first(), p1 = e.points.last();
     if (linearIsStraight(e)) return {p0, p1};
     QList<QPointF> out;
+    if (e.elbow && e.bend == 0) {
+        // Ends joined to nothing leave and arrive the way they were drawn ("leave",
+        // "arrive": h or v), else as the route finds best
+        QPointF n0 = e.startNormal, n1 = e.endNormal;
+        const QPointF d = p1 - p0;
+        auto way = [&](const QString &key, qreal s) {
+            const QString w = e.extra.value(key).toString();
+            return w == QLatin1String("h") ? QPointF(s * (d.x() >= 0 ? 1 : -1), 0)
+                 : w == QLatin1String("v") ? QPointF(0, s * (d.y() >= 0 ? 1 : -1)) : QPointF();
+        };
+        if (n0.isNull()) n0 = way(QStringLiteral("leave"), 1);
+        if (n1.isNull()) n1 = way(QStringLiteral("arrive"), -1);
+        const qreal mid = e.extra.contains(QStringLiteral("mid")) ? e.extra.value(QStringLiteral("mid")).toDouble(0.5)
+                        : e.autoMid >= 0 ? e.autoMid : 0.5;
+        return elbowPath(p0, p1, n0, n1, std::clamp(mid, 0.0, 1.0), e.extra.contains(QStringLiteral("mid")) ? 0 : e.autoAxis, e.autoAt);
+    }
     if (e.bend != 0) {
         const QPointF d = p1 - p0;
         const QPointF n = unit(QPointF(-d.y(), d.x()));
@@ -204,9 +292,16 @@ QList<QPointF> anchorsOf(const Element &target)
 {
     const QList<QPointF> dirs = {{0.5, 0}, {1, 0.5}, {0.5, 1}, {0, 0.5}};
     if (target.type != Type::Triangle && target.type != Type::Symbol && target.type != Type::Polygon) return dirs;
+    // A part's pins
+    if (target.type == Type::Symbol && Parts::isPart(target.symbol)) {
+        QList<QPointF> pins;
+        for (const Parts::Pin &p : Parts::pins(target)) pins << p.at;
+        if (!pins.isEmpty()) return pins;
+    }
     // Where a ray from the middle towards each side meets the outline
     QPolygonF poly;
     if (target.type == Type::Triangle || target.type == Type::Polygon) poly = unitPolygon(target);
+    else if (Parts::isPart(target.symbol)) poly = Parts::unitBody(target);
     else poly = Rough::symbolOutline(target.symbol, QRectF(0, 0, 1, 1));
     if (poly.size() < 3) return dirs;
     QList<QPointF> out;
@@ -228,6 +323,16 @@ QList<QPointF> anchorsOf(const Element &target)
     }
     return out;
 }
+
+bool isPin(const Element &target, QPointF at)
+{
+    if (target.type != Type::Symbol || !Parts::isPart(target.symbol)) return false;
+    for (const Parts::Pin &p : Parts::pins(target))
+        if (std::abs(p.at.x() - at.x()) < 1e-3 && std::abs(p.at.y() - at.y()) < 1e-3) return true;
+    return false;
+}
+
+qreal joinGap(const Element &target, QPointF at, const Element &line) { return isPin(target, at) ? 0 : 4 + line.width / 2; }
 
 QPointF anchorPoint(const Element &target, QPointF at)
 {
@@ -257,7 +362,7 @@ QPointF nearestOn(QPointF p, QPointF a, QPointF b)
 // The outline's corners as fractions of the box (Diamond, Triangle, Polygon, Symbol)
 QPolygonF unitOutline(const Element &e)
 {
-    if (e.type == Type::Symbol) return Rough::symbolOutline(e.symbol, QRectF(0, 0, 1, 1));
+    if (e.type == Type::Symbol) return Parts::isPart(e.symbol) ? Parts::unitBody(e) : Rough::symbolOutline(e.symbol, QRectF(0, 0, 1, 1));
     return unitPolygon(e);
 }
 
@@ -288,6 +393,10 @@ QPointF anchorNormalTurned(const Element &target, QPointF n)
 QPointF anchorNormal(const Element &target, QPointF at)
 {
     const qreal w = std::max<qreal>(1, target.box.width()), h = std::max<qreal>(1, target.box.height());
+    // A part's pin: the way its wire leaves
+    if (target.type == Type::Symbol && Parts::isPart(target.symbol))
+        for (const Parts::Pin &p : Parts::pins(target))
+            if (std::abs(p.at.x() - at.x()) < 1e-3 && std::abs(p.at.y() - at.y()) < 1e-3) return anchorNormalTurned(target, p.dir);
     QPointF n = sideNormal(at, w, h);
     switch (target.type) {
     case Type::Ellipse: {
@@ -547,6 +656,12 @@ qreal finite(qreal v, qreal fallback) { return std::isfinite(v) ? v : fallback; 
 QJsonObject toJson(const Element &e)
 {
     QJsonObject o{{"id", e.id}, {"type", typeName(e.type)}};
+    if (e.page) o["page"] = e.page;
+    if (e.type == Type::Page) {
+        o["name"] = e.name;
+        o["order"] = e.order;
+        return o;
+    }
     if (isBoxType(e.type)) {
         o["x"] = r2(e.box.x());
         o["y"] = r2(e.box.y());
@@ -568,6 +683,7 @@ QJsonObject toJson(const Element &e)
         if (e.jumps) o["jumps"] = true;
         // Said either way for a Mermaid diagram's lines (older files' curve by themselves)
         if (e.curved || e.owner) o["curved"] = e.curved;
+        if (e.elbow) o["elbow"] = true;
     }
     o["stroke"] = colourName(e.stroke);
     if (canFill(e.type) || e.type == Type::Sticky) {
@@ -647,6 +763,7 @@ bool fromJson(const QJsonObject &o, Element *out)
     if (c.size() == 4) e.crop = QRectF(c[0].toDouble(), c[1].toDouble(), c[2].toDouble(), c[3].toDouble());
     e.name = o.value("name").toString();
     e.order = o.value("order").toInt();
+    e.page = std::max(0, o.value("page").toInt());
     e.group = o.value("group").toInt();
     e.locked = o.value("locked").toBool();
     e.parent = o.value("parent").toInt();
@@ -654,6 +771,7 @@ bool fromJson(const QJsonObject &o, Element *out)
     // Lines curved by themselves before 13 Dec 2026; now only when asked. A Mermaid
     // diagram's lines still do (its layout plans the curves): older files don't say
     e.curved = isLinear(e.type) && (o.contains("curved") ? o.value("curved").toBool() : e.owner != 0);
+    e.elbow = isLinear(e.type) && o.value("elbow").toBool();
     e.key = o.value("key").toString().left(200);
     e.headStart = o.value("headStart").toString().left(20);
     e.headEnd = o.value("headEnd").toString().left(20);

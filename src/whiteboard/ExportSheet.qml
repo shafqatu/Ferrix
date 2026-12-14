@@ -2,8 +2,8 @@ import QtQuick
 import Ferrix.Ui
 import Ferrix.Whiteboard
 
-// Export (board WhiteboardMore › Export): PNG, SVG or PDF; the whole board,
-// the selection or frames as PDF pages; paper or see-through; light or dark;
+// Export (board WhiteboardMore › Export): PNG, SVG or PDF; the page shown (the
+// whole board, when it has one page), the selection, or frames or every page as PDF pages; paper or see-through; light or dark;
 // 1× to 3×; and a PNG that carries the board inside it.
 Sheet {
     id: sheet
@@ -15,11 +15,13 @@ Sheet {
     readonly property var st: WhiteboardApp.settings
     readonly property string format: st.exportFormat || "png"
     readonly property bool hasSelection: canvas && canvas.selectionCount > 0
-    readonly property int frameCount: WhiteboardApp.board.frames.length
+    readonly property int frameCount: WhiteboardApp.board.slideCount
+    readonly property int pageCount: WhiteboardApp.board.pageCount
     readonly property string what: {
         const w = st.exportWhat || "board"
         if (w === "selection" && !hasSelection) return "board"
         if (w === "frames" && (format !== "pdf" || frameCount === 0)) return "board"
+        if (w === "pages" && (format !== "pdf" || pageCount < 2)) return "board"
         return w
     }
     readonly property var options: ({ format: format, what: what, background: st.exportBackground || "paper",
@@ -51,7 +53,8 @@ Sheet {
             anchors.fill: parent
             board: WhiteboardApp.board
             only: sheet.what === "selection" ? sheet.canvas.selection : []
-            frameId: sheet.what === "frames" && sheet.frameCount > 0 ? WhiteboardApp.board.frames[0].id : 0
+            frameId: sheet.what === "frames" && sheet.frameCount > 0 ? WhiteboardApp.board.firstSlide : 0
+            page: sheet.what === "pages" ? WhiteboardApp.board.pages[0].key : WhiteboardApp.board.page
             paper: false
             darkPaper: sheet.options.paper === "dark"
             padding: 12
@@ -65,7 +68,9 @@ Sheet {
             { key: "exportFormat", label: qsTr("Format"), value: sheet.format,
               opts: [["PNG", "png"], ["SVG", "svg"], ["PDF", "pdf"]] },
             { key: "exportWhat", label: qsTr("What"), value: sheet.what,
-              opts: [[qsTr("Whole board"), "board"], [qsTr("Selection"), "selection"], [qsTr("Frames as pages"), "frames"]] },
+              opts: sheet.pageCount > 1
+                    ? [[qsTr("This page"), "board"], [qsTr("Every page"), "pages"], [qsTr("Selection"), "selection"], [qsTr("Frames as pages"), "frames"]]
+                    : [[qsTr("Whole board"), "board"], [qsTr("Selection"), "selection"], [qsTr("Frames as pages"), "frames"]] },
             { key: "exportBackground", label: qsTr("Background"), value: sheet.options.background,
               opts: [[qsTr("Paper"), "paper"], [qsTr("See-through"), "clear"]] },
             { key: "exportPaper", label: qsTr("Paper"), value: sheet.options.paper,
@@ -88,7 +93,7 @@ Sheet {
                     if (row.modelData.key === "exportWhat" && v === "selection" && !sheet.hasSelection) return
                     if (row.modelData.key === "exportWhat" && v === "frames" && sheet.frameCount === 0) return
                     WhiteboardApp.set(row.modelData.key, v)
-                    if (row.modelData.key === "exportWhat" && v === "frames") WhiteboardApp.set("exportFormat", "pdf")
+                    if (row.modelData.key === "exportWhat" && (v === "frames" || v === "pages")) WhiteboardApp.set("exportFormat", "pdf")
                 }
             }
         }
@@ -118,7 +123,7 @@ Sheet {
         width: parent.width; height: 32
         Text {
             anchors.verticalCenter: parent.verticalCenter
-            text: sheet.info.width ? (sheet.format === "pdf" && sheet.what === "frames"
+            text: sheet.info.width ? (sheet.format === "pdf" && (sheet.what === "frames" || sheet.what === "pages")
                                       ? qsTr("%n pages", "", sheet.info.pages) + " · " + sheet.sizeText(sheet.info.bytes)
                                       : qsTr("%1 × %2 · %3").arg(sheet.info.width).arg(sheet.info.height).arg(sheet.sizeText(sheet.info.bytes)))
                                    : ""

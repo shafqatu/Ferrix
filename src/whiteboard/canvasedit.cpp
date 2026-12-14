@@ -91,6 +91,8 @@ void Canvas::setStyle(const QString &key, const QVariant &value)
         else if (key == "jumps" && isLinear(t)) e->jumps = v == "on";
         else if (key == "path" && isLinear(t)) {
             e->curved = v == "curved";
+            e->elbow = v == "elbow";
+            if (e->elbow) e->bend = 0;
             if (!e->curved) e->bend = 0;   // Straight takes out a bow from the middle handle too
         }
     }
@@ -108,6 +110,15 @@ void Canvas::undo()
     if (m_cropId) endCrop();
     m_board->undo();
     pruneSelection();
+}
+
+void Canvas::keepAsDrawn()
+{
+    // Only while the tidying is still the last thing done
+    if (!m_board || m_detectedStep < 0 || m_board->undoDepth() != m_detectedStep) return;
+    m_detectedStep = -1;
+    m_recentLine = Recent();
+    undo();
 }
 
 void Canvas::redo()
@@ -288,9 +299,17 @@ QImage Canvas::renderSelection(qreal scale) const
     return img;
 }
 
+// A guest may copy only when the host lets guests keep a copy (share.h)
+bool Canvas::mayCopy()
+{
+    if (!m_board || m_board->mayCopy()) return true;
+    emit message(tr("The person sharing this board hasn't let guests copy it"));
+    return false;
+}
+
 void Canvas::copy()
 {
-    if (!m_board || m_sel.isEmpty()) return;
+    if (!m_board || m_sel.isEmpty() || !mayCopy()) return;
     auto *mime = new QMimeData;
     mime->setData(kMime, m_board->toJson(QSet<int>(m_sel.begin(), m_sel.end())));
     const QImage img = renderSelection(2);
@@ -306,15 +325,16 @@ void Canvas::copy()
 
 void Canvas::cut()
 {
+    if (!mayCopy()) return;
     copy();
     deleteSelected();
 }
 
 bool Canvas::copyAsPicture()
 {
-    if (!m_board) return false;
+    if (!m_board || !mayCopy()) return false;
     const QList<int> keep = m_sel;
-    if (m_sel.isEmpty()) m_sel = m_board->ids();
+    if (m_sel.isEmpty()) m_sel = m_board->idsOn();
     const QImage img = renderSelection(2);
     auto *mime = new QMimeData;
     mime->setImageData(img);
@@ -428,10 +448,16 @@ void Canvas::fitText(Element &e) const
 
 void Canvas::editText(int id)
 {
-    if (!m_board) return;
+    if (!m_board || m_board->readOnly()) return;
     if (!id) id = m_sel.size() == 1 ? m_sel.first() : 0;
     const Element *e = m_board->find(id);
     if (!e || e->locked || (!takesLabel(e->type) && e->type != Type::Frame)) return;
+    // A timing diagram's words are its text, edited beside it
+    if (e->type == Type::Symbol && e->symbol == QLatin1String("timing")) {
+        if (m_sel != QList<int>{id}) setSelection({id});
+        emit waveTextRequested();
+        return;
+    }
     m_board->begin();
     startEdit(id, false);
 }
@@ -767,10 +793,11 @@ void Canvas::renameFrame(int id, const QString &name)
     m_board->commit();
 }
 
+// Among this page's frames
 void Canvas::moveFrame(int id, int toIndex)
 {
     if (!m_board) return;
-    QList<int> slides = m_board->slides();
+    QList<int> slides = m_board->slidesOn();
     const int from = slides.indexOf(id);
     if (from < 0) return;
     toIndex = std::clamp(toIndex, 0, int(slides.size()) - 1);

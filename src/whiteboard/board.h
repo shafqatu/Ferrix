@@ -5,18 +5,27 @@
 // board file: JSON with the pictures inside, so a board opens the same on
 // another computer. A PNG exported from a board can carry the board in a
 // text chunk; opening that picture opens the board again.
+//
+// Pages: a board has one page or more, and each window shows one of them. An
+// element carries the number of the page it is on; a page itself is an
+// element too (Type::Page: its name and its place), so adding, naming,
+// moving and deleting pages is undone, saved and shared like any change. A
+// board that never had a second page has no Page element: its one page is
+// number 0, which is also what elements from before pages carry.
 #include "element.h"
 
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QImage>
+#include <QJsonObject>
 #include <QObject>
 #include <QSet>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
+#include <climits>
 
 namespace Wb
 {
@@ -31,9 +40,18 @@ class Board : public QObject
     Q_PROPERTY(QString saveError READ saveError NOTIFY saveStateChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY undoChanged)
+    Q_PROPERTY(QString undoName READ undoName NOTIFY undoChanged)     // the step undo takes back, when it has a name ("Claude: placed SoC")
+    Q_PROPERTY(QString redoName READ redoName NOTIFY undoChanged)
     Q_PROPERTY(int count READ count NOTIFY changed)
     Q_PROPERTY(int revision READ revision NOTIFY changed)
-    Q_PROPERTY(QVariantList frames READ frames NOTIFY changed)              // [{id, name, order, number}]
+    Q_PROPERTY(QVariantList frames READ frames NOTIFY changed)              // this page's: [{id, name, order, number}]
+    Q_PROPERTY(int slideCount READ slideCount NOTIFY changed)               // frames on every page
+    Q_PROPERTY(int firstSlide READ firstSlide NOTIFY changed)
+    Q_PROPERTY(QVariantList pages READ pages NOTIFY changed)                // [{key, name, number, count}] in order
+    Q_PROPERTY(int page READ page WRITE setPage NOTIFY pageChanged)        // the one shown here
+    Q_PROPERTY(int pageIndex READ pageIndex NOTIFY changed)
+    Q_PROPERTY(int pageCount READ pageCount NOTIFY changed)
+    Q_PROPERTY(bool readOnly READ readOnly NOTIFY readOnlyChanged)
     Q_PROPERTY(bool fromPicture READ fromPicture NOTIFY pathChanged)        // opened from a PNG that carried it
 
   public:
@@ -57,11 +75,17 @@ class Board : public QObject
     QString saveState() const { return m_saveState; }
     QString saveError() const { return m_saveError; }
     bool fromPicture() const { return m_fromPicture; }
-    bool canUndo() const { return !m_undo.isEmpty(); }
-    bool canRedo() const { return !m_redo.isEmpty(); }
+    bool canUndo() const { return !m_undo.isEmpty() && !m_readOnly; }
+    int undoDepth() const { return int(m_undo.size()); }      // steps there are to undo
+    QString undoName() const { return m_undo.isEmpty() || m_readOnly ? QString() : m_undo.last().label; }
+    QString redoName() const { return m_redo.isEmpty() || m_readOnly ? QString() : m_redo.last().label; }
+    void nameStep(const QString &label) { m_stepLabel = label; }   // the step being made (before its commit)
+    bool canRedo() const { return !m_redo.isEmpty() && !m_readOnly; }
     int count() const { return int(m_elements.size()); }
     int revision() const { return m_revision; }
     QVariantList frames() const;
+    int slideCount() const { return int(slides().size()); }
+    int firstSlide() const { return slides().value(0); }
     bool isEmpty() const { return m_elements.isEmpty(); }
 
     // ---- elements ------------------------------------------------------------
@@ -109,9 +133,20 @@ class Board : public QObject
     void dropLastUndo();            // forget the step just taken (an empty text that went away)
 
     // ---- geometry -------------------------------------------------------------
-    QRectF contentBounds(const QSet<int> &only = {}) const;   // drawn bounds, frames' labels included
-    QList<int> frameContents(int frameId) const;              // what lies inside a frame
-    QList<int> slides() const;                                 // frames in slide order
+    // Drawn bounds, frames' labels included: of `only`, or else of what is on `page`
+    QRectF contentBounds(const QSet<int> &only = {}, int page = kHere) const;
+    QList<int> frameContents(int frameId) const;              // what lies inside a frame (on its page)
+    QList<int> slides() const;                                 // frames in slide order: page by page
+    QList<int> slidesOn(int page = kHere) const;               // one page's frames, in order
+    // What Present shows, in order: each page's frames, or the page itself
+    // when it has none (and something on it, or is the only one)
+    struct Slide {
+        int page = 0;
+        int frame = 0;      // 0: the whole page
+    };
+    QList<Slide> presentation() const;
+    // Where Present starts: that frame's slide, or the page shown's first
+    Q_INVOKABLE int slideFor(int frame) const;
     QList<int> children(int id) const;                         // mind map
     QList<int> descendants(int id) const;
     int mindRoot(int id) const;
@@ -123,7 +158,8 @@ class Board : public QObject
     QByteArray toJson(const QSet<int> &only = {}, bool compact = true) const;
     bool fromJson(const QByteArray &json, QString *error);
     // A part of a board (copy and paste): elements with new ids, placed `offset` away
-    QList<int> paste(const QByteArray &json, QPointF offset, QPointF *centreOut = nullptr);
+    // On the page shown; `sameLook`: the sketchy lines drawn as they were (a copied page)
+    QList<int> paste(const QByteArray &json, QPointF offset, QPointF *centreOut = nullptr, bool sameLook = false);
     bool open(const QString &path, QString *error);
     Q_INVOKABLE bool save();
     Q_INVOKABLE bool rename(const QString &name);
@@ -137,6 +173,59 @@ class Board : public QObject
     static QByteArray boardInPng(const QString &path);
     static QString uniquePath(const QString &folder, const QString &name, const QString &ext);
 
+    // ---- sharing (share.h) -------------------------------------------------------
+    // While shared, every step (commit, undo, redo) is told by stepped(): the
+    // elements it added or changed, whole ("set"), the ids it took away
+    // ("remove"), the order when that changed ("order"), the pictures the
+    // others don't have yet ("pictures") and, for the sender alone, the stamps
+    // it gave ("stamps"). Someone else's step comes in by applyChange(), and
+    // isn't in this board's undo; `keep` gives one's own step, back from the
+    // host, the stamps it had, so it can still be undone.
+    void setShared(bool on);
+    bool shared() const { return m_shared; }
+    void applyChange(const QJsonObject &change, const QHash<int, quint64> &keep = {});
+    // Where this person's new ids start (the host gives each their own block);
+    // `afterAll`: just past every id on the board, as when sharing is over
+    void setNextIds(int id, int group);
+    void setNextIdsAfterAll();
+    int nextId() const { return m_nextId; }
+    int nextGroup() const { return m_nextGroup; }
+    // A guest's board: in memory only, never saved or renamed; and unless the
+    // host lets guests keep a copy, not copied, exported or printed either
+    void setGuest(bool on, bool keep = false);
+    bool guest() const { return m_guest; }
+    bool mayCopy() const { return !m_guest || m_guestKeep; }
+    // View only: a step changes nothing (it is put back) and undo does nothing
+    void setReadOnly(bool on);
+    bool readOnly() const { return m_readOnly; }
+    bool inStep() const { return m_depth > 0; }
+
+    // ---- pages -----------------------------------------------------------------------
+    static constexpr int kHere = INT_MIN;      // "the page shown here"
+    // The newest board file this Whiteboard reads in full (board.cpp, toJson)
+    static constexpr int kFileVersion = 3;
+    int page() const { return m_page; }
+    void setPage(int key);
+    Q_INVOKABLE void showPageAt(int index);
+    QVariantList pages() const;
+    QList<int> pageKeys() const;               // in order; one at least
+    int pageCount() const { return int(pageKeys().size()); }
+    int pageIndex() const { return int(pageKeys().indexOf(m_page)); }
+    Q_INVOKABLE QString pageName(int key) const;
+    bool hasPage(int key) const;
+    int pageOf(const Element &e) const;        // the page it shows on (-1: a page itself)
+    bool onPage(const Element &e, int key = kHere) const;
+    QList<int> idsOn(int key = kHere) const;
+    quint64 pageStamp(int key) const;          // changes whenever anything on the page does
+    // Changes, each a step: a new empty page (after the one shown, or at
+    // `index`), shown here; a copy of a page, after it; a page and all on it
+    // taken away (never the last one); its name; its place
+    Q_INVOKABLE int addPage(int index = -1);
+    Q_INVOKABLE int duplicatePage(int key);
+    Q_INVOKABLE bool removePage(int key);
+    Q_INVOKABLE void renamePage(int key, const QString &name);
+    Q_INVOKABLE void movePage(int key, int toIndex);
+
     // ---- templates -------------------------------------------------------------
     // Blank, flowchart, mindmap, taskboard, meeting; drawn in the style given
     void applyTemplate(const QString &name, const Element &style);
@@ -148,8 +237,27 @@ class Board : public QObject
     void saveStateChanged();
     void undoChanged();
     void loaded();                  // a different board (or undo) replaced the elements
+    void pageChanged();             // a different page shown here
+    void readOnlyChanged();
+    void stepped(const QJsonObject &change);   // while shared: a step of this person's
+    void stepEnded();               // a step (begin … commit or cancel) is over
 
   private:
+    // One undo step: the elements as they were and became, by id (in one only:
+    // added or taken away), and the order before and after
+    struct Step {
+        QHash<int, Element> before, after;
+        QList<int> orderBefore, orderAfter;
+        QString label;                  // its name, when it has one
+        bool isEmpty() const { return before.isEmpty() && after.isEmpty() && orderBefore == orderAfter; }
+    };
+    Step diff(const QList<Element> &from, const QList<Element> &to) const;
+    static void merge(Step &into, const Step &next);
+    Step revert(const Step &step);      // undo and redo: what is still as the step left it
+    void afterRevert(const Step &done);
+    void reorder(const QList<int> &order);
+    QJsonObject changeOf(const Step &step);
+    void putPicture(const QString &id, const QByteArray &data, const QString &mime);
     void touched();
     void reindex() const;
     void refreshJumps();
@@ -158,13 +266,22 @@ class Board : public QObject
     void layoutSide(int id, bool right, qreal x, qreal centreY, int level);
     qreal subtreeHeight(int id, int level) const;
     void dropUnusedPictures();
+    int ensurePages();                  // Page elements for a board that had none; the first's number
+    int pageElement(int key) const;     // a page's own element (-1: none)
+    void checkPage();                   // the page shown is still there, or the nearest one
+    void emitChanged();
 
     QList<Element> m_elements;
     mutable QHash<int, int> m_index;
     mutable bool m_indexStale = true;
+    mutable QList<int> m_pageKeys;          // with m_index: the pages in order
+    mutable QHash<int, int> m_pageIds;      // a page's number → its element
+    int m_page = 0;
+    int m_pageAt = 0;                       // where the page shown was, should it go
     QHash<QString, Picture> m_pictures;
-    QList<QList<Element>> m_undo, m_redo;
+    QList<Step> m_undo, m_redo;
     QList<Element> m_before;
+    QString m_stepLabel;            // the name of the step being made
     QString m_mergeKey, m_lastMergeKey;
     QElapsedTimer m_mergeClock;
     int m_depth = 0;
@@ -179,6 +296,13 @@ class Board : public QObject
     bool m_fromPicture = false;
     bool m_autoSave = false;
     bool m_notifyPending = false;
+    bool m_shared = false;
+    bool m_guest = false;
+    bool m_guestKeep = false;
+    bool m_readOnly = false;
+    bool m_autoSaveBeforeGuest = false;
+    quint64 m_stamp = 0;
+    QSet<QString> m_sharedPictures;     // while shared: the pictures the others have
     QVariantMap m_view;
     QTimer m_saveTimer;
 };

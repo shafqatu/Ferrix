@@ -77,6 +77,8 @@ class MermaidEditor : public QObject
     Q_INVOKABLE void attach(QQuickTextDocument *doc);
     Q_INVOKABLE int positionOf(QQuickTextDocument *doc, int line, int column) const;
     Q_INVOKABLE QVariantList lineColumnOf(QQuickTextDocument *doc, int position) const;   // [line, column], 1-based line
+    // Suggestions at the caret: {from, to, context, items: [{label, insert, caret, detail, kind}]}
+    Q_INVOKABLE QVariantMap complete(const QString &text, int position, bool forced = false) const;
 
     // Templates and checks (the gallery and its preview)
     Q_INVOKABLE QVariantList templates() const;           // [{id, name, group, description, text}]

@@ -42,8 +42,30 @@ quint32 crc32(const QByteArray &data)
     return c ^ 0xFFFFFFFFu;
 }
 
+// One picture or PDF page: a part of one page of the board, or just some of it
+struct Piece {
+    QRectF area;
+    QSet<int> only;             // empty: all on the page
+    int page = Board::kHere;
+    int frame = 0;              // a frame's slide: its outline not drawn
+};
+
+Piece frameOn(const Board &board, int frame)
+{
+    const Element *f = board.find(frame);
+    return {f ? f->box : QRectF(), {}, f ? board.pageOf(*f) : Board::kHere, frame};
+}
+
+Piece wholePage(const Board &board, int page)
+{
+    QRectF r = board.contentBounds({}, page);
+    if (r.isNull()) r = QRectF(0, 0, 320, 200);
+    return {r.adjusted(-kMargin, -kMargin, kMargin, kMargin), {}, page, 0};
+}
+
 // Draws `area` of the board at `scale` onto any paint device
-void draw(QPainter &p, const Board &board, const Options &o, const QRectF &area, qreal scale, const QSet<int> &only, bool chrome)
+void draw(QPainter &p, const Board &board, const Options &o, const QRectF &area, qreal scale, const QSet<int> &only, bool chrome,
+          int page = Board::kHere, int hide = 0)
 {
     p.setRenderHint(QPainter::Antialiasing);
     p.setRenderHint(QPainter::SmoothPixmapTransform);
@@ -56,13 +78,32 @@ void draw(QPainter &p, const Board &board, const Options &o, const QRectF &area,
     look.exporting = true;
     look.frameChrome = chrome;
     look.only = only;
+    look.page = page;
     look.visible = QRectF();
     look.faded.clear();
     look.hidden.clear();
+    if (hide) look.hidden.insert(hide);
     look.hideTextOf = 0;
     look.zoom = 1;
     Renderer r;
     r.paint(&p, board, look);
+}
+
+void draw(QPainter &p, const Board &board, const Options &o, const Piece &piece, qreal scale, bool chrome)
+{
+    draw(p, board, o, piece.area, scale, piece.only, chrome, piece.page, piece.frame);
+}
+
+// What a PDF's pages are: frames, every page of the board, or one picture's worth
+QList<Piece> pieces(const Board &board, const Options &o)
+{
+    QList<Piece> out;
+    if (o.what == "frames")
+        for (int f : board.slides()) out << frameOn(board, f);
+    if (o.what == "pages")
+        for (int key : board.pageKeys()) out << wholePage(board, key);
+    if (out.isEmpty()) out << Piece{area(board, o), onlyFor(board, o), Board::kHere, 0};
+    return out;
 }
 }
 
@@ -72,6 +113,7 @@ QRectF area(const Board &board, const Options &o)
         const QList<int> slides = board.slides();
         if (!slides.isEmpty()) return board.find(slides.first())->box;
     }
+    if (o.what == "pages") return wholePage(board, board.pageKeys().first()).area;
     QRectF r = board.contentBounds(onlyFor(board, o));
     if (r.isNull()) r = QRectF(0, 0, 320, 200);
     return r.adjusted(-kMargin, -kMargin, kMargin, kMargin);
@@ -92,12 +134,9 @@ QImage render(const Board &board, const Options &o, qreal scale)
     QImage img(size, QImage::Format_ARGB32_Premultiplied);
     img.fill(Qt::transparent);
     QPainter p(&img);
-    QSet<int> only = onlyFor(board, o);
-    if (o.what == "frames" && !board.slides().isEmpty()) {
-        const int f = board.slides().first();
-        for (int id : board.ids()) if (id != f) only.insert(id);
-    }
-    draw(p, board, o, a, scale, only, o.what != "frames");
+    // A preview of a PDF's pages shows its first
+    const Piece first = pieces(board, o).first();
+    draw(p, board, o, a, scale, first.only, o.what != "frames", first.page, first.frame);
     p.end();
     return img;
 }
@@ -163,33 +202,24 @@ QString write(const Board &board, const Options &o, const QString &path)
         return {};
     }
     if (o.format == "pdf") {
-        // One page per frame (in slide order), or one page for the board or selection
-        QList<QPair<QRectF, QSet<int>>> pages;
-        if (o.what == "frames" && !board.slides().isEmpty()) {
-            for (int f : board.slides()) {
-                QSet<int> only;
-                for (int id : board.ids()) if (id != f) only.insert(id);
-                pages << qMakePair(board.find(f)->box, only);
-            }
-        } else {
-            pages << qMakePair(area(board, o), onlyFor(board, o));
-        }
+        // One page per frame (in slide order) or per page of the board, or one for this page or the selection
+        const QList<Piece> pages = pieces(board, o);
         QPdfWriter pdf(path);
         pdf.setResolution(96);
         pdf.setTitle(board.name());
         pdf.setCreator(QStringLiteral("Ferrix Whiteboard"));
         auto pageFor = [](const QRectF &r) { return QPageSize(QSizeF(r.width() * 0.75, r.height() * 0.75), QPageSize::Point, QString(), QPageSize::ExactMatch); };
         pdf.setPageMargins(QMarginsF(0, 0, 0, 0));
-        pdf.setPageSize(pageFor(pages.first().first));
+        pdf.setPageSize(pageFor(pages.first().area));
         QPainter p;
         if (!p.begin(&pdf)) return QObject::tr("The PDF couldn't be written.");
         for (int i = 0; i < pages.size(); ++i) {
             if (i > 0) {
-                pdf.setPageSize(pageFor(pages[i].first));
+                pdf.setPageSize(pageFor(pages[i].area));
                 pdf.newPage();
             }
             p.save();
-            draw(p, board, o, pages[i].first, 1, pages[i].second, o.what != "frames");
+            draw(p, board, o, pages[i], 1, o.what != "frames");
             p.restore();
         }
         p.end();
@@ -201,18 +231,9 @@ QString write(const Board &board, const Options &o, const QString &path)
 
 QString writePrint(const Board &board, const Options &o, const QString &path, const QPageLayout &paper)
 {
-    QList<QPair<QRectF, QSet<int>>> pages;
-    if (!board.slides().isEmpty()) {
-        for (int f : board.slides()) {
-            QSet<int> only;
-            for (int id : board.ids()) if (id != f) only.insert(id);
-            pages << qMakePair(board.find(f)->box, only);
-        }
-    } else {
-        Options whole = o;
-        whole.what = QStringLiteral("board");
-        pages << qMakePair(area(board, whole), onlyFor(board, whole));
-    }
+    // As Present shows it: each page's frames, or the page itself
+    QList<Piece> pages;
+    for (const Board::Slide &s : board.presentation()) pages << (s.frame ? frameOn(board, s.frame) : wholePage(board, s.page));
     QPdfWriter pdf(path);
     pdf.setResolution(300);
     pdf.setTitle(board.name());
@@ -227,12 +248,12 @@ QString writePrint(const Board &board, const Options &o, const QString &path, co
     const QRectF room(0, 0, pdf.width(), pdf.height());   // inside the margins
     for (int i = 0; i < pages.size(); ++i) {
         if (i > 0) pdf.newPage();
-        const QRectF a = pages[i].first;
+        const QRectF a = pages[i].area;
         if (!(a.width() > 0 && a.height() > 0)) continue;
         const qreal scale = qMin(room.width() / a.width(), room.height() / a.height());
         p.save();
         p.translate((room.width() - a.width() * scale) / 2, (room.height() - a.height() * scale) / 2);
-        draw(p, board, light, a, scale, pages[i].second, false);
+        draw(p, board, light, pages[i], scale, false);
         p.restore();
     }
     p.end();

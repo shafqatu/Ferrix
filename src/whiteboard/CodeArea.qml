@@ -19,6 +19,13 @@ Rectangle {
     readonly property real topPad: 6
     property bool loading: false
     property int hoverMark: 0
+    // Suggestions as you type (Mermaid's words, names, arrows, shapes): Tab or
+    // Return takes one, the arrow keys move, Escape closes; Ctrl+Space asks
+    property var suggestions: ({ items: [] })
+    property int pick: 0
+    property int lastLength: 0
+    property bool accepting: false
+    readonly property bool suggesting: suggestions.items.length > 0 && edit.activeFocus && !readOnly
     signal edited(string text)
     signal escaped()
     color: Tokens.codeBg
@@ -37,6 +44,32 @@ Rectangle {
         if (!editor) return
         edit.cursorPosition = editor.positionOf(edit.textDocument, n, column || 0)
         edit.forceActiveFocus()
+    }
+    function suggest(forced) {
+        if (!editor || readOnly || !edit.activeFocus) { suggestions = { items: [] }; return }
+        suggestions = editor.complete(edit.text, edit.cursorPosition, !!forced)
+        pick = 0
+    }
+    function closeSuggestions() { if (suggestions.items.length) suggestions = { items: [] } }
+    function acceptSuggestion(i) {
+        const r = suggestions, it = r.items[i]
+        if (!it) return
+        suggestions = { items: [] }
+        accepting = true
+        edit.remove(r.from, Math.max(r.from, Math.min(edit.cursorPosition, edit.length)))
+        edit.insert(r.from, it.insert)
+        edit.cursorPosition = r.from + (it.caret >= 0 ? it.caret : it.insert.length)
+        lastLength = edit.length
+        accepting = false
+        // A kind, an arrow: what can come next
+        if (it.caret < 0 && /\s$/.test(it.insert)) Qt.callLater(() => area.suggest(false))
+    }
+    function typedChange() {
+        const grew = edit.length - lastLength
+        lastLength = edit.length
+        if (accepting || !edit.activeFocus) return
+        if (grew === 1 || (grew < 0 && suggesting)) Qt.callLater(() => area.suggest(false))
+        else closeSuggestions()
     }
     function markOn(line) {
         for (const m of marks) if (m.line === line) return m
@@ -164,20 +197,109 @@ Rectangle {
             font.pixelSize: Theme.fs(12.5)
             font.features: { "liga": 0, "calt": 0, "dlig": 0 }
             tabStopDistance: 2 * fm.advanceWidth(" ")
-            onTextChanged: if (!area.loading) area.edited(text)
+            onTextChanged: {
+                if (area.loading) { area.lastLength = length; return }
+                area.edited(text)
+                area.typedChange()
+            }
             onCursorRectangleChanged: flick.ensureVisible(cursorRectangle)
-            Keys.onTabPressed: (e) => { edit.insert(edit.cursorPosition, "  "); e.accepted = true }
-            Keys.onEscapePressed: area.escaped()
+            onCursorPositionChanged: if (area.suggesting && !area.accepting
+                                         && (cursorPosition < area.suggestions.from || cursorPosition > area.suggestions.to + 1)) area.closeSuggestions()
+            onActiveFocusChanged: if (!activeFocus) area.closeSuggestions()
+            Keys.onPressed: (e) => {
+                if (e.key === Qt.Key_Space && (e.modifiers & (Qt.ControlModifier | Qt.MetaModifier))) {
+                    area.suggest(true)
+                    e.accepted = true
+                    return
+                }
+                if (!area.suggesting) return
+                const n = area.suggestions.items.length
+                if (e.key === Qt.Key_Down) { area.pick = (area.pick + 1) % n; e.accepted = true }
+                else if (e.key === Qt.Key_Up) { area.pick = (area.pick + n - 1) % n; e.accepted = true }
+                else if (e.key === Qt.Key_Tab || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { area.acceptSuggestion(area.pick); e.accepted = true }
+                else if (e.key === Qt.Key_Escape) { area.closeSuggestions(); e.accepted = true }
+            }
+            // (these come before onPressed: an open list has them first)
+            Keys.onTabPressed: (e) => {
+                if (area.suggesting) area.acceptSuggestion(area.pick)
+                else edit.insert(edit.cursorPosition, "  ")
+                e.accepted = true
+            }
+            Keys.onEscapePressed: if (area.suggesting) area.closeSuggestions(); else area.escaped()
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Mermaid text")
         }
         FontMetrics { id: fm; font: edit.font }
     }
 
+    // The suggestions, under the word being typed (above it near the bottom)
+    Rectangle {
+        id: suggestBox
+        objectName: "suggestions"
+        visible: area.suggesting
+        z: 10
+        readonly property rect at: area.suggesting ? edit.positionToRectangle(area.suggestions.from) : Qt.rect(0, 0, 0, 0)
+        readonly property real below: edit.y + at.y + at.height - flick.contentY + 3
+        readonly property int rows: Math.min(8, area.suggestions.items.length)
+        width: Math.min(340, area.width - 70)
+        height: rows * 26 + 8
+        x: Math.max(4, Math.min(area.width - width - 6, flick.x + at.x - flick.contentX - 8))
+        y: below + height > area.height - 4 ? below - at.height - height - 6 : below
+        radius: Tokens.btnRadius + 2
+        color: Tokens.card
+        border.width: 1
+        border.color: Tokens.cardBorder
+        ListView {
+            id: suggestList
+            anchors.fill: parent; anchors.margins: 4
+            clip: true
+            model: area.suggestions.items
+            currentIndex: area.pick
+            highlightMoveDuration: 0
+            boundsBehavior: Flickable.StopAtBounds
+            delegate: Rectangle {
+                id: row
+                required property var modelData
+                required property int index
+                width: suggestList.width; height: 26
+                radius: Tokens.btnRadius
+                color: index === area.pick ? Tokens.toolOnBg : (rowMouse.containsMouse ? Tokens.hover : "transparent")
+                Text {
+                    id: rowLabel
+                    x: 8; anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, parent.width * 0.6)
+                    elide: Text.ElideRight
+                    text: row.modelData.label
+                    color: row.index === area.pick ? Tokens.toolOnFg : Tokens.text
+                    font.family: Theme.t.monoFont; font.pixelSize: Theme.fs(12.5)
+                    font.features: { "liga": 0, "calt": 0 }
+                }
+                Text {
+                    anchors.right: parent.right; anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - rowLabel.width - 28
+                    horizontalAlignment: Text.AlignRight
+                    elide: Text.ElideRight
+                    text: row.modelData.detail
+                    color: Tokens.muted
+                    font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
+                }
+                MouseArea {
+                    id: rowMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: area.acceptSuggestion(row.index)
+                }
+            }
+        }
+        Accessible.role: Accessible.List
+        Accessible.name: qsTr("Suggestions")
+    }
+
     // How to fix the line the caret is on (or the mark under the pointer)
     Rectangle {
         id: message
-        visible: !!area.shownMark && area.shownMark.message !== ""
+        visible: !!area.shownMark && area.shownMark.message !== "" && !area.suggesting
         readonly property real lineBottom: area.topPad + (area.shownMark ? area.shownMark.line : 0) * area.pitch - flick.contentY
         x: 58; width: area.width - 68
         y: lineBottom + height + 8 > area.height ? lineBottom - area.pitch - height - 3 : lineBottom + 3

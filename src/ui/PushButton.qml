@@ -50,7 +50,8 @@ Item {
         id: label
         anchors.centerIn: parent
         text: button.text
-        color: button.danger ? "#FFFFFF" : (button.primary ? button.t.pText : button.c.sText)
+        // (white on red; black on Mono's white in the dark)
+        color: button.danger ? (Qt.lighter(button.c.bad, 1).hslLightness > 0.9 ? "#000000" : "#FFFFFF") : (button.primary ? button.t.pText : button.c.sText)
         font.family: button.t.font; font.pixelSize: Theme.fs(button.fontSize)
         font.weight: button.primary ? Font.DemiBold : Font.Normal
     }

@@ -15,7 +15,7 @@ if(NOT TARGET ferrixdraw)
     message(STATUS "Whiteboard left out: it needs Ferrix.Draw (add draw to FERRIX_ONLY)")
     return()
 endif()
-find_package(Qt6 6.8 REQUIRED COMPONENTS Svg DBus)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Svg DBus Network)
 
 include(files.cmake)
 set_source_files_properties(Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -38,7 +38,7 @@ if(NOT TARGET ferrixprint)
     add_subdirectory(${CMAKE_SOURCE_DIR}/common/print ${CMAKE_BINARY_DIR}/common/print)
 endif()
 target_link_libraries(ferrix-whiteboard PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::Svg Qt6::DBus
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::Svg Qt6::DBus Qt6::Network
     ferrixuiplugin ferrixdraw ferrixdrawplugin ferrixprint ferrixprintplugin
 )
 target_compile_options(ferrix-whiteboard PRIVATE -Wall -Wextra)

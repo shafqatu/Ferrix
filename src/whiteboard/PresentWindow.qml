@@ -13,7 +13,11 @@ Window {
     id: win
     property Board board
     property int startSlide: 0
+    readonly property rect area: view.area          // the board the slide shows
+    readonly property int page: view.page           // on this page
     signal ended()
+    signal pointerMoved(real x, real y)             // the laser on the board
+    signal pointerLeft()
     visibility: Window.FullScreen
     flags: Qt.Window | Qt.FramelessWindowHint
     color: view.darkPaper ? "#171D29" : "#FFFFFF"
@@ -22,6 +26,7 @@ Window {
     function end() { win.close() }
     onClosing: win.ended()
     Component.onCompleted: { view.slide = startSlide; view.forceActiveFocus() }
+    onStartSlideChanged: view.slide = startSlide
 
     PresentView {
         id: view
@@ -33,6 +38,8 @@ Window {
         handFont: WhiteboardApp.handFont
         laserColour: Tokens.mono ? (Tokens.dark ? "#FFFFFF" : "#000000") : "#EF4444"
         barArea: Qt.rect(bar.x - 20, bar.y - 20, bar.width + 40, bar.height + 40)
+        onPointerMoved: (x, y) => win.pointerMoved(x, y)
+        onPointerLeft: win.pointerLeft()
         Keys.onPressed: (e) => {
             switch (e.key) {
             case Qt.Key_Escape: win.end(); break
@@ -47,6 +54,13 @@ Window {
             }
             e.accepted = true
         }
+    }
+
+    // A guest presenting a shared board keeps their watermark
+    Watermark {
+        anchors.fill: view
+        visible: WhiteboardApp.share.state === "guest" && WhiteboardApp.share.watermarked
+        name: WhiteboardApp.share.myName
     }
 
     Text {

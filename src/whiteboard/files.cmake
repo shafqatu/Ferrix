@@ -14,13 +14,22 @@ set(WHITEBOARD_QML
     PenCard.qml
     DetectCard.qml
     FramesPanel.qml
-    ShapesPanel.qml
+    PagesPanel.qml
+    SidePanel.qml
+    QuickAdd.qml
+    ConnectAISheet.qml
+    BotSign.qml
+    Watermark.qml
+    ShapesLibrary.qml
     PictureBar.qml
     TextEditor.qml
     Sheet.qml
     NewBoardSheet.qml
     OpenSheet.qml
     ExportSheet.qml
+    ShareSheet.qml
+    JoinSheet.qml
+    PointerMark.qml
     PicturePicker.qml
     PresentWindow.qml
     BoardChip.qml
@@ -35,13 +44,26 @@ set(WHITEBOARD_QML
 )
 set(WHITEBOARD_SOURCES
     roughpen.cpp roughpen.h
+    parts.cpp parts.h
     element.cpp element.h
     board.cpp board.h
+    share.cpp share.h
+    identity.cpp identity.h
+    testcerts.h
+    policy.cpp policy.h
     templates.cpp
+    chiptemplates.cpp chiptemplates.h
+    waves.cpp waves.h
+    mermaidcomplete.cpp mermaidcomplete.h
+    aitools.cpp aiskills.cpp aitools.h
+    aibridge.cpp aibridge.h
+    aiconnect.cpp aiconnect.h
+    mcpserver.cpp mcpserver.h
     render.cpp render.h
     canvas.cpp canvas.h
     canvasedit.cpp
     canvasmermaid.cpp
+    canvasparts.cpp
     mermaidedit.cpp mermaidedit.h
     views.cpp views.h
     export.cpp export.h

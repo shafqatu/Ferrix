@@ -1,7 +1,7 @@
 import QtQuick
 import Ferrix.Ui
 
-// A dark pill over the board: "Rectangle · Ctrl+Z keeps your drawing",
+// A dark pill over the board: "Rectangle · Keep as drawn",
 // "Joins Build images · moves with it", "New frame · 320 × 200".
 Rectangle {
     id: chip

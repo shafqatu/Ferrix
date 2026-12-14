@@ -21,11 +21,14 @@ class BoardThumb : public QQuickPaintedItem
     QML_ELEMENT
     Q_PROPERTY(Wb::Board *board READ board WRITE setBoard NOTIFY changed)
     Q_PROPERTY(int frameId MEMBER m_frameId NOTIFY changed)               // just this frame's part
+    Q_PROPERTY(int page MEMBER m_page NOTIFY changed)                     // this page (unset: the one shown)
     Q_PROPERTY(QVariantList only MEMBER m_only NOTIFY changed)            // just these elements
     Q_PROPERTY(QString templateName READ templateName WRITE setTemplateName NOTIFY changed)
     Q_PROPERTY(bool sketchy MEMBER m_sketchy NOTIFY changed)              // templates: the style they're drawn in
     Q_PROPERTY(bool hand MEMBER m_hand NOTIFY changed)                    // templates: words in the hand-drawn type
     Q_PROPERTY(QString symbol MEMBER m_symbol NOTIFY changed)             // a library shape's icon
+    Q_PROPERTY(QString item MEMBER m_item NOTIFY changed)                 // a Shapes library item, drawn as placed
+    Q_PROPERTY(QVariantMap itemSettings MEMBER m_itemSettings NOTIFY changed)
     Q_PROPERTY(QColor ink MEMBER m_ink NOTIFY changed)
     Q_PROPERTY(bool darkPaper MEMBER m_dark NOTIFY changed)
     Q_PROPERTY(bool paper MEMBER m_paper NOTIFY changed)                  // false: see-through
@@ -55,8 +58,11 @@ class BoardThumb : public QQuickPaintedItem
     QPointer<Board> m_board;
     Board *m_own = nullptr;
     int m_frameId = 0;
+    int m_page = Board::kHere;
+    quint64 m_drawn = 0;            // a page of its own: what was on it when last drawn
     QVariantList m_only;
-    QString m_template, m_symbol, m_mermaid, m_ownKey;
+    QString m_template, m_symbol, m_mermaid, m_ownKey, m_item;
+    QVariantMap m_itemSettings;
     qreal m_maxScale = 0;
     bool m_sketchy = true, m_hand = true, m_dark = false, m_paper = true;
     QColor m_ink = QColor(0x1E, 0x29, 0x3B);
@@ -79,6 +85,8 @@ class PresentView : public QQuickPaintedItem
     Q_PROPERTY(QString handFont MEMBER m_handFont NOTIFY lookChanged)
     Q_PROPERTY(QColor laserColour MEMBER m_laser NOTIFY lookChanged)
     Q_PROPERTY(QRectF barArea MEMBER m_barArea NOTIFY lookChanged)      // where the bar is: the pointer shows there
+    Q_PROPERTY(QRectF area READ slideArea NOTIFY slideChanged)          // the board the slide shows
+    Q_PROPERTY(int page READ slidePage NOTIFY slideChanged)             // the page it is on
 
   public:
     explicit PresentView(QQuickItem *parent = nullptr);
@@ -101,6 +109,9 @@ class PresentView : public QQuickPaintedItem
     void slideChanged();
     void modeChanged();
     void lookChanged();
+    // The laser on the board (board points), for others on a shared board
+    void pointerMoved(qreal x, qreal y);
+    void pointerLeft();
 
   protected:
     void hoverMoveEvent(QHoverEvent *e) override;
@@ -113,7 +124,10 @@ class PresentView : public QQuickPaintedItem
     void hidePointer(bool hide);
     void reapplyPointer();
     QRectF slideArea() const;
+    int slidePage() const;
+    Board::Slide current() const;
     QTransform toScreen() const;
+    void pointAt(QPointF screen);
     void addTrail(QPointF p);
 
     QPointer<Board> m_board;

@@ -103,6 +103,23 @@ QFont Renderer::font(const Element &e, const Look &look)
     return f;
 }
 
+QFont Renderer::labelFont(const Element &e, const Look &look, qreal px, bool bold)
+{
+    QFont f;
+    if (e.hand) {
+        f.setFamilies({look.handFont, QStringLiteral("Caveat"), QStringLiteral("Comic Neue"), QStringLiteral("DejaVu Sans")});
+        f.setPixelSize(std::max(1, int(std::round(px * 1.4))));
+        f.setWeight(bold ? QFont::Bold : QFont::DemiBold);
+    } else {
+        f.setFamilies({look.normalFont, QStringLiteral("Inter"), QStringLiteral("DejaVu Sans")});
+        f.setPixelSize(std::max(1, int(std::round(px))));
+        f.setWeight(bold ? QFont::DemiBold : QFont::Normal);
+    }
+    f.setStyleStrategy(QFont::PreferAntialias);
+    f.setHintingPreference(QFont::PreferNoHinting);
+    return f;
+}
+
 bool Renderer::labelBelow(const Element &e)
 {
     static const QStringList below = {"laptop", "desktop", "server", "router", "phone"};
@@ -116,6 +133,30 @@ QRectF Renderer::textRect(const Element &e, const Look &look)
         // Words on a line or arrow sit on its middle
         const QList<QPointF> pts = linearPath(e, 24);
         QPointF mid = pts.isEmpty() ? b.center() : pts.size() == 2 ? (pts[0] + pts[1]) / 2 : pts[pts.size() / 2];
+        if (e.elbow && e.bend == 0 && pts.size() > 2) {
+            // A right-angle line's: the middle of its longest run (a level one reads
+            // better), not on a corner
+            QList<QPointF> runs{pts.first()};          // (a stub and the run it starts are one run)
+            for (int k = 1; k < pts.size(); ++k) {
+                if (runs.size() >= 2) {
+                    const QPointF u = runs.last() - runs[runs.size() - 2], v = pts[k] - runs.last();
+                    if (std::abs(u.x() * v.y() - u.y() * v.x()) < 0.5) { runs.last() = pts[k]; continue; }
+                }
+                runs << pts[k];
+            }
+            qreal longest = -1;
+            bool level = true;
+            for (int k = 1; k < runs.size(); ++k) {
+                const bool flat = std::abs(runs[k].y() - runs[k - 1].y()) < 0.5;
+                const qreal l = QLineF(runs[k - 1], runs[k]).length() * (flat ? 1.6 : 1);
+                if (l > longest + 0.5) { longest = l; mid = (runs[k - 1] + runs[k]) / 2; level = flat; }
+            }
+            // …beside it, as a net's name sits on a schematic: above a level run, right of an upright one
+            const QSizeF s = measure(e.text, font(e, look), 200);
+            const qreal gap = 3 + e.width;
+            const QPointF at = level ? mid - QPointF(s.width() / 2, s.height() + gap) : mid + QPointF(gap + 2, -s.height() / 2);
+            return QRectF(at, s);
+        }
         const QSizeF s = measure(e.text, font(e, look), 200);
         return QRectF(mid - QPointF(s.width() / 2, s.height() / 2), s);
     }
@@ -129,6 +170,7 @@ QRectF Renderer::textRect(const Element &e, const Look &look)
     case Type::Diamond: return b.adjusted(b.width() * 0.2, b.height() * 0.2, -b.width() * 0.2, -b.height() * 0.2);
     case Type::Triangle: return b.adjusted(b.width() * 0.22, b.height() * 0.42, -b.width() * 0.22, -b.height() * 0.04);
     case Type::Symbol:
+        if (Parts::isPart(e.symbol)) return Parts::wordsRect(e);
         if (labelBelow(e)) {
             const QFontMetricsF fm(font(e, look));
             return QRectF(b.left() - 60, b.bottom() + 2, b.width() + 120, fm.height() * 2.4);
@@ -144,6 +186,11 @@ int Renderer::textFlags(const Element &e)
     if (e.type == Type::Text) return Qt::AlignLeft | Qt::AlignTop;
     if (e.type == Type::Sticky) return Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap;
     if (labelBelow(e)) return Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap;
+    if (e.type == Type::Symbol && Parts::isPart(e.symbol)) {
+        int align = Qt::AlignCenter;
+        Parts::wordsRect(e, &align);
+        return align | Qt::TextWordWrap;
+    }
     return Qt::AlignCenter | Qt::TextWordWrap;
 }
 
@@ -274,6 +321,38 @@ const Renderer::Paths &Renderer::paths(const Element &e)
         break;
     }
     case Type::Symbol: {
+        if (Parts::isPart(e.symbol)) {
+            const Parts::Drawing d = Parts::draw(e);
+            quint32 s = e.seed;
+            for (const Parts::Stroke &st : d.strokes) {
+                QPainterPath &into = st.dashed ? c.dashed : c.stroke;
+                // Small marks (a block's icon, a clock wedge) shake less
+                const QRectF ext = st.pts.boundingRect();
+                const qreal r = rough * (std::max(ext.width(), ext.height()) < 26 ? 0.35 : 0.8);
+                if (st.round > 0) {
+                    Rough::roundPoly(into, st.pts, st.round, ++s, r);
+                } else if (st.smooth) {
+                    QList<QPointF> pts = st.pts;
+                    if (st.closed && !pts.isEmpty()) pts << pts.first();
+                    Rough::curve(into, pts, ++s, r * 0.85);
+                } else {
+                    Rough::poly(into, st.pts, ++s, r, st.closed);
+                }
+            }
+            for (const QRectF &r : d.rings) Rough::ellipse(c.stroke, r, ++s, rough * 0.4);
+            for (const QRectF &r : d.dots) c.inkFill.addEllipse(r);
+            for (const QPolygonF &p : d.solids) {
+                c.inkFill.addPolygon(p);
+                c.inkFill.closeSubpath();
+            }
+            c.labels = d.labels;
+            c.tints = d.tints;
+            if (d.body.size() >= 3) {
+                if (e.fillKind == Fill::Solid) c.fill = Rough::blob(d.body.size() > 12 ? subsample(d.body, 2) : d.body, e.seed + 9, rough * 0.6);
+                if (e.fillKind == Fill::Hatched) Rough::hatch(c.hatch, d.body, 6 + e.width * 1.5, e.seed + 13, rough);
+            }
+            break;
+        }
         Rough::symbol(c.stroke, e.symbol, b, e.seed, rough);
         const QPolygonF o = Rough::symbolOutline(e.symbol, b);
         if (!o.isEmpty()) {
@@ -287,7 +366,31 @@ const Renderer::Paths &Renderer::paths(const Element &e)
     case Type::Arrow: {
         const QList<QPointF> pts = linearPath(e);
         // Wire jumps: the line hops over the lines it crosses (the board works out where)
-        Rough::curve(c.stroke, e.hops.isEmpty() ? pts : hoppedPath(linearPath(e, 24), e.hops, hopRadius(e)), e.seed, rough);
+        if (e.elbow && pts.size() > 2) {
+            if (e.hops.isEmpty()) {
+                for (int i = 1; i < pts.size(); ++i) Rough::line(c.stroke, pts[i - 1], pts[i], e.seed + i, rough * 0.7);
+            } else {
+                // Corners kept sharp: each run on its own, hops and all
+                QList<QPointF> dense;
+                for (int i = 1; i < pts.size(); ++i) {
+                    const qreal l = dist(pts[i - 1], pts[i]);
+                    const int n = std::max(1, int(l / 4));
+                    for (int k = i == 1 ? 0 : 1; k <= n; ++k) dense << pts[i - 1] + (pts[i] - pts[i - 1]) * (qreal(k) / n);
+                }
+                const QList<QPointF> hopped = hoppedPath(dense, e.hops, hopRadius(e));
+                QPainterPath plain;
+                plain.moveTo(hopped.first());
+                for (const QPointF &p : hopped.mid(1)) plain.lineTo(p);
+                c.stroke.addPath(plain);
+            }
+        } else {
+            Rough::curve(c.stroke, e.hops.isEmpty() ? pts : hoppedPath(linearPath(e, 24), e.hops, hopRadius(e)), e.seed, rough);
+        }
+        // Where a wire's end meets another part way along: a dot
+        for (const QPointF &d : e.dots) {
+            const qreal r = 2.2 + e.width;
+            c.inkFill.addEllipse(d, r, r);
+        }
         if (pts.size() >= 2) {
             const qreal head = 9 + 2 * e.width;
             const bool styledHeads = !e.headStart.isEmpty() || !e.headEnd.isEmpty();
@@ -340,8 +443,9 @@ void Renderer::paintBranch(QPainter *p, const Board &board, const Element &child
 void Renderer::paint(QPainter *p, const Board &board, const Look &look)
 {
     const QList<Element> &all = board.elements();
+    const int page = look.page == Board::kHere ? board.page() : look.page;
     auto wanted = [&](const Element &e) {
-        if (!look.only.isEmpty() && !look.only.contains(e.id)) return false;
+        if (!look.only.isEmpty() ? !look.only.contains(e.id) || e.type == Type::Page : !board.onPage(e, page)) return false;
         if (look.hidden.contains(e.id)) return false;
         if (!look.visible.isEmpty() && !bounds(e).intersects(look.visible)) return false;
         return true;
@@ -399,10 +503,45 @@ void Renderer::paintElement(QPainter *p, const Board &board, const Element &e, c
             p->drawPath(c.hatch);
             p->setOpacity(opacity);
         }
+        for (const Parts::Tint &t : c.tints) {
+            p->setPen(Qt::NoPen);
+            p->setBrush(ink(t.colour, dark));
+            p->drawPolygon(t.area);
+        }
         p->setBrush(Qt::NoBrush);
         p->setPen(strokePen(e.stroke, e.width, true));
         p->drawPath(c.stroke);
-        drawWords(e.stroke);
+        if (!c.dashed.isEmpty()) {
+            QPen dp = strokePen(e.stroke, e.width, false);
+            dp.setDashPattern({4, 3.5});
+            p->setPen(dp);
+            p->drawPath(c.dashed);
+        }
+        if (!c.inkFill.isEmpty()) {
+            p->setPen(Qt::NoPen);
+            p->setBrush(ink(e.stroke, dark));
+            p->drawPath(c.inkFill);
+            p->setBrush(Qt::NoBrush);
+        }
+        // A part's pin names and its own laid-out words
+        for (const Parts::Label &l : c.labels) {
+            if (l.words && look.hideTextOf == e.id) continue;
+            const QFont f = labelFont(e, look, l.size, l.bold);
+            const QFontMetricsF fm(f);
+            const qreal tw = fm.horizontalAdvance(l.text), th = fm.height();
+            const qreal x = (l.align & Qt::AlignRight) ? l.at.x() - tw : (l.align & Qt::AlignLeft) ? l.at.x() : l.at.x() - tw / 2;
+            const QRectF r(x, l.at.y() - th / 2, tw, th);
+            p->setFont(f);
+            p->setPen(ink(e.stroke, dark));
+            p->drawText(r, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextDontClip, l.text);
+            if (l.over || l.under) {
+                QPen bar(ink(e.stroke, dark), std::max(0.8, l.size / 11));
+                p->setPen(bar);
+                const qreal y = l.over ? r.top() + th * 0.18 : r.bottom() - th * 0.12;
+                p->drawLine(QPointF(r.left() + 0.5, y), QPointF(r.right() - 0.5, y));
+            }
+        }
+        if (!(e.type == Type::Symbol && Parts::isPart(e.symbol) && Parts::ownText(e))) drawWords(e.stroke);
         break;
     }
     case Type::Line:
@@ -411,6 +550,30 @@ void Renderer::paintElement(QPainter *p, const Board &board, const Element &e, c
         p->setBrush(Qt::NoBrush);
         p->setPen(strokePen(e.stroke, e.width, true));
         p->drawPath(c.stroke);
+        // A bus: a slash and its width, part way along
+        if (const int bus = e.extra.value(QStringLiteral("bus")).toInt(); bus > 1) {
+            const QList<QPointF> course = linearPath(e, 24);
+            qreal length = 0;
+            for (int i = 1; i < course.size(); ++i) length += dist(course[i - 1], course[i]);
+            if (course.size() >= 2 && length > 64) {
+                // Midway, or a quarter of the way when the middle holds the wire's words
+                const qreal along = std::max<qreal>(e.ends == Ends::Both ? 30 : 22, length * (e.text.isEmpty() ? 0.5 : 0.25));
+                const QPointF at = pointBack(course, along, false), next = pointBack(course, along + 4, false);
+                QPointF d = next - at;
+                const qreal l = std::max(1e-6, std::hypot(d.x(), d.y()));
+                d /= l;
+                const QPointF n(-d.y(), d.x());
+                p->setPen(strokePen(e.stroke, std::max<qreal>(1.2, e.width * 0.8), false));
+                p->drawLine(at - n * 6 - d * 4, at + n * 6 + d * 4);
+                const QFont f = labelFont(e, look, 10, false);
+                p->setFont(f);
+                p->setPen(ink(e.stroke, dark));
+                const QString label = QString::number(bus);
+                const qreal half = QFontMetricsF(f).horizontalAdvance(label) / 2 + 3;
+                const QPointF c = at + n * (9 + half * std::abs(n.x()) + 6 * std::abs(n.y()));
+                p->drawText(QRectF(c - QPointF(20, 9), QSizeF(40, 18)), Qt::AlignCenter, label);
+            }
+        }
         // Styled heads: hollow ones cover the line with paper, filled ones with ink
         if (!c.paperFill.isEmpty() || !c.inkFill.isEmpty()) {
             p->setPen(strokePen(e.stroke, e.width, false));
@@ -434,7 +597,8 @@ void Renderer::paintElement(QPainter *p, const Board &board, const Element &e, c
         break;
     }
     case Type::Mermaid:
-        break;   // its shapes are drawn as themselves
+    case Type::Page:
+        break;   // a diagram's shapes are drawn as themselves; a page isn't drawn
     case Type::Pen: {
         const Paths &c = paths(e);
         if (c.fillIsStroke) {
