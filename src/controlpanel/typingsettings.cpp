@@ -62,6 +62,17 @@ const Offer kOffers[] = {
     {"keyboard-af-ps", "پښتو", "Pashto (Afghanistan)", "ps", "Pashto", "",
      QT_TRANSLATE_NOOP("TypingSettings", "Afghanistan’s Pashto keyboard; ے, ٹ, ڈ, ڑ, ں and گ are on Right Alt."),
      "", "", ""},
+    // Arabic and Hindi (14 Dec 2026): the usual Arabic keyboard; Hindi by
+    // sound (m17n's ITRANS map, kept in the image) or InScript, India's standard
+    {"keyboard-ara", "عربي", "Arabic", "ar", "Arabic", "",
+     QT_TRANSLATE_NOOP("TypingSettings", "The Arabic keyboard of Windows and most printed keys: ت on J, م on L."),
+     "", "", ""},
+    {"m17n_hi_itrans", "हि", "Hindi (by sound)", "hi", "Hindi", "",
+     QT_TRANSLATE_NOOP("TypingSettings", "Type the sound in Latin letters: k for क, aa or A for आ, .n for the dot of ं."),
+     "namaste → नमस्ते", "", ""},
+    {"keyboard-in", "हि", "Hindi (InScript)", "hi", "Hindi", "",
+     QT_TRANSLATE_NOOP("TypingSettings", "India’s standard Hindi keyboard, printed on Indian keys: vowels on the left, consonants on the right."),
+     "", "", ""},
 };
 
 const char *kUpdates = "org.ferrix.Updates";
@@ -350,6 +361,26 @@ void TypingSettings::getFonts()
     emit changed();
     if (!qEnvironmentVariableIsEmpty("FERRIX_TYPING_SAMPLE")) return;   // pictures: "getting" stays
     installAddon(QStringLiteral("fonts-cjk"), [this](bool ok, const QString &state) { fetched(QStringLiteral("fonts-cjk"), ok, state); });
+}
+
+void TypingSettings::getLanguagePack(const QString &lang)
+{
+    // Its add-on is listed in the catalog only where there is one (and only
+    // on sealed Ferrix, where add-ons come from ferrix-updated)
+    const QString full = lang.section(u'.', 0, 0).section(u'@', 0, 0);
+    const QString dir = QStringLiteral("/usr/share/ferrix/addons/");
+    QString name;
+    // (add-on names are a-z, 0-9 and -: pt_BR's is lang-pt-br)
+    for (QString c : {full, full.section(u'_', 0, 0)}) {
+        c = c.toLower().replace(u'_', u'-');
+        if (QFile::exists(dir + QStringLiteral("lang-") + c + QStringLiteral(".conf"))) { name = QStringLiteral("lang-") + c; break; }
+    }
+    if (name.isEmpty() || m_fetches.contains(name)) return;
+    // Quietly: the language works without it (Ferrix's own apps speak it);
+    // Firefox and Office follow once it's here, from the next time they open
+    installAddon(name, [name](bool ok, const QString &state) {
+        qInfo().noquote() << "ferrix-controlpanel: language pack" << name << (ok ? "is here" : "didn't come:") << (ok ? QString() : state);
+    });
 }
 
 void TypingSettings::add(const QString &id)

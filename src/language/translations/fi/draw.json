@@ -1,0 +1,17 @@
+{
+ "Clean lines": "Siistit viivat",
+ "Magnify": "Suurenna",
+ "Move the view": "Siirrä näkymää",
+ "No fill": "Ei täytettä",
+ "Numbered step": "Numeroitu vaihe",
+ "Pictures can't be saved as .%1 files.": "Kuvia ei voi tallentaa .%1-tiedostoina.",
+ "Solid fill": "Täyte",
+ "Spotlight": "Valokeila",
+ "The drawing couldn't be read.": "Piirrosta ei voitu lukea.",
+ "This drawing was made by a newer version of Ferrix.": "Tämän piirroksen on tehnyt Ferrixin uudempi versio.",
+ "This isn't a Ferrix drawing.": "Tämä ei ole Ferrix-piirros.",
+ "Tinted fill": "Sävytetty täyte",
+ "“%1” couldn't be opened: %2": "Kohdetta ”%1” ei voitu avata: %2",
+ "“%1” couldn't be written: %2": "Kohdetta ”%1” ei voitu kirjoittaa: %2",
+ "“%1” is too large to open.": "”%1” on liian suuri avattavaksi."
+}

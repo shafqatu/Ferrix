@@ -246,12 +246,14 @@ void Typing::writeConfig()
     if (!QFile::exists(profile)) {
         QString layout = ShellController::instance() ? ShellController::instance()->keyboardLayout().toLower() : QString();
         if (layout.isEmpty()) layout = QStringLiteral("us");
-        // Someone who reads Urdu or Pashto first (Welcome): its keyboard second,
+        // Someone who reads Urdu, Pashto, Arabic or Hindi first (Welcome): its keyboard second,
         // Ctrl+Space away; passwords are typed on the first (docs/design.md)
         QString second;
         const QString first = qEnvironmentVariable("LANGUAGE", qEnvironmentVariable("LANG")).section(u':', 0, 0).section(u'_', 0, 0).section(u'.', 0, 0);
         if (first == QLatin1String("ur")) second = QStringLiteral("keyboard-pk-urd-crulp");
         else if (first == QLatin1String("ps")) second = QStringLiteral("m17n_ps_phonetic-pk");
+        else if (first == QLatin1String("ar")) second = QStringLiteral("keyboard-ara");
+        else if (first == QLatin1String("hi")) second = QStringLiteral("m17n_hi_itrans");
         const QByteArray text = (QStringLiteral("[Groups/0]\nName=Default\nDefault Layout=%1\nDefaultIM=\n\n"
                                                 "[Groups/0/Items/0]\nName=keyboard-%1\nLayout=\n\n")
                                  + (second.isEmpty() ? QString() : QStringLiteral("[Groups/0/Items/1]\nName=%1\nLayout=\n\n").arg(second))

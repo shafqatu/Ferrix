@@ -275,7 +275,7 @@ Item {
             spacing: 8
             PushButton {
                 id: placeButton
-                visible: panel.step === "answer" && panel.place !== null && !(panel.canShow && panel.placeLabel === "Show me")
+                visible: panel.step === "answer" && panel.place !== null && !(panel.canShow && (panel.placeLabel === "Show me" || panel.placeLabel === qsTr("Show me")))   // (Help's label comes translated)
                 primary: true; fontSize: 14; padding: 16; height: 38
                 text: panel.placeLabel
                 onClicked: panel.go()

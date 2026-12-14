@@ -35,14 +35,20 @@ const QLocale &names()
     return l;
 }
 
-bool easternDigits()
+/** The person's zero (LC_NUMERIC): 0, or Urdu and Pashto's ۰, Arabic's ٠ or
+ *  Hindi's ०. */
+char16_t zero()
 {
-    static const bool yes = [] {
+    static const char16_t z = [] {
         const QString s = category("LC_NUMERIC").section(u'.', 0, 0);
-        return !s.isEmpty() && s != u"C" && s != u"POSIX" && QLocale(s).zeroDigit() == QStringLiteral("۰");
+        if (s.isEmpty() || s == u"C" || s == u"POSIX") return u'0';
+        const QString d = QLocale(s).zeroDigit();
+        const char16_t c = d.size() == 1 ? d[0].unicode() : u'0';
+        return c == 0x06F0 || c == 0x0660 || c == 0x0966 ? c : u'0';
     }();
-    return yes;
+    return z;
 }
+bool easternDigits() { return zero() != u'0'; }
 
 /** What people in Pakistan call the days, for Qt's own names for them. */
 QString pashtoWords(QString s)
@@ -94,7 +100,7 @@ public:
             while (end < s.size() && ((s[end] >= u'0' && s[end] <= u'9') || ((s[end] == u'.' || s[end] == u':' || s[end] == u',') && end + 1 < s.size() && s[end + 1].isDigit()))) dots += s[end++] == u'.';
             if (dots < 2 && plain(i ? s[i - 1] : QChar()) && plain(end < s.size() ? s[end] == u'%' ? QChar() : s[end] : QChar()))
                 for (qsizetype j = i; j < end; ++j)
-                    if (s[j].isDigit()) s[j] = QChar(s[j].unicode() - u'0' + 0x06F0);
+                    if (s[j].isDigit()) s[j] = QChar(char16_t(s[j].unicode() - u'0' + zero()));
             i = end;
         }
         return s;
@@ -124,10 +130,12 @@ bool rightToLeft() { return s_rightToLeft; }
 
 QString digits(QString text)
 {
-    const bool eastern = easternDigits();
+    // Any of the four kinds of digit becomes the person's
+    const char16_t z = zero();
     for (QChar &c : text) {
-        if (eastern && c >= u'0' && c <= u'9') c = QChar(c.unicode() - u'0' + 0x06F0);
-        else if (!eastern && c.unicode() >= 0x06F0 && c.unicode() <= 0x06F9) c = QChar(c.unicode() - 0x06F0 + u'0');
+        const char16_t u = c.unicode();
+        for (const char16_t from : {char16_t(u'0'), char16_t(0x0660), char16_t(0x06F0), char16_t(0x0966)})
+            if (from != z && u >= from && u <= from + 9) { c = QChar(char16_t(u - from + z)); break; }
     }
     return text;
 }
@@ -176,15 +184,19 @@ void start()
     const QStringList languages = wanted.split(u':', Qt::SkipEmptyParts);
     const QStringList spoken = spokenBy(program, folder);
     for (const QString &name : languages) {
-        const QString code = name.section(u'.', 0, 0).section(u'_', 0, 0);
+        // "pt_BR" before "pt" (Portugal's), "zh_CN" only for China's
+        const QString full = name.section(u'.', 0, 0).section(u'@', 0, 0);
+        const QString code = full.section(u'_', 0, 0);
         if (code == u"en") break;
-        if (!spoken.contains(code)) continue;
-        auto *translator = new Words(QCoreApplication::instance());
-        if (!translator->load(folder + QStringLiteral("/ferrix_") + code + QStringLiteral(".qm"))) { delete translator; continue; }
-        s_current = code;
-        s_rightToLeft = QLocale(code).textDirection() == Qt::RightToLeft;
-        QCoreApplication::installTranslator(translator);
-        break;
+        for (const QString &c : {full, code}) {
+            if (!spoken.contains(c)) continue;
+            auto *translator = new Words(QCoreApplication::instance());
+            if (!translator->load(folder + QStringLiteral("/ferrix_") + c + QStringLiteral(".qm"))) { delete translator; continue; }
+            s_current = c;
+            s_rightToLeft = QLocale(code).textDirection() == Qt::RightToLeft;
+            QCoreApplication::installTranslator(translator);
+            return;
+        }
     }
 }
 }

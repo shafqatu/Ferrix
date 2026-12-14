@@ -1,0 +1,15 @@
+{
+ "%1 from %2 · text hidden": "%1 de %2 · texto oculto",
+ "%1 notifications": "%1 notificaciones",
+ "1 notification": "1 notificación",
+ "Alarm, ringing": "Alarma sonando",
+ "Darkens the background behind text": "Oscurece el fondo detrás del texto",
+ "Makes this screen easier to read": "Hace que esta pantalla sea más fácil de leer",
+ "No password needed to snooze or stop an alarm. Nothing else opens.": "No hace falta contraseña para posponer o detener una alarma. No se abre nada más.",
+ "Restart now? Apps that are open lose what isn’t saved.": "¿Reiniciar ahora? Las apps abiertas perderán lo que no esté guardado.",
+ "Shut Down": "Apagar",
+ "Shut down now? Apps that are open lose what isn’t saved.": "¿Apagar ahora? Las apps abiertas perderán lo que no esté guardado.",
+ "Someone is connected from another computer: type your password.": "Alguien está conectado desde otro ordenador: escribe tu contraseña.",
+ "Timer, ringing": "Temporizador sonando",
+ "Type your password to unlock": "Escribe tu contraseña para desbloquear"
+}

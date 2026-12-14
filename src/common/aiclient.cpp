@@ -17,6 +17,17 @@ const QString kService = QStringLiteral("org.ferrix.AI");
 const QString kPath = QStringLiteral("/org/ferrix/AI");
 const QString kIface = QStringLiteral("org.ferrix.AI1");
 
+// The person's language, for the answer to be in ("sv", "pt_BR", "zh_CN"): as
+// Ferrix's own words choose it (src/language: LANGUAGE's first, unless LANG is
+// C), even where Ferrix has no words of its own in it; "" for none.
+QString personLanguage()
+{
+    QString wanted = qEnvironmentVariable("LC_ALL", qEnvironmentVariable("LANG"));
+    if (wanted.isEmpty() || wanted.startsWith(u"C.") || wanted == u"C" || wanted == u"POSIX") return {};
+    if (const QString list = qEnvironmentVariable("LANGUAGE"); !list.isEmpty()) wanted = list.section(u':', 0, 0);
+    return wanted.section(u'.', 0, 0).section(u'@', 0, 0);
+}
+
 // Control Panel's pages (src/controlpanel/Items.js) and their FxIcon
 struct Page { const char *id, *label, *icon; };
 const Page kPages[] = {
@@ -155,8 +166,11 @@ QString AiClient::ask(const QVariantMap &request)
         QTimer::singleShot(300, this, [this, local, request] { sampleAnswer(local, request); });
         return local;
     }
+    QVariantMap req = request;
+    if (!req.contains(QStringLiteral("language")))
+        if (const QString l = personLanguage(); !l.isEmpty()) req.insert(QStringLiteral("language"), l);
     QDBusMessage m = QDBusMessage::createMethodCall(kService, kPath, kIface, QStringLiteral("Ask"));
-    m.setArguments({QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(request)).toJson(QJsonDocument::Compact))});
+    m.setArguments({QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(req)).toJson(QJsonDocument::Compact))});
     auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 60 * 1000), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this, local](QDBusPendingCallWatcher *w) {
         w->deleteLater();

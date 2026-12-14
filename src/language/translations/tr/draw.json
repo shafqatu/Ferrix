@@ -1,0 +1,17 @@
+{
+ "Clean lines": "Temiz çizgiler",
+ "Magnify": "Büyüt",
+ "Move the view": "Görünümü taşı",
+ "No fill": "Dolgusuz",
+ "Numbered step": "Numaralı adım",
+ "Pictures can't be saved as .%1 files.": "Resimler .%1 dosyası olarak kaydedilemez.",
+ "Solid fill": "Dolu dolgu",
+ "Spotlight": "Spot ışığı",
+ "The drawing couldn't be read.": "Çizim okunamadı.",
+ "This drawing was made by a newer version of Ferrix.": "Bu çizim Ferrix’in daha yeni bir sürümüyle yapılmış.",
+ "This isn't a Ferrix drawing.": "Bu bir Ferrix çizimi değil.",
+ "Tinted fill": "Renk tonlu dolgu",
+ "“%1” couldn't be opened: %2": "“%1” açılamadı: %2",
+ "“%1” couldn't be written: %2": "“%1” yazılamadı: %2",
+ "“%1” is too large to open.": "“%1” açılamayacak kadar büyük."
+}

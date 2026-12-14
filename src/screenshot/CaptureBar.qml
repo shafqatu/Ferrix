@@ -244,9 +244,9 @@ Item {
         id: optionsMenu
         menuWidth: 260
         readonly property var folders: [
-            { value: "~/Pictures/Screenshots", label: qsTr("Pictures › Screenshots") },
-            { value: "~/Desktop", label: qsTr("Desktop") },
-            { value: "~/Documents", label: qsTr("Documents") }
+            { value: ShotSettings.standardFolder("screenshots"), label: qsTr("Pictures › Screenshots") },
+            { value: ShotSettings.standardFolder("desktop"), label: qsTr("Desktop") },
+            { value: ShotSettings.standardFolder("documents"), label: qsTr("Documents") }
         ]
         rows: {
             const r = [{ heading: true, label: qsTr("Save to") }]

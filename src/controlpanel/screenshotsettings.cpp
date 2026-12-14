@@ -107,7 +107,11 @@ ScreenshotSettings::ScreenshotSettings(QObject *parent) : QObject(parent)
 // The Screenshot app's defaults (src/screenshot keeps the same ones)
 QVariantMap ScreenshotSettings::defaults()
 {
-    return {{QStringLiteral("saveFolder"), QStringLiteral("~/Pictures/Screenshots")}, {QStringLiteral("format"), QStringLiteral("png")},
+    // (Pictures by its name in the person's language: ~/Bilder/Screenshots in Swedish)
+    const QString pictures = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+    const QString shots = tilde(pictures.startsWith(QDir::homePath() + u'/') ? pictures : QDir::homePath() + QStringLiteral("/Pictures"))
+                          + QStringLiteral("/Screenshots");
+    return {{QStringLiteral("saveFolder"), shots}, {QStringLiteral("format"), QStringLiteral("png")},
             {QStringLiteral("copyToo"), true}, {QStringLiteral("thumbnail"), true}, {QStringLiteral("shutterSound"), false},
             {QStringLiteral("pointer"), false}, {QStringLiteral("windowShadow"), true}, {QStringLiteral("timer"), 0},
             {QStringLiteral("recordFormat"), QStringLiteral("mp4")}, {QStringLiteral("fps"), 30}, {QStringLiteral("showClicks"), true},

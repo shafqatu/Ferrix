@@ -1,0 +1,22 @@
+{
+ "Archives": "Tệp nén",
+ "Drive “%1” is locked": "Ổ đĩa “%1” đang khóa",
+ "E-book": "Sách điện tử",
+ "Network folders aren’t searched": "Thư mục mạng không được tìm",
+ "On battery, under 50%": "Đang dùng pin, dưới 50%",
+ "On “%1”": "Trên “%1”",
+ "Online folders aren’t searched": "Thư mục trực tuyến không được tìm",
+ "Package": "Gói",
+ "Passwords export": "Tệp xuất mật khẩu",
+ "Recent things are kept 7, 30 or 90 days, or not at all": "Mục gần đây được giữ 7, 30 hoặc 90 ngày, hoặc không giữ",
+ "Song": "Bài hát",
+ "The computer is busy": "Máy tính đang bận",
+ "The settings couldn’t be saved.": "Không lưu được cài đặt.",
+ "Unlock it in Files to search it too": "Hãy mở khóa trong Tệp để tìm cả trong đó",
+ "Waiting: a full-screen app or a call": "Đang chờ: một ứng dụng toàn màn hình hoặc một cuộc gọi",
+ "Whiteboard": "Bảng trắng",
+ "You left it out · Control Panel › Search": "Bạn đã bỏ nó ra · Bảng điều khiển › Tìm kiếm",
+ "after %1": "sau %1",
+ "before %1": "trước %1",
+ "name: %1": "tên: %1"
+}

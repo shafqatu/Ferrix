@@ -1,4 +1,6 @@
 #include "guide.h"
+#include "homefolders.h"
+#include "language.h"
 #include "shell.h"
 
 #include "helpmark.h"
@@ -10,6 +12,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QMouseEvent>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -90,6 +93,35 @@ QQuickItem *Guide::find(QObject *window, const QStringList &words) const
 {
     auto *w = qobject_cast<QQuickWindow *>(window);
     return w ? ferrix::HelpMark::find(w, words) : nullptr;
+}
+
+// ---- the home folders' names after a language change (homefolders.h) ----
+QVariantList Guide::foldersToRename() const
+{
+    QVariantList out;
+    for (const homefolders::Folder &f : homefolders::outOfLanguage())
+        out << QVariantMap{{"key", f.key}, {"from", f.from}, {"to", f.to}};
+    return out;
+}
+
+QVariantMap Guide::renameFolders()
+{
+    // (worked out again here: what's renamed is never what QML says)
+    QMap<QString, QString> moves;
+    const QStringList stayed = homefolders::rename(homefolders::outOfLanguage(), &moves);
+    QVariantMap moved;
+    for (auto it = moves.cbegin(); it != moves.cend(); ++it) moved.insert(it.key(), it.value());
+    return {{"stayed", stayed}, {"moved", moved}};
+}
+
+void Guide::keepFolderNames() { homefolders::keep(); }
+
+QString Guide::listComma() const
+{
+    // (Qt's list of three, from the language's own rules: what stands between the first two)
+    const QString s = QLocale(ferrix::language::current()).createSeparatedList({QStringLiteral("\x01"), QStringLiteral("\x02"), QStringLiteral("\x03")});
+    const qsizetype a = s.indexOf(u'\x01'), b = s.indexOf(u'\x02');
+    return a >= 0 && b > a + 1 ? s.mid(a + 1, b - a - 1) : QStringLiteral(", ");
 }
 
 void Guide::openHelp(const QString &about)

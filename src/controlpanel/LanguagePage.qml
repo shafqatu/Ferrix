@@ -133,12 +133,13 @@ Column {
                     onClicked: if (page.host) page.host.picker.open(qsTr("Add a language"), Region.languageChoices().filter((l) => page.codes().indexOf(l.value) < 0), "",
                                                                     (v) => {
                                                                         Region.setLanguages(page.codes().concat([v]))
-                                                                        // Urdu and Pashto: their keyboard beside the others (Ctrl+Space)
-                                                                        const kb = { ur: "keyboard-pk-urd-crulp", ps: "m17n_ps_phonetic-pk" }[String(v).split("_")[0]]
+                                                                        // Urdu, Pashto, Arabic, Hindi: their keyboard beside the others (Ctrl+Space)
+                                                                        const kb = { ur: "keyboard-pk-urd-crulp", ps: "m17n_ps_phonetic-pk", ar: "keyboard-ara", hi: "m17n_hi_itrans" }[String(v).split("_")[0]]
                                                                         if (kb && TypingSettings.ready) TypingSettings.add(kb)
-                                                                        // Chinese, Japanese, Korean: their fonts come in the background (the Typing
-                                                                        // card shows how), after the language's own password if it asks one
-                                                                        if (TypingSettings.needsCjkFonts(v)) { if (Region.busy) page.fontsAfterLanguage = v; else TypingSettings.getFonts() }
+                                                                        // Its fonts (Chinese, Japanese, Korean: the Typing card shows how) and
+                                                                        // its pack for Firefox and Office come in the background, after the
+                                                                        // language's own password if it asks one
+                                                                        if (Region.busy) page.afterLanguage = v; else page.languageAdded(v)
                                                                     })
                 }
             }
@@ -154,9 +155,11 @@ Column {
     readonly property bool newFirst: page.langs.length > 0 && Region.sessionLanguage !== "" && page.langs[0].code !== Region.sessionLanguage
 
     // ---- Urdu and Pashto: their letters, digits and the Islamic date ----------
-    // (src/language; the canvas board "Urdu and Pashto")
-    readonly property var scriptLangs: page.langs.map((l) => String(l.code).split("_")[0]).filter((c) => ["ur", "ps", "ar", "fa", "sd"].indexOf(c) >= 0)
+    // (src/language; the canvas board "Urdu and Pashto"). Arabic and Hindi
+    // (14 Dec 2026) get the digits; Arabic the Islamic date too.
+    readonly property var scriptLangs: page.langs.map((l) => String(l.code).split("_")[0]).filter((c) => ["ur", "ps", "ar", "fa", "sd", "hi"].indexOf(c) >= 0)
     readonly property string scriptFirst: scriptLangs.length ? scriptLangs[0] : ""
+    readonly property string scriptFirstCode: { const l = page.langs.find((l) => String(l.code).split("_")[0] === page.scriptFirst); return l ? String(l.code) : "" }
     function prefOf(key, fallback) { const v = Appearance.prefs[key]; return v === undefined ? fallback : v }
     Card {
         id: scriptCard
@@ -167,12 +170,17 @@ Column {
         readonly property string letters: page.prefOf("region.letters", "auto")
         readonly property string shown: letters !== "auto" ? letters : page.scriptFirst === "ur" ? "nastaliq" : "naskh"
         readonly property string digits: page.prefOf("region.digits", "auto")
-        readonly property string digitsShown: digits !== "auto" ? digits : page.scriptFirst === "ps" ? "eastern" : "latin"
+        // "auto": what the language's own formats use (Pashto and Egypt's
+        // Arabic: their own digits; Urdu, Hindi: 123)
+        readonly property string digitsShown: digits !== "auto" ? digits : page.scriptFirst === "ps" || (page.scriptFirst === "ar" && Qt.locale(page.scriptFirstCode).zeroDigit !== "0") ? "eastern" : "latin"
+        readonly property string easternLabel: page.scriptFirst === "ar" ? "١٢٣" : page.scriptFirst === "hi" ? "१२३" : "۱۲۳"
+        readonly property bool hands: page.scriptFirst === "ur" || page.scriptFirst === "ps"
         // A sentence in the reader's own language, written in each hand
         readonly property string sample: page.scriptFirst === "ps" ? "ژبه بدله کړئ، هر څۀ به بدل شي." : "زبان بدلیں، سب کچھ بدل جائے گا۔"
-        Text { text: qsTr("Letters"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
-        Small { width: parent.width; text: qsTr("How Urdu and Pashto are written in Ferrix’s windows, from the next time an app opens. Web pages and documents keep their own.") }
+        Text { visible: scriptCard.hands; text: qsTr("Letters"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+        Small { visible: scriptCard.hands; width: parent.width; text: qsTr("How Urdu and Pashto are written in Ferrix’s windows, from the next time an app opens. Web pages and documents keep their own.") }
         Row {
+            visible: scriptCard.hands
             width: parent.width
             spacing: 10
             Repeater {
@@ -202,7 +210,7 @@ Column {
                 }
             }
         }
-        Line {}
+        Line { visible: scriptCard.hands }
         Item {
             width: parent.width; height: 46
             Column {
@@ -214,13 +222,14 @@ Column {
             Segmented {
                 id: numbersSeg
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                options: [{ value: "latin", label: "123" }, { value: "eastern", label: "۱۲۳" }]
+                options: [{ value: "latin", label: "123" }, { value: "eastern", label: scriptCard.easternLabel }]
                 current: scriptCard.digitsShown
                 onPicked: (v) => ControlPanel.setPref("region.digits", v)
             }
         }
-        Line {}
+        Line { visible: page.scriptFirst !== "hi" }
         Item {
+            visible: page.scriptFirst !== "hi"
             width: parent.width; height: 46
             Column {
                 anchors.verticalCenter: parent.verticalCenter
@@ -231,16 +240,22 @@ Column {
             Toggle { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; name: qsTr("Show the Islamic date too"); checked: page.prefOf("clock.islamic", false) === true; onToggled: (on) => ControlPanel.setPref("clock.islamic", on) }
         }
     }
-    // A Chinese, Japanese or Korean language's fonts, once the language is made
-    property string fontsAfterLanguage: ""
+    // What a new language brings, once it's made: Chinese, Japanese and
+    // Korean fonts, and its pack for Firefox and Office (scripts/language-addons.py)
+    property string afterLanguage: ""
+    function languageAdded(v) {
+        if (TypingSettings.needsCjkFonts(v)) TypingSettings.getFonts()
+        TypingSettings.getLanguagePack(v)
+    }
     Connections {
         target: Region
-        enabled: page.fontsAfterLanguage !== ""
+        enabled: page.afterLanguage !== ""
         function onChanged() {
             if (Region.busy) return
-            const added = Region.error === ""   // its locale was made (or the password was refused: then no fonts either)
-            page.fontsAfterLanguage = ""
-            if (added) TypingSettings.getFonts()
+            const added = Region.error === ""   // its locale was made (or the password was refused: then nothing more)
+            const v = page.afterLanguage
+            page.afterLanguage = ""
+            if (added) page.languageAdded(v)
         }
     }
     // The languages' menu (the window's shared one)

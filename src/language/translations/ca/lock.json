@@ -1,0 +1,15 @@
+{
+ "%1 from %2 · text hidden": "%1 de %2 · text amagat",
+ "%1 notifications": "%1 notificacions",
+ "1 notification": "1 notificació",
+ "Alarm, ringing": "Alarma, sonant",
+ "Darkens the background behind text": "Enfosqueix el fons darrere del text",
+ "Makes this screen easier to read": "Facilita la lectura d’aquesta pantalla",
+ "No password needed to snooze or stop an alarm. Nothing else opens.": "No cal contrasenya per posposar o aturar una alarma. No s’obre res més.",
+ "Restart now? Apps that are open lose what isn’t saved.": "Voleu reiniciar ara? Les aplicacions obertes perdran el que no s’hagi desat.",
+ "Shut Down": "Apaga",
+ "Shut down now? Apps that are open lose what isn’t saved.": "Voleu apagar ara? Les aplicacions obertes perdran el que no s’hagi desat.",
+ "Someone is connected from another computer: type your password.": "Algú està connectat des d’un altre ordinador: escriviu la contrasenya.",
+ "Timer, ringing": "Temporitzador, sonant",
+ "Type your password to unlock": "Escriviu la contrasenya per desbloquejar"
+}

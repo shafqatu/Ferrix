@@ -1,0 +1,15 @@
+{
+ "%1 from %2 · text hidden": "%1 od %2 · besedilo skrito",
+ "%1 notifications": "Obvestila: %1",
+ "1 notification": "1 obvestilo",
+ "Alarm, ringing": "Alarm zvoni",
+ "Darkens the background behind text": "Zatemni ozadje za besedilom",
+ "Makes this screen easier to read": "Ta zaslon bo lažje berljiv",
+ "No password needed to snooze or stop an alarm. Nothing else opens.": "Za dremež ali ustavitev alarma geslo ni potrebno. Nič drugega se ne odpre.",
+ "Restart now? Apps that are open lose what isn’t saved.": "Znova zaženem zdaj? Odprte aplikacije izgubijo, kar ni shranjeno.",
+ "Shut Down": "Izklopi",
+ "Shut down now? Apps that are open lose what isn’t saved.": "Izklopim zdaj? Odprte aplikacije izgubijo, kar ni shranjeno.",
+ "Someone is connected from another computer: type your password.": "Nekdo je povezan iz drugega računalnika: vnesite svoje geslo.",
+ "Timer, ringing": "Časovnik zvoni",
+ "Type your password to unlock": "Vnesite geslo za odklepanje"
+}

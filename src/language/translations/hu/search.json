@@ -1,0 +1,21 @@
+{
+ "Archives": "Archívumok",
+ "Drive “%1” is locked": "A(z) „%1” meghajtó zárolva van",
+ "E-book": "E-könyv",
+ "Network folders aren’t searched": "A hálózati mappákban nem keres",
+ "On battery, under 50%": "Akkumulátoron, 50% alatt",
+ "On “%1”": "Ezen: „%1”",
+ "Online folders aren’t searched": "Az online mappákban nem keres",
+ "Package": "Csomag",
+ "Passwords export": "Jelszókivitel",
+ "Recent things are kept 7, 30 or 90 days, or not at all": "A legutóbbi elemek 7, 30 vagy 90 napig maradnak meg, vagy egyáltalán nem",
+ "Song": "Dal",
+ "The computer is busy": "A számítógép elfoglalt",
+ "The settings couldn’t be saved.": "A beállításokat nem sikerült menteni.",
+ "Unlock it in Files to search it too": "Oldja fel a Fájlokban, hogy ebben is keressen",
+ "Waiting: a full-screen app or a call": "Várakozik: teljes képernyős alkalmazás vagy hívás",
+ "You left it out · Control Panel › Search": "Ön kihagyta · Vezérlőpult › Keresés",
+ "after %1": "%1 után",
+ "before %1": "%1 előtt",
+ "name: %1": "név: %1"
+}

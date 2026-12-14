@@ -1,0 +1,15 @@
+{
+ "%1 from %2 · text hidden": "%2 kişisinden %1 · metin gizli",
+ "%1 notifications": "%1 bildirim",
+ "1 notification": "1 bildirim",
+ "Alarm, ringing": "Alarm çalıyor",
+ "Darkens the background behind text": "Metnin arkasındaki zemini koyulaştırır",
+ "Makes this screen easier to read": "Bu ekranın okunmasını kolaylaştırır",
+ "No password needed to snooze or stop an alarm. Nothing else opens.": "Alarmı ertelemek veya durdurmak için parola gerekmez. Başka hiçbir şey açılmaz.",
+ "Restart now? Apps that are open lose what isn’t saved.": "Şimdi yeniden başlatılsın mı? Açık uygulamalarda kaydedilmemiş her şey kaybolur.",
+ "Shut Down": "Kapat",
+ "Shut down now? Apps that are open lose what isn’t saved.": "Şimdi kapatılsın mı? Açık uygulamalarda kaydedilmemiş her şey kaybolur.",
+ "Someone is connected from another computer: type your password.": "Başka bir bilgisayardan biri bağlı: parolanızı yazın.",
+ "Timer, ringing": "Zamanlayıcı çalıyor",
+ "Type your password to unlock": "Kilidi açmak için parolanızı yazın"
+}

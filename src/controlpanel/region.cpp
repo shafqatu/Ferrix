@@ -188,8 +188,15 @@ QVariantList Region::languageChoices() const
         // The line below in English with the place: tells 中文 (中国) from 中文 (台湾),
         // which show as boxes until the CJK fonts are here
         const QString english = QLocale::languageToString(loc.language()) + QStringLiteral(" (") + QLocale::territoryToString(loc.territory()) + u')';
-        out << QVariantMap{{"value", m.captured(1)}, {"label", languageLabel(loc)},
-                           {"sub", english.compare(languageLabel(loc), Qt::CaseInsensitive) == 0 ? QLocale::languageToString(loc.language()) : english}};
+        QString sub = english.compare(languageLabel(loc), Qt::CaseInsensitive) == 0 ? QLocale::languageToString(loc.language()) : english;
+        // Which Ferrix speaks all through (src/language: "pt_BR", then "pt";
+        // Chinese only as China's): the others get their dates and numbers,
+        // and English words
+        const QString code = m.captured(1), lang = code.section(u'_', 0, 0);
+        static const QString words = QStringLiteral("/usr/share/ferrix/translations/ferrix_");
+        if (QFile::exists(words + code + QStringLiteral(".qm")) || (lang != u"zh" && QFile::exists(words + lang + QStringLiteral(".qm"))))
+            sub += QStringLiteral(" · ") + tr("Ferrix speaks it");
+        out << QVariantMap{{"value", code}, {"label", languageLabel(loc)}, {"sub", sub}};
     }
     QCollator col;
     std::sort(out.begin(), out.end(), [&](const QVariant &a, const QVariant &b) { return col.compare(a.toMap().value("label").toString(), b.toMap().value("label").toString()) < 0; });

@@ -62,6 +62,8 @@ class WorkflowsApp : public QObject
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool open(const QString &id);
     Q_INVOKABLE QString newWorkflow(const QString &name);
+    /** "~/Downloads" by its name in the person's language (flow.h) */
+    Q_INVOKABLE QString localFolder(const QString &path) const { return wf::localFolder(path); }
     Q_INVOKABLE QString fromTemplate(const QString &templateId);
     Q_INVOKABLE QString importFile(const QString &path);
     Q_INVOKABLE void remove(const QString &id);

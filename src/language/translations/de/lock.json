@@ -1,0 +1,15 @@
+{
+ "%1 from %2 · text hidden": "%1 von %2 · Text ausgeblendet",
+ "%1 notifications": "%1 Mitteilungen",
+ "1 notification": "1 Mitteilung",
+ "Alarm, ringing": "Wecker klingelt",
+ "Darkens the background behind text": "Dunkelt den Hintergrund hinter dem Text ab",
+ "Makes this screen easier to read": "Macht diesen Bildschirm leichter lesbar",
+ "No password needed to snooze or stop an alarm. Nothing else opens.": "Zum Schlummern oder Stoppen eines Weckers ist kein Passwort nötig. Sonst öffnet sich nichts.",
+ "Restart now? Apps that are open lose what isn’t saved.": "Jetzt neu starten? Geöffnete Apps verlieren, was nicht gespeichert ist.",
+ "Shut Down": "Ausschalten",
+ "Shut down now? Apps that are open lose what isn’t saved.": "Jetzt ausschalten? Geöffnete Apps verlieren, was nicht gespeichert ist.",
+ "Someone is connected from another computer: type your password.": "Jemand ist von einem anderen Computer verbunden: Gib dein Passwort ein.",
+ "Timer, ringing": "Timer klingelt",
+ "Type your password to unlock": "Gib dein Passwort zum Entsperren ein"
+}

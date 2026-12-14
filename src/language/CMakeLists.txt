@@ -15,16 +15,17 @@ target_include_directories(ferrixlanguagecore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
 target_link_libraries(ferrixlanguagecore PUBLIC Qt6::Core)
 target_include_directories(ferrixuiplugin INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 
-# The words in Urdu and Pashto: ferrix_ur.qm, ferrix_ps.qm and programs.txt
-# (which programs speak them), made from translations/ by words.py, into /usr/share/ferrix/translations
+# The words in other languages: ferrix_<language>.qm for each folder of
+# translations/ (words.py's LANGS) and programs.txt (which programs speak
+# which), made by words.py, into /usr/share/ferrix/translations
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 file(GLOB FERRIX_WORDS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/translations/*/*.json)
 set(FERRIX_WORDS_OUT ${CMAKE_CURRENT_BINARY_DIR}/translations)
 add_custom_command(
-    OUTPUT ${FERRIX_WORDS_OUT}/ferrix_ur.qm ${FERRIX_WORDS_OUT}/ferrix_ps.qm ${FERRIX_WORDS_OUT}/programs.txt
+    OUTPUT ${FERRIX_WORDS_OUT}/programs.txt
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/words.py build ${FERRIX_WORDS_OUT}
     DEPENDS ${FERRIX_WORDS} ${CMAKE_CURRENT_SOURCE_DIR}/translations/programs.txt ${CMAKE_CURRENT_SOURCE_DIR}/words.py
-    COMMENT "Ferrix's words in Urdu and Pashto"
+    COMMENT "Ferrix's words in other languages"
     VERBATIM)
-add_custom_target(ferrixwords ALL DEPENDS ${FERRIX_WORDS_OUT}/ferrix_ur.qm)
+add_custom_target(ferrixwords ALL DEPENDS ${FERRIX_WORDS_OUT}/programs.txt)
 install(DIRECTORY ${FERRIX_WORDS_OUT}/ DESTINATION share/ferrix/translations)

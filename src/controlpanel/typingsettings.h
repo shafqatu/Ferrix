@@ -75,6 +75,10 @@ public:
     Q_INVOKABLE void getFonts();
     /** A language code ("zh_CN", "ja", "ko_KR") that needs the CJK fonts */
     Q_INVOKABLE static bool needsCjkFonts(const QString &lang);
+    // A language's pack (scripts/language-addons.py): Firefox and Ferrix
+    // Office in it, fetched in the background when the language is added.
+    // "sv_SE" → lang-sv, "pt_BR" → lang-pt_BR; nothing when there's none.
+    Q_INVOKABLE void getLanguagePack(const QString &lang);
 
 signals:
     void changed();

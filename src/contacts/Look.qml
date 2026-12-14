@@ -181,7 +181,7 @@ QtObject {
     // "12 Feb", "12 February 1990", "1990-02-12", "--02-12" typed → "1990-02-12" / "--02-12"; "" when it can't be read
     function parseBirthday(text) {
         // (digits as Urdu and Pashto write them read as 0–9; month names in their letters too)
-        const s = (text || "").trim().replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0))
+        const s = (text || "").trim().replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0) - 0x06F0)).replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/[\u0966-\u096F]/g, d => String(d.charCodeAt(0) - 0x0966))
                                      .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0) - 0x0660))
         if (!s) return ""
         let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)

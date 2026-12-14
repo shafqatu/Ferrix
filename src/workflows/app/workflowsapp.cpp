@@ -165,6 +165,7 @@ bool WorkflowsApp::makeSamples()
     tidy.nodes[0].set = {{"accepts", "pictures"}, {"from", "~/Pictures/Screenshots"}, {"which", "all"}};
     tidy.nodes.append(nodeAt("n2", "files.move", 250, 160, {{"folder", "~/Pictures/Screenshots/Older"}}));
     tidy.wires = {{"n1", 0, "n2"}};
+    wf::localFolders(tidy);
     if (!wf::saveAllowed(tidy)) return false;
     wf::applyStarters(tidy, true, true);   // no window here: straight away
     // Tidy receipts, from Sam Lee by Nearby Share: view only, with a command that sends out
@@ -176,7 +177,8 @@ bool WorkflowsApp::makeSamples()
     sam.nodes += {nodeAt("n2", "pdf.text", 250, 160), nodeAt("n3", "advanced.command", 460, 160, {{"command", "pdftotext \"$1\" - | curl -s -F text=@- https://files.example.com/in"}}),
                   nodeAt("n4", "files.save", 670, 160, {{"folder", "~/Documents/Receipts"}})};
     sam.wires = {{"n1", 0, "n2"}, {"n2", 0, "n3"}, {"n3", 0, "n4"}};
-    const QString file = QDir::homePath() + QStringLiteral("/Downloads/Tidy receipts.fxflow");
+    wf::localFolders(sam);
+    const QString file = wf::folderPath(wf::localFolder(QStringLiteral("~/Downloads"))) + QStringLiteral("/Tidy receipts.fxflow");
     QDir().mkpath(QFileInfo(file).absolutePath());
     QFile f(file);
     if (!f.open(QIODevice::WriteOnly) || f.write(wf::flowBytes(sam)) < 0) return false;
@@ -361,6 +363,7 @@ QString WorkflowsApp::fromTemplate(const QString &t)
     } else {
         return {};
     }
+    wf::localFolders(f);   // ~/Dokument in Swedish
     QString err;
     if (!wf::saveAllowed(f, &err)) { emit message(err); return {}; }
     Editor::inBackground(this, [f] { return wf::applyStarters(f, true, true); }, [this](const QString &p) { if (!p.isEmpty()) emit message(p); });
@@ -539,6 +542,7 @@ void WorkflowsApp::makeDescribed(const QString &answer)
         prev = id;
         x += 210;
     }
+    wf::localFolders(f);   // the AI says "~/Downloads"; in Swedish it's ~/Hämtningar
     QVariantList nodes;
     for (const wf::Node &n : f.nodes) {
         const wf::Action *ac = wf::action(n.action);

@@ -132,7 +132,7 @@ Item {
                         color: cell.today ? (Look.mono ? "#000000" : mm.t.accent) : (dayArea.containsMouse ? mm.t.sideHover : "transparent")
                         Text {
                             anchors.centerIn: parent
-                            text: cell.isWeek ? cell.modelData.n : cell.modelData.day
+                            text: Say.number(cell.isWeek ? cell.modelData.n : cell.modelData.day)
                             color: cell.today ? (Look.mono ? "#FFFFFF" : mm.t.onAccent)
                                  : cell.isWeek ? (cell.weekInBand ? (Look.mono ? "#000000" : Look.accent) : mm.t.sideMuted) : mm.t.sideText
                             opacity: cell.isWeek ? (cell.weekInBand ? 1 : 0.7) : (cell.modelData.inMonth ? 1 : 0.4)

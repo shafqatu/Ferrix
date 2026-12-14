@@ -54,6 +54,14 @@ public:
     Q_INVOKABLE QQuickItem *find(QObject *window, const QStringList &words) const;
     /** Ferrix Help: "app:…", "page:…", "find:<page of Help>" or "". Anything else is left alone. */
     Q_INVOKABLE void openHelp(const QString &about);
+    /** The home folders still named in another language (homefolders.h): [{ key, from, to }] */
+    Q_INVOKABLE QVariantList foldersToRename() const;
+    /** Renames them: { stayed: [names], moved: { old path: new path } } */
+    Q_INVOKABLE QVariantMap renameFolders();
+    /** "Keep these names" */
+    Q_INVOKABLE void keepFolderNames();
+    /** The language's comma between a list's items: ", ", "، " (Urdu, Arabic), "、" (Chinese) */
+    Q_INVOKABLE QString listComma() const;
 
     void showPage(const QString &page, int step);
     void markPressed(int n);

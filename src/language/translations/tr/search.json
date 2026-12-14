@@ -1,0 +1,22 @@
+{
+ "Archives": "Arşivler",
+ "Drive “%1” is locked": "“%1” sürücüsü kilitli",
+ "E-book": "E-kitap",
+ "Network folders aren’t searched": "Ağ klasörlerinde arama yapılmaz",
+ "On battery, under 50%": "Pilde, yüzde 50’nin altında",
+ "On “%1”": "“%1” üzerinde",
+ "Online folders aren’t searched": "Çevrimiçi klasörlerde arama yapılmaz",
+ "Package": "Paket",
+ "Passwords export": "Parola dışa aktarımı",
+ "Recent things are kept 7, 30 or 90 days, or not at all": "Son kullanılanlar 7, 30 veya 90 gün saklanır, ya da hiç saklanmaz",
+ "Song": "Şarkı",
+ "The computer is busy": "Bilgisayar meşgul",
+ "The settings couldn’t be saved.": "Ayarlar kaydedilemedi.",
+ "Unlock it in Files to search it too": "Onda da aramak için Dosyalar’da kilidini açın",
+ "Waiting: a full-screen app or a call": "Bekliyor: tam ekran bir uygulama veya bir arama var",
+ "Whiteboard": "Beyaz Tahta",
+ "You left it out · Control Panel › Search": "Siz hariç tuttunuz · Denetim Masası › Ara",
+ "after %1": "%1 sonrası",
+ "before %1": "%1 öncesi",
+ "name: %1": "ad: %1"
+}

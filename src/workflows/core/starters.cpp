@@ -5,6 +5,7 @@
 #include "job.h"
 #include "schedule.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -37,7 +38,7 @@ QString writeLauncher(const Flow &flow)
         "X-Ferrix-Workflow=%2\n"
         "X-Ferrix-Takes=%3\n").arg(escapeDesktop(flow.name), flow.id, kindOut(flow, flow.start() ? flow.start()->id : QString()));
     QSaveFile f(path);
-    if (!f.open(QIODevice::WriteOnly) || f.write(text.toUtf8()) < 0 || !f.commit()) return QStringLiteral("Its icon couldn’t be put on the desktop.");
+    if (!f.open(QIODevice::WriteOnly) || f.write(text.toUtf8()) < 0 || !f.commit()) return QCoreApplication::translate("workflows", "Its icon couldn’t be put on the desktop.");
     return {};
 }
 } // namespace
@@ -54,8 +55,8 @@ QString jobIdFor(const QString &flowId) { return QStringLiteral("workflow-") + f
 QString checkWhen(const QString &words, QString *understood)
 {
     const jobs::Parsed p = jobs::parseWords(words);
-    if (!p.ok) return p.error.isEmpty() ? QStringLiteral("Ferrix Jobs didn’t understand that. Try “every weekday at 9:00”.") : p.error;
-    if (p.schedule.kind != jobs::Schedule::Calendar) return QStringLiteral("For logging in, use the “When I log in” starter.");
+    if (!p.ok) return p.error.isEmpty() ? QCoreApplication::translate("jobs", "Say when it runs, for example “every weekday at 9:00”.") : p.error;
+    if (p.schedule.kind != jobs::Schedule::Calendar) return QCoreApplication::translate("workflows", "For logging in, use the “When I log in” starter.");
     if (understood) *understood = jobs::toWords(p.schedule);
     return {};
 }
@@ -72,7 +73,7 @@ QString applyStarters(const Flow &flow, bool allowed, bool timesChanged)
     // was changed there (paused, the schedule, limits, notices) stays; the
     // schedule is written only when it was changed here.
     const QString jobId = jobIdFor(flow.id);
-    if (!jobs::validId(jobId)) return QStringLiteral("Its name is too long for Ferrix Jobs.");
+    if (!jobs::validId(jobId)) return QCoreApplication::translate("workflows", "Its name is too long for Ferrix Jobs.");
     jobs::Job job;
     const bool exists = jobs::loadJob(jobId, false, &job);
     if (allowed && flow.hasStarter(QStringLiteral("times"))) {

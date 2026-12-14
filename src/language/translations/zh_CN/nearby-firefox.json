@@ -1,0 +1,10 @@
+{
+ "Nearby Share can't be reached.": "无法连接就近共享。",
+ "Nearby Share didn't answer.": "就近共享没有响应。",
+ "Nearby Share didn't open.": "就近共享未能打开。",
+ "Nearby Share didn't start.": "就近共享未能启动。",
+ "Nearby Share is still opening.": "就近共享仍在打开。",
+ "Only web addresses (http or https) can be sent.": "只能发送网址（http 或 https）。",
+ "Too long.": "太长了。",
+ "Unknown request.": "未知请求。"
+}

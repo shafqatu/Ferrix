@@ -33,7 +33,7 @@ Rectangle {
     function setOn(kind, value) { const m = Object.assign({}, on); if (value) m[kind] = m[kind] || defaults(kind); else delete m[kind]; on = m }
     function setKey(kind, key, value) { const m = Object.assign({}, on); m[kind] = Object.assign({}, m[kind] || defaults(kind)); m[kind][key] = value; on = m }
     function defaults(kind) {
-        return ({ drop: { desktop: true }, folder: { folder: "~/Downloads" }, usb: { label: "", folder: "DCIM" }, times: { when: "every Friday at 17:00" }, wifi: { network: "" } })[kind] || {}
+        return ({ drop: { desktop: true }, folder: { folder: Workflows.localFolder("~/Downloads") }, usb: { label: "", folder: "DCIM" }, times: { when: "every Friday at 17:00" }, wifi: { network: "" } })[kind] || {}
     }
     function done() {
         const kinds = ["drop", "files", "folder", "usb", "shortcut", "times", "login", "wifi"]
@@ -233,7 +233,7 @@ Rectangle {
                     id: whenField
                     visible: sheet.focusKind === "times" && sheet.on.times !== undefined
                     width: 330
-                    placeholder: qsTr("every weekday at 9:00")
+                    placeholder: "every weekday at 9:00"   // English: what Ferrix Jobs reads
                     text: (sheet.on.times || {}).when || ""
                     onEdited: { sheet.setKey("times", "when", text); sheet.whenCheck = sheet.editor.checkWhen(text) }
                 }

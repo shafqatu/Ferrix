@@ -1,0 +1,15 @@
+{
+ "%1 from %2 · text hidden": "%1 no %2 · teksts paslēpts",
+ "%1 notifications": "%1 paziņojumi",
+ "1 notification": "1 paziņojums",
+ "Alarm, ringing": "Modinātājs zvana",
+ "Darkens the background behind text": "Aptumšo fonu aiz teksta",
+ "Makes this screen easier to read": "Padara šo ekrānu vieglāk lasāmu",
+ "No password needed to snooze or stop an alarm. Nothing else opens.": "Lai atliktu vai apturētu modinātāju, parole nav vajadzīga. Nekas cits neatveras.",
+ "Restart now? Apps that are open lose what isn’t saved.": "Vai restartēt tagad? Atvērtajās lietotnēs nesaglabātais tiks zaudēts.",
+ "Shut Down": "Izslēgt",
+ "Shut down now? Apps that are open lose what isn’t saved.": "Vai izslēgt tagad? Atvērtajās lietotnēs nesaglabātais tiks zaudēts.",
+ "Someone is connected from another computer: type your password.": "Kāds ir pieslēdzies no cita datora: ierakstiet paroli.",
+ "Timer, ringing": "Taimeris zvana",
+ "Type your password to unlock": "Ierakstiet paroli, lai atslēgtu"
+}

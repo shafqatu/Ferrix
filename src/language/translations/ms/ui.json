@@ -1,0 +1,96 @@
+{
+ " (click for Network Monitor)": " (klik untuk Pemantau Rangkaian)",
+ " (click for Task Manager)": " (klik untuk Pengurus Tugas)",
+ " (click for its panel)": " (klik untuk panelnya)",
+ "%1 in use by %2": "%1 sedang digunakan oleh %2",
+ "%1 is down.": "%1 terputus.",
+ "%1 recorded by %2": "%1 dirakam oleh %2",
+ "%1 to check": "%1 untuk disemak",
+ "%n connected": [
+  "%n disambungkan"
+ ],
+ "%n notification(s)": [
+  "%n pemberitahuan"
+ ],
+ "%n update(s)": [
+  "%n kemas kini"
+ ],
+ "%n update(s) ready to install": [
+  "%n kemas kini sedia dipasang"
+ ],
+ ", about %1 left": ", lebih kurang %1 lagi",
+ ", full in %1": ", penuh dalam %1",
+ ", metered": ", bermeter",
+ ", not post-quantum right now (Rosenpass doesn’t answer)": ", bukan pasca-kuantum buat masa ini (Rosenpass tidak menjawab)",
+ ", post-quantum": ", pasca-kuantum",
+ ", through a VPN": ", melalui VPN",
+ ". The kill switch lets nothing out meanwhile": ". Suis pemutus tidak membenarkan apa-apa keluar buat sementara",
+ "AI assistant: answering": "Pembantu AI: sedang menjawab",
+ "AI assistant: answering for %1": "Pembantu AI: sedang menjawab untuk %1",
+ "AI assistant: can’t start": "Pembantu AI: tidak dapat bermula",
+ "AI assistant: no model yet": "Pembantu AI: belum ada model",
+ "AI assistant: paused": "Pembantu AI: dijeda",
+ "AI assistant: paused for %n more min": [
+  "Pembantu AI: dijeda selama %n minit lagi"
+ ],
+ "AI assistant: ready": "Pembantu AI: sedia",
+ "AI assistant: waking up": "Pembantu AI: sedang bangun",
+ "AI@@the assistant on the top bar": "AI",
+ "All network blocked. Quick settings turns it back on": "Semua rangkaian disekat. Tetapan pantas menghidupkannya semula",
+ "Battery: %1%": "Bateri: %1%",
+ "Battery: %1%, charging": "Bateri: %1%, mengecas",
+ "Battery: full": "Bateri: penuh",
+ "Blocked@@the VPN's kill switch holds": "Disekat",
+ "Bluetooth: %1": "Bluetooth: %1",
+ "Bluetooth: nothing connected": "Bluetooth: tiada yang disambungkan",
+ "Check %1": "Semak %1",
+ "Exit@@a Tailscale exit node": "Keluar",
+ "Graphics %1%": "Grafik %1%",
+ "Hotspot on: %n device(s) joined": [
+  "Hotspot hidup: %n peranti menyertai"
+ ],
+ "Hotspot on: no devices yet": "Hotspot hidup: belum ada peranti",
+ "Memory %1": "Memori %1",
+ "Mic": "Mik",
+ "Mic + sound": "Mik + bunyi",
+ "Network %1": "Rangkaian %1",
+ "Network: offline": "Rangkaian: luar talian",
+ "No VPN is on.": "Tiada VPN yang hidup.",
+ "No notifications": "Tiada pemberitahuan",
+ "Paused · %1 min": "Dijeda · %1 min",
+ "Power: lock, sleep, log out, restart, shut down": "Kuasa: kunci, tidur, log keluar, mula semula, matikan",
+ "Processor %1%": "Pemproses %1%",
+ "Protected": "Dilindungi",
+ "Remote access is on": "Akses jauh dihidupkan",
+ "Remote access is on · %n connected": [
+  "Akses jauh dihidupkan · %n disambungkan"
+ ],
+ "Remote@@remote access is on": "Jauh",
+ "Screen shared": "Skrin dikongsi",
+ "Secure": "Selamat",
+ "Security: %n thing(s) to check": [
+  "Keselamatan: %n perkara untuk disemak"
+ ],
+ "Security: everything checks out": "Keselamatan: semuanya baik",
+ "Someone is seeing your screen (remote desktop)": "Seseorang sedang melihat skrin anda (desktop jauh)",
+ "Sound: %1%": "Bunyi: %1%",
+ "Sound: muted": "Bunyi: dibisukan",
+ "Swap %1": "Swap %1",
+ "Tailscale on": "Tailscale hidup",
+ "Tailscale on: %1": "Tailscale hidup: %1",
+ "Tailscale: everything goes through %1": "Tailscale: semuanya melalui %1",
+ "The kill switch blocks the internet until it’s back": "Suis pemutus menyekat internet sehingga ia kembali",
+ "Touch the fingerprint reader, or type your password": "Sentuh pembaca cap jari, atau taip kata laluan anda",
+ "Type your password": "Taip kata laluan anda",
+ "VPN on": "VPN hidup",
+ "VPN: %1 dropped, trying again": "VPN: %1 terputus, mencuba semula",
+ "VPN: %1 waits for its post-quantum key (Rosenpass doesn’t answer)": "VPN: %1 menunggu kunci pasca-kuantumnya (Rosenpass tidak menjawab)",
+ "VPN: connecting": "VPN: menyambung",
+ "VPN: connecting to %1": "VPN: menyambung ke %1",
+ "VPN: waiting for you to sign in": "VPN: menunggu anda daftar masuk",
+ "VPN: waiting for you to sign in to %1": "VPN: menunggu anda daftar masuk ke %1",
+ "Wi-Fi: %1, %2": "Wi-Fi: %1, %2",
+ "no signal": "tiada isyarat",
+ "tries on this question": "percubaan pada soalan ini",
+ "waking up": "sedang bangun"
+}

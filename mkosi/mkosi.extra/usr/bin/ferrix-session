@@ -44,9 +44,18 @@ export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNT
 # XDG_CURRENT_DESKTOP (ferrix-portals.conf), and an app that asks the portal
 # early would otherwise start it without Ferrix's. (Wayfire's autostart adds
 # the display's variables once it is up.)
+# The service manager usually has the language already (its environment
+# generator 60-ferrix-language reads the same file as it starts); one kept
+# running since an earlier login (Ferrix Jobs' "keep running when I'm logged
+# out") may have an older one, and then the services that speak are started
+# again in the new.
+speech() { systemctl --user show-environment 2>/dev/null | grep -E '^(LANG|LANGUAGE|LC_[A-Z]+|FERRIX_LETTERS)='; }
+before=$(speech)
 dbus-update-activation-environment --systemd XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE \
     XCURSOR_SIZE ${LANG:+LANG} ${LANGUAGE:+LANGUAGE} ${LC_TIME:+LC_TIME LC_MONETARY LC_PAPER LC_MEASUREMENT LC_ADDRESS LC_TELEPHONE LC_NAME} \
     ${LC_NUMERIC:+LC_NUMERIC} ${FERRIX_LETTERS:+FERRIX_LETTERS} >/dev/null 2>&1 || :
+[ "$(speech)" = "$before" ] || systemctl --user try-restart --no-block ferrix-pim.service ferrix-clocks-agent.service \
+    ferrix-clouds.service ferrix-keyring.service wireplumber.service >/dev/null 2>&1 || :
 
 # Wayfire looks for a plugin in WAYFIRE_PLUGIN_PATH first, then in
 # ~/.local/share/wayfire/plugins, then in its own folder; the same for their

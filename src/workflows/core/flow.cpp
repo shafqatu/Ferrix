@@ -259,6 +259,32 @@ QString kindWord(const QString &kind, int count)
     return count == 1 ? QStringLiteral("1 file") : QStringLiteral("%1 files").arg(count);
 }
 
+QString localFolder(const QString &path)
+{
+    static const std::pair<const char *, QStandardPaths::StandardLocation> known[] = {
+        {"Desktop", QStandardPaths::DesktopLocation}, {"Documents", QStandardPaths::DocumentsLocation},
+        {"Downloads", QStandardPaths::DownloadLocation}, {"Music", QStandardPaths::MusicLocation},
+        {"Pictures", QStandardPaths::PicturesLocation}, {"Videos", QStandardPaths::MoviesLocation}};
+    if (!path.startsWith(QLatin1String("~/"))) return path;
+    const QString first = path.mid(2).section(u'/', 0, 0), rest = path.mid(2 + first.size());
+    for (const auto &[name, l] : known) {
+        if (first != QLatin1String(name)) continue;
+        const QString real = QStandardPaths::writableLocation(l), h = QDir::homePath();
+        return real.startsWith(h + u'/') ? u'~' + real.mid(h.size()) + rest : path;
+    }
+    return path;
+}
+
+void localFolders(Flow &flow)
+{
+    const auto fix = [](QVariantMap &set) {
+        for (auto it = set.begin(); it != set.end(); ++it)
+            if (it.value().typeId() == QMetaType::QString) it.value() = localFolder(it.value().toString());
+    };
+    for (Node &n : flow.nodes) fix(n.set);
+    for (Starter &s : flow.starters) fix(s.set);
+}
+
 QString placeWords(const QString &path)
 {
     QString p = path.trimmed();

@@ -117,4 +117,9 @@ bool kindFits(const QString &carried, const QString &input);   // may `carried` 
 QString kindWord(const QString &kind, int count);              // "3 pictures", "1 PDF", "2 files"
 // A folder in words: "Pictures › For email", "Photos SSD › For email" (a drive), "your Home"
 QString placeWords(const QString &path);
+// "~/Documents/Receipts" with the standard folder by its name in the person's
+// language ("~/Dokument/Receipts" in Swedish); for what Ferrix writes, never what they typed
+QString localFolder(const QString &path);
+// The same for every "~/…" setting of a flow's steps and starters (templates, the AI's answers)
+void localFolders(Flow &flow);
 }

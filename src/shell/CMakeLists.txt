@@ -37,6 +37,8 @@ qt_add_executable(ferrix-shell
     # The helper's warnings: apps that stop or freeze, the battery, the disk
     warnings.cpp warnings.h
     # The tour and Help's "Show me on my screen" (GuideHost.qml)
+    # (and his offer to rename the home folders after a language change)
+    homefolders.cpp homefolders.h
     guide.cpp guide.h ${CMAKE_SOURCE_DIR}/common/helpmark.h ${CMAKE_SOURCE_DIR}/common/askopener.h
     ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
     ${CMAKE_SOURCE_DIR}/common/launchtoken.h

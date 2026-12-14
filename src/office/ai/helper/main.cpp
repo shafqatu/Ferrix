@@ -354,7 +354,14 @@ private:
                                 {"task", req.value(QLatin1String("task")).toString().left(40)},
                                 {"retry", qBound(0, req.value(QLatin1String("retry")).toInt(), 2)},
                                 {"handed", handed},
-                                {"messages", messages}};
+                                {"messages", messages},
+                                // The person's language, for anything said to them (src/common/aiclient.cpp)
+                                {"language", [] {
+                                     QString w = qEnvironmentVariable("LC_ALL", qEnvironmentVariable("LANG"));
+                                     if (w.isEmpty() || w.startsWith(u"C.") || w == u"C" || w == u"POSIX") return QString();
+                                     if (const QString list = qEnvironmentVariable("LANGUAGE"); !list.isEmpty()) w = list.section(u':', 0, 0);
+                                     return w.section(u'.', 0, 0).section(u'@', 0, 0);
+                                 }()}};
         QDBusConnection bus = QDBusConnection::systemBus();
         bus.connect(kService, kPath, kIface, QStringLiteral("Token"), this, SLOT(onToken(QString,QString)));
         bus.connect(kService, kPath, kIface, QStringLiteral("Done"), this, SLOT(onDone(QString,QString)));

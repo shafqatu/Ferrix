@@ -1,0 +1,15 @@
+{
+ "%1 from %2 · text hidden": "%1 de %2 · texte masqué",
+ "%1 notifications": "%1 notifications",
+ "1 notification": "1 notification",
+ "Alarm, ringing": "Alarme, sonnerie en cours",
+ "Darkens the background behind text": "Assombrit l’arrière-plan derrière le texte",
+ "Makes this screen easier to read": "Rend cet écran plus facile à lire",
+ "No password needed to snooze or stop an alarm. Nothing else opens.": "Aucun mot de passe n’est nécessaire pour répéter ou arrêter une alarme. Rien d’autre ne s’ouvre.",
+ "Restart now? Apps that are open lose what isn’t saved.": "Redémarrer maintenant ? Les apps ouvertes perdent ce qui n’est pas enregistré.",
+ "Shut Down": "Éteindre",
+ "Shut down now? Apps that are open lose what isn’t saved.": "Éteindre maintenant ? Les apps ouvertes perdent ce qui n’est pas enregistré.",
+ "Someone is connected from another computer: type your password.": "Quelqu’un est connecté depuis un autre ordinateur : saisissez votre mot de passe.",
+ "Timer, ringing": "Minuteur, sonnerie en cours",
+ "Type your password to unlock": "Saisissez votre mot de passe pour déverrouiller"
+}

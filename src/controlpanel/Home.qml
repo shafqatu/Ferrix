@@ -141,7 +141,7 @@ Item {
                             Text {
                                 id: groupName
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: group.modelData.label
+                                text: group.modelData.name || group.modelData.label
                                 color: home.c.text
                                 font.family: home.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.DemiBold
                                 Accessible.role: Accessible.Heading

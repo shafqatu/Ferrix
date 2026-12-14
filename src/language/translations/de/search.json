@@ -1,0 +1,21 @@
+{
+ "Archives": "Archive",
+ "Drive “%1” is locked": "Das Laufwerk „%1“ ist gesperrt",
+ "E-book": "E-Book",
+ "Network folders aren’t searched": "Netzwerkordner werden nicht durchsucht",
+ "On battery, under 50%": "Im Akkubetrieb, unter 50 %",
+ "On “%1”": "Auf „%1“",
+ "Online folders aren’t searched": "Online-Ordner werden nicht durchsucht",
+ "Package": "Paket",
+ "Passwords export": "Passwörter-Export",
+ "Recent things are kept 7, 30 or 90 days, or not at all": "Zuletzt verwendete Objekte werden 7, 30 oder 90 Tage lang aufbewahrt, oder gar nicht",
+ "Song": "Lied",
+ "The computer is busy": "Der Computer ist beschäftigt",
+ "The settings couldn’t be saved.": "Die Einstellungen konnten nicht gespeichert werden.",
+ "Unlock it in Files to search it too": "Entsperre es in Dateien, um es ebenfalls zu durchsuchen",
+ "Waiting: a full-screen app or a call": "Wartet: eine Vollbild-App oder ein Anruf",
+ "You left it out · Control Panel › Search": "Du hast es ausgelassen · Systemsteuerung › Suche",
+ "after %1": "nach %1",
+ "before %1": "vor %1",
+ "name: %1": "Name: %1"
+}

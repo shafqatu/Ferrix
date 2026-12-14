@@ -86,7 +86,7 @@ Item {
                             Text {
                                 id: dayNum
                                 anchors.centerIn: parent
-                                text: cell.modelData.day === 1 ? Cal.format(cell.modelData.secs, "d MMM") : cell.modelData.day
+                                text: cell.modelData.day === 1 ? Cal.format(cell.modelData.secs, "d MMM") : Say.number(cell.modelData.day)
                                 color: cell.today ? (Look.mono ? "#FFFFFF" : mv.t.onAccent) : mv.c.text
                                 font.family: mv.t.font; font.pixelSize: Theme.fs(12); font.weight: cell.today ? Font.Bold : Font.Normal
                             }

@@ -31,7 +31,7 @@ Field text(const QString &key, const QString &label, const QString &def, const Q
 }
 Field folder(const QString &key, const QString &label, const QString &def, const QString &hint = {})
 {
-    Field f{key, QStringLiteral("folder"), label, def, {}, 0, 0, {}, hint, {}};
+    Field f{key, QStringLiteral("folder"), label, localFolder(def), {}, 0, 0, {}, hint, {}};
     return f;
 }
 

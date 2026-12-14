@@ -1,0 +1,96 @@
+{
+ " (click for Network Monitor)": " (kattintson a Hálózatfigyelőhöz)",
+ " (click for Task Manager)": " (kattintson a Feladatkezelőhöz)",
+ " (click for its panel)": " (kattintson a paneljéhez)",
+ "%1 in use by %2": "%1 használatban: %2",
+ "%1 is down.": "A(z) %1 nem működik.",
+ "%1 recorded by %2": "%1 rögzítése: %2",
+ "%1 to check": "%1 ellenőrizendő",
+ "%n connected": [
+  "%n csatlakoztatva"
+ ],
+ "%n notification(s)": [
+  "%n értesítés"
+ ],
+ "%n update(s)": [
+  "%n frissítés"
+ ],
+ "%n update(s) ready to install": [
+  "%n telepíthető frissítés"
+ ],
+ ", about %1 left": ", még kb. %1",
+ ", full in %1": ", teli lesz %1 múlva",
+ ", metered": ", forgalomkorlátos",
+ ", not post-quantum right now (Rosenpass doesn’t answer)": ", most nem kvantumbiztos (a Rosenpass nem válaszol)",
+ ", post-quantum": ", kvantumbiztos",
+ ", through a VPN": ", VPN-en keresztül",
+ ". The kill switch lets nothing out meanwhile": ". A vészkapcsoló közben semmit sem enged ki",
+ "AI assistant: answering": "MI-asszisztens: válaszol",
+ "AI assistant: answering for %1": "MI-asszisztens: válaszol neki: %1",
+ "AI assistant: can’t start": "MI-asszisztens: nem tud elindulni",
+ "AI assistant: no model yet": "MI-asszisztens: még nincs modell",
+ "AI assistant: paused": "MI-asszisztens: szünetel",
+ "AI assistant: paused for %n more min": [
+  "MI-asszisztens: még %n percig szünetel"
+ ],
+ "AI assistant: ready": "MI-asszisztens: kész",
+ "AI assistant: waking up": "MI-asszisztens: ébredezik",
+ "AI@@the assistant on the top bar": "MI",
+ "All network blocked. Quick settings turns it back on": "A teljes hálózat tiltva. A Gyorsbeállítások visszakapcsolják",
+ "Battery: %1%": "Akkumulátor: %1%",
+ "Battery: %1%, charging": "Akkumulátor: %1%, töltés",
+ "Battery: full": "Akkumulátor: teli",
+ "Blocked@@the VPN's kill switch holds": "Letiltva",
+ "Bluetooth: %1": "Bluetooth: %1",
+ "Bluetooth: nothing connected": "Bluetooth: nincs csatlakoztatva semmi",
+ "Check %1": "Ellenőrzés: %1",
+ "Exit@@a Tailscale exit node": "Kilépő",
+ "Graphics %1%": "Grafika %1%",
+ "Hotspot on: %n device(s) joined": [
+  "Hotspot bekapcsolva: %n eszköz csatlakozott"
+ ],
+ "Hotspot on: no devices yet": "Hotspot bekapcsolva: még nincs eszköz",
+ "Memory %1": "Memória %1",
+ "Mic": "Mikrofon",
+ "Mic + sound": "Mikrofon + hang",
+ "Network %1": "Hálózat %1",
+ "Network: offline": "Hálózat: nincs kapcsolat",
+ "No VPN is on.": "Egy VPN sincs bekapcsolva.",
+ "No notifications": "Nincs értesítés",
+ "Paused · %1 min": "Szünetel · %1 perc",
+ "Power: lock, sleep, log out, restart, shut down": "Főkapcsoló: zárolás, alvó állapot, kijelentkezés, újraindítás, leállítás",
+ "Processor %1%": "Processzor %1%",
+ "Protected": "Védett",
+ "Remote access is on": "A távoli hozzáférés be van kapcsolva",
+ "Remote access is on · %n connected": [
+  "A távoli hozzáférés be van kapcsolva · %n csatlakozott"
+ ],
+ "Remote@@remote access is on": "Távoli",
+ "Screen shared": "Képernyő megosztva",
+ "Secure": "Biztonságos",
+ "Security: %n thing(s) to check": [
+  "Biztonság: %n ellenőrizendő"
+ ],
+ "Security: everything checks out": "Biztonság: minden rendben",
+ "Someone is seeing your screen (remote desktop)": "Valaki látja a képernyőjét (távoli asztal)",
+ "Sound: %1%": "Hang: %1%",
+ "Sound: muted": "Hang: némítva",
+ "Swap %1": "Swap %1",
+ "Tailscale on": "Tailscale bekapcsolva",
+ "Tailscale on: %1": "Tailscale bekapcsolva: %1",
+ "Tailscale: everything goes through %1": "Tailscale: minden forgalom ezen megy át: %1",
+ "The kill switch blocks the internet until it’s back": "A vészkapcsoló blokkolja az internetet, amíg vissza nem áll",
+ "Touch the fingerprint reader, or type your password": "Érintse meg az ujjlenyomat-olvasót, vagy írja be a jelszavát",
+ "Type your password": "Írja be a jelszavát",
+ "VPN on": "VPN bekapcsolva",
+ "VPN: %1 dropped, trying again": "VPN: a(z) %1 megszakadt, újrapróbálkozás",
+ "VPN: %1 waits for its post-quantum key (Rosenpass doesn’t answer)": "VPN: a(z) %1 a kvantumbiztos kulcsára vár (a Rosenpass nem válaszol)",
+ "VPN: connecting": "VPN: csatlakozás",
+ "VPN: connecting to %1": "VPN: csatlakozás ide: %1",
+ "VPN: waiting for you to sign in": "VPN: várakozás a bejelentkezésére",
+ "VPN: waiting for you to sign in to %1": "VPN: várakozás a bejelentkezésére ide: %1",
+ "Wi-Fi: %1, %2": "Wi-Fi: %1, %2",
+ "no signal": "nincs jel",
+ "tries on this question": "próbálkozás ennél a kérdésnél",
+ "waking up": "ébredezik"
+}

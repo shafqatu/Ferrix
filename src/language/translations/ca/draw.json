@@ -1,0 +1,17 @@
+{
+ "Clean lines": "Línies netes",
+ "Magnify": "Amplia",
+ "Move the view": "Mou la vista",
+ "No fill": "Sense emplenament",
+ "Numbered step": "Pas numerat",
+ "Pictures can't be saved as .%1 files.": "Les imatges no es poden desar com a fitxers .%1.",
+ "Solid fill": "Emplenament massís",
+ "Spotlight": "Focus",
+ "The drawing couldn't be read.": "No s’ha pogut llegir el dibuix.",
+ "This drawing was made by a newer version of Ferrix.": "Aquest dibuix l’ha fet una versió més nova de Ferrix.",
+ "This isn't a Ferrix drawing.": "Això no és un dibuix de Ferrix.",
+ "Tinted fill": "Emplenament tenyit",
+ "“%1” couldn't be opened: %2": "No s’ha pogut obrir «%1»: %2",
+ "“%1” couldn't be written: %2": "No s’ha pogut escriure «%1»: %2",
+ "“%1” is too large to open.": "«%1» és massa gran per obrir-se."
+}

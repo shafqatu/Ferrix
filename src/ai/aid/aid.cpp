@@ -17,9 +17,11 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QLocale>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStorageInfo>
 #include <QThread>
@@ -1082,19 +1084,43 @@ QString AiService::officePrompt(const QString &purpose)
     return {};
 }
 
+// The language the person reads Ferrix in, by its English name for the model
+// ("Swedish", "Brazilian Portuguese", "Urdu"): the caller's "language" (a code
+// like "sv" or "pt_BR", src/common/aiclient.cpp); English when there's none.
+static QString answerLanguage(const QJsonObject &req)
+{
+    static const QRegularExpression code(QStringLiteral("^[a-z]{2,3}(_[A-Z]{2})?$"));
+    const QString c = req.value(QLatin1String("language")).toString();
+    if (!code.match(c).hasMatch()) return QStringLiteral("English");
+    if (c == u"pt_BR") return QStringLiteral("Brazilian Portuguese");
+    if (c == u"pt" || c == u"pt_PT") return QStringLiteral("European Portuguese");
+    if (c == u"zh_CN" || c == u"zh") return QStringLiteral("Simplified Chinese");
+    if (c == u"zh_TW" || c == u"zh_HK") return QStringLiteral("Traditional Chinese");
+    const QLocale::Language l = QLocale(c).language();
+    if (l == QLocale::C || l == QLocale::AnyLanguage) return QStringLiteral("English");
+    return QLocale::languageToString(l);
+}
+
 QJsonArray AiService::buildMessages(const QJsonObject &req, const QString &purpose) const
 {
-    static const QString chat = QStringLiteral(
+    // In the person's language (14 Dec 2026: "Ask Professor shall show its
+    // messages in the native languages"), or in another one they write in
+    const QString lang = answerLanguage(req);
+    const QString chat = QStringLiteral(
         "You are the assistant built into Ferrix, a Linux desktop. You run only on this computer, with no internet, so you "
-        "can't look anything up. You only see what the person typed or handed you. Answer in plain, short English; use "
-        "numbered steps when there are steps. You can't do anything on the computer yourself, and you must never say you "
-        "did. Ferrix may show the person buttons after your answer. If you don't know, say so.");
-    static const QString explain = QStringLiteral(
+        "can't look anything up. You only see what the person typed or handed you. Answer in plain, short %1; if they write "
+        "to you in another language, answer in theirs. Use numbered steps when there are steps. You can't do anything on "
+        "the computer yourself, and you must never say you did. Ferrix may show the person buttons after your answer. If "
+        "you don't know, say so.").arg(lang);
+    const QString explain = QStringLiteral(
         "You help a person decide on a firewall question from Ferrix, a Linux desktop. You get the app's name, where it came "
-        "from, the address it wants to reach and the port. You can't look anything up. In two or three short sentences, say "
-        "what the request probably is, then what happens if they allow it and what happens if they block it. Say when you "
-        "are unsure. Don't tell them what to choose.");
-    const QString office = officePrompt(purpose);
+        "from, the address it wants to reach and the port. You can't look anything up. In two or three short sentences of "
+        "plain %1, say what the request probably is, then what happens if they allow it and what happens if they block it. "
+        "Say when you are unsure. Don't tell them what to choose.").arg(lang);
+    QString office = officePrompt(purpose);
+    // The plain-words lines under a formula, and an explanation, are for the person; a document's text keeps its own language
+    if ((purpose.startsWith(QLatin1String("office-formula")) || purpose == QLatin1String("office-explain")) && !office.isEmpty() && lang != u"English")
+        office += QStringLiteral(" Write the plain-words lines in %1 (formulas and function names stay as they are).").arg(lang);
     QJsonArray out{QJsonObject{{"role", "system"}, {"content", !office.isEmpty() ? office : purpose == QLatin1String("explain") ? explain : chat}}};
     for (const QJsonValue &v : req.value(QLatin1String("messages")).toArray()) {
         const QJsonObject m = v.toObject();

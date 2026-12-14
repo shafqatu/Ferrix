@@ -1,0 +1,10 @@
+{
+ "Nearby Share can't be reached.": "Läheduses jagamisele ei pääse ligi.",
+ "Nearby Share didn't answer.": "Läheduses jagamine ei vastanud.",
+ "Nearby Share didn't open.": "Läheduses jagamine ei avanenud.",
+ "Nearby Share didn't start.": "Läheduses jagamine ei käivitunud.",
+ "Nearby Share is still opening.": "Läheduses jagamine alles avaneb.",
+ "Only web addresses (http or https) can be sent.": "Saata saab ainult veebiaadresse (http või https).",
+ "Too long.": "Liiga pikk.",
+ "Unknown request.": "Tundmatu päring."
+}

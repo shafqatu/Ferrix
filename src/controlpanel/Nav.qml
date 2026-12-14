@@ -135,7 +135,7 @@ Item {
                     spacing: 1
                     Text {
                         leftPadding: 8; topPadding: 12; bottomPadding: 4
-                        text: group.modelData
+                        text: Items.groupName(group.modelData)
                         color: nav.t.sideMuted
                         font.family: nav.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold
                         Accessible.role: Accessible.Heading

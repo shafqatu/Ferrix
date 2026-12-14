@@ -1,0 +1,96 @@
+{
+ " (click for Network Monitor)": " (Ağ İzleyicisi için tıklayın)",
+ " (click for Task Manager)": " (Görev Yöneticisi için tıklayın)",
+ " (click for its panel)": " (paneli için tıklayın)",
+ "%1 in use by %2": "%1 kullanımda: %2",
+ "%1 is down.": "%1 kapalı.",
+ "%1 recorded by %2": "%1 kaydediliyor: %2",
+ "%1 to check": "Kontrol edilecek: %1",
+ "%n connected": [
+  "%n bağlı"
+ ],
+ "%n notification(s)": [
+  "%n bildirim"
+ ],
+ "%n update(s)": [
+  "%n güncelleme"
+ ],
+ "%n update(s) ready to install": [
+  "%n güncelleme kurulmaya hazır"
+ ],
+ ", about %1 left": ", yaklaşık %1 kaldı",
+ ", full in %1": ", %1 sonra dolacak",
+ ", metered": ", tarifeli",
+ ", not post-quantum right now (Rosenpass doesn’t answer)": ", şu anda kuantum sonrası değil (Rosenpass yanıt vermiyor)",
+ ", post-quantum": ", kuantum sonrası",
+ ", through a VPN": ", VPN üzerinden",
+ ". The kill switch lets nothing out meanwhile": ". Bu sırada acil durdurma anahtarı hiçbir şeyin dışarı çıkmasına izin vermez",
+ "AI assistant: answering": "Yapay zekâ asistanı: yanıtlıyor",
+ "AI assistant: answering for %1": "Yapay zekâ asistanı: %1 için yanıtlıyor",
+ "AI assistant: can’t start": "Yapay zekâ asistanı: başlatılamıyor",
+ "AI assistant: no model yet": "Yapay zekâ asistanı: henüz model yok",
+ "AI assistant: paused": "Yapay zekâ asistanı: duraklatıldı",
+ "AI assistant: paused for %n more min": [
+  "Yapay zekâ asistanı: %n dk daha duraklatıldı"
+ ],
+ "AI assistant: ready": "Yapay zekâ asistanı: hazır",
+ "AI assistant: waking up": "Yapay zekâ asistanı: uyanıyor",
+ "AI@@the assistant on the top bar": "YZ",
+ "All network blocked. Quick settings turns it back on": "Tüm ağ engellendi. Hızlı ayarlar yeniden açar",
+ "Battery: %1%": "Pil: %%1",
+ "Battery: %1%, charging": "Pil: %%1, şarj oluyor",
+ "Battery: full": "Pil: dolu",
+ "Blocked@@the VPN's kill switch holds": "Engellendi",
+ "Bluetooth: %1": "Bluetooth: %1",
+ "Bluetooth: nothing connected": "Bluetooth: bağlı bir şey yok",
+ "Check %1": "%1 kontrol et",
+ "Exit@@a Tailscale exit node": "Çıkış",
+ "Graphics %1%": "Grafik %%1",
+ "Hotspot on: %n device(s) joined": [
+  "Erişim noktası açık: %n cihaz katıldı"
+ ],
+ "Hotspot on: no devices yet": "Erişim noktası açık: henüz cihaz yok",
+ "Memory %1": "Bellek %1",
+ "Mic": "Mikrofon",
+ "Mic + sound": "Mikrofon + ses",
+ "Network %1": "Ağ %1",
+ "Network: offline": "Ağ: çevrimdışı",
+ "No VPN is on.": "Hiçbir VPN açık değil.",
+ "No notifications": "Bildirim yok",
+ "Paused · %1 min": "Duraklatıldı · %1 dk",
+ "Power: lock, sleep, log out, restart, shut down": "Güç: kilitle, uyut, oturumu kapat, yeniden başlat, kapat",
+ "Processor %1%": "İşlemci %%1",
+ "Protected": "Korunuyor",
+ "Remote access is on": "Uzaktan erişim açık",
+ "Remote access is on · %n connected": [
+  "Uzaktan erişim açık · %n bağlı"
+ ],
+ "Remote@@remote access is on": "Uzak",
+ "Screen shared": "Ekran paylaşıldı",
+ "Secure": "Güvenli",
+ "Security: %n thing(s) to check": [
+  "Güvenlik: kontrol edilecek %n şey"
+ ],
+ "Security: everything checks out": "Güvenlik: her şey yolunda",
+ "Someone is seeing your screen (remote desktop)": "Biri ekranınızı görüyor (uzak masaüstü)",
+ "Sound: %1%": "Ses: %%1",
+ "Sound: muted": "Ses: sessiz",
+ "Swap %1": "Takas %1",
+ "Tailscale on": "Tailscale açık",
+ "Tailscale on: %1": "Tailscale açık: %1",
+ "Tailscale: everything goes through %1": "Tailscale: her şey %1 üzerinden geçiyor",
+ "The kill switch blocks the internet until it’s back": "Acil durdurma anahtarı, geri gelene kadar interneti engeller",
+ "Touch the fingerprint reader, or type your password": "Parmak izi okuyucuya dokunun veya parolanızı yazın",
+ "Type your password": "Parolanızı yazın",
+ "VPN on": "VPN açık",
+ "VPN: %1 dropped, trying again": "VPN: %1 koptu, yeniden deneniyor",
+ "VPN: %1 waits for its post-quantum key (Rosenpass doesn’t answer)": "VPN: %1 kuantum sonrası anahtarını bekliyor (Rosenpass yanıt vermiyor)",
+ "VPN: connecting": "VPN: bağlanıyor",
+ "VPN: connecting to %1": "VPN: %1 ağına bağlanıyor",
+ "VPN: waiting for you to sign in": "VPN: oturum açmanız bekleniyor",
+ "VPN: waiting for you to sign in to %1": "VPN: %1 için oturum açmanız bekleniyor",
+ "Wi-Fi: %1, %2": "Wi-Fi: %1, %2",
+ "no signal": "sinyal yok",
+ "tries on this question": "bu soruda deneme",
+ "waking up": "uyanıyor"
+}

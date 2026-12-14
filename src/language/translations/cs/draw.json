@@ -1,0 +1,17 @@
+{
+ "Clean lines": "Čisté čáry",
+ "Magnify": "Lupa",
+ "Move the view": "Posunout zobrazení",
+ "No fill": "Bez výplně",
+ "Numbered step": "Číslovaný krok",
+ "Pictures can't be saved as .%1 files.": "Obrázky nelze uložit jako soubory .%1.",
+ "Solid fill": "Plná výplň",
+ "Spotlight": "Reflektor",
+ "The drawing couldn't be read.": "Kresbu se nepodařilo přečíst.",
+ "This drawing was made by a newer version of Ferrix.": "Tuto kresbu vytvořila novější verze Ferrixu.",
+ "This isn't a Ferrix drawing.": "Toto není kresba Ferrixu.",
+ "Tinted fill": "Tónovaná výplň",
+ "“%1” couldn't be opened: %2": "Soubor „%1“ se nepodařilo otevřít: %2",
+ "“%1” couldn't be written: %2": "Soubor „%1“ se nepodařilo zapsat: %2",
+ "“%1” is too large to open.": "Soubor „%1“ je příliš velký na otevření."
+}

@@ -119,6 +119,43 @@ if [ -n "${FERRIX_UPDATE_URL:-}" ]; then
     case "$FERRIX_UPDATE_URL" in *'|'*|*'&'*|*' '*|*'"'*|*"'"*|*'\'*) echo "mkosi.finalize.chroot (sealed): odd characters in FERRIX_UPDATE_URL" >&2; exit 1 ;; esac
     sed -i "s|^BaseURL=.*|BaseURL=$FERRIX_UPDATE_URL|" /usr/lib/ferrix/updates.conf
 fi
+# Every add-on in the catalog (/usr/share/ferrix/addons/NAME.conf) is its own
+# sysupdate component, addon-NAME. The ones made by scripts (language packs,
+# Dictionary's languages, speech, Tailscale…) get the same transfer file as
+# the hand-written ones (sysupdate.addon-orca.d): without it ferrix-updated
+# has nothing to fetch them with.
+for c in /usr/share/ferrix/addons/*.conf; do
+    [ -f "$c" ] || continue
+    n=$(basename "$c" .conf)
+    case "$n" in ''|*[!a-z0-9-]*) echo "mkosi.finalize.chroot (sealed): add-on name '$n' isn't a-z, 0-9 and -" >&2; exit 1 ;; esac
+    [ -e "/usr/lib/sysupdate.addon-$n.d" ] && continue
+    mkdir -p "/usr/lib/sysupdate.addon-$n.d"
+    cat > "/usr/lib/sysupdate.addon-$n.d/50-addon.transfer" <<TRANSFER
+# Sealed Ferrix: the system add-on "$n" (written by mkosi.finalize.chroot from
+# its catalog entry, /usr/share/ferrix/addons/$n.conf; docs/design.md, "System
+# add-ons"), a signed sysext image built for each Ferrix version
+# (scripts/build-addon.sh), fetched by ferrix-updated with
+#   systemd-sysupdate --component=addon-$n update VERSION
+[Transfer]
+ProtectVersion=%A
+# Only files listed in SHA256SUMS, signed with Ferrix's key; the image's
+# dm-verity signature is checked again before systemd-sysext merges it
+Verify=yes
+
+[Source]
+Type=url-file
+Path=@URL@
+MatchPattern=addon-${n}_@v.raw.xz
+
+[Target]
+Type=regular-file
+Path=/var/lib/ferrix/addons/$n
+MatchPattern=${n}_@v.raw
+Mode=0444
+InstancesMax=3
+TRANSFER
+done
+
 base=$(sed -n 's/^BaseURL=//p' /usr/lib/ferrix/updates.conf)
 channel=$(sed -n 's/^Channel=//p' /usr/lib/ferrix/updates.conf)
 # (also the system add-ons' own transfer files, one sysupdate component each:

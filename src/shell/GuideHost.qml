@@ -25,7 +25,7 @@ Item {
     readonly property bool him: Shell.prefs["professor.show"] !== false
 
     // ---- what's on ----
-    property string mode: ""             // "", tour, show
+    property string mode: ""             // "", tour, show, folders
     property real step: 0                // the tour: 0 hello, 1 to 5, n.5 praise, 6 the end, -1 as you like
     property var page: null              // the Help page being shown, and which of its steps
     property int at: 0
@@ -35,8 +35,10 @@ Item {
     Binding { target: Guide; property: "wantsFace"; value: host.mode === "tour" && host.step === 5 }
 
     readonly property var corner: mode === "tour" && step >= 1 && step < 6 ? tourCard : mode === "show" ? showCard : null
-    readonly property var middle: mode === "tour" && (step === 0 || (step === 6 && !him)) ? (step === 0 ? helloCard : endCard) : null
-    readonly property var up: mode === "tour" && him && (step === 6 || step === -1) ? (step === 6 ? endCard : laterCard) : null
+    readonly property var middle: mode === "tour" && (step === 0 || (step === 6 && !him)) ? (step === 0 ? helloCard : endCard)
+                                : mode === "folders" && !him ? foldersCard : null
+    readonly property var up: mode === "tour" && him && (step === 6 || step === -1) ? (step === 6 ? endCard : laterCard)
+                            : mode === "folders" && him ? foldersCard : null
 
     // ---- the tour ----
     property int theirs: 0               // the window they opened
@@ -52,7 +54,7 @@ Item {
     })
     readonly property var laterCard: ({
         move: "calm", title: qsTr("As you like."), body: qsTr("I’m up here whenever you want me. The tour waits in Help."),
-        buttons: [{ key: "bye", label: qsTr("Good"), primary: true }, { key: "go", label: qsTr("Show me after all") }]
+        buttons: [{ key: "bye", label: qsTr("Good"), primary: true }]      // "Not now" is the answer: no asking again
     })
     readonly property var endCard: ({
         move: "happy", title: qsTr("That’s all you need to start."),
@@ -79,12 +81,41 @@ Item {
                  buttons: [{ key: "do", label: qsTr("Do it for me") }, { key: "later", label: qsTr("End the tour") }] }
     }
 
+    // ---- the home folders' names, after a language change (homefolders.cpp) ----
+    // Asked once at a sign-in, never at the one with the tour; "Keep these
+    // names" holds until the language changes again.
+    property var folders: []             // [{ key, from, to }]
+    property var stayed: null            // renamed: the names that stayed
+    property bool askedFolders: false
+    function folderList() {
+        // A pair is never split over two lines. Read from the right, each pair and the list are
+        // right-to-left isolates: the arrow then points from the old name to the new one,
+        // whatever letters the names are in (Dokument ← دستاویزات, read from the right)
+        const rtl = Say.rightToLeft
+        const nb = s => s.replace(/ /g, "\u00a0")   // (ڈاؤن لوڈز, Área de Trabalho)
+        const pair = f => rtl ? "\u2067" + nb(f.from) + "\u00a0←\u00a0" + nb(f.to) + "\u2069" : "\u2066" + nb(f.from) + "\u00a0→\u00a0" + nb(f.to) + "\u2069"
+        const shown = folders.slice(0, 3).map(pair).join(Guide.listComma())
+        const list = folders.length > 3 ? qsTr("%1 and %n more", "", folders.length - 3).arg(shown) : shown
+        return rtl ? "\u2067" + list + "\u2069" : list
+    }
+    readonly property var foldersCard: stayed === null ? ({
+        move: "calm", title: qsTr("Your folders have names in another language."),
+        body: qsTr("Shall I rename them? %1. What’s in them stays in them.").arg(folderList()),
+        buttons: [{ key: "rename", label: qsTr("Rename them"), primary: true }, { key: "keepNames", label: qsTr("Keep these names") }]
+    }) : ({
+        move: "happy", title: qsTr("Renamed."),
+        body: stayed.length ? qsTr("All but %1: a folder with its new name has files in it already, so it keeps its name.").arg(stayed.join(", "))
+                            : qsTr("Everything in them is where it was, and Files knows the new names."),
+        buttons: [{ key: "bye", label: qsTr("Good"), primary: true }]
+    })
+
     function windowOf(id) { for (const w of Shell.windows) if (w.id === id) return w; return ({}) }
     function startTour() {
         Guide.clear()
         Shell.closePanels()
         mode = "tour"; step = 0; theirs = 0; other = 0; page = null
         Shell.setPref("tour", "done")     // asked once, whatever the answer
+        askedFolders = true               // (one question a sign-in)
     }
     function ok(n) {
         if (mode !== "tour" || step !== n) return
@@ -360,13 +391,15 @@ Item {
         }
     }
 
-    function stop() { mode = ""; page = null; done = false; typing = false; aim = null; onward.stop(); pause.stop(); late.stop(); Guide.clear() }
+    function stop() { mode = ""; page = null; folders = []; stayed = null; done = false; typing = false; aim = null; onward.stop(); pause.stop(); late.stop(); Guide.clear() }
     function pressed(key) {
         if (key === "go") { step = 1; theirs = 0; other = 0; Shell.closePanels(); remember() }
         else if (key === "later") { typing = false; onward.stop(); aim = null; Shell.closePanels(); if (him) step = -1; else stop() }
         else if (key === "do") doIt()
         else if (key === "help") { stop(); Guide.openHelp("") }
         else if (key === "bye") { stop(); Shell.closePanels() }
+        else if (key === "rename") { const r = Guide.renameFolders(); Shell.foldersMoved(r.moved); stayed = r.stayed }
+        else if (key === "keepNames") { Guide.keepFolderNames(); stop() }
         else if (key === "next") { const n = steps.find(i => i > at); if (n !== undefined) go(n) }
         else if (key === "back") { const id = page ? page.id : ""; stop(); Guide.openHelp(id ? "find:" + id : "") }
     }
@@ -387,6 +420,18 @@ Item {
             if (Shell.windows.length === 0) host.keysWanted()     // (never out of something they're typing in)
         }
     }
+    // The folders' names: a moment after the desktop is up, once a sign-in,
+    // when nothing else is going on
+    Timer {
+        interval: 4500; repeat: true
+        running: !host.askedFolders && host.mode === "" && Shell.prefs["tour"] !== "offer"
+        onTriggered: if (Shell.compositorConnected && Shell.openPanel === "") {
+            host.askedFolders = true
+            const list = Guide.foldersToRename()
+            if (list.length) { host.folders = list; host.stayed = null; host.mode = "folders" }
+        }
+    }
+    Timer { interval: 15000; running: host.mode === "folders" && host.stayed !== null; onTriggered: host.stop() }
     // "As you like" and the last card go by themselves
     Timer { interval: 12000; running: host.mode === "tour" && host.step === -1; onTriggered: host.stop() }
     Timer { interval: 40000; running: host.mode === "tour" && host.step === 6; onTriggered: host.stop() }

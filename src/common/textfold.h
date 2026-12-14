@@ -73,6 +73,8 @@ inline char32_t foldLetter(char32_t c)
     }
     if (c >= 0x0660 && c <= 0x0669) return U'0' + (c - 0x0660);   // ٠–٩
     if (c >= 0x06F0 && c <= 0x06F9) return U'0' + (c - 0x06F0);   // ۰–۹
+    if (c >= 0x0660 && c <= 0x0669) return U'0' + (c - 0x0660);   // ٠–٩ (Arabic)
+    if (c >= 0x0966 && c <= 0x096F) return U'0' + (c - 0x0966);   // ०–९ (Hindi)
     return c;
 }
 }   // namespace detail

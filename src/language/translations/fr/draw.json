@@ -1,0 +1,17 @@
+{
+ "Clean lines": "Traits nets",
+ "Magnify": "Loupe",
+ "Move the view": "Déplacer la vue",
+ "No fill": "Aucun remplissage",
+ "Numbered step": "Étape numérotée",
+ "Pictures can't be saved as .%1 files.": "Les images ne peuvent pas être enregistrées en fichiers .%1.",
+ "Solid fill": "Remplissage uni",
+ "Spotlight": "Projecteur",
+ "The drawing couldn't be read.": "Le dessin n’a pas pu être lu.",
+ "This drawing was made by a newer version of Ferrix.": "Ce dessin a été créé par une version plus récente de Ferrix.",
+ "This isn't a Ferrix drawing.": "Ce n’est pas un dessin Ferrix.",
+ "Tinted fill": "Remplissage teinté",
+ "“%1” couldn't be opened: %2": "« %1 » n’a pas pu être ouvert : %2",
+ "“%1” couldn't be written: %2": "« %1 » n’a pas pu être écrit : %2",
+ "“%1” is too large to open.": "« %1 » est trop grand pour être ouvert."
+}

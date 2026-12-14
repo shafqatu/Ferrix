@@ -69,27 +69,50 @@ var keywords = {
     netmonitor: "traffic bandwidth connections internet data usage sites countries map firewall block blocklist trackers ads malware phishing quiet"
 }
 
+// In other languages the words come translated (src/language/words.py reads
+// these fields, as it reads Help's pages); the English stays on as it.en and
+// keywordsEn, for searching in either, and the groups keep their English
+// names as keys (groupName shows one).
+var searchWords = "help search words"
+function tr(text, meaning) { return text ? (meaning ? qsTranslate("controlpanel", text, meaning) : qsTranslate("controlpanel", text)) : text }
+function groupName(g) { return tr(g) }
+var keywordsEn = {}
+items.forEach(function (it) {
+    it.en = { label: it.label, desc: it.desc, long: it.long || "", plan: it.plan || [] }
+    it.label = tr(it.label)
+    it.desc = tr(it.desc)
+    if (it.long) it.long = tr(it.long)
+    if (it.plan) it.plan = it.plan.map(function (p) { return tr(p) })
+})
+for (var kw in keywords) { keywordsEn[kw] = keywords[kw]; keywords[kw] = tr(keywords[kw], searchWords) }
+
 function byId(id) {
     for (var i = 0; i < items.length; ++i) if (items[i].id === id) return items[i]
     return null
 }
 
-// Each word typed must begin a word of the item; case, hyphens and
-// apostrophes don't matter ("wifi" finds Wi-Fi).
+// Each word typed must begin a word of the item, in the person's language
+// or in English; case, hyphens and apostrophes don't matter ("wifi" finds
+// Wi-Fi). Letters from U+00C0 on are word letters (Urdu, Hindi, Chinese…);
+// Chinese has no spaces, so its words may be found inside a longer run.
 function words(text) {
-    return text.toLowerCase().replace(/[-'’]/g, "").split(/[^a-z0-9]+/).filter(function (w) { return w.length > 0 })
+    return text.toLowerCase().replace(/[-'’]/g, "").split(/[^0-9a-z\u00C0-\u1FFF\u3040-\uFFEF]+|[\u060C\u061B\u061F\u06D4\u0964\u0965\u3000-\u303F\uFF01-\uFF0F\uFF1A-\uFF20]/)
+            .filter(function (w) { return w.length > 0 })
 }
+function begins(h, w) { return h.indexOf(w) === 0 || (/[\u3400-\u9fff]/.test(w) && h.indexOf(w) > 0) }
 function matches(it, query) {
     var want = words(query)
     if (!want.length) return true
-    var have = words(it.label + " " + it.desc + " " + (it.long || "") + " " + (it.plan || []).join(" ") + " " + (keywords[it.id] || ""))
-    return want.every(function (w) { return have.some(function (h) { return h.indexOf(w) === 0 }) })
+    var e = it.en || {}
+    var have = words(it.label + " " + it.desc + " " + (it.long || "") + " " + (it.plan || []).join(" ") + " " + (keywords[it.id] || "") + " "
+                     + (e.label || "") + " " + (e.desc || "") + " " + (e.long || "") + " " + (e.plan || []).join(" ") + " " + (keywordsEn[it.id] || ""))
+    return want.every(function (w) { return have.some(function (h) { return begins(h, w) }) })
 }
 function grouped(query) {
     var out = []
     for (var g = 0; g < groups.length; ++g) {
         var list = items.filter(function (it) { return it.group === groups[g] && matches(it, query || "") })
-        if (list.length) out.push({ label: groups[g], items: list })
+        if (list.length) out.push({ label: groups[g], name: groupName(groups[g]), items: list })
     }
     return out
 }

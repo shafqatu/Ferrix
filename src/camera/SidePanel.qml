@@ -48,7 +48,7 @@ Item {
                         Text {
                             width: parent.width; elide: Text.ElideRight
                             text: CameraApp.state === "off" ? qsTr("Turned off in Privacy")
-                                  : [({ front: qsTr("Front"), back: qsTr("Back"), usb: qsTr("USB") })[sp.cam.place] || "", CameraApp.sizeText].filter(s => s).join(" · ")
+                                  : [({ front: qsTr("Front"), back: qsTr("Back", "the camera on the back"), usb: qsTr("USB") })[sp.cam.place] || "", CameraApp.sizeText].filter(s => s).join(" · ")
                             color: Tokens.sideMuted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11)
                         }
                     }

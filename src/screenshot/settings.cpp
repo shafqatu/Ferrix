@@ -80,7 +80,7 @@ void ShotSettings::apply(const QJsonObject &o)
         if (isHexColour(v.toString()) && !recent.contains(v.toString().toUpper()) && recent.size() < 12)
             recent << v.toString().toUpper();
 
-    m_saveFolder = folder.isEmpty() ? QStringLiteral("~/Pictures/Screenshots") : folder;
+    m_saveFolder = folder.isEmpty() ? standardFolder(QStringLiteral("screenshots")) : folder;
     m_format = QStringList{"png", "jpeg", "webp"}.contains(format) ? format : QStringLiteral("png");
     m_copyToo = o.value("copyToo").toBool(true);
     m_thumbnail = o.value("thumbnail").toBool(true);
@@ -166,6 +166,18 @@ QString ShotSettings::expandFolder(const QString &stored)
 }
 
 QString ShotSettings::saveFolderPath() const { return expandFolder(m_saveFolder); }
+
+QString ShotSettings::standardFolder(const QString &which)
+{
+    // By their names in the person's language (~/Bilder in Swedish), as stored: "~/Bilder/Screenshots"
+    const auto at = [](QStandardPaths::StandardLocation l, const char *english) {
+        const QString home = QDir::homePath(), p = QStandardPaths::writableLocation(l);
+        return p.startsWith(home + u'/') ? u'~' + p.mid(home.size()) : QStringLiteral("~/") + QLatin1String(english);
+    };
+    if (which == QLatin1String("desktop")) return at(QStandardPaths::DesktopLocation, "Desktop");
+    if (which == QLatin1String("documents")) return at(QStandardPaths::DocumentsLocation, "Documents");
+    return at(QStandardPaths::PicturesLocation, "Pictures") + QStringLiteral("/Screenshots");
+}
 
 QString ShotSettings::folderLabel(const QString &path)
 {

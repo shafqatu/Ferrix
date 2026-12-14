@@ -1,0 +1,17 @@
+{
+ "Clean lines": "Nét gọn",
+ "Magnify": "Phóng đại",
+ "Move the view": "Di chuyển khung nhìn",
+ "No fill": "Không tô",
+ "Numbered step": "Bước có số",
+ "Pictures can't be saved as .%1 files.": "Không lưu được ảnh thành tệp .%1.",
+ "Solid fill": "Tô đặc",
+ "Spotlight": "Tiêu điểm",
+ "The drawing couldn't be read.": "Không đọc được bản vẽ.",
+ "This drawing was made by a newer version of Ferrix.": "Bản vẽ này được tạo bởi phiên bản Ferrix mới hơn.",
+ "This isn't a Ferrix drawing.": "Đây không phải bản vẽ Ferrix.",
+ "Tinted fill": "Tô màu nhạt",
+ "“%1” couldn't be opened: %2": "Không mở được “%1”: %2",
+ "“%1” couldn't be written: %2": "Không ghi được “%1”: %2",
+ "“%1” is too large to open.": "“%1” quá lớn để mở."
+}

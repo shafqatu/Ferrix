@@ -51,7 +51,9 @@ Window {
     flags: Qt.FramelessWindowHint
     visible: false
     width: him ? 460 : 380
-    height: Math.round(Theme.fs(270))    // the card stands at the bottom (under the bar: at the top) of it
+    // The card stands at the bottom (under the bar: at the top) of it; taller when its words
+    // are (Urdu's Nastaliq letters stand high)
+    height: Math.max(Math.round(Theme.fs(270)), plate.height + 4)
     readonly property string edge: Shell.dockPosition
 
     Component.onCompleted: {

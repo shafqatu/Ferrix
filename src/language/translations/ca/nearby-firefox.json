@@ -1,0 +1,10 @@
+{
+ "Nearby Share can't be reached.": "No es pot accedir a Compartició propera.",
+ "Nearby Share didn't answer.": "Compartició propera no ha respost.",
+ "Nearby Share didn't open.": "Compartició propera no s’ha obert.",
+ "Nearby Share didn't start.": "Compartició propera no s’ha iniciat.",
+ "Nearby Share is still opening.": "Compartició propera encara s’està obrint.",
+ "Only web addresses (http or https) can be sent.": "Només es poden enviar adreces web (http o https).",
+ "Too long.": "Massa llarg.",
+ "Unknown request.": "Sol·licitud desconeguda."
+}

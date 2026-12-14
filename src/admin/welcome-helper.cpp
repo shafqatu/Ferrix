@@ -232,6 +232,9 @@ int finish()
     std::string prefs;
     if (!language.empty()) prefs += "\"region.languages\": \"" + language + "\", ";
     if (!formats.empty()) prefs += "\"region.formats\": \"" + formats + ".UTF-8\", ";
+    // A person who is new here: the professor offers his tour once (src/shell/GuideHost.qml);
+    // the shell offers it only where no settings exist yet, and these are written first
+    prefs += "\"tour\": \"offer\", ";
     prefs += std::string("\"privacy.mic\": ") + (mic ? "true" : "false");
     // The camera is one switch for everyone (Control Panel › Privacy uses the same helper)
     if (!camera && helper::run({kSettingsHelper, "camera", "off"}).status != 0) notes.push_back("The camera wasn’t turned off; turn it off in Control Panel › Privacy");

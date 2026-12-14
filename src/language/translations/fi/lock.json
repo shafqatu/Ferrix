@@ -1,0 +1,15 @@
+{
+ "%1 from %2 · text hidden": "%1 lähettäjältä %2 · teksti piilotettu",
+ "%1 notifications": "%1 ilmoitusta",
+ "1 notification": "1 ilmoitus",
+ "Alarm, ringing": "Herätys soi",
+ "Darkens the background behind text": "Tummentaa tekstin takana olevaa taustaa",
+ "Makes this screen easier to read": "Helpottaa tämän näytön lukemista",
+ "No password needed to snooze or stop an alarm. Nothing else opens.": "Herätyksen torkuttamiseen tai pysäyttämiseen ei tarvita salasanaa. Mikään muu ei aukea.",
+ "Restart now? Apps that are open lose what isn’t saved.": "Käynnistetäänkö uudelleen nyt? Avoimet sovellukset menettävät tallentamattomat muutokset.",
+ "Shut Down": "Sammuta",
+ "Shut down now? Apps that are open lose what isn’t saved.": "Sammutetaanko nyt? Avoimet sovellukset menettävät tallentamattomat muutokset.",
+ "Someone is connected from another computer: type your password.": "Joku on yhteydessä toiselta tietokoneelta: kirjoita salasanasi.",
+ "Timer, ringing": "Ajastin soi",
+ "Type your password to unlock": "Avaa lukitus kirjoittamalla salasanasi"
+}

@@ -1,0 +1,15 @@
+{
+ "%1 from %2 · text hidden": "%1 – %2 · tekst peidetud",
+ "%1 notifications": "%1 teavitust",
+ "1 notification": "1 teavitus",
+ "Alarm, ringing": "Äratus heliseb",
+ "Darkens the background behind text": "Tumendab teksti tausta",
+ "Makes this screen easier to read": "Muudab selle ekraani kergemini loetavaks",
+ "No password needed to snooze or stop an alarm. Nothing else opens.": "Äratuse edasilükkamiseks või peatamiseks pole parooli vaja. Midagi muud ei avane.",
+ "Restart now? Apps that are open lose what isn’t saved.": "Kas taaskäivitada nüüd? Avatud rakendused kaotavad salvestamata töö.",
+ "Shut Down": "Sule arvuti",
+ "Shut down now? Apps that are open lose what isn’t saved.": "Kas sulgeda arvuti nüüd? Avatud rakendused kaotavad salvestamata töö.",
+ "Someone is connected from another computer: type your password.": "Keegi on ühendatud teisest arvutist: sisestage oma parool.",
+ "Timer, ringing": "Taimer heliseb",
+ "Type your password to unlock": "Lukust vabastamiseks sisestage parool"
+}

@@ -291,7 +291,8 @@ void DiskScanner::finish(QSharedPointer<DirNode> root, const QVariantMap &extra)
         m_tips << QVariantMap{{"id", "downloads"}, {"title", tr("Old downloads")},
                               {"detail", ferrix::plural(extra.value("oldDownloadCount").toInt(), tr("1 file in Downloads you haven't opened in 90 days"),
                                                         tr("%1 files in Downloads you haven't opened in 90 days"))},
-                              {"bytes", old}, {"size", humanSize(old)}, {"action", old > 0 ? tr("Review…") : QString()}};
+                              {"bytes", old}, {"size", humanSize(old)}, {"action", old > 0 ? tr("Review…") : QString()},
+                              {"path", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)}};
         const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation);
         const qint64 thumbs = sizeOf(cache + "/thumbnails");
         const qint64 caches = sizeOf(cache) - thumbs;

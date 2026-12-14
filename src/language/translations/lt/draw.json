@@ -1,0 +1,17 @@
+{
+ "Clean lines": "Tvarkingos linijos",
+ "Magnify": "Didinamasis stiklas",
+ "Move the view": "Perkelti vaizdą",
+ "No fill": "Be užpildo",
+ "Numbered step": "Sunumeruotas žingsnis",
+ "Pictures can't be saved as .%1 files.": "Paveikslėlių negalima išsaugoti kaip .%1 failų.",
+ "Solid fill": "Vientisas užpildas",
+ "Spotlight": "Prožektorius",
+ "The drawing couldn't be read.": "Piešinio perskaityti nepavyko.",
+ "This drawing was made by a newer version of Ferrix.": "Šį piešinį sukūrė naujesnė Ferrix versija.",
+ "This isn't a Ferrix drawing.": "Tai ne Ferrix piešinys.",
+ "Tinted fill": "Tonuotas užpildas",
+ "“%1” couldn't be opened: %2": "„%1“ nepavyko atidaryti: %2",
+ "“%1” couldn't be written: %2": "„%1“ nepavyko įrašyti: %2",
+ "“%1” is too large to open.": "„%1“ per didelis, kad būtų atidarytas."
+}

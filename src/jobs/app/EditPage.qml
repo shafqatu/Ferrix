@@ -72,7 +72,7 @@ Item {
         what = "lockers"; where = "ferrix"; target = ""; kind = "yours"
         if (key) return
         if (name === "" || name === command) name = qsTr("Back up lockers")
-        if (typed.trim() === "") { mode = "words"; typed = qsTr("every night at 2:00") }
+        if (typed.trim() === "") { mode = "words"; typed = "every night at 2:00" }   // English: what Ferrix Jobs reads
         limitMinutes = 360; needPower = true; catchUp = true; notify = "first"
     }
     function toggleLocker(entry) {
@@ -445,7 +445,7 @@ Item {
                                 text: page.typed
                                 mono: page.mode !== "words"
                                 warn: page.typed.trim() !== "" && !page.parsed.ok
-                                placeholder: page.mode === "cron" ? "0 9 * * 1-5" : page.mode === "systemd" ? "Mon..Fri *-*-* 09:00:00" : qsTr("every weekday at 9:00")
+                                placeholder: page.mode === "cron" ? "0 9 * * 1-5" : page.mode === "systemd" ? "Mon..Fri *-*-* 09:00:00" : "every weekday at 9:00"   // English: what Ferrix Jobs reads
                                 name: qsTr("When it runs")
                                 onEdited: page.typed = text
                             }

@@ -48,6 +48,8 @@ class ShotSettings : public QObject
     QString saveFolder() const { return m_saveFolder; }
     QString saveFolderPath() const;
     QString saveFolderLabel() const;
+    /** "screenshots" (the default), "desktop" or "documents", as stored: "~/Bilder/Screenshots" */
+    Q_INVOKABLE static QString standardFolder(const QString &which);
     QString format() const { return m_format; }
     bool copyToo() const { return m_copyToo; }
     bool thumbnail() const { return m_thumbnail; }

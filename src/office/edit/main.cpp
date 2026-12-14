@@ -149,8 +149,10 @@ void setLanguages(const std::string &profile)
     if (const char *lang = std::getenv("LANG")) langs += std::string(":") + lang;
     std::stringstream list(langs);
     for (std::string l; ctl.empty() && std::getline(list, l, ':');) {
-        if (l.rfind("ur", 0) == 0 && (l.size() == 2 || l[2] == '_' || l[2] == '.')) ctl = "ur-PK";
-        else if (l.rfind("ps", 0) == 0 && (l.size() == 2 || l[2] == '_' || l[2] == '.')) ctl = "ps-AF";
+        // Arabic and Hindi too (14 Dec 2026): LibreOffice lays both out as
+        // "complex" text
+        for (const auto &[code, locale] : {std::pair{"ur", "ur-PK"}, {"ps", "ps-AF"}, {"ar", "ar-EG"}, {"hi", "hi-IN"}})
+            if (ctl.empty() && l.rfind(code, 0) == 0 && (l.size() == 2 || l[2] == '_' || l[2] == '.')) ctl = locale;
     }
     if (ctl.empty()) return;
     const std::string path = profile + "/user/registrymodifications.xcu";

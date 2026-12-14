@@ -39,6 +39,13 @@ const char *kSoffice = "/usr/lib/libreoffice/program/soffice";
 constexpr int kPasswordWaitMs = 10 * 60 * 1000;   // polkit's password: the service gives up first
 
 QString homeDir() { return QDir::homePath(); }
+// A standard folder by its name in the person's language (~/Dokument in Swedish)
+QString standard(QStandardPaths::StandardLocation l, const char *english)
+{
+    const QString p = QStandardPaths::writableLocation(l);
+    return p.isEmpty() || p == homeDir() ? homeDir() + u'/' + QLatin1String(english) : p;
+}
+QString documentsDir() { return standard(QStandardPaths::DocumentsLocation, "Documents"); }
 QString dataDir() { return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/ferrix/office"); }
 QString mailDir()
 {
@@ -64,10 +71,12 @@ QString formatOf(const QString &path) { return QFileInfo(path).suffix().toLower(
 // The folder a file's in, as the sidebar names it
 QString placeOf(const QString &path)
 {
-    const QString h = homeDir();
     if (path.startsWith(mailDir() + u'/')) return QStringLiteral("Mail");
-    for (const char *p : {"Documents", "Desktop", "Downloads"})
-        if (path.startsWith(h + u'/' + QLatin1String(p) + u'/')) return QString::fromLatin1(p);
+    // (the sidebar's keys; the folders by their names in the person's language)
+    const std::pair<QStandardPaths::StandardLocation, const char *> places[] = {
+        {QStandardPaths::DocumentsLocation, "Documents"}, {QStandardPaths::DesktopLocation, "Desktop"}, {QStandardPaths::DownloadLocation, "Downloads"}};
+    for (const auto &[l, p] : places)
+        if (path.startsWith(standard(l, p) + u'/')) return QString::fromLatin1(p);
     return {};
 }
 
@@ -143,7 +152,6 @@ void OfficeApp::rescan()
     if (m_scanning) return;
     m_scanning = true;
     emit filesChanged();
-    const QString h = homeDir();
     const QString history = dataDir() + QStringLiteral("/history.json");
     auto *w = new QFutureWatcher<QStringList>(this);
     connect(w, &QFutureWatcher<QStringList>::finished, this, [this, w] {
@@ -168,7 +176,7 @@ void OfficeApp::rescan()
         m_scanning = false;
         emit filesChanged();
     });
-    w->setFuture(QtConcurrent::run([h, history] {
+    w->setFuture(QtConcurrent::run([history] {
         QSet<QString> seen;
         QStringList out;
         auto take = [&](const QString &p) {
@@ -180,8 +188,8 @@ void OfficeApp::rescan()
             seen.insert(c);
             out << c;
         };
-        const QList<QPair<QString, int>> roots{{h + QStringLiteral("/Documents"), 5}, {h + QStringLiteral("/Desktop"), 2},
-                                               {h + QStringLiteral("/Downloads"), 2}, {mailDir(), 3}};
+        const QList<QPair<QString, int>> roots{{documentsDir(), 5}, {standard(QStandardPaths::DesktopLocation, "Desktop"), 2},
+                                               {standard(QStandardPaths::DownloadLocation, "Downloads"), 2}, {mailDir(), 3}};
         for (const auto &[root, depth] : roots) {
             QDirIterator it(root, QDir::Files | QDir::Readable | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
             while (it.hasNext()) {
@@ -248,7 +256,7 @@ void OfficeApp::loadTemplates()
         }
     }
     // The person's own: anything in Documents › Templates
-    QDirIterator it(homeDir() + QStringLiteral("/Documents/Templates"), QDir::Files | QDir::Readable);
+    QDirIterator it(documentsDir() + QStringLiteral("/Templates"), QDir::Files | QDir::Readable);
     while (it.hasNext()) {
         const QString p = it.next();
         const QString kind = officepeek::kindOf(p);
@@ -436,7 +444,7 @@ QString OfficeApp::useTemplate(const QString &file, const QString &title)
 {
     if (!QFileInfo::exists(file)) return {};
     // A real file in Documents, named after the template; the template stays as it was
-    const QString dir = homeDir() + QStringLiteral("/Documents");
+    const QString dir = documentsDir();
     QDir().mkpath(dir);
     QString base = title.trimmed().isEmpty() ? QFileInfo(file).completeBaseName() : title.trimmed();
     base.replace(u'/', u'-');
@@ -624,7 +632,7 @@ QString OfficeApp::saveAsPdf(const QString &path)
     if (pdf.isEmpty()) return {};
     const QFileInfo fi(path);
     QString dir = fi.absolutePath();
-    if (!QFileInfo(dir).isWritable() || dir.startsWith(mailDir())) dir = homeDir() + QStringLiteral("/Documents");
+    if (!QFileInfo(dir).isWritable() || dir.startsWith(mailDir())) dir = documentsDir();
     const QString target = uniqueName(dir, fi.completeBaseName(), QStringLiteral("pdf"));
     if (!QFile::copy(pdf, target)) {
         emit toast(tr("The PDF couldn’t be saved."));
@@ -643,7 +651,7 @@ QString OfficeApp::stripCopy(const QString &path)
     }
     const QFileInfo fi(path);
     QString dir = fi.absolutePath();
-    if (!QFileInfo(dir).isWritable() || dir.startsWith(mailDir())) dir = homeDir() + QStringLiteral("/Documents");
+    if (!QFileInfo(dir).isWritable() || dir.startsWith(mailDir())) dir = documentsDir();
     const QString format = r.facts.value(QLatin1String("copyFormat")).toString(fi.suffix());
     const QString target = uniqueName(dir, tr("%1 (no macros)").arg(fi.completeBaseName()), format);
     QSaveFile s(target);

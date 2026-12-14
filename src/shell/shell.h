@@ -169,6 +169,8 @@ public:
     QVariantMap prefs() const { return m_prefs; }
     // "" or why not
     Q_INVOKABLE QString setPref(const QString &key, const QVariant &value);
+    /** The home folders were renamed (Guide.renameFolders): old path → new, for the wallpapers */
+    Q_INVOKABLE void foldersMoved(const QVariantMap &moved);
     // A hot corner was reached (tl, bl, br): do what it was set to
     Q_INVOKABLE void corner(const QString &which);
     Q_INVOKABLE void toggleInvert();

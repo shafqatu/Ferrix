@@ -1,0 +1,96 @@
+{
+ " (click for Network Monitor)": " (klik untuk Pemantau Jaringan)",
+ " (click for Task Manager)": " (klik untuk Pengelola Tugas)",
+ " (click for its panel)": " (klik untuk panelnya)",
+ "%1 in use by %2": "%1 dipakai oleh %2",
+ "%1 is down.": "%1 mati.",
+ "%1 recorded by %2": "%1 direkam oleh %2",
+ "%1 to check": "%1 untuk diperiksa",
+ "%n connected": [
+  "%n tersambung"
+ ],
+ "%n notification(s)": [
+  "%n notifikasi"
+ ],
+ "%n update(s)": [
+  "%n pembaruan"
+ ],
+ "%n update(s) ready to install": [
+  "%n pembaruan siap diinstal"
+ ],
+ ", about %1 left": ", sekitar %1 lagi",
+ ", full in %1": ", penuh dalam %1",
+ ", metered": ", terukur",
+ ", not post-quantum right now (Rosenpass doesn’t answer)": ", saat ini bukan pasca-kuantum (Rosenpass tidak menjawab)",
+ ", post-quantum": ", pasca-kuantum",
+ ", through a VPN": ", lewat VPN",
+ ". The kill switch lets nothing out meanwhile": ". Sementara itu kill switch tidak membiarkan apa pun keluar",
+ "AI assistant: answering": "Asisten AI: menjawab",
+ "AI assistant: answering for %1": "Asisten AI: menjawab untuk %1",
+ "AI assistant: can’t start": "Asisten AI: tidak dapat dimulai",
+ "AI assistant: no model yet": "Asisten AI: belum ada model",
+ "AI assistant: paused": "Asisten AI: dijeda",
+ "AI assistant: paused for %n more min": [
+  "Asisten AI: dijeda %n menit lagi"
+ ],
+ "AI assistant: ready": "Asisten AI: siap",
+ "AI assistant: waking up": "Asisten AI: bersiap",
+ "AI@@the assistant on the top bar": "AI",
+ "All network blocked. Quick settings turns it back on": "Seluruh jaringan diblokir. Pengaturan cepat mengaktifkannya kembali",
+ "Battery: %1%": "Baterai: %1%",
+ "Battery: %1%, charging": "Baterai: %1%, mengisi daya",
+ "Battery: full": "Baterai: penuh",
+ "Blocked@@the VPN's kill switch holds": "Diblokir",
+ "Bluetooth: %1": "Bluetooth: %1",
+ "Bluetooth: nothing connected": "Bluetooth: tidak ada yang tersambung",
+ "Check %1": "Periksa %1",
+ "Exit@@a Tailscale exit node": "Keluar",
+ "Graphics %1%": "Grafis %1%",
+ "Hotspot on: %n device(s) joined": [
+  "Hotspot aktif: %n perangkat bergabung"
+ ],
+ "Hotspot on: no devices yet": "Hotspot aktif: belum ada perangkat",
+ "Memory %1": "Memori %1",
+ "Mic": "Mik",
+ "Mic + sound": "Mik + suara",
+ "Network %1": "Jaringan %1",
+ "Network: offline": "Jaringan: offline",
+ "No VPN is on.": "Tidak ada VPN yang aktif.",
+ "No notifications": "Tidak ada notifikasi",
+ "Paused · %1 min": "Dijeda · %1 mnt",
+ "Power: lock, sleep, log out, restart, shut down": "Daya: kunci, tidur, keluar, mulai ulang, matikan",
+ "Processor %1%": "Prosesor %1%",
+ "Protected": "Terlindungi",
+ "Remote access is on": "Akses jarak jauh aktif",
+ "Remote access is on · %n connected": [
+  "Akses jarak jauh aktif · %n tersambung"
+ ],
+ "Remote@@remote access is on": "Jarak jauh",
+ "Screen shared": "Layar dibagikan",
+ "Secure": "Aman",
+ "Security: %n thing(s) to check": [
+  "Keamanan: %n hal untuk diperiksa"
+ ],
+ "Security: everything checks out": "Keamanan: semuanya aman",
+ "Someone is seeing your screen (remote desktop)": "Seseorang melihat layar Anda (desktop jarak jauh)",
+ "Sound: %1%": "Suara: %1%",
+ "Sound: muted": "Suara: dibisukan",
+ "Swap %1": "Swap %1",
+ "Tailscale on": "Tailscale aktif",
+ "Tailscale on: %1": "Tailscale aktif: %1",
+ "Tailscale: everything goes through %1": "Tailscale: semuanya lewat %1",
+ "The kill switch blocks the internet until it’s back": "Kill switch memblokir internet sampai VPN kembali",
+ "Touch the fingerprint reader, or type your password": "Sentuh pembaca sidik jari, atau ketik kata sandi Anda",
+ "Type your password": "Ketik kata sandi Anda",
+ "VPN on": "VPN aktif",
+ "VPN: %1 dropped, trying again": "VPN: %1 terputus, mencoba lagi",
+ "VPN: %1 waits for its post-quantum key (Rosenpass doesn’t answer)": "VPN: %1 menunggu kunci pasca-kuantumnya (Rosenpass tidak menjawab)",
+ "VPN: connecting": "VPN: menyambung",
+ "VPN: connecting to %1": "VPN: menyambung ke %1",
+ "VPN: waiting for you to sign in": "VPN: menunggu Anda masuk",
+ "VPN: waiting for you to sign in to %1": "VPN: menunggu Anda masuk ke %1",
+ "Wi-Fi: %1, %2": "Wi-Fi: %1, %2",
+ "no signal": "tidak ada sinyal",
+ "tries on this question": "percobaan pada pertanyaan ini",
+ "waking up": "bersiap"
+}

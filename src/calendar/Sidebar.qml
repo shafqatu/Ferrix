@@ -87,7 +87,7 @@ Item {
                         Rectangle { y: 6; width: parent.width; height: 5; color: Look.mono ? "#000000" : "#E11D48" }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter; y: 12
-                            text: new Date(side.todaySecs * 1000).getDate()
+                            text: Say.number(new Date(side.todaySecs * 1000).getDate())
                             color: Look.mono ? "#000000" : "#0F172A"; font.family: side.t.font; font.pixelSize: 16; font.weight: Font.Bold
                         }
                     }

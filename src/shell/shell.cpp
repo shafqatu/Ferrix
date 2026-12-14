@@ -1,5 +1,6 @@
 #include "capture.h"
 #include "shell.h"
+#include "homefolders.h"
 #include "sessionsettings.h"
 #include "opener.h"
 #include "apps.h"
@@ -1896,6 +1897,22 @@ QString ShellController::setPref(const QString &key, const QVariant &value)
     return {};
 }
 
+void ShellController::foldersMoved(const QVariantMap &moved)
+{
+    QMap<QString, QString> moves;
+    const QString home = QDir::homePath();
+    for (auto it = moved.cbegin(); it != moved.cend(); ++it)
+        if (it.key().startsWith(home + u'/') && it.value().toString().startsWith(home + u'/')) moves.insert(it.key(), it.value().toString());
+    bool changed = false;
+    for (auto it = m_wallpapers.begin(); it != m_wallpapers.end(); ++it) {
+        const QString was = it.value().toString(), now = homefolders::movedPath(was, moves);
+        if (now != was) { it.value() = now; changed = true; }
+    }
+    if (!changed) return;
+    saveSettings();
+    emit settingsChanged();
+}
+
 void ShellController::applyPrefs(const QStringList &keys)
 {
     for (const QString &key : keys) {
@@ -1990,9 +2007,22 @@ void ShellController::inputAction(const QString &what)
 // are Pakistan's Pashto numbers (ps_PK writes them; its "." and "," are kept
 // for C programs), 123 Urdu's, when the formats would write the others.
 // Empty: the formats' own.
-static QString numbersLocale(const QString &digits, const QString &formats)
+static QString numbersLocale(const QString &digits, const QString &formats, const QString &langs)
 {
-    if (digits == QLatin1String("eastern")) return QStringLiteral("ps_PK.UTF-8");
+    if (digits == QLatin1String("eastern")) {
+        // The digits of the first language that has its own: Arabic's ٠١٢
+        // (its own country's, else Egypt's), Hindi's ०१२ (Marathi's formats,
+        // the same as India's but with Devanagari digits), else Urdu and
+        // Pashto's ۰۱۲
+        QString first = langs.section(u':', 0, 0);
+        if (first.isEmpty()) first = qEnvironmentVariable("LANGUAGE").section(u':', 0, 0);
+        first = first.section(u'.', 0, 0);
+        const QString code = first.section(u'_', 0, 0);
+        if (code == QLatin1String("ar"))
+            return (first.contains(u'_') && QLocale(first).zeroDigit() == QStringLiteral("٠") ? first : QStringLiteral("ar_EG")) + QStringLiteral(".UTF-8");
+        if (code == QLatin1String("hi")) return QStringLiteral("mr_IN.UTF-8");
+        return QStringLiteral("ps_PK.UTF-8");
+    }
     if (digits != QLatin1String("latin")) return {};
     QString base = formats;
     for (const char *v : {"LC_ALL", "LC_NUMERIC", "LANG"})
@@ -2012,7 +2042,7 @@ void ShellController::applyRegion()
     if (!formats.isEmpty())
         for (const char *lc : {"LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_PAPER", "LC_MEASUREMENT", "LC_ADDRESS", "LC_TELEPHONE", "LC_NAME"})
             qputenv(lc, formats.toUtf8());
-    if (const QString n = numbersLocale(m_prefs.value("region.digits").toString(), formats); !n.isEmpty()) qputenv("LC_NUMERIC", n.toUtf8());
+    if (const QString n = numbersLocale(m_prefs.value("region.digits").toString(), formats, langs); !n.isEmpty()) qputenv("LC_NUMERIC", n.toUtf8());
     const QString letters = m_prefs.value("region.letters").toString();
     if (letters == QLatin1String("nastaliq") || letters == QLatin1String("naskh")) qputenv("FERRIX_LETTERS", letters.toUtf8());
     else qunsetenv("FERRIX_LETTERS");
@@ -2029,7 +2059,7 @@ void ShellController::writeSessionEnv()
     const QString langs = m_prefs.value("region.languages").toString();
     const QString formats = m_prefs.value("region.formats").toString();
     if (!langs.isEmpty()) text += "LANG=" + langs.section(':', 0, 0) + ".UTF-8\nLANGUAGE=" + langs + "\n";
-    const QString numbers = numbersLocale(m_prefs.value("region.digits").toString(), formats);
+    const QString numbers = numbersLocale(m_prefs.value("region.digits").toString(), formats, langs);
     if (!formats.isEmpty())
         for (const char *lc : {"LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_PAPER", "LC_MEASUREMENT", "LC_ADDRESS", "LC_TELEPHONE", "LC_NAME"})
             if (qstrcmp(lc, "LC_NUMERIC") != 0 || numbers.isEmpty()) text += QString::fromLatin1(lc) + "=" + formats + "\n";

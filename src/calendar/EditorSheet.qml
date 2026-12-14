@@ -700,7 +700,7 @@ Sheet {
                                                    : ed.until === modelData.y + "-" + ed.pad(modelData.m) + "-" + ed.pad(modelData.d)
                         width: 31; height: 26; radius: Look.boxR
                         color: on ? (Look.mono ? "#000000" : ed.t.accent) : (dArea.containsMouse ? Theme.c.hover : "transparent")
-                        Text { anchors.centerIn: parent; text: modelData.d; color: parent.on ? (Look.mono ? "#FFFFFF" : ed.t.onAccent) : ed.c.text; opacity: modelData.inMonth ? 1 : 0.45; font.family: ed.t.font; font.pixelSize: Theme.fs(11.5) }
+                        Text { anchors.centerIn: parent; text: Say.number(modelData.d); color: parent.on ? (Look.mono ? "#FFFFFF" : ed.t.onAccent) : ed.c.text; opacity: modelData.inMonth ? 1 : 0.45; font.family: ed.t.font; font.pixelSize: Theme.fs(11.5) }
                         MouseArea {
                             id: dArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                             onClicked: {

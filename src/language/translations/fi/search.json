@@ -1,0 +1,21 @@
+{
+ "Archives": "Arkistot",
+ "Drive “%1” is locked": "Asema ”%1” on lukittu",
+ "E-book": "E-kirja",
+ "Network folders aren’t searched": "Verkkokansioista ei haeta",
+ "On battery, under 50%": "Akulla, alle 50 %",
+ "On “%1”": "Levyllä ”%1”",
+ "Online folders aren’t searched": "Verkossa olevista kansioista ei haeta",
+ "Package": "Paketti",
+ "Passwords export": "Salasanojen vienti",
+ "Recent things are kept 7, 30 or 90 days, or not at all": "Viimeisimmät säilytetään 7, 30 tai 90 päivää, tai ei lainkaan",
+ "Song": "Kappale",
+ "The computer is busy": "Tietokone on kiireinen",
+ "The settings couldn’t be saved.": "Asetuksia ei voitu tallentaa.",
+ "Unlock it in Files to search it too": "Avaa lukitus Tiedostoissa, jotta se haetaan myös",
+ "Waiting: a full-screen app or a call": "Odottaa: koko näytön sovellus tai puhelu",
+ "You left it out · Control Panel › Search": "Jätit sen pois · Ohjauspaneeli › Haku",
+ "after %1": "jälkeen: %1",
+ "before %1": "ennen: %1",
+ "name: %1": "nimi: %1"
+}

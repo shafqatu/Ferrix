@@ -1,0 +1,15 @@
+{
+ "%1 from %2 · text hidden": "%1 mula kay %2 · nakatago ang text",
+ "%1 notifications": "%1 notification",
+ "1 notification": "1 notification",
+ "Alarm, ringing": "Alarm, tumutunog",
+ "Darkens the background behind text": "Pinadidilim ang background sa likod ng text",
+ "Makes this screen easier to read": "Ginagawang mas madaling basahin ang screen na ito",
+ "No password needed to snooze or stop an alarm. Nothing else opens.": "Hindi kailangan ng password para i-snooze o ihinto ang alarm. Wala nang ibang magbubukas.",
+ "Restart now? Apps that are open lose what isn’t saved.": "I-restart ngayon? Mawawala sa mga bukas na app ang hindi pa na-save.",
+ "Shut Down": "I-shut down",
+ "Shut down now? Apps that are open lose what isn’t saved.": "I-shut down ngayon? Mawawala sa mga bukas na app ang hindi pa na-save.",
+ "Someone is connected from another computer: type your password.": "May nakakonekta mula sa ibang computer: i-type ang password mo.",
+ "Timer, ringing": "Timer, tumutunog",
+ "Type your password to unlock": "I-type ang password mo para mag-unlock"
+}

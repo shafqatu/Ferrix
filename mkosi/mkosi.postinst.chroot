@@ -51,6 +51,16 @@ if [ "${FERRIX_DEV:-0}" = 1 ]; then
     usermod -a -G netdev,bluetooth dev
     # Its range for containers (an account made before /etc/subuid existed has none)
     grep -q '^dev:' /etc/subuid || usermod --add-subuids 100000-165535 --add-subgids 100000-165535 dev
+    # Not a new person: the test machine (scripts/run.sh) starts again from
+    # each new image, and the professor's tour, offered to a person who is new
+    # here, came back every time (14 Dec 2026: "once the user choose it does
+    # not want help it should not ask again"). Help's "Show me around" still
+    # starts it.
+    if [ ! -e /home/dev/.config/ferrix/shell.json ]; then
+        install -d -o dev -g dev -m 700 /home/dev/.config /home/dev/.config/ferrix
+        printf '{\n    "prefs": {\n        "tour": "done"\n    }\n}\n' > /home/dev/.config/ferrix/shell.json
+        chown dev:dev /home/dev/.config/ferrix/shell.json
+    fi
 else
     # Release builds: no root shell on the serial console without a password.
     # The automatic login (mkosi.extra) is for testing development images in QEMU.
@@ -185,13 +195,14 @@ gtk-update-icon-cache -f -q "$PAPIRUS"
 # needs. Its index (mdb.dir), the shared commands every input method reads
 # (global.mim), its tables of character sets and codings (*.tbl, 84 KB:
 # opening an input method crashes without CHARSET.tbl and CODING.tbl), and
-# Ferrix's Pashto phonetic keyboard (ps-phonetic-pk.mim, from mkosi.extra).
+# Ferrix's Pashto phonetic keyboard (ps-phonetic-pk.mim, from mkosi.extra)
+# and Hindi by sound, ITRANS (hi-itrans.mim, 11 KB: namaste → नमस्ते; 14 Dec).
 # The 400 other input methods, the fonts' layout tables and the old
 # character maps (about 8 MB) go, so Fcitx lists no keyboards Ferrix doesn't
 # offer. Tested with m17n-lib 1.8.5 on 13 December 2026.
 if [ -d /usr/share/m17n ]; then
     find /usr/share/m17n -mindepth 1 -maxdepth 1 ! -name mdb.dir ! -name global.mim ! -name ps-phonetic-pk.mim \
-        ! -name '*.tbl' -exec rm -rf {} +
+        ! -name hi-itrans.mim ! -name '*.tbl' -exec rm -rf {} +
 fi
 
 # Two of Wayfire's plugins are for testing it and must never load in a

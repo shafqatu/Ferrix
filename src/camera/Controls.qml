@@ -245,7 +245,7 @@ Item {
             }
             ToolButton {
                 icon: Icons.camera
-                label: ({ front: qsTr("Built-in"), back: qsTr("Back"), usb: qsTr("USB") })[CameraApp.current.place] || qsTr("Camera")
+                label: ({ front: qsTr("Built-in"), back: qsTr("Back", "the camera on the back"), usb: qsTr("USB") })[CameraApp.current.place] || qsTr("Camera")
                 tip: qsTr("Cameras")
                 onClicked: ctl.camerasClicked()
             }

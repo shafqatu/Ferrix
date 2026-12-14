@@ -1,0 +1,10 @@
+{
+ "Nearby Share can't be reached.": "Lähijakoon ei saada yhteyttä.",
+ "Nearby Share didn't answer.": "Lähijako ei vastannut.",
+ "Nearby Share didn't open.": "Lähijako ei avautunut.",
+ "Nearby Share didn't start.": "Lähijako ei käynnistynyt.",
+ "Nearby Share is still opening.": "Lähijako on vielä avautumassa.",
+ "Only web addresses (http or https) can be sent.": "Vain verkko-osoitteita (http tai https) voi lähettää.",
+ "Too long.": "Liian pitkä.",
+ "Unknown request.": "Tuntematon pyyntö."
+}

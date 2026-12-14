@@ -323,7 +323,7 @@ Item {
                             width: (barsRow.width - 6 * 8) / 7; height: barsRow.height
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: bar.top; anchors.bottomMargin: 3
-                                text: modelData.v ? String(modelData.v) : ""
+                                text: modelData.v ? Say.digits(String(modelData.v)) : ""
                                 color: av.c.muted; font.family: av.t.font; font.pixelSize: Theme.fs(9.5)
                             }
                             Rectangle {

@@ -119,7 +119,7 @@ Window {
             confirmDialog.ask(qsTr("Empty the Trash?"), qsTr("Everything in it (%1) is deleted for good.").arg(tip.size), qsTr("Empty Trash"),
                               () => { const why = Disk.emptyTrash(); win.toast(why || qsTr("The Trash is empty.")) })
             break
-        case "downloads": Disk.showInFiles(Disk.fullPath([]) + "/Downloads"); break
+        case "downloads": Disk.showInFiles(tip.path || Disk.fullPath([]) + "/Downloads"); break   // (by its name in the person's language)
         case "caches": Disk.showInFiles(Disk.fullPath([]) + "/.cache"); break
         case "thumbnails": { const why = Disk.clearThumbnails(); toast(why || qsTr("Thumbnails cleared.")); break }
         case "build": showBuild = !showBuild; break
