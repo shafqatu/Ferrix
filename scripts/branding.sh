@@ -12,7 +12,9 @@ SHARE="$ROOT/mkosi/mkosi.extra/usr/share/ferrix"
 limactl shell "$VM" -- bash -euo pipefail -c "
   cd '$ROOT/branding'
   rsvg-convert -o '$THEME/splash.png' splash.svg
-  rsvg-convert -o '$THEME/spinner.png' spinner.svg
+  # The progress bar: its trough and one of its 24 blocks
+  rsvg-convert -o '$THEME/bar-trough.png' bar-trough.svg
+  rsvg-convert -o '$THEME/bar-block.png' bar-block.svg
   rsvg-convert -o '$THEME/background.png' startup-bg.svg
   rsvg-convert -o '$THEME/entry.png' entry.svg
   rsvg-convert -o '$THEME/bullet.png' bullet.svg

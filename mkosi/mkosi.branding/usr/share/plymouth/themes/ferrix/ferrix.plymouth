@@ -1,6 +1,6 @@
 [Plymouth Theme]
 Name=Ferrix
-Description=Ferrix startup screen: the steel-and-gold vault door and a gold spinner on brushed steel.
+Description=Ferrix startup screen: the steel-and-gold vault door, a blocks progress bar and what is starting, on brushed steel.
 ModuleName=script
 
 [script]

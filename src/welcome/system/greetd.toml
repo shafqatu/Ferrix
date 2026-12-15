@@ -3,7 +3,7 @@
 # inside cage. It makes the first account, then logs that person in.
 # Otherwise as /etc/greetd/config.toml.
 [terminal]
-vt = 7
+vt = 1
 
 # As in config.toml: the person's ~/.profile isn't run before their session
 [general]

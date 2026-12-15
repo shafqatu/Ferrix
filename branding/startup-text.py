@@ -10,6 +10,8 @@
 #   password (unlocking the encrypted disk; board "Start-up screens", step 5),
 #   and "Too many tries. Use your recovery key" (the chip's lockout)
 #   "Getting the firmware update ready" (restarting for a firmware update)
+#   what is starting, under the progress bar ("Checking the disk…"), and its
+#   percentage (digits and "%")
 # Versions are drawn from single characters (digits and the dot). Every piece
 # of one style has the same height and baseline; only the sides are trimmed,
 # and the script adds the spaces between pieces.
@@ -47,7 +49,14 @@ PIECES = {
               "dontoff": "Don’t turn off your computer. It may restart a few times."},
     "warn": {"wrong": "That wasn’t right. Try again."},
 }
-CHARS = {"big": "0123456789.", "gold": "0123456789", "small": "0123456789."}
+# What the computer is doing, under the progress bar (the theme picks them by
+# the names of the services systemd starts; the login screen's wait screen,
+# src/greeter/waitscreen.cpp, carries on from "Opening the login screen…")
+PIECES["small"].update({
+    "s-start": "Starting Ferrix…", "s-disk": "Checking the disk…", "s-ready": "Getting the system ready…",
+    "s-guard": "Starting the firewall and app guard…", "s-net": "Starting Wi-Fi and Bluetooth…",
+    "s-login": "Opening the login screen…"})
+CHARS = {"big": "0123456789.", "gold": "0123456789", "small": "0123456789.%"}
 
 
 def png_read(path):
@@ -111,7 +120,7 @@ for style, pieces in PIECES.items():
         render(style, text, f"{style}-{key}")
 for style, chars in CHARS.items():
     for ch in chars:
-        render(style, ch, f"{style}-{'period' if ch == '.' else ch}")
+        render(style, ch, f"{style}-{ {'.': 'period', '%': 'pct'}.get(ch, ch) }")
 
 # The tries, as dots: one that didn't start, the one starting now, one to come
 DOTS = {"failed": '<circle cx="7" cy="7" r="5" fill="none" stroke="#B45309" stroke-width="2"/><path d="M4.8 4.8l4.4 4.4M9.2 4.8l-4.4 4.4" stroke="#B45309" stroke-width="1.6"/>',

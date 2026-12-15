@@ -8,3 +8,17 @@
 # ("unexpected fd received from systemd: cannot listen on it") and showed as a
 # failed service in every session
 disable podman.service
+
+# Podman's sign-in services, for containers made with podman's own restart
+# policy "always" or auto-update labels: Lockers uses neither (it restarts on
+# failure, and starts "at sign-in" containers itself), so they only read
+# Podman from the disk while the desktop starts, and ran for the login screen's
+# own account too (failing: it has no ID range). podman.socket stays on.
+disable podman-restart.service
+disable podman-auto-update.service
+disable podman-auto-update.timer
+disable podman-clean-transient.service
+
+# foot is only a hidden fallback terminal; its server started in every session
+disable foot-server.service
+disable foot-server.socket

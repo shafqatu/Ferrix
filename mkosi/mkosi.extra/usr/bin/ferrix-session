@@ -79,4 +79,10 @@ LOG="$XDG_RUNTIME_DIR/ferrix-session.log"
 # calling thread there, so every frame is complete before it is shown.
 ferrix-gpu-accelerated || export LP_NUM_THREADS=0
 
+# The wait screen (ferrix-wait-screen --desktop, wayfire.ini's autostart)
+# covers the desktop until the shell has drawn it and says so with this file;
+# one left from the last login (the runtime folder stays while someone's
+# programs keep running logged out) would take it away at once
+rm -f "$XDG_RUNTIME_DIR/ferrix-desktop-ready"
+
 exec /usr/bin/wayfire -c "$CONFIG" >"$LOG" 2>&1

@@ -1,8 +1,11 @@
 # Ferrix login screen. greetd runs the greeter as the unprivileged _greetd
 # user inside cage, a single-window Wayland compositor. After a successful
-# login it starts the user's session on the same virtual terminal.
+# login it starts the user's session on the same virtual terminal. The first
+# one, where the start-up screen is, so its picture can stay up until the
+# login screen is drawn (greetd.service.d/ferrix-vt1.conf; until 15 Dec 2026
+# the seventh).
 [terminal]
-vt = 7
+vt = 1
 
 # Don't run the person's ~/.profile before their session: anything they run
 # can write it (or put a "ferrix-session" or "wayfire" in ~/.local/bin, which

@@ -52,6 +52,7 @@
 #include <QTimer>
 #include <QDebug>
 #include <algorithm>
+#include <memory>
 
 // True when a real GPU driver is bound to the first DRM card. Without one,
 // Qt Quick draws with its software renderer (plain shared-memory buffers),
@@ -290,6 +291,38 @@ static void takePicture()
     });
 }
 
+// The wait screen (ferrix-wait-screen --desktop, src/greeter/waitscreen.cpp)
+// covers the desktop after login until it is drawn: told so by
+// $XDG_RUNTIME_DIR/ferrix-desktop-ready, made once every window showing from
+// the start (each screen's wallpaper, the top bar, the dock) has put its first
+// picture out. After 20 s whatever happened, so it never covers a desktop
+// that is there.
+static void tellWhenDrawn()
+{
+    const QString dir = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (!dir.startsWith(u'/')) return;
+    auto told = std::make_shared<bool>(false);
+    auto tell = [dir, told] {
+        if (*told) return;
+        *told = true;
+        QFile f(dir + QStringLiteral("/ferrix-desktop-ready"));
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) qWarning() << "ferrix-shell: can't say the desktop is drawn:" << f.errorString();
+    };
+    auto left = std::make_shared<int>(0);
+    for (QWindow *w : QGuiApplication::topLevelWindows()) {
+        auto *qw = qobject_cast<QQuickWindow *>(w);
+        if (!qw || !qw->isVisible()) continue;
+        ++*left;
+        auto once = std::make_shared<QMetaObject::Connection>();
+        *once = QObject::connect(qw, &QQuickWindow::frameSwapped, qw, [once, left, tell] {
+            QObject::disconnect(*once);
+            if (--*left == 0) tell();
+        }, Qt::QueuedConnection);
+    }
+    if (*left == 0) tell();
+    QTimer::singleShot(20000, qApp, tell);
+}
+
 static int sendAction(const QString &method, const QVariantList &args = {})
 {
     QDBusInterface shell("org.ferrix.Shell", "/org/ferrix/Shell", "org.ferrix.Shell");
@@ -384,6 +417,7 @@ int main(int argc, char *argv[])
     engine.loadFromModule("Ferrix.Shell", "Main");
     if (engine.rootObjects().isEmpty()) return 1;
     ferrix::paintWholeFramesForAllWindows();
+    if (!pictureMode()) tellWhenDrawn();
     controller = ShellController::instance();
     if (!controller) { qWarning("ferrix-shell: controller not created"); return 1; }
     if (pictureMode()) {

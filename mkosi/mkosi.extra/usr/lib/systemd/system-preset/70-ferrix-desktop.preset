@@ -41,3 +41,23 @@ enable ferrix-store-update.timer
 # The built-in AI: its service starts when someone uses it (D-Bus); at start-up
 # only when a model download waits (the resume unit checks for that)
 enable ferrix-aid-resume.service
+# Podman's own start-up services are for root's containers: restart them
+# (podman-restart), update them (podman-auto-update), clear their temporary
+# storage (podman-clean-transient), its API and netavark's DHCP helper running
+# from the start instead of when their sockets are used. Ferrix's containers
+# are each person's own, started by Lockers, so they had nothing to do; at
+# start-up they read Podman from the disk alongside the login screen (about
+# 20 s on a slow USB stick, docs/design.md "Start-up on slow disks"), and
+# podman-restart held the start-up for two minutes on a computer with no
+# network plugged in, waiting for one (systemd-networkd-wait-online).
+# podman.socket and netavark-dhcp-proxy.socket stay on.
+disable podman-restart.service
+disable podman-auto-update.service
+disable podman-auto-update.timer
+disable podman-clean-transient.service
+disable podman.service
+disable netavark-dhcp-proxy.service
+
+# The login screen has the first virtual terminal (greetd.service.d/ferrix-vt1.conf);
+# Ctrl+Alt+F2 to F6 still give a text login (logind's autovt)
+disable getty@.service

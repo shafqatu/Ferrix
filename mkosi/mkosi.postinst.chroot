@@ -5,7 +5,20 @@ set -eu
 # Networking and time.
 systemctl enable systemd-networkd.service systemd-resolved.service systemd-timesyncd.service
 
-# Default fonts for the desktop (Inter for the UI, Sora for the brand).
+# Default fonts for the desktop (Inter for the UI, Sora for the brand). The
+# font folders' times are made whole seconds first: fontconfig's caches keep
+# each folder's time to the nanosecond and count as out of date when it
+# differs, and the image's file system keeps whole seconds only (mkfs.ext4 -d),
+# so every account, the login screen's too, read every font again on its first
+# start (seconds on a slow USB stick; docs/design.md, "Start-up on slow disks").
+# A folder newer than SOURCE_DATE_EPOCH (mkosi.conf; most are, made by this
+# build) gets that time now, as mkosi will give it before packing: fc-cache
+# writes the epoch into a cache for a newer folder, then its own clean-up
+# finds the two differ and deletes the cache, and the image had none.
+# Folders behind links too (-L, stat -L): fontconfig reads
+# /usr/share/fonts/cmap/adobe-* from poppler-data's /usr/share/poppler/cMap,
+# whose five caches were missing that way (x86-64 image, 15 Dec).
+find -L /usr/share/fonts /usr/local/share/fonts -type d -exec sh -c 'for d; do t=$(stat -L -c %Y "$d"); [ -n "${SOURCE_DATE_EPOCH:-}" ] && [ "$t" -gt "$SOURCE_DATE_EPOCH" ] && t=$SOURCE_DATE_EPOCH; touch -m -d "@$t" "$d"; done' sh {} + 2>/dev/null || true
 fc-cache -f >/dev/null 2>&1 || true
 
 # zsh is the shell for every new account (Ferrix's defaults come from

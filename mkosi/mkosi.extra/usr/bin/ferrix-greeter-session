@@ -23,4 +23,7 @@ export QT_WAYLAND_FRAME_CALLBACK_TIMEOUT=3000
 # Same reason as in ferrix-session: without a GPU, have llvmpipe finish each
 # frame before it goes on screen.
 ferrix-gpu-accelerated || export LP_NUM_THREADS=0
-exec cage -s -d -- ferrix-greeter >"$XDG_RUNTIME_DIR/ferrix-greeter.log" 2>&1
+# The start-up screen's picture and progress bar stay up while the login
+# screen loads (ferrix-wait-screen, src/greeter/waitscreen.cpp), which becomes
+# the login screen once its picture is on the screen
+exec cage -s -d -- ferrix-wait-screen --login -- ferrix-greeter >"$XDG_RUNTIME_DIR/ferrix-greeter.log" 2>&1
