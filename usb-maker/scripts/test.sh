@@ -4,7 +4,10 @@
 #   2. the command line writes an image to a test file and reads it back;
 #   3. (macOS) the same through a disk image attached as a device (hdiutil),
 #      so the raw-device path, unmounting and ejecting run too;
-#   4. the window goes through the whole flow by itself and writes the test file.
+#   4. the window goes through the whole flow by itself and writes the test file;
+#   5. a .zst split into parts as a release carries it (scripts/image-pack.py):
+#      checked, joined and written; refused with a part missing (nothing
+#      written); and written by the window.
 #
 #   scripts/test.sh [IMAGE]
 # IMAGE defaults to the newest out/x86-64-hardware/*.raw in the Ferrix repo,
@@ -73,4 +76,53 @@ echo "== 4. The window, by itself"
 rm -f "$TARGET"; dd if=/dev/zero of="$TARGET" bs=1 count=0 seek=$((SIZE + (1 << 30))) 2>/dev/null
 FERRIX_USB_TEST_TARGET="$TARGET" FERRIX_USB_AUTOTEST_IMAGE="$IMG" "${APP_BIN:-$BIN}"
 same "$IMG" "$TARGET" && echo "Checked separately: the window wrote the image to the test file."
+echo "== 5. A .zst split into parts, as a release carries it"
+REL="$WORK/release"; mkdir -p "$REL"
+SPLIT="$WORK/split.raw"; SPLIT_SIZE=$((96 << 20))
+head -c "$SPLIT_SIZE" /dev/urandom > "$SPLIT"
+SPLIT_SHA=$(sha < "$SPLIT")
+# Small limits so 96 MiB makes several parts (real releases: 1 GiB parts over 2 GB).
+export FERRIX_IMAGE_PACK_TEST_LIMIT=50000000 FERRIX_IMAGE_PACK_TEST_PART=$((32 << 20))
+python3 -I "$ROOT/scripts/image-pack.py" pack "$SPLIT" "$REL" 0.0.1 x86-64 "$(date +%s)" >/dev/null
+python3 -I "$ROOT/scripts/image-pack.py" check "$REL" >/dev/null
+unset FERRIX_IMAGE_PACK_TEST_LIMIT FERRIX_IMAGE_PACK_TEST_PART
+PARTS=( "$REL"/ferrix_0.0.1_x86-64.raw.zst.[0-9][0-9][0-9] )
+[ "${#PARTS[@]}" -ge 3 ] || { echo "Expected 3 or more parts, got ${#PARTS[@]}" >&2; exit 1; }
+LAST="${PARTS[${#PARTS[@]}-1]}"
+JSON="$REL/ferrix_0.0.1_x86-64.json"
+fresh() { rm -f "$TARGET"; dd if=/dev/zero of="$TARGET" bs=1 count=0 seek=$((SPLIT_SIZE + (64 << 20))) 2>/dev/null; }
+split_same() { [ "$(head -c "$SPLIT_SIZE" "$TARGET" | sha)" = "$SPLIT_SHA" ]; }
+untouched() { [ "$(head -c $((1 << 20)) "$TARGET" | tr -d '\0' | wc -c | tr -d ' ')" = 0 ]; }
+# With its description beside it: each part's SHA-256 is checked first. Any part may be chosen.
+"$BIN" check "${PARTS[1]}"
+fresh; FERRIX_USB_TEST_TARGET="$TARGET" "$BIN" write "${PARTS[1]}" test
+split_same && echo "Checked separately: ${#PARTS[@]} parts joined, unpacked and written."
+# Without it: read through to the end before anything is erased.
+mv "$JSON" "$WORK/"
+"$BIN" check "${PARTS[0]}"
+# The last part missing: only reading it through can tell. Refused, nothing written.
+mv "$LAST" "$WORK/"
+fresh
+if FERRIX_USB_TEST_TARGET="$TARGET" "$BIN" write "${PARTS[0]}" test 2>/dev/null; then echo "A missing last part wasn't noticed" >&2; exit 1; fi
+untouched && echo "Refused with the last part missing; nothing was written."
+mv "$WORK/$(basename "$LAST")" "$REL/"
+# With the description back, a missing last part is told at once.
+mv "$WORK/$(basename "$JSON")" "$REL/"; mv "$LAST" "$WORK/"
+if "$BIN" inspect "${PARTS[0]}" >/dev/null 2>&1; then echo "The description didn't notice the missing last part" >&2; exit 1; fi
+mv "$WORK/$(basename "$LAST")" "$REL/"
+# A part missing in between: refused at once.
+mv "${PARTS[1]}" "$WORK/"
+if "$BIN" inspect "${PARTS[0]}" >/dev/null 2>&1; then echo "A missing part wasn't noticed" >&2; exit 1; fi
+mv "$WORK/$(basename "${PARTS[1]}")" "$REL/"
+echo "Refused: a part missing in between, or at the end."
+# A damaged part (same size): its SHA-256 doesn't match the description.
+cp "${PARTS[1]}" "$WORK/keep"
+printf 'X' | dd of="${PARTS[1]}" bs=1 seek=1000 conv=notrunc 2>/dev/null
+if "$BIN" check "${PARTS[0]}" >/dev/null 2>&1; then echo "A damaged part wasn't noticed" >&2; exit 1; fi
+mv "$WORK/keep" "${PARTS[1]}"
+echo "Refused: a damaged part."
+# The window, with the split image (it waits for the check before erasing).
+fresh
+FERRIX_USB_TEST_TARGET="$TARGET" FERRIX_USB_AUTOTEST_IMAGE="${PARTS[0]}" "${APP_BIN:-$BIN}"
+split_same && echo "Checked separately: the window wrote the split image."
 echo "All tests passed."

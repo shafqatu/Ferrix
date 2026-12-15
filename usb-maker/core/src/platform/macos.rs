@@ -157,26 +157,45 @@ pub fn open_disk(disk: &Disk) -> Result<Opened, Failure> {
         return Err(Failure::new(FailCode::Io, "That isn’t a whole disk.").detail(disk.id.clone()));
     }
     let raw = format!("/dev/r{}", disk.id);
-    // An account that may open the disk already (root, or a disk image it
-    // attached) needs no prompt; everyone else gets the system's own.
-    let file = match OpenOptions::new().read(true).write(true).open(&raw) {
-        Ok(f) => f,
-        Err(e) if e.kind() == ErrorKind::PermissionDenied => authopen(&raw)?,
-        Err(e) => return Err(Failure::io("The stick couldn’t be opened", &e)),
-    };
+    // Unmount first: macOS won't open a disk for writing while one of its
+    // volumes is mounted ("Resource busy"), not even with an administrator's
+    // password, which used to look like a refused password.
     let out = Command::new(DISKUTIL)
         .args(["unmountDisk", &format!("/dev/{}", disk.id)])
         .stdin(Stdio::null())
         .output()
         .map_err(|e| Failure::io("The stick couldn’t be unmounted", &e))?;
     if !out.status.success() {
-        return Err(Failure::new(
-            FailCode::Busy,
-            format!("Something is using “{}”. Close any files or windows from it and try again. Nothing was written.", disk.name),
-        )
-        .detail(String::from_utf8_lossy(&out.stderr).to_string()));
+        return Err(busy(disk).detail(String::from_utf8_lossy(&out.stderr).to_string()));
     }
-    Ok(Opened { file, align: 4096, guard: None })
+    // An account that may open the disk already (root, or a disk image it
+    // attached) needs no prompt; everyone else gets the system's own.
+    let opened = match OpenOptions::new().read(true).write(true).open(&raw) {
+        Ok(f) => Ok(f),
+        Err(e) if e.kind() == ErrorKind::PermissionDenied => authopen(&raw, disk),
+        Err(e) if e.raw_os_error() == Some(libc::EBUSY) => Err(busy(disk).detail(e.to_string())),
+        Err(e) => Err(Failure::io("The stick couldn’t be opened", &e)),
+    };
+    match opened {
+        Ok(file) => Ok(Opened { file, align: 4096, guard: None }),
+        Err(f) => {
+            // Nothing was written: put the stick's volumes back as they were.
+            let _ = Command::new(DISKUTIL)
+                .args(["mountDisk", &format!("/dev/{}", disk.id)])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            Err(f)
+        }
+    }
+}
+
+fn busy(disk: &Disk) -> Failure {
+    Failure::new(
+        FailCode::Busy,
+        format!("Something is using “{}”. Close any files or windows from it and try again. Nothing was written.", disk.name),
+    )
 }
 
 pub fn finish_disk(disk: &Disk) {
@@ -190,7 +209,7 @@ pub fn finish_disk(disk: &Disk) {
 
 /// Runs /usr/libexec/authopen, which asks for an administrator's password in
 /// the system's own window, then passes the open disk back over a socket.
-fn authopen(path: &str) -> Result<File, Failure> {
+fn authopen(path: &str, disk: &Disk) -> Result<File, Failure> {
     let (ours, theirs) = UnixStream::pair().map_err(|e| Failure::io("Permission couldn’t be asked for", &e))?;
     let mut cmd = Command::new("/usr/libexec/authopen");
     cmd.arg("-stdoutpipe")
@@ -209,6 +228,10 @@ fn authopen(path: &str) -> Result<File, Failure> {
         Some(fd) => Ok(unsafe { File::from_raw_fd(fd) }),
         None => {
             let why = out.map(|o| String::from_utf8_lossy(&o.stderr).to_string()).unwrap_or_default();
+            // The password was right but the disk was in use.
+            if why.contains("busy") {
+                return Err(busy(disk).detail(why));
+            }
             Err(Failure::new(FailCode::Permission, "Permission wasn’t given, so nothing was written.").detail(why))
         }
     }

@@ -7,16 +7,26 @@ rust-version.workspace = true
 publish = false
 
 [features]
-default = ["compressed"]
+default = ["compressed", "download"]
 # .zst and .xz images. Off only for quick cross-target `cargo check`s, since
 # both decoders build C code for the target.
 compressed = ["dep:zstd", "dep:liblzma"]
+# Downloading Ferrix releases from GitHub. Which repository: FERRIX_RELEASES_REPO
+# (owner/repo) when building; without it the window says none is published.
+download = ["dep:ureq", "dep:rustls"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 crc32fast = "1"
+# Ferrix's two signatures: Ed25519 (its GnuPG release key) and ML-DSA-65
+ring = "0.17"
+fips204 = { version = "0.4", default-features = false, features = ["ml-dsa-65"] }
+# Where downloads go (the Downloads folder)
+dirs = "7"
+ureq = { version = "3", optional = true, default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12", "logging"] }
 zstd = { version = "0.13", optional = true }
 liblzma = { version = "0.4", optional = true, features = ["static"] }
 
@@ -28,3 +38,7 @@ plist = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
+
+[dev-dependencies]
+# A fixed "random" source for signing test lists with ML-DSA
+rand_core = "0.6"

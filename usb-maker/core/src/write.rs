@@ -72,12 +72,12 @@ pub fn check(job: &Job) -> Result<ImageInfo, Failure> {
     }
     let info = image::inspect(&job.image)?;
     if info.incomplete {
-        let table = info.gpt.as_ref().map(|g| g.disk_bytes).unwrap_or(0);
+        let table = info.described_bytes();
         return Err(Failure::new(
             FailCode::ImageIncomplete,
             "This image looks incomplete, or is still being built. Nothing was written.",
         )
-        .detail(format!("its partition table describes {} but the image holds {}", human_size(table), human_size(info.size))));
+        .detail(format!("{} {} but the image holds {}", if info.iso.is_some() { "the ISO says it holds" } else { "its partition table describes" }, human_size(table), human_size(info.size))));
     }
     if info.size > job.disk.size {
         return Err(Failure::new(
@@ -154,9 +154,15 @@ impl Meter {
     }
 }
 
-fn file_stamp(info: &ImageInfo) -> Option<(u64, u64)> {
-    let m = std::fs::metadata(&info.path).ok()?;
-    Some((m.len(), m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64))
+/// Sizes and change times of the image's files (all parts of a split one).
+pub fn file_stamp(info: &ImageInfo) -> Option<Vec<(u64, u64)>> {
+    image::files(info)
+        .iter()
+        .map(|p| {
+            let m = std::fs::metadata(p).ok()?;
+            Some((m.len(), m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64))
+        })
+        .collect()
 }
 
 /// Writes the image and reads it back. Emits stage and progress events; the
@@ -182,6 +188,14 @@ pub fn run(job: &Job, cancel: &AtomicBool, emit: &mut dyn FnMut(Event)) -> Resul
     let (sha256, crcs) = write_image(&mut dev, &info, align, cancel, emit)?;
     if file_stamp(&info) != stamp {
         return Err(Failure::new(FailCode::ImageChanged, "The image changed while it was being written, so the stick may hold a mix. Write it again."));
+    }
+    // A release's image must be the one its description names (and Ferrix signed).
+    if let Some(l) = info.listed.as_ref().filter(|l| l.raw_sha256 != sha256) {
+        return Err(Failure::new(
+            FailCode::PartDamaged,
+            if l.signed { "What was written isn’t the image Ferrix signed. Write it again." } else { "What was written isn’t the image its description names. Write it again." },
+        )
+        .detail(format!("described {}, written {sha256}", l.raw_sha256)));
     }
 
     let mut verified = false;

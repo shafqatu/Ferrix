@@ -3,9 +3,14 @@
 //! - [`disks`] lists the computer's USB sticks and other removable disks, and
 //!   nothing else: never internal disks, never the disk the computer started from.
 //! - [`image`] says what an image file is: its real size (also inside .zst and
-//!   .xz), its partition table, whether it's a Ferrix image, whether it's complete,
-//!   and whether a newer build sits next to it.
+//!   .xz), its partition table, whether it's a Ferrix image or an ISO (and if
+//!   so, whether it can start from a stick), whether it's complete, and whether
+//!   a newer build sits next to it.
+//! - [`parts`] finds the other parts of a split image, and checks the
+//!   release's description and signed list beside it ([`signed`]).
+//! - [`precheck`] reads an image through before anything is erased.
 //! - [`write`] writes an image to a stick and reads it back to check every byte.
+//! - `download` fetches a Ferrix release, part by part, resumably.
 //! - [`helper`] runs the write in a separate administrator process on Windows,
 //!   so only that short-lived process is elevated.
 //!
@@ -14,9 +19,16 @@
 use serde::{Deserialize, Serialize};
 
 pub mod disks;
+#[cfg(feature = "download")]
+pub mod download;
 pub mod helper;
 pub mod image;
+pub mod parts;
 mod platform;
+pub mod precheck;
+pub mod signed;
+#[cfg(test)]
+mod tests_release;
 pub mod write;
 
 /// Why a write didn't happen or didn't finish. `message` is plain words for
@@ -52,6 +64,19 @@ pub enum FailCode {
     ImageIncomplete,
     /// The image can't be read or isn't a disk image.
     ImageUnreadable,
+    /// An ISO made only for DVDs: a PC can't start from a stick holding it.
+    NotForUsb,
+    /// A part of a split image isn't there.
+    PartMissing,
+    /// A part (or a downloaded file) isn't the one its description names.
+    PartDamaged,
+    /// A list of files beside the image, or a download's, doesn't carry
+    /// Ferrix's two signatures.
+    NotSigned,
+    /// A download couldn't be made (no connection, the server refused…).
+    Download,
+    /// Not enough free space for a download.
+    NoRoom,
     TooSmall,
     TooLarge,
     /// The typed short name doesn't match the stick.

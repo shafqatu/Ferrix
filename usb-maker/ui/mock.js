@@ -3,6 +3,14 @@
 // window.__TAURI__ exists and this does nothing.
 //
 //   index.html?theme=Gel&computer=Windows&go=Confirm   (go=Secure%20Boot: the guide after Done)
+//   &iso=1 another system's ISO (UEFI), &iso=bios (BIOS only), &iso=short (cut
+//   short), &iso=dvd (made only for DVDs: refused)
+//   Split images and downloads:
+//   &parts=3 a .zst in parts, &signed=1 with Ferrix's signed list beside it,
+//   &downloaded=1 in Downloads/Ferrix, &pre=0.41 its check held at 41%,
+//   &missing=1 a part missing; &dl=offer|resume|fake (a release to download;
+//   fake: its list isn't signed), &dlgo=0.78 the download held at 78%,
+//   &arch=arm64 this computer's kind, &beta=1 a beta ("Ferrix 0.9 Beta")
 'use strict';
 (function () {
   if (window.__TAURI__) return;
@@ -30,6 +38,97 @@
     gpt: { sectorSize: 512, diskBytes: q.get('incomplete') ? 5097881600 * 2 : 5097881600, partitions: [] },
     newerBuild: q.get('older') ? { path: '/Users/alex/ferrix/out/x86-64/ferrix_0.0.1.raw', built: now - 600 } : null
   };
+  const isoArg = q.get('iso');
+  if (isoArg) {
+    const size = 3_976_200_192;
+    Object.assign(image, {
+      path: '/Users/alex/Downloads/example-linux-24.04-desktop-amd64.iso', fileName: 'example-linux-24.04-desktop-amd64.iso',
+      fileSize: isoArg === 'short' ? 2_147_483_648 : size, size: isoArg === 'short' ? 2_147_483_648 : size, built: now - 86400 * 40,
+      ferrix: false, arch: null, incomplete: isoArg === 'short', newerBuild: null,
+      gpt: isoArg === 'bios' ? null : { sectorSize: 512, diskBytes: size, partitions: [] },
+      iso: { label: 'Example Linux 24.04 amd64', volumeBytes: size, usbReady: true, uefi: isoArg !== 'bios' }
+    });
+  }
+  const DOWNLOADS = computer === 'Windows' ? 'C:\\Users\\alex\\Downloads\\Ferrix' : '/Users/alex/Downloads/Ferrix';
+  const BETA = !!q.get('beta');
+  const V = BETA ? '0.9.0' : '0.22.0';
+  const partsArg = q.get('parts');
+  if (partsArg) {
+    const n = Number(partsArg);
+    const zst = 2_470_000_000;
+    const dir = q.get('downloaded') ? DOWNLOADS + (computer === 'Windows' ? `\\${V}\\` : `/${V}/`) : (computer === 'Windows' ? 'C:\\Users\\alex\\Downloads\\' : '/Users/alex/Downloads/');
+    const parts = Array.from({ length: n }, (_, i) => {
+      const name = `ferrix_${V}_x86-64.raw.zst.${String(i + 1).padStart(3, '0')}`;
+      return { path: dir + name, name, size: i < n - 1 ? 1_073_741_824 : zst - (n - 1) * 1_073_741_824 };
+    });
+    const signed = !!q.get('signed');
+    Object.assign(image, {
+      path: parts[0].path, fileName: `ferrix_${V}_x86-64.raw.zst`, compression: 'zstd',
+      fileSize: zst, size: 9_663_676_416, built: now - 86400, parts,
+      listed: signed || q.get('beta') ? { version: BETA ? '0.9.0' : '0.22.0', name: BETA ? 'Ferrix 0.9 Beta' : 'Ferrix 0.22', stage: BETA ? 'beta' : null, arch: 'x86-64', built: now - 86400, signed, rawSize: 9_663_676_416, rawSha256: 'a'.repeat(64), files: parts } : null,
+      precheck: signed || BETA ? 'hashes' : 'unpack',
+      gpt: { sectorSize: 512, diskBytes: 9_663_676_416, partitions: [] }
+    });
+  }
+  const preAt = q.get('pre') ? parseFloat(q.get('pre')) : null;
+  function precheck(path) {
+    const total = image.precheck === 'hashes' ? image.fileSize : image.size;
+    let done = 0;
+    const t = setInterval(() => {
+      done = Math.min(total, done + total / 12);
+      if (preAt !== null && done / total >= preAt) {
+        clearInterval(t);
+        return emit('usb-precheck', { type: 'progress', path, done: preAt * total, total });
+      }
+      emit('usb-precheck', { type: 'progress', path, done, total });
+      if (done >= total) {
+        clearInterval(t);
+        emit('usb-precheck', { type: 'passed', path });
+      }
+    }, 60);
+  }
+  const missing = q.get('missing')
+    ? { code: 'partMissing', message: 'A part of this image is missing', detail: 'Found ferrix_0.22.0_x86-64.raw.zst.001 and .003, but not .002. Put all the parts in one folder, then choose the first one again. Nothing was erased.' }
+    : null;
+  const dlArg = q.get('dl'), dlgo = q.get('dlgo');
+  const release = {
+    version: BETA ? '0.9.0' : '0.22.0', name: BETA ? 'Ferrix 0.9 Beta' : 'Ferrix 0.22', stage: BETA ? 'beta' : null, tag: BETA ? 'v0.9.0' : 'v0.22.0', built: now - 86400,
+    images: [
+      { version: '0.22.0', arch: 'x86-64', built: now - 86400, raw: { size: 5_838_471_168 }, zst: { size: 1_380_000_000 }, parts: [{ size: 1_073_741_824 }, { size: 306_258_176 }] },
+      { version: '0.22.0', arch: 'arm64', built: now - 86400, raw: { size: 5_100_000_000 }, zst: { size: 1_210_000_000 }, parts: [{ size: 1_073_741_824 }, { size: 136_258_176 }] }
+    ]
+  };
+  function download(arch) {
+    const img = release.images.find((i) => i.arch === arch);
+    const total = img.zst.size;
+    let done = dlArg === 'resume' ? 640_000_000 : 0;
+    emit('usb-download', { type: 'stage', stage: 'list' });
+    setTimeout(() => {
+      emit('usb-download', { type: 'stage', stage: 'downloading' });
+      const t = setInterval(() => {
+        if (dlCancelled) {
+          clearInterval(t);
+          return emit('usb-download', { type: 'failed', code: 'cancelled', message: 'The download was stopped. What’s downloaded stays, and it carries on from there next time.' });
+        }
+        done = Math.min(total, done + 0.06 * GB);
+        const at = dlgo ? parseFloat(dlgo) : null;
+        if (at !== null && done / total >= at) {
+          clearInterval(t);
+          done = at * total;
+        }
+        emit('usb-download', { type: 'progress', done, total, rate: 11_800_000, part: done > 1_073_741_824 ? 2 : 1, parts: 2 });
+        if (done >= total) {
+          clearInterval(t);
+          emit('usb-download', { type: 'stage', stage: 'checking' });
+          setTimeout(() => emit('usb-download', { type: 'done', path: DOWNLOADS + `/${V}/ferrix_${V}_x86-64.raw.zst.001` }), 800);
+        }
+      }, 120);
+    }, 500);
+  }
+  let dlCancelled = false;
+  const dvd = isoArg === 'dvd'
+    ? { code: 'notForUsb', message: 'This ISO can’t start a computer from a USB stick', detail: 'It was made for DVDs: it has no partition table of its own, so a PC won’t start from a stick holding a copy of it. Windows install discs are like this; they need a tool that copies their files onto the stick instead.' }
+    : null;
   let timer = null;
   let cancelled = false;
   const holdArg = q.get('hold');
@@ -73,8 +172,15 @@
   window.FerrixMock = {
     invoke: async (cmd, args) => {
       switch (cmd) {
-        case 'app_info': return { version: '0.1.0', computer, theme: q.get('theme') || 'Frosted', releases: false, autotest: null };
-        case 'inspect_image': return image;
+        case 'app_info': return { version: '0.1.0', computer, theme: q.get('theme') || 'Frosted', releases: !!(dlArg || dlgo), arch: q.get('arch') || 'x86-64', downloads: DOWNLOADS, autotest: null };
+        case 'inspect_image': if (dvd) throw dvd; if (missing) throw missing; return JSON.parse(JSON.stringify(image));
+        case 'start_precheck': precheck(args.path); return null;
+        case 'release_info':
+          if (dlArg === 'fake') throw { code: 'notSigned', message: 'This download isn’t signed by Ferrix', detail: 'Its list of files doesn’t carry Ferrix’s two signatures. None of it was used and nothing was erased. Someone may be handing out a copy that isn’t Ferrix’s. Try again later.' };
+          return { release, pending: dlArg === 'resume' ? [{ version: V, arch: q.get('arch') || 'x86-64', done: 640_000_000, total: 1_380_000_000, folder: DOWNLOADS + '/' + V }] : [] };
+        case 'start_download': dlCancelled = false; download(args.arch); return null;
+        case 'cancel_download': dlCancelled = true; return null;
+        case 'delete_download': return null;
         case 'list_disks': return disks;
         case 'start_write': play(args.job); return null;
         case 'cancel_write': cancelled = true; return null;
@@ -88,9 +194,10 @@
 
   // ?go=Screen walks there through the real buttons.
   const go = q.get('go');
-  if (!go) return;
   const click = (act) => { const el = document.querySelector(`[data-act="${act}"]`); if (el) el.click(); };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  if (dlgo) window.addEventListener('load', async () => { await wait(300); click('dlStart'); });
+  if (!go) return;
   window.addEventListener('load', async () => {
     await wait(300);
     if (go === 'Image') return;

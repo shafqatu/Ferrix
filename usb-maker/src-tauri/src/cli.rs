@@ -2,22 +2,30 @@
 //!
 //!   ferrix-usb-maker list                 the sticks the window would show
 //!   ferrix-usb-maker inspect IMAGE        what an image is
+//!   ferrix-usb-maker check IMAGE          read it through, as before erasing
 //!   ferrix-usb-maker write IMAGE DISK     write and check (DISK as `list` names it)
+//!   ferrix-usb-maker latest               the newest Ferrix release
+//!   ferrix-usb-maker download [ARCH]      download it into Downloads/Ferrix
 //!
 //! `write` asks you to type the stick's short name, like the window does,
 //! unless the target is a test target (FERRIX_USB_TEST_TARGET).
 
 use ferrix_usb_core::write::{self, Event, Job, Stage};
-use ferrix_usb_core::{disks, human_size, image};
+use ferrix_usb_core::{disks, human_size, image, precheck};
 use std::io::{BufRead, IsTerminal, Write};
 use std::sync::atomic::AtomicBool;
 
 const USAGE: &str = "Usage:
   ferrix-usb-maker                        open the window
   ferrix-usb-maker list                   list the USB sticks it may write
-  ferrix-usb-maker inspect IMAGE          say what an image is
+  ferrix-usb-maker inspect IMAGE          say what an image is (a Ferrix image, an ISO…)
+                                          (for a split image, any of its parts)
+  ferrix-usb-maker check IMAGE            read it through, as before anything is erased
   ferrix-usb-maker write IMAGE DISK [--allow-large] [--no-verify]
                                           write IMAGE to DISK and check it
+  ferrix-usb-maker latest                 the newest Ferrix release (its list checked)
+  ferrix-usb-maker download [x86-64|arm64] [--to DIR]
+                                          download it, carrying on from what's there
 Testing: FERRIX_USB_TEST_TARGET=/path/file.img lists that file as a stick named \"test\".
          FERRIX_USB_ALLOW_DISK_IMAGES=1 also lists attached disk images (macOS) and loop
          devices (Linux), which `write` accepts with --confirm NAME instead of typing.";
@@ -35,10 +43,16 @@ pub fn run(args: &[String]) -> Option<i32> {
             Some(p) => inspect(p),
             None => usage(),
         },
+        "check" => match args.get(2) {
+            Some(p) => check_cmd(p),
+            None => usage(),
+        },
         "write" => match (args.get(2), args.get(3)) {
             (Some(img), Some(disk)) => write_cmd(img, disk, &args[4..]),
             _ => usage(),
         },
+        "latest" => latest_cmd(),
+        "download" => download_cmd(&args[2..]),
         "-h" | "--help" | "help" => {
             println!("{USAGE}");
             0
@@ -92,6 +106,134 @@ fn inspect(path: &str) -> i32 {
     }
 }
 
+/// The check before erasing, with a progress line. 0 when it passed.
+fn precheck_image(path: &str) -> i32 {
+    let info = match image::inspect(std::path::Path::new(path)) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
+    if info.incomplete {
+        eprintln!("This image looks incomplete, or is still being built.");
+        return 1;
+    }
+    let what = match info.precheck {
+        image::Precheck::None => return 0,
+        image::Precheck::Hashes => "Checking every file against its description",
+        image::Precheck::Unpack => "Reading it through",
+    };
+    let signed = info.listed.as_ref().map(|l| l.signed).unwrap_or(false);
+    let mut emit = |done: u64, total: u64| {
+        print!("\r{what}{} {:>3}%   ", if signed { " (signed by Ferrix)" } else { "" }, done * 100 / total.max(1));
+        let _ = std::io::stdout().flush();
+    };
+    emit(0, precheck::total(&info));
+    match precheck::run(&info, &AtomicBool::new(false), &mut emit) {
+        Ok(()) => {
+            println!("\r{what}{}: all {} there and intact.", if signed { " (signed by Ferrix)" } else { "" }, human_size(info.size));
+            0
+        }
+        Err(f) => {
+            println!();
+            eprintln!("{f}");
+            1
+        }
+    }
+}
+
+fn check_cmd(path: &str) -> i32 {
+    precheck_image(path)
+}
+
+#[cfg(feature = "download")]
+fn latest_cmd() -> i32 {
+    use ferrix_usb_core::download::{self, Source};
+    let Some(src) = Source::configured() else {
+        eprintln!("This build doesn’t know where Ferrix releases are (build it with FERRIX_RELEASES_REPO=owner/repo).");
+        return 1;
+    };
+    match download::latest(&src, &ferrix_usb_core::signed::Keys::release()) {
+        Ok(None) => {
+            println!("No Ferrix release is published yet.");
+            0
+        }
+        Ok(Some(r)) => {
+            println!("{} ({}), its list signed by Ferrix:", r.name, r.tag);
+            match r.stage.as_deref() {
+                Some("beta") => println!("  A beta: things may still change or break, so keep a copy of anything important."),
+                Some("rc") => println!("  A release candidate: nearly finished, but things may still change."),
+                _ => {}
+            }
+            for i in &r.images {
+                let parts = if i.parts.is_empty() { "one file".to_string() } else { format!("{} parts", i.parts.len()) };
+                println!("  {:<7} {} to download ({parts}), {} on the stick", i.arch, human_size(i.zst.size), human_size(i.raw.size));
+            }
+            0
+        }
+        Err(f) => {
+            eprintln!("{f}");
+            1
+        }
+    }
+}
+
+#[cfg(feature = "download")]
+fn download_cmd(args: &[String]) -> i32 {
+    use ferrix_usb_core::download::{self, Event as D, Source};
+    let Some(src) = Source::configured() else {
+        eprintln!("This build doesn’t know where Ferrix releases are (build it with FERRIX_RELEASES_REPO=owner/repo).");
+        return 1;
+    };
+    let arch = args.iter().find(|a| !a.starts_with("--") && args.windows(2).all(|w| !(w[0] == "--to" && &w[1] == *a))).cloned().unwrap_or_else(|| "x86-64".into());
+    let root = args.windows(2).find(|w| w[0] == "--to").map(|w| std::path::PathBuf::from(&w[1])).unwrap_or_else(download::folder);
+    let rel = match download::latest(&src, &ferrix_usb_core::signed::Keys::release()) {
+        Ok(Some(r)) => r,
+        Ok(None) => {
+            eprintln!("No Ferrix release is published yet.");
+            return 1;
+        }
+        Err(f) => {
+            eprintln!("{f}");
+            return 1;
+        }
+    };
+    let mut emit = |e: D| match e {
+        D::Progress { done, total, rate, part, parts } => {
+            print!("\rDownloading {} · part {part} of {parts} · {:>3}% · {} of {} · {:.1} MB/s   ", rel.name, done * 100 / total.max(1), human_size(done), human_size(total), rate / 1e6);
+            let _ = std::io::stdout().flush();
+        }
+        D::Stage { stage: download::Stage::Checking } => {
+            print!("\rChecking every part against Ferrix’s signed list…                                  ");
+            let _ = std::io::stdout().flush();
+        }
+        _ => {}
+    };
+    match download::download(&src, &rel, &arch, &root, &AtomicBool::new(false), &mut emit) {
+        Ok(p) => {
+            println!("\rDownloaded and checked: {}                                         ", p.display());
+            0
+        }
+        Err(f) => {
+            println!();
+            eprintln!("{f}");
+            1
+        }
+    }
+}
+
+#[cfg(not(feature = "download"))]
+fn latest_cmd() -> i32 {
+    eprintln!("This build can’t download.");
+    1
+}
+
+#[cfg(not(feature = "download"))]
+fn download_cmd(_: &[String]) -> i32 {
+    latest_cmd()
+}
+
 fn write_cmd(img: &str, wanted: &str, flags: &[String]) -> i32 {
     let list = match disks::list() {
         Ok(l) => l,
@@ -127,6 +269,11 @@ fn write_cmd(img: &str, wanted: &str, flags: &[String]) -> i32 {
         let _ = std::io::stdin().lock().read_line(&mut line);
         line.trim().to_string()
     };
+    // As the window does: nothing is erased until the image has been read through.
+    if precheck_image(img) != 0 {
+        eprintln!("Nothing was erased.");
+        return 1;
+    }
     let job = Job {
         image: img.into(),
         disk,

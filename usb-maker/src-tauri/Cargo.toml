@@ -9,6 +9,10 @@ publish = false
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+default = ["download"]
+download = ["ferrix-usb-core/download"]
+
 [dependencies]
 ferrix-usb-core = { path = "../core" }
 tauri = { version = "2", features = [] }

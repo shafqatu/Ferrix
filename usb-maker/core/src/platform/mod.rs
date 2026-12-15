@@ -41,6 +41,29 @@ mod other {
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub use other::*;
 
+/// Free bytes on the disk holding `dir` (for downloads), when it can be told.
+pub fn free_space(dir: &std::path::Path) -> Option<u64> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+            return None;
+        }
+        return Some(st.f_bavail as u64 * st.f_frsize as u64);
+    }
+    #[cfg(windows)]
+    {
+        return self::windows::free_space(dir);
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = dir;
+        None
+    }
+}
+
 /// Flushes everything written to the stick itself.
 pub fn sync(f: &File) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]

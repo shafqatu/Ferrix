@@ -107,6 +107,13 @@ pub(crate) mod ffi {
 
 use ffi::*;
 
+/// Free bytes for this user on the disk holding `dir`.
+pub fn free_space(dir: &std::path::Path) -> Option<u64> {
+    let w = wide(&dir.display().to_string());
+    let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
+    (unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut avail, &mut total, &mut free) } != 0).then_some(avail)
+}
+
 pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }

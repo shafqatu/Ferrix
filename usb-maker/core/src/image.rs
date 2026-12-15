@@ -1,5 +1,7 @@
 //! What an image file is, before anything is written.
 
+use crate::parts::{self, Joined, Listed, PartFile};
+use crate::signed::Keys;
 use crate::{FailCode, Failure};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -33,12 +35,68 @@ pub struct ImageInfo {
     pub ferrix: bool,
     /// "x86_64" or "arm64", from the root partition's type.
     pub arch: Option<String>,
-    /// The partition table describes a bigger disk than the file holds: the
-    /// image was cut short, or is still being built.
+    /// An ISO 9660 image (a CD/DVD image), as other systems' installers ship.
+    pub iso: Option<Iso>,
+    /// The partition table (or, in an ISO, its own size) describes more than
+    /// the file holds: the image was cut short, or is still being built.
     pub incomplete: bool,
     /// A newer build of the same machine type next to this image (Ferrix's
     /// out/<arch>-hardware vs out/<arch>), as `scripts/usb.sh` warns.
     pub newer_build: Option<NewerBuild>,
+    /// A .zst split into numbered parts: all of them, in order (`path` is
+    /// the first). Empty for an image in one file.
+    #[serde(default)]
+    pub parts: Vec<PartFile>,
+    /// The release's description of the image, found beside it and checked
+    /// against the files (and against Ferrix's signatures, when its signed
+    /// list is there too).
+    #[serde(default)]
+    pub listed: Option<Listed>,
+    /// How the image is read through before anything is erased.
+    #[serde(default)]
+    pub precheck: Precheck,
+}
+
+/// The check before anything is erased ([`crate::precheck`]).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Precheck {
+    /// Nothing more to check (a raw image's size is checked from its tables).
+    #[default]
+    None,
+    /// Each file's SHA-256 against its description: a few seconds.
+    Hashes,
+    /// Unpacked once, to the end: zstd's own checksum and the size in its
+    /// header. Catches a last part that's missing, or a download cut short.
+    Unpack,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Iso {
+    /// Its volume name, such as "Debian 13.2.0 amd64 n".
+    pub label: String,
+    /// The bytes the ISO says it holds (volume space × block size).
+    pub volume_bytes: u64,
+    /// It carries a partition table of its own (MBR or GPT) next to the ISO
+    /// one, a "hybrid" ISO, so a PC can start from a stick holding a copy of
+    /// it. ISOs made only for DVDs (Windows install discs, for one) have none.
+    pub usb_ready: bool,
+    /// Its partition table has an EFI system partition: it starts on UEFI PCs,
+    /// not only the older BIOS way.
+    pub uefi: bool,
+}
+
+impl ImageInfo {
+    /// The bytes the image's own tables say it holds: the ISO's size, else the
+    /// disk its GPT was made for.
+    pub fn described_bytes(&self) -> u64 {
+        match (&self.iso, &self.gpt) {
+            (Some(i), _) => i.volume_bytes,
+            (None, Some(g)) => g.disk_bytes,
+            _ => 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -80,13 +138,38 @@ fn unreadable(path: &Path, why: impl Into<String>) -> Failure {
         .detail(format!("{}: {}", path.display(), why.into()))
 }
 
-/// Looks at an image without changing it.
+/// The largest zstd window accepted: 2^27 bytes (zstd's own default limit;
+/// Ferrix packs with `--long=27`), so unpacking never needs more memory.
+pub const ZSTD_WINDOW_LOG_MAX: u32 = 27;
+
+/// Looks at an image without changing it, checking any signed list beside
+/// it with Ferrix's release keys.
 pub fn inspect(path: &Path) -> Result<ImageInfo, Failure> {
+    inspect_with(path, &Keys::release())
+}
+
+/// [`inspect`], with the keys a signed list beside the image must carry.
+pub fn inspect_with(path: &Path, keys: &Keys) -> Result<ImageInfo, Failure> {
+    // From the full path: the parts and the description are found beside it,
+    // and the check before erasing knows the image by it.
+    // (absolute, not canonical: no \\?\ paths on Windows, links kept)
+    let full = std::path::absolute(path).ok();
+    let path = full.as_deref().unwrap_or(path);
+    let set = parts::find(path)?;
+    let chosen: Vec<PathBuf> = set.clone().unwrap_or_else(|| vec![path.to_path_buf()]);
+    let path = chosen[0].as_path();
     let meta = std::fs::metadata(path).map_err(|e| unreadable(path, e.to_string()))?;
     if !meta.is_file() {
         return Err(unreadable(path, "not a regular file"));
     }
-    let file_size = meta.len();
+    let mut part_files = vec![];
+    if set.is_some() {
+        for p in &chosen {
+            let size = std::fs::metadata(p).map_err(|e| unreadable(p, e.to_string()))?.len();
+            part_files.push(PartFile { path: p.display().to_string(), name: p.file_name().unwrap().to_string_lossy().into_owned(), size });
+        }
+    }
+    let file_size = if set.is_some() { part_files.iter().map(|p| p.size).sum() } else { meta.len() };
     if file_size == 0 {
         return Err(unreadable(path, "the file is empty"));
     }
@@ -108,32 +191,76 @@ pub fn inspect(path: &Path) -> Result<ImageInfo, Failure> {
         Compression::None
     };
 
+    if set.is_some() && compression != Compression::Zstd {
+        return Err(unreadable(path, "numbered parts must be a .zst split into pieces, and this one doesn’t start like zstd"));
+    }
     let size = match compression {
         Compression::None => file_size,
-        Compression::Zstd => zstd_content_size(&mut f).map_err(|e| unreadable(path, e))?,
+        Compression::Zstd => {
+            let (size, window_log) = zstd_header(&mut f).map_err(|e| unreadable(path, e))?;
+            if window_log > ZSTD_WINDOW_LOG_MAX {
+                return Err(unreadable(path, format!(
+                    "it was packed with a {} MiB window (zstd --long={window_log}); USB Maker unpacks windows up to {} MiB (--long={ZSTD_WINDOW_LOG_MAX}), as Ferrix packs them",
+                    (1u64 << window_log) >> 20,
+                    (1u64 << ZSTD_WINDOW_LOG_MAX) >> 20
+                )));
+            }
+            size
+        }
         Compression::Xz => xz_uncompressed_size(&mut f).map_err(|e| unreadable(path, e))?,
     };
     if size == 0 {
         return Err(unreadable(path, "the image is empty"));
     }
+    let listed = parts::listing(&chosen, keys)?;
+    if let Some(l) = listed.as_ref().filter(|l| l.raw_size != size) {
+        return Err(unreadable(path, format!("its header says it unpacks to {size} bytes, its description says {}", l.raw_size)));
+    }
 
     // The first 64 KiB hold the protective MBR and the GPT, for 512 and 4096
     // byte sectors alike.
     let mut head = vec![0u8; 64 * 1024];
-    let mut reader = open_reader_as(path, compression).map_err(|e| unreadable(path, e.to_string()))?;
+    let mut reader = open_files(&chosen, compression).map_err(|e| unreadable(path, e.to_string()))?;
     let n = read_full(&mut reader, &mut head).map_err(|e| unreadable(path, e.to_string()))?;
     head.truncate(n);
     let gpt = parse_gpt(&head);
+    let iso = parse_iso(&head, gpt.as_ref());
+    if let Some(i) = &iso {
+        if !i.usb_ready {
+            return Err(Failure::new(FailCode::NotForUsb, "This ISO can’t start a computer from a USB stick")
+                .detail("It was made for DVDs: it has no partition table of its own, so a PC won’t start from a stick holding a copy of it. Windows install discs are like this; they need a tool that copies their files onto the stick instead."));
+        }
+    }
 
     let arch = gpt.as_ref().and_then(|g| {
         g.partitions.iter().find_map(|p| ARCH_TYPES.iter().find(|(t, _)| *t == p.type_guid).map(|(_, a)| a.to_string()))
     });
     let has_esp = gpt.as_ref().map(|g| g.partitions.iter().any(|p| p.type_guid == ESP)).unwrap_or(false);
-    let incomplete = gpt.as_ref().map(|g| g.disk_bytes > size).unwrap_or(false);
+    let incomplete = match (&iso, &gpt) {
+        // An ISO's GPT can be odd (ISO blocks are 2048 bytes); its own size is the one to trust.
+        (Some(i), _) => i.volume_bytes > size,
+        (None, Some(g)) => g.disk_bytes > size,
+        _ => false,
+    };
+    // An ISO knows when it was made; the file's date is only when it was saved.
+    let built = iso_created(&head).unwrap_or(built);
+    // A release's description says when it was built, and how big it is unpacked.
+    let built = listed.as_ref().map(|l| l.built).unwrap_or(built);
+    let precheck = match (&listed, compression) {
+        (Some(_), _) => Precheck::Hashes,
+        (None, Compression::Zstd) => Precheck::Unpack,
+        _ => Precheck::None,
+    };
+    let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    // A split image goes by the name of the .zst it was split from.
+    let file_name = match parts::part_number(&file_name) {
+        Some((base, _)) if set.is_some() => base.to_string(),
+        _ => file_name,
+    };
 
     Ok(ImageInfo {
         path: path.display().to_string(),
-        file_name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        file_name,
         compression,
         file_size,
         size,
@@ -141,22 +268,40 @@ pub fn inspect(path: &Path) -> Result<ImageInfo, Failure> {
         ferrix: has_esp && arch.is_some(),
         arch,
         incomplete,
+        iso,
         gpt,
         newer_build: newer_build(path, built),
+        parts: part_files,
+        listed,
+        precheck,
     })
 }
 
-/// A reader of the bytes that go on the stick (unpacked for .zst and .xz).
-pub fn open_reader(info: &ImageInfo) -> io::Result<Box<dyn Read + Send>> {
-    open_reader_as(Path::new(&info.path), info.compression)
+/// The image's files: its parts in order, or the one file.
+pub fn files(info: &ImageInfo) -> Vec<PathBuf> {
+    if info.parts.is_empty() {
+        vec![PathBuf::from(&info.path)]
+    } else {
+        info.parts.iter().map(|p| PathBuf::from(&p.path)).collect()
+    }
 }
 
-fn open_reader_as(path: &Path, compression: Compression) -> io::Result<Box<dyn Read + Send>> {
-    let f = File::open(path)?;
+/// A reader of the bytes that go on the stick (unpacked for .zst and .xz,
+/// and the parts joined, for a split image).
+pub fn open_reader(info: &ImageInfo) -> io::Result<Box<dyn Read + Send>> {
+    open_files(&files(info), info.compression)
+}
+
+fn open_files(files: &[PathBuf], compression: Compression) -> io::Result<Box<dyn Read + Send>> {
+    let f: Box<dyn Read + Send> = if files.len() == 1 { Box::new(File::open(&files[0])?) } else { Box::new(Joined::new(files.to_vec())) };
     match compression {
         Compression::None => Ok(Box::new(BufReader::with_capacity(1 << 20, f))),
         #[cfg(feature = "compressed")]
-        Compression::Zstd => Ok(Box::new(zstd::stream::read::Decoder::new(f)?)),
+        Compression::Zstd => {
+            let mut d = zstd::stream::read::Decoder::new(f)?;
+            d.window_log_max(ZSTD_WINDOW_LOG_MAX)?;
+            Ok(Box::new(d))
+        }
         #[cfg(feature = "compressed")]
         Compression::Xz => Ok(Box::new(liblzma::read::XzDecoder::new_multi_decoder(BufReader::with_capacity(1 << 20, f)))),
         #[cfg(not(feature = "compressed"))]
@@ -235,8 +380,76 @@ pub fn parse_gpt(head: &[u8]) -> Option<Gpt> {
     None
 }
 
-/// The unpacked size from a zstd frame header.
-fn zstd_content_size(f: &mut File) -> Result<u64, String> {
+/// The first 64 KiB hold the ISO 9660 volume descriptors too: 2048-byte
+/// sectors from 16 on, the primary one (type 1) first, a terminator (255) last.
+fn iso_descriptor(head: &[u8]) -> Option<&[u8]> {
+    (16..32).map_while(|n| head.get(n * 2048..(n + 1) * 2048)).take_while(|d| d[0] != 255).find(|d| d[0] == 1 && &d[1..6] == b"CD001")
+}
+
+/// A UDF disc (DVD and Blu-ray images with no ISO 9660 part): its volume
+/// recognition sequence, from sector 16 on.
+fn is_udf(head: &[u8]) -> bool {
+    (16..32).map_while(|n| head.get(n * 2048 + 1..n * 2048 + 6)).any(|id| id == b"BEA01" || id == b"NSR02" || id == b"NSR03")
+}
+
+/// What an ISO is, from its primary volume descriptor and the partition
+/// tables in the 32 KiB before it (empty on a DVD-only ISO).
+pub fn parse_iso(head: &[u8], gpt: Option<&Gpt>) -> Option<Iso> {
+    let (label, volume_bytes) = match iso_descriptor(head) {
+        Some(d) => {
+            let label = String::from_utf8_lossy(&d[40..72]).trim_end_matches([' ', '\0']).to_string();
+            let block = match u16::from_le_bytes([d[128], d[129]]) as u64 {
+                0 => 2048,
+                b => b,
+            };
+            (label, le32(d, 80) as u64 * block)
+        }
+        // Its size is in its own tables, deeper in; 0: not checked.
+        None if is_udf(head) => (String::new(), 0),
+        None => return None,
+    };
+    let mbr = mbr_types(head);
+    let usb_ready = gpt.is_some() || !mbr.is_empty();
+    // 0xEF: an EFI partition in the MBR (Debian, Arch). 0xEE: a GPT disk (Ubuntu,
+    // Fedora), which is for UEFI even when its table lies past the part read here.
+    let uefi = gpt.map(|g| g.partitions.iter().any(|p| p.type_guid == ESP)).unwrap_or(false) || mbr.iter().any(|&t| t == 0xEF || t == 0xEE);
+    Some(Iso { label, volume_bytes, usb_ready, uefi })
+}
+
+/// The types of the MBR's partitions that hold any sectors (none if there's no MBR).
+fn mbr_types(head: &[u8]) -> Vec<u8> {
+    if head.len() < 512 || head[510] != 0x55 || head[511] != 0xAA {
+        return Vec::new();
+    }
+    (0..4).map(|i| &head[446 + i * 16..462 + i * 16]).filter(|e| le32(e, 12) > 0).map(|e| e[4]).collect()
+}
+
+/// When an ISO was made, from its volume descriptor ("YYYYMMDDHHMMSScc" and
+/// the time zone in 15-minute steps), in seconds since 1970.
+fn iso_created(head: &[u8]) -> Option<u64> {
+    let b = &iso_descriptor(head)?[813..830];
+    let s = std::str::from_utf8(&b[..14]).ok()?;
+    if !s.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let n = |at: usize, len: usize| s[at..at + len].parse::<i64>().unwrap_or(0);
+    let (y, mo, d) = (n(0, 4), n(4, 2), n(6, 2));
+    if y < 1980 || !(1..=12).contains(&mo) || !(1..=31).contains(&d) {
+        return None;
+    }
+    // Days since 1970 for a date in the proleptic Gregorian calendar (Howard Hinnant's days_from_civil).
+    let yy = if mo <= 2 { y - 1 } else { y };
+    let era = yy.div_euclid(400);
+    let yoe = yy - era * 400;
+    let doy = (153 * (if mo > 2 { mo - 3 } else { mo + 9 }) + 2) / 5 + d - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    let zone = b[16] as i8 as i64 * 15 * 60;
+    let t = days * 86_400 + n(8, 2) * 3600 + n(10, 2) * 60 + n(12, 2) - zone;
+    (t > 0).then_some(t as u64)
+}
+
+/// The unpacked size and the window (as a power of two) from a zstd frame header.
+fn zstd_header(f: &mut File) -> Result<(u64, u32), String> {
     let mut h = [0u8; 18];
     f.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
     let n = read_full(f, &mut h).map_err(|e| e.to_string())?;
@@ -247,6 +460,8 @@ fn zstd_content_size(f: &mut File) -> Result<u64, String> {
     let fcs_flag = fhd >> 6;
     let single = (fhd >> 5) & 1 == 1;
     let did_flag = fhd & 3;
+    // The window descriptor: an exponent and an eighths mantissa, rounded up.
+    let window_log = if single { 0 } else { 10 + (h[5] >> 3) as u32 + u32::from(h[5] & 7 != 0) };
     let at = 5 + if single { 0 } else { 1 } + [0, 1, 2, 4][did_flag as usize];
     let fcs_len = match (fcs_flag, single) {
         (0, true) => 1,
@@ -265,7 +480,9 @@ fn zstd_content_size(f: &mut File) -> Result<u64, String> {
     if fcs_len == 2 {
         v += 256;
     }
-    Ok(v)
+    // A single-segment frame's window is its whole content.
+    let window_log = if single { (64 - v.saturating_sub(1).leading_zeros()).max(10) } else { window_log };
+    Ok((v, window_log))
 }
 
 /// The unpacked size of an .xz file, from the index of each stream (read
@@ -397,12 +614,83 @@ pub(crate) mod tests_support {
         put(&mut d, 1, root, 41, table_sectors - 34, "root-x86-64");
         d
     }
+
+    /// A minimal ISO 9660 image that says it holds `blocks` 2048-byte blocks,
+    /// in a file of `file_blocks`. `hybrid`: with an MBR (the ISO, and an EFI
+    /// partition) as USB-ready ISOs have. Made 1 Dec 2026 09:30 at UTC+1.
+    pub fn tiny_iso(blocks: u32, file_blocks: usize, hybrid: bool) -> Vec<u8> {
+        let mut d = vec![0u8; file_blocks * 2048];
+        if hybrid {
+            d[510] = 0x55;
+            d[511] = 0xAA;
+            d[446 + 12..446 + 16].copy_from_slice(&(blocks * 4).to_le_bytes());
+            d[462 + 4] = 0xEF;
+            d[462 + 8..462 + 12].copy_from_slice(&64u32.to_le_bytes());
+            d[462 + 12..462 + 16].copy_from_slice(&8u32.to_le_bytes());
+        }
+        let p = 16 * 2048;
+        d[p] = 1;
+        d[p + 1..p + 6].copy_from_slice(b"CD001");
+        d[p + 6] = 1;
+        let mut label = [b' '; 32];
+        label[..13].copy_from_slice(b"TEST LIVE 1.0");
+        d[p + 40..p + 72].copy_from_slice(&label);
+        d[p + 80..p + 84].copy_from_slice(&blocks.to_le_bytes());
+        d[p + 84..p + 88].copy_from_slice(&blocks.to_be_bytes());
+        d[p + 128..p + 130].copy_from_slice(&2048u16.to_le_bytes());
+        d[p + 813..p + 829].copy_from_slice(b"2026120109300000");
+        d[p + 829] = 4;
+        let t = 17 * 2048;
+        d[t] = 255;
+        d[t + 1..t + 6].copy_from_slice(b"CD001");
+        d
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::tests_support::tiny_gpt;
+    use super::tests_support::{tiny_gpt, tiny_iso};
     use super::*;
+
+    #[test]
+    fn reads_a_usb_ready_iso() {
+        let dir = std::env::temp_dir().join(format!("fxusb-iso-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("live.iso");
+        std::fs::write(&p, tiny_iso(64, 64, true)).unwrap();
+        let info = inspect(&p).unwrap();
+        let iso = info.iso.as_ref().expect("an ISO");
+        assert_eq!(iso.label, "TEST LIVE 1.0");
+        assert_eq!(iso.volume_bytes, 64 * 2048);
+        assert!(iso.usb_ready && iso.uefi);
+        assert!(!info.ferrix && !info.incomplete);
+        // 1 Dec 2026 09:30 at UTC+1, not the file's date
+        assert_eq!(info.built, 1_796_113_800);
+
+        // Cut short, as a download that stopped early
+        std::fs::write(&p, tiny_iso(64, 40, true)).unwrap();
+        let info = inspect(&p).unwrap();
+        assert!(info.incomplete);
+        assert_eq!(info.described_bytes(), 64 * 2048);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn refuses_a_dvd_only_iso() {
+        let dir = std::env::temp_dir().join(format!("fxusb-dvd-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("install.iso");
+        std::fs::write(&p, tiny_iso(64, 64, false)).unwrap();
+        assert_eq!(inspect(&p).unwrap_err().code, FailCode::NotForUsb);
+        // UDF only, as some DVD images are
+        let mut udf = vec![0u8; 64 * 2048];
+        udf[16 * 2048 + 1..16 * 2048 + 6].copy_from_slice(b"BEA01");
+        udf[17 * 2048 + 1..17 * 2048 + 6].copy_from_slice(b"NSR02");
+        udf[18 * 2048 + 1..18 * 2048 + 6].copy_from_slice(b"TEA01");
+        std::fs::write(&p, udf).unwrap();
+        assert_eq!(inspect(&p).unwrap_err().code, FailCode::NotForUsb);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn reads_a_ferrix_gpt() {
