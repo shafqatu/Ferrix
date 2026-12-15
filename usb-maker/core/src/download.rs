@@ -27,7 +27,7 @@ use crate::{human_size, FailCode, Failure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -309,10 +309,13 @@ pub fn download(src: &Source, rel: &Release, arch: &str, root: &Path, cancel: &A
         let url = format!("{}/download/{}/{}", src.base, rel.tag, e.name);
         let mut tries = 0;
         loop {
-            let mut f = OpenOptions::new().create(true).append(true).open(&part).map_err(local)?;
-            let mut at = f.metadata().map_err(local)?.len();
+            // Opened for writing, not appending: on Windows an append-only
+            // handle can't be cut back with set_len ("Access is denied").
+            let mut f = OpenOptions::new().create(true).write(true).truncate(false).open(&part).map_err(local)?;
+            let mut at = f.seek(SeekFrom::End(0)).map_err(local)?;
             if at > e.size {
                 f.set_len(0).map_err(local)?;
+                f.seek(SeekFrom::Start(0)).map_err(local)?;
                 at = 0;
             }
             if at == e.size {
@@ -338,6 +341,7 @@ pub fn download(src: &Source, rel: &Release, arch: &str, root: &Path, cancel: &A
                     // taken from the start, all of it.
                     200 => {
                         f.set_len(0).map_err(local)?;
+                        f.seek(SeekFrom::Start(0)).map_err(local)?;
                         done -= at;
                         at = 0;
                         end = e.size - 1;
