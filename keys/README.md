@@ -53,7 +53,7 @@ needs to see or type your passphrase.
 ## Make a release
 
     scripts/release-keys.sh mount
-    FERRIX_UPDATE_URL='https://github.com/shafqatu/ferrix-updates/releases/download/{arch}-{channel}' \
+    FERRIX_UPDATE_URL='https://github.com/shafqatu/Ferrix/releases/download/{arch}-{channel}' \
     FERRIX_PROJECT_URL=https://github.com/shafqatu/Ferrix \
     FERRIX_BUILD_BY=release scripts/build.sh x86-64 sealed,hardware 1.0.0 --release
     scripts/publish.sh add x86-64-sealed-hardware 1.0.0 stable

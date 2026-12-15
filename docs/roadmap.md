@@ -58,9 +58,9 @@ Status: **designing** = on the canvas now · **to design** = not started · **la
 ## Other open items (not features)
 
 - **Before a release:**
-  - pick the update host's account and publish (GitHub releases of `ferrix-updates`);
+  - publish: GitHub releases of the public `shafqatu/Ferrix` (updates per architecture and channel; stick images and USB Maker in `v<version>`, decided 16 Dec 2026);
   - register Mail (and Calendar) with Google and Microsoft for sign-in;
-  - legal checks (GPL source offer, NVIDIA's terms, the name, the macOS-like design);
+  - legal checks (GPL-3.0-or-later chosen 16 Dec 2026, `LICENSE`, `CREDITS.md`, `TRADEMARKS.md`; still: the sources of the packages Ferrix builds itself (Wine, Rosenpass, rclone, the Rocky boxes' Xwayland) beside each release, NVIDIA's terms, the macOS-like design);
   - release notes and a download page;
   - renew Flathub's signing key before 14 June 2027.
 - **Being finished:**
