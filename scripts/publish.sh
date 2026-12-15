@@ -14,6 +14,23 @@
 #       such as x86-64-sealed-hardware.
 #   scripts/publish.sh withdraw ARCH VERSION [CHANNEL]
 #       Takes VERSION (and its add-ons) out of that channel again.
+#   scripts/publish.sh image TARGET VERSION
+#       Adds a release build's stick image (out/<target>-release/ferrix_VERSION.raw,
+#       what USB Maker writes) to out/publish/images/vVERSION/: the assets of
+#       the GitHub release vVERSION, marked latest (USB Maker reads
+#       releases/latest/download/SHA256SUMS). ferrix_VERSION_<arch>.raw.zst, in
+#       1 GiB parts (.001, .002, …) when over 2,000,000,000 bytes, and
+#       ferrix_VERSION_<arch>.json naming the raw image, the .zst and each part
+#       (scripts/image-pack.py). One SHA256SUMS for both architectures, signed
+#       with the release keys updates use; ML-DSA-65 with the context string
+#       ferrix-images, so it never passes as an update list. TARGET as for
+#       add; a PC's image is x86-64-sealed-hardware. The USB Maker builds
+#       waiting in out/publish/usb-maker/ go into the same release.
+#   scripts/publish.sh usb-maker FOLDER
+#       Puts Ferrix USB Maker's builds from FOLDER (and folders in it, as
+#       gh run download leaves them) into out/publish/usb-maker/ for the next
+#       image release: Ferrix-USB-Maker-<version>-<system>.<dmg|app.zip|exe|AppImage|deb>,
+#       one version. Run image again to add them to a release already made.
 #   scripts/publish.sh check
 #       Checks everything in out/publish/ again (no keys needed).
 #   scripts/publish.sh serve [PORT]
@@ -63,6 +80,53 @@ if [ "${1:-}" = --in-vm ]; then
         openssl pkeyutl -sign -inkey "$KEYS/mldsa.key" -rawin -in "$DIR/SHA256SUMS" -out "$DIR/SHA256SUMS.mldsa" \
             -pkeyopt context-string:ferrix-updates
         echo "Signed SHA256SUMS ($(grep -c . "$DIR/SHA256SUMS") files): GnuPG and ML-DSA-65"
+        exit 0
+    fi
+    # --- stick images (an images/v<version>/ folder: one GitHub release)
+    imgfiles() { (cd "$DIR" && find . -maxdepth 1 -type f \( -name 'ferrix_*.raw.zst' -o -name 'ferrix_*.raw.zst.[0-9][0-9][0-9]' -o -name 'ferrix_*.json' \
+                                                          -o -regex '\./Ferrix-USB-Maker-[0-9][0-9.]*-\(macos-universal\|windows-x64\|windows-arm64\|linux-x86_64\|linux-aarch64\)\(-setup\)?\.\(dmg\|app\.zip\|exe\|AppImage\|deb\)' \) -printf '%f\n' | sort); }
+    if [ "$sub" = image-sign ]; then
+        case "$KEYS" in /run/ferrix-release-??????) ;; *) echo "No release keys loaded" >&2; exit 1 ;; esac
+        (cd "$DIR" && imgfiles | xargs -r sha256sum > SHA256SUMS)
+        h=$(mktemp -d "$KEYS/gnupg.XXXXXX")
+        gpg --homedir "$h" --batch --quiet --import "$KEYS/updates-signing.asc"
+        gpg --homedir "$h" --batch --yes --detach-sign --output "$DIR/SHA256SUMS.gpg" "$DIR/SHA256SUMS"
+        gpgconf --homedir "$h" --kill all 2> /dev/null || true
+        rm -rf "$h"
+        openssl pkeyutl -sign -inkey "$KEYS/mldsa.key" -rawin -in "$DIR/SHA256SUMS" -out "$DIR/SHA256SUMS.mldsa" \
+            -pkeyopt context-string:ferrix-images
+        echo "Signed SHA256SUMS ($(grep -c . "$DIR/SHA256SUMS") files): GnuPG and ML-DSA-65 (ferrix-images)"
+        exit 0
+    fi
+    if [ "$sub" = image-check ]; then
+        fail=0
+        bad() { echo "  REFUSED: $*" >&2; fail=1; }
+        gpgfpr=$(sed -n 's/^GPG_FPR=//p' "$PUB/FINGERPRINTS")
+        DEVRING="$DEVDIR/mkosi.extra/usr/lib/systemd/import-pubring.gpg"
+        DEVML="$DEVDIR/mkosi.extra/usr/lib/ferrix/mldsa.d/ferrix.pem"
+        cd "$DIR"
+        [ -f SHA256SUMS ] && [ -f SHA256SUMS.gpg ] && [ -f SHA256SUMS.mldsa ] || { echo "  REFUSED: $DIR lacks SHA256SUMS or a signature" >&2; exit 1; }
+        diff <(imgfiles) <(awk '{ sub(/^\*/, "", $2); print $2 }' SHA256SUMS | sort) > /dev/null || bad "SHA256SUMS doesn't list exactly the files in the folder"
+        extra=$(ls | grep -v -x -e 'SHA256SUMS' -e 'SHA256SUMS.gpg' -e 'SHA256SUMS.mldsa' | grep -v -x -F -f <(imgfiles) || true)
+        [ -z "$extra" ] || bad "files that don't belong in the release: $(printf '%s ' $extra)"
+        sha256sum --quiet -c SHA256SUMS || bad "a file doesn't match its SHA-256"
+        python3 -I "$(dirname "$0")/image-pack.py" check "$DIR" || bad "the images and their descriptions don't check out"
+        h=$(mktemp -d "$T/gnupg.XXXXXX")
+        st=$(gpg --homedir "$h" --batch --no-default-keyring --keyring "$PUB/import-pubring.gpg" --trust-model always \
+                 --status-fd 1 --verify SHA256SUMS.gpg SHA256SUMS 2> /dev/null || true)
+        printf '%s\n' "$st" | grep -q "^\[GNUPG:\] VALIDSIG $gpgfpr " && echo "  SHA256SUMS.gpg: good, release key $gpgfpr" || bad "SHA256SUMS.gpg isn't signed with the release key"
+        if [ -f "$DEVRING" ] && gpg --homedir "$h" --batch --no-default-keyring --keyring "$DEVRING" --trust-model always --verify SHA256SUMS.gpg SHA256SUMS > /dev/null 2>&1; then
+            bad "SHA256SUMS.gpg is signed with the DEVELOPMENT key"
+        fi
+        gpgconf --homedir "$h" --kill all 2> /dev/null || true
+        if openssl pkeyutl -verify -pubin -inkey "$PUB/ferrix-mldsa.pem" -rawin -in SHA256SUMS -sigfile SHA256SUMS.mldsa -pkeyopt context-string:ferrix-images > /dev/null 2>&1; then
+            echo "  SHA256SUMS.mldsa: good, release ML-DSA-65 key (ferrix-images)"
+        else bad "SHA256SUMS.mldsa isn't an image list signed with the release ML-DSA key"; fi
+        if [ -f "$DEVML" ] && openssl pkeyutl -verify -pubin -inkey "$DEVML" -rawin -in SHA256SUMS -sigfile SHA256SUMS.mldsa -pkeyopt context-string:ferrix-images > /dev/null 2>&1; then
+            bad "SHA256SUMS.mldsa is signed with the DEVELOPMENT ML-DSA key"
+        fi
+        [ $fail = 0 ] || { echo "REFUSED: $DIR doesn't check out" >&2; exit 1; }
+        echo "  Everything in images/$(basename "$DIR") checks out."
         exit 0
     fi
     # --- check
@@ -216,6 +280,15 @@ manifest() {
                 done
             done
         done
+        for d in "$PUBROOT"/images/v*/; do
+            d=${d%/}
+            [ -f "$d/SHA256SUMS" ] || continue
+            echo
+            echo "stick images $(basename "$d") (GitHub release $(basename "$d"), latest, of $(fx_fpr "$d/.line" REPO)): SHA256SUMS $(shasum -a 256 "$d/SHA256SUMS" | cut -d' ' -f1)"
+            for j in "$d"/ferrix_*.json; do
+                python3 -I -c 'import json,sys; j=json.load(open(sys.argv[1])); print("  %s: %.2f GB, as %.2f GB%s" % (j["arch"], j["raw"]["size"]/1e9, j["zst"]["size"]/1e9, " in %d parts" % len(j["parts"]) if j["parts"] else ""))' "$j"
+            done
+        done
     } > "$f"
     echo "Wrote ${f#"$ROOT"/}"
 }
@@ -262,6 +335,44 @@ cd - > /dev/null
 EOF
         done
     done
+    for d in "$PUBROOT"/images/v*/; do
+        d=${d%/}
+        [ -f "$d/SHA256SUMS" ] || continue
+        repo=$(fx_fpr "$d/.line" REPO); tag=$(basename "$d"); dir=${d#"$ROOT"/}; commit=$(fx_fpr "$d/.line" COMMIT)
+        if [ -z "$repo" ]; then
+            echo "# images/$tag: its updates aren't on GitHub, so there's no GitHub release to put it in"
+            continue
+        fi
+        found=yes
+        cat <<EOF
+# ---- stick images $tag -> https://github.com/$repo/releases/tag/$tag (USB Maker reads the latest release)
+# Once: the release, as a draft first (a draft's files can't be downloaded,
+# so nobody sees it half uploaded), then published and marked latest. Its tag
+# is the commit the images were built from: GitHub adds that source to it.
+gh api repos/$repo/commits/${commit:-COMMIT} --silent || echo "Push commit ${commit:-?} to $repo first (git push)"
+gh release create $tag --repo $repo --draft --target ${commit:-COMMIT} --title "Ferrix ${tag#v}" --notes "Get Ferrix USB Maker for your computer (Windows, macOS or Linux) from the files below: it writes Ferrix to a USB stick and checks every signature. The images themselves: ferrix_${tag#v}_x86-64 for PCs, ferrix_${tag#v}_arm64 for ARM computers. The source code is at the bottom."
+
+
+# Each time after scripts/publish.sh image, from the folder (the second
+# architecture of a version goes into the same release):
+cd $dir
+# What the release has, with each file's SHA-256 as GitHub keeps it (drafts included)
+have=\$(gh api "repos/$repo/releases?per_page=100" --jq '.[] | select(.tag_name == "$tag") | .assets[] | "\\(.name) \\(.digest // "-")"')
+# 1. Each image file and description that isn't there as it is now (one made again included)
+while read -r sum f; do printf '%s\n' "\$have" | grep -qxF "\$f sha256:\$sum" || gh release upload $tag "\$f" --repo $repo --clobber; done < SHA256SUMS
+# 2. The two signatures, then SHA256SUMS last
+gh release upload $tag SHA256SUMS.gpg SHA256SUMS.mldsa --repo $repo --clobber
+gh release upload $tag SHA256SUMS --repo $repo --clobber
+# 3. Files the new list no longer names (an image made again, or no longer split)
+for f in \$(printf '%s\n' "\$have" | cut -d' ' -f1); do case "\$f" in SHA256SUMS*) continue ;; esac; [ -e "\$f" ] || gh release delete-asset $tag "\$f" --repo $repo --yes; done
+# 4. Published, and the latest release (the update channels' releases never are)
+gh release edit $tag --repo $repo --draft=false --latest
+# 5. Check: the latest release serves this SHA256SUMS
+curl -fsSL https://github.com/$repo/releases/latest/download/SHA256SUMS | diff - SHA256SUMS && echo "$tag is the latest and serves this SHA256SUMS"
+cd - > /dev/null
+
+EOF
+    done
     if [ $found = no ]; then
         cat <<'EOF'
 Nothing published for a GitHub release yet. Build with
@@ -292,6 +403,9 @@ SHA256SUMS changes on every publish, so it must not be cached for long):
   FERRIX_UPDATE_URL=https://github.com/OWNER/REPO/releases/download/{arch}-{channel});
   the exact commands: scripts/publish.sh how github. Assets up to 2 GB each;
   /usr is about 0.8 GB compressed.
+- Stick images (scripts/publish.sh image): only as a GitHub release, v<version>
+  in the same repository, the one marked latest; the gh commands are in
+  scripts/publish.sh how github too.
 
 After uploading, check it from anywhere:
     curl -fsSI FERRIX_UPDATE_URL/<arch>/stable/SHA256SUMS
@@ -301,7 +415,7 @@ EOF
 case "$CMD" in
 add|withdraw)
     T="${2:-}"; V="${3:-}"; CH="${4:-stable}"
-    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,32p' "$0" >&2; exit 1; }
+    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,48p' "$0" >&2; exit 1; }
     [[ "$V" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fx_die "Version: digits and dots, like 1.0.0"
     case "$CH" in stable|beta) ;; *) fx_die "Channel: stable or beta" ;; esac
     if [ "$CMD" = add ]; then
@@ -378,9 +492,124 @@ add|withdraw)
     echo
     how
     ;;
+image)
+    T="${2:-}"; V="${3:-}"
+    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,48p' "$0" >&2; exit 1; }
+    [[ "$V" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fx_die "Version: digits and dots, like 1.0.0"
+    case "$T" in arm64|x86-64) T="$T-sealed" ;; esac
+    S="$ROOT/out/$T$SUFFIX"
+    INFO="$S/updates/$V/.release-info"
+    RAW="$S/ferrix_$V.raw"
+    [ -f "$INFO" ] || fx_die "No release build $V: out/$T$SUFFIX/updates/$V/.release-info (scripts/build.sh … $V --release$([ "$MODE" = test ] && echo -test))"
+    [ -f "$RAW" ] || fx_die "No stick image: out/$T$SUFFIX/ferrix_$V.raw"
+    kind=$(sed -n 's/^KIND=//p' "$INFO")
+    [ "$kind" = "${SUFFIX#-}" ] || fx_die "out/$T$SUFFIX/updates/$V was built as $kind"
+    ARCH=$(sed -n 's/^ARCH=//p' "$INFO")
+    KEYKIND=$(sed -n 's/^KEYS=//p' "$INFO")
+    [ "$MODE" = test ] || [ "$KEYKIND" = release ] || fx_die "$V was signed with $KEYKIND keys; a real release takes release keys only"
+    KEYDIR=$(fx_keydir "$KEYKIND") || fx_die "Open the key image these were signed with: scripts/release-keys.sh$([ "$KEYKIND" = test ] && echo " --test") mount"
+    PUBDIR=$(fx_pubdir "$KEYKIND")
+    fx_check_keys "$KEYDIR" "$PUBDIR"
+    for k in SECUREBOOT_SHA256 PCR_SHA256 GPG_FPR MLDSA_SHA256; do
+        [ "$(fx_fpr "$INFO" "$k")" = "$(fx_fpr "$KEYDIR/FINGERPRINTS" "$k")" ] || fx_die "$V was built with other keys than the open key image's ($k)"
+    done
+    # The source: the exact commit it was built from, which the release's tag
+    # points at, so everyone who downloads it can get the same source (GPL)
+    COMMIT=$(git -C "$ROOT" rev-parse --verify --quiet "$(fx_fpr "$INFO" COMMIT)^{commit}" || true)
+    if [ "$MODE" = release ]; then
+        [ "$(fx_fpr "$INFO" DIRTY)" = no ] || fx_die "$V was built with changes that weren't committed: a release must be built from a commit (its source)"
+        [ -n "$COMMIT" ] || fx_die "$V was built from commit $(fx_fpr "$INFO" COMMIT), which this repository doesn't have"
+    fi
+    # The GitHub repository the updates come from: the images go to the same one
+    REPO=""
+    [[ "$(fx_fpr "$INFO" BASEURL)" =~ ^https://github\.com/([^/]+/[^/]+)/releases/download/ ]] && REPO=${BASH_REMATCH[1]}
+    D="$PUBROOT/images/v$V"
+    NEW="$PUBROOT/images/.v$V.new"
+    LINE="$D/.line"
+    if [ -f "$LINE" ]; then
+        # Both architectures of a version: one set of keys, one repository
+        for k in KEYS GPG_FPR MLDSA_SHA256; do
+            [ "$(fx_fpr "$LINE" "$k")" = "$(fx_fpr "$INFO" "$k")" ] || fx_die "images/v$V was signed with other keys ($k)"
+        done
+        [ "$(fx_fpr "$LINE" REPO)" = "$REPO" ] || fx_die "images/v$V goes to $(fx_fpr "$LINE" REPO), this build's updates to ${REPO:-another host}"
+        [ "$MODE" = test ] || [ "$(fx_fpr "$LINE" COMMIT)" = "$COMMIT" ] || fx_die "images/v$V was built from commit $(fx_fpr "$LINE" COMMIT), this one from $COMMIT: one release, one source"
+    fi
+    rm -rf "$NEW"; mkdir -p "$NEW"
+    # The other architecture's files as they are (APFS clones), then this one's
+    if [ -d "$D" ]; then
+        for f in "$D"/ferrix_*; do
+            [ -f "$f" ] || continue
+            case "$(basename "$f")" in ferrix_"$V"_"$ARCH".*) continue ;; esac
+            cp -c "$f" "$NEW/" 2> /dev/null || cp "$f" "$NEW/"
+        done
+    fi
+    # Ferrix USB Maker for every computer: the builds waiting in usb-maker/
+    # (scripts/publish.sh usb-maker), or else the ones the release already has
+    UM="$PUBROOT/usb-maker"
+    if ls "$UM"/Ferrix-USB-Maker-* > /dev/null 2>&1; then src="$UM"; else src="$D"; fi
+    for f in "$src"/Ferrix-USB-Maker-*; do
+        [ -f "$f" ] && { cp -c "$f" "$NEW/" 2> /dev/null || cp "$f" "$NEW/"; }
+    done
+    built=$(date -j -u -f '%Y-%m-%dT%H:%MZ' "$(fx_fpr "$INFO" BUILT)" +%s 2> /dev/null || stat -f %m "$RAW")
+    trap 'rm -rf "$NEW"' EXIT
+    python3 -I "$ROOT/scripts/image-pack.py" pack "$RAW" "$NEW" "$V" "$ARCH" "$built" || fx_die "Couldn't pack $RAW"
+    VMKEYS=$(fx_vm_load "$KEYDIR")
+    trap 'fx_vm_unload "$VMKEYS"; rm -rf "$NEW"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    limactl shell "$VM" -- sudo bash "$ROOT/scripts/publish.sh" --in-vm image-sign "$NEW" "$PUBDIR" "$DEVDIR" "$ARCH" "$VMKEYS"
+    fx_vm_unload "$VMKEYS"; VMKEYS=""
+    echo "Checking ${NEW#"$ROOT"/}:"
+    limactl shell "$VM" -- bash "$ROOT/scripts/publish.sh" --in-vm image-check "$NEW" "$PUBDIR" "$DEVDIR" "$ARCH" \
+        || fx_die "Not published: the folder didn't check out (above)."
+    if [ -d "$D" ]; then mv "$D" "$D.old"; fi
+    mv "$NEW" "$D"
+    rm -rf "$D.old"
+    trap - EXIT
+    { grep -E '^(KEYS|GPG_FPR|MLDSA_SHA256)=' "$INFO"; echo "REPO=$REPO"; echo "COMMIT=$COMMIT"; } > "$LINE"
+    echo "images/v$V now has: $(cd "$D" && ls ferrix_*.json | sed -E 's/^ferrix_[0-9.]+_(.*)\.json$/\1/' | paste -sd' ' -)"
+    um=$(cd "$D" && ls Ferrix-USB-Maker-* 2> /dev/null | sed -E 's/^Ferrix-USB-Maker-[0-9.]+-//' | paste -sd' ' -)
+    echo "USB Maker: ${um:-none (scripts/publish.sh usb-maker FOLDER, then image again)}"
+    manifest
+    echo
+    echo "The gh commands: scripts/publish.sh$([ "$MODE" = test ] && echo " --test") how github"
+    ;;
+usb-maker)
+    F="${2:-}"
+    [ -d "$F" ] || { sed -n '2,48p' "$0" >&2; exit 1; }
+    re='^Ferrix-USB-Maker-([0-9][0-9.]*)-(macos-universal|windows-x64|windows-arm64|linux-x86_64|linux-aarch64)(-setup)?\.(dmg|app\.zip|exe|AppImage|deb)$'
+    files=(); ver=""
+    while IFS= read -r f; do
+        n=$(basename "$f")
+        [[ "$n" =~ $re ]] || continue
+        [ -z "$ver" ] || [ "$ver" = "${BASH_REMATCH[1]}" ] || fx_die "$F holds USB Maker $ver and ${BASH_REMATCH[1]}: one version at a time"
+        ver=${BASH_REMATCH[1]}
+        files+=("$f")
+    done < <(find "$F" -type f -name 'Ferrix-USB-Maker-*' | sort)
+    [ ${#files[@]} -gt 0 ] || fx_die "No Ferrix-USB-Maker-<version>-<system>.<dmg|app.zip|exe|AppImage|deb> in $F"
+    UM="$PUBROOT/usb-maker"
+    rm -rf "$UM.new"; mkdir -p "$UM.new"
+    for f in "${files[@]}"; do
+        [ -e "$UM.new/$(basename "$f")" ] && { rm -rf "$UM.new"; fx_die "$(basename "$f") is in $F twice"; }
+        cp -c "$f" "$UM.new/" 2> /dev/null || cp "$f" "$UM.new/"
+    done
+    rm -rf "$UM"; mv "$UM.new" "$UM"
+    echo "USB Maker $ver for the next image release (${UM#"$ROOT"/}):"
+    (cd "$UM" && ls -lh | awk 'NR > 1 { print "  " $NF " (" $5 ")" }')
+    for sys in macos-universal windows-x64 windows-arm64 linux-x86_64 linux-aarch64; do
+        ls "$UM"/Ferrix-USB-Maker-"$ver"-"$sys"* > /dev/null 2>&1 || echo "  (none for $sys)"
+    done
+    echo "Then scripts/publish.sh$([ "$MODE" = test ] && echo " --test") image TARGET VERSION (again, for a release already made)."
+    ;;
 check)
     [ -d "$PUBROOT" ] || fx_die "Nothing in ${PUBROOT#"$ROOT"/} yet"
     rc=0
+    for d in "$PUBROOT"/images/v*/; do
+        d=${d%/}
+        [ -f "$d/.line" ] || continue
+        echo "images/$(basename "$d"):"
+        limactl shell "$VM" -- bash "$ROOT/scripts/publish.sh" --in-vm image-check "$d" "$(fx_pubdir "$(fx_fpr "$d/.line" KEYS)")" "$DEVDIR" - || rc=1
+    done
     for line in "$PUBROOT"/*/.line; do
         [ -f "$line" ] || continue
         d=$(dirname "$line")
@@ -401,5 +630,5 @@ serve)
     exec python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$PUBROOT"
     ;;
 how) if [ "${2:-}" = github ]; then how_github; else how; fi ;;
-*) sed -n '2,32p' "$0" >&2; exit 1 ;;
+*) sed -n '2,48p' "$0" >&2; exit 1 ;;
 esac

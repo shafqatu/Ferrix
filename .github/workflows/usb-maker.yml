@@ -105,5 +105,9 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
+          # Never "latest": that is always the Ferrix image release (v<version>),
+          # whose SHA256SUMS USB Maker reads. Ferrix releases carry USB Maker
+          # too (scripts/publish.sh usb-maker, then image).
+          make_latest: false
           name: Ferrix USB Maker ${{ github.ref_name }}
           files: dist/*
