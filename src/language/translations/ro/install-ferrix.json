@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Acest computer are deja încredere în cheia Ferrix (ați spus da când stickul a pornit prima dată), deci pornește Ferrix fără să întrebe.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Acest computer are deja încredere în cheia Ferrix: nu e nimic de confirmat la următoarea pornire.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Fișierele acestui disc nu sunt criptate, deci nu este nevoie de cheie.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Aceasta este o versiune beta a Ferrix: lucrurile se pot încă schimba sau strica, așa că păstrați o copie a tot ce este important.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Aceasta este o versiune candidată a Ferrix: aproape gata, dar păstrați o copie a tot ce este important.",
  "This stick": "Acest stick",
  "Too small": "Prea mic",
  "Took %1 min %2 s": "A durat %1 min %2 s",

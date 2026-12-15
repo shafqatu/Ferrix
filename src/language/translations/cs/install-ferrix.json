@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Tento počítač už klíči Ferrixu důvěřuje (souhlasili jste při prvním startu flash disku), takže Ferrix spustí bez ptaní.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Tento počítač už klíči Ferrixu důvěřuje: při příštím startu není co potvrzovat.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Soubory na tomto disku nejsou šifrované, takže klíč není potřeba.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Toto je beta verze systému Ferrix: věci se ještě mohou změnit nebo rozbít, proto si uchovejte kopii všeho důležitého.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Toto je kandidát na vydání systému Ferrix: skoro hotový, ale uchovejte si kopii všeho důležitého.",
  "This stick": "Tento flash disk",
  "Too small": "Příliš malé",
  "Took %1 min %2 s": "Trvalo %1 min %2 s",

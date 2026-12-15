@@ -39,11 +39,15 @@
 # there with them filled in.
 # Development builds leave out FERRIX_UPDATE_URL (they keep the local
 # address in mkosi.profiles/sealed/mkosi.extra/usr/lib/ferrix/updates.conf).
+# What a release calls itself (Beta, RC or nothing after the number) and the
+# update channel its computers follow come from scripts/release.conf, so they
+# are part of the commit it's built from.
 set -euo pipefail
 
 # --- release ---
 RELEASE=no
 REL_PUB="" REL_VMDIR="" REL_URL="" REL_PROJECT="" REL_KIND="" REL_KEYS="" REL_ARGS=""
+REL_STAGE="" REL_CHANNEL="" REL_SHOWN=""
 _args=()
 for _a in "$@"; do
   case "$_a" in
@@ -124,7 +128,24 @@ if [ "$RELEASE" != no ]; then
   fi
   REL_PUB=$(fx_pubdir "$(cat "$REL_KEYS/KIND")")
   fx_check_keys "$REL_KEYS" "$REL_PUB"
+  # Its stage and channel (scripts/release.conf): "Ferrix 0.9 Beta" follows
+  # beta; a finished "Ferrix 1.0" normally stable
+  [ -f "$ROOT/scripts/release.conf" ] || fx_die "scripts/release.conf is missing"
+  REL_STAGE=$(sed -n 's/^Stage=[[:space:]]*//p' "$ROOT/scripts/release.conf" | tail -n 1 | tr -d '[:space:]')
+  REL_CHANNEL=$(sed -n 's/^Channel=[[:space:]]*//p' "$ROOT/scripts/release.conf" | tail -n 1 | tr -d '[:space:]')
+  case "$REL_STAGE" in
+    beta) _label=" Beta" ;;
+    rc) _label=" RC" ;;
+    "") _label="" ;;
+    *) fx_die "scripts/release.conf: Stage is beta, rc or nothing (not '$REL_STAGE')" ;;
+  esac
+  case "$REL_CHANNEL" in beta|stable) ;; *) fx_die "scripts/release.conf: Channel is beta or stable (not '$REL_CHANNEL')" ;; esac
+  [ -z "$REL_STAGE" ] || [ "$REL_CHANNEL" = beta ] || fx_die "scripts/release.conf: a $REL_STAGE build follows the beta channel (Channel=beta)"
+  [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fx_die "A release's version is digits and dots, like 0.9.0 (the stage, $REL_STAGE, is in scripts/release.conf)"
+  # Shown as 0.9 for 0.9.0 and 1.0 for 1.0.0; 0.9.1 stays 0.9.1
+  if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.0$ ]]; then REL_SHOWN="${VERSION%.0}$_label"; else REL_SHOWN="$VERSION$_label"; fi
   echo "Release build ($REL_KIND) of $TARGET $VERSION with the $(cat "$REL_KEYS/KIND") keys, updates from ${REL_URL}<channel>/ -> out/$OUTT/" >&2
+  echo "It says \"Ferrix $REL_SHOWN\" and follows the $REL_CHANNEL channel (scripts/release.conf)" >&2
 fi
 # --- end release ---
 
@@ -329,6 +350,8 @@ if [ "$RELEASE" != no ]; then
   # FERRIX_DEV=0: no dev account, no serial auto-login.
   REL_ARGS="--environment=FERRIX_DEV=0 --environment=FERRIX_BUILD_KIND=$REL_KIND"
   REL_ARGS="$REL_ARGS --environment=FERRIX_UPDATE_URL=$REL_URL --environment=FERRIX_PROJECT_URL=$REL_PROJECT"
+  # The channel new computers follow (updates.conf, mkosi.finalize.chroot)
+  REL_ARGS="$REL_ARGS --environment=FERRIX_CHANNEL=$REL_CHANNEL"
   REL_ARGS="$REL_ARGS --secure-boot-key=$D/secureboot.key --secure-boot-certificate=$D/secureboot.crt"
   REL_ARGS="$REL_ARGS --verity-key=$D/secureboot.key --verity-certificate=$D/secureboot.crt --extra-search-path=$D"
 elif [ "$SEALED" = yes ]; then
@@ -379,11 +402,14 @@ limactl shell "$VM" -- sudo bash -euo pipefail -c "
     install -m 644 '$REL_PUB/tpm2-pcr-public-key.pem' \"\$SX/usr/lib/systemd/tpm2-pcr-public-key.pem\"
     install -m 644 '$REL_PUB/import-pubring.gpg' \"\$SX/usr/lib/systemd/import-pubring.gpg\"
     install -m 644 '$REL_PUB/ferrix-mldsa.pem' \"\$SX/usr/lib/ferrix/mldsa.d/ferrix.pem\"
-    # The version without '(development)', here and in the initrd (its
-    # os-release comes from mkosi.branding too), and on the console's login
-    sed -i -E -e 's/^PRETTY_NAME=.*/PRETTY_NAME=\"Ferrix $VERSION\"/' -e 's/^VERSION=.*/VERSION=\"$VERSION\"/' \\
-              -e 's/^VERSION_ID=.*/VERSION_ID=$VERSION/' '$WORK/mkosi.branding/usr/lib/os-release'
-    printf 'Ferrix $VERSION \\\\n \\\\l\\n\\n' > '$WORK/mkosi.extra/etc/issue'
+    # The version without '(development)' and with its stage (scripts/
+    # release.conf: 'Ferrix 0.9 Beta'), here and in the initrd (its os-release
+    # comes from mkosi.branding too), and on the console's login. FERRIX_STAGE
+    # tells programs it's a beta (the installer's first page, Updates).
+    sed -i -E -e 's/^PRETTY_NAME=.*/PRETTY_NAME=\"Ferrix $REL_SHOWN\"/' -e 's/^VERSION=.*/VERSION=\"$REL_SHOWN\"/' \\
+              -e 's/^VERSION_ID=.*/VERSION_ID=$VERSION/' -e '/^FERRIX_STAGE=/d' '$WORK/mkosi.branding/usr/lib/os-release'
+    [ -z '$REL_STAGE' ] || echo 'FERRIX_STAGE=$REL_STAGE' >> '$WORK/mkosi.branding/usr/lib/os-release'
+    printf 'Ferrix $REL_SHOWN \\\\n \\\\l\\n\\n' > '$WORK/mkosi.extra/etc/issue'
     # --- end release ---
   elif [ '$SEALED' = yes ]; then
     MOKDIR=\"\$SX/usr/share/ferrix/secureboot\"
@@ -472,7 +498,8 @@ if [ "$SEALED" = yes ]; then
   # a private key? (scripts/release-check.sh; it fails the build otherwise)
   if [ "$RELEASE" != no ]; then
     limactl shell "$VM" -- sudo bash "$ROOT/scripts/release-check.sh" "$WORK/mkosi.output" "$VERSION" "$ARCH" \
-      "$REL_PUB" "$REL_VMDIR" "$REL_URL" "$REL_PROJECT" "$REL_KIND" "$ROOT/mkosi/mkosi.profiles/sealed"
+      "$REL_PUB" "$REL_VMDIR" "$REL_URL" "$REL_PROJECT" "$REL_KIND" "$ROOT/mkosi/mkosi.profiles/sealed" \
+      "$REL_STAGE" "$REL_CHANNEL" "Ferrix $REL_SHOWN"
   fi
   # --- end release ---
 else
@@ -560,6 +587,7 @@ if [ -z "$(cd "$ROOT" && git status --porcelain 2>/dev/null | head -n 1)" ]; the
     echo "kind: $REL_KIND ($(cat "$REL_KEYS/KIND") keys)"
     echo "keys: Secure Boot $(fx_fpr "$REL_KEYS/FINGERPRINTS" SECUREBOOT_SHA256), chip PCR $(fx_fpr "$REL_KEYS/FINGERPRINTS" PCR_SHA256), updates GPG $(fx_fpr "$REL_KEYS/FINGERPRINTS" GPG_FPR), ML-DSA $(fx_fpr "$REL_KEYS/FINGERPRINTS" MLDSA_SHA256)"
     echo "updates from: ${REL_URL}<channel>/"
+    echo "name: Ferrix $REL_SHOWN, follows the $REL_CHANNEL channel (scripts/release.conf)"
     echo "project address (SBAT): $REL_PROJECT"
   elif [ "$SEALED" = yes ]; then
     echo "kind: development (development keys, made on first use, in mkosi/mkosi.profiles/sealed/)"
@@ -576,6 +604,9 @@ if [ "$RELEASE" != no ]; then
     echo "TARGET=$TARGET"
     echo "ARCH=$ARCH"
     echo "VERSION=$v"
+    echo "NAME=Ferrix $REL_SHOWN"
+    echo "STAGE=$REL_STAGE"
+    echo "CHANNEL=$REL_CHANNEL"
     echo "BASEURL=$REL_URL"
     echo "PROJECT=$REL_PROJECT"
     grep -E '^(KIND|SECUREBOOT_SHA256|PCR_SHA256|GPG_FPR|MLDSA_SHA256)=' "$REL_KEYS/FINGERPRINTS" | sed 's/^KIND=/KEYS=/'

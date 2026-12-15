@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Tämä tietokone luottaa jo Ferrixin avaimeen (hyväksyit sen, kun tikku käynnistyi ensimmäisen kerran), joten se käynnistää Ferrixin kysymättä.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Tämä tietokone luottaa jo Ferrixin avaimeen: mitään ei tarvitse vahvistaa seuraavalla käynnistyksellä.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Tämän levyn tiedostoja ei ole salattu, joten avainta ei tarvita.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Tämä on Ferrixin beetaversio: asiat voivat vielä muuttua tai rikkoutua, joten pidä kopio kaikesta tärkeästä.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Tämä on Ferrixin julkaisuehdokas: melkein valmis, mutta pidä kopio kaikesta tärkeästä.",
  "This stick": "Tämä tikku",
  "Too small": "Liian pieni",
  "Took %1 min %2 s": "Kesti %1 min %2 s",

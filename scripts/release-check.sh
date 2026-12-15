@@ -11,17 +11,19 @@
 #     the chip's PCR key, the update keyring, the ML-DSA key), the update
 #     address in updates.conf and every transfer file, no dev account, no
 #     serial auto-login, no "development" in os-release or /etc/issue, and
-#     says it's a release (build-kind);
+#     says it's a release (build-kind); its name and stage in os-release and
+#     its update channel are scripts/release.conf's;
 #   - the ESP has the release MOK certificate;
 #   - no copy of any release private key anywhere in /usr, the ESP, the
 #     initrd or the update files.
-# Usage: release-check.sh OUTPUTDIR VERSION ARCH PUBDIR KEYDIR URL PROJECT KIND DEVDIR
+# Usage: release-check.sh OUTPUTDIR VERSION ARCH PUBDIR KEYDIR URL PROJECT KIND DEVDIR [STAGE CHANNEL NAME]
 #   PUBDIR: keys/release (or keys/release-test); KEYDIR: the tmpfs with the
 #   private keys (only read for the leak check); DEVDIR: the sealed profile
 #   folder with the development certificate.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "release-check.sh runs as root (in the build VM)" >&2; exit 1; }
 OUT=$1 V=$2 ARCH=$3 PUB=$4 KEYS=$5 URL=$6 PROJECT=$7 KIND=$8 DEVDIR=$9
+STAGE=${10-} CHANNEL=${11-} NAME=${12-}
 export LC_ALL=C
 fail=0
 bad() { echo "  RELEASE CHECK FAILED: $*" >&2; fail=1; }
@@ -110,6 +112,13 @@ grep -q '^dev:' "$F/etc/passwd" && bad "the dev account is in /etc/passwd" || ok
 [ ! -e "$F/etc/systemd/system/serial-getty@.service.d/autologin.conf" ] && ok "no serial auto-login" || bad "the serial auto-login is there"
 grep -qi 'development\|(test' "$U/lib/os-release" && bad "os-release: $(grep PRETTY "$U/lib/os-release")" || ok "os-release: $(sed -n 's/^PRETTY_NAME=//p' "$U/lib/os-release")"
 grep -qx "VERSION_ID=$V" "$U/lib/os-release" && ok "VERSION_ID=$V" || bad "VERSION_ID isn't $V"
+if [ -n "$NAME" ]; then
+    grep -qx "PRETTY_NAME=\"$NAME\"" "$U/lib/os-release" && ok "called $NAME" || bad "PRETTY_NAME isn't \"$NAME\" (scripts/release.conf)"
+    st=$(sed -n 's/^FERRIX_STAGE=//p' "$U/lib/os-release")
+    [ "$st" = "$STAGE" ] && ok "stage: ${STAGE:-finished}" || bad "FERRIX_STAGE is '$st', not '$STAGE'"
+    [ "$ch" = "$CHANNEL" ] && ok "new computers follow $CHANNEL" || bad "updates.conf: Channel=$ch, not $CHANNEL"
+    tr -d '\0' < "$T/sec.osrel" | grep -qx "PRETTY_NAME=\"$NAME\"" && ok "the UKI says $NAME" || bad "the UKI's os-release doesn't say $NAME"
+fi
 grep -qi 'development' "$F/etc/issue" && bad "/etc/issue: $(head -n 1 "$F/etc/issue")" || ok "/etc/issue: $(head -n 1 "$F/etc/issue")"
 for stub in "$U"/lib/systemd/boot/efi/linux*.efi.stub; do
     grep -a -q "ferrix,1,Ferrix,ferrix-uki,$V,$PROJECT" "$stub" && ok "stub's SBAT line has $PROJECT" || bad "$(basename "$stub")'s SBAT line"

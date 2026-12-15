@@ -1132,6 +1132,11 @@ void Updates::SetChannel(const QString &channel)
 {
     authorize(QStringLiteral("org.ferrix.updates.channel"), [this, channel] {
         if (channel != QLatin1String("stable") && channel != QLatin1String("beta")) return QStringLiteral("The channel is stable or beta.");
+        // A beta or release candidate (FERRIX_STAGE, scripts/release.conf)
+        // follows beta: stable has nothing until the first finished release,
+        // whose update moves this computer over by itself
+        if (channel == QLatin1String("stable") && !iniValue(QStringLiteral("/usr/lib/os-release"), QStringLiteral("FERRIX_STAGE")).isEmpty())
+            return QStringLiteral("Stable opens with the first finished release.");
         QDir().mkpath(QFileInfo(kEtcConf).path());
         QSaveFile f(kEtcConf);
         if (!f.open(QIODevice::WriteOnly)) return QStringLiteral("The setting couldn't be saved.");

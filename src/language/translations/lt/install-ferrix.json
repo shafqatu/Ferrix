@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Šis kompiuteris jau pasitiki Ferrix raktu (tam pritarėte, kai atmintukas pirmą kartą pasileido), todėl paleidžia Ferrix nieko neklausdamas.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Šis kompiuteris jau pasitiki Ferrix raktu: kitą kartą paleidžiant nieko nereikia patvirtinti.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Šio disko failai neužšifruoti, todėl raktas nereikalingas.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Tai Ferrix beta versija: kai kas dar gali pasikeisti ar sugesti, todėl pasilikite visko, kas svarbu, kopiją.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Tai Ferrix laidos kandidatė: beveik baigta, bet pasilikite visko, kas svarbu, kopiją.",
  "This stick": "Šis atmintukas",
  "Too small": "Per mažas",
  "Took %1 min %2 s": "Užtruko %1 min. %2 s",

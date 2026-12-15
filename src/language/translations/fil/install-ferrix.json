@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Pinagkakatiwalaan na ng computer na ito ang key ng Ferrix (pumayag ka rito noong unang nagsimula ang stick), kaya sinisimulan nito ang Ferrix nang hindi nagtatanong.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Pinagkakatiwalaan na ng computer na ito ang key ng Ferrix: walang kailangang kumpirmahin sa susunod na pagsisimula.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Hindi naka-encrypt ang mga file ng disk na ito, kaya hindi kailangan ng key.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Ito ay beta ng Ferrix: puwede pang magbago o masira ang ilang bagay, kaya magtabi ng kopya ng anumang mahalaga.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Ito ay release candidate ng Ferrix: halos tapos na, pero magtabi pa rin ng kopya ng anumang mahalaga.",
  "This stick": "Ang stick na ito",
  "Too small": "Masyadong maliit",
  "Took %1 min %2 s": "Tumagal nang %1 min %2 s",

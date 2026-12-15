@@ -5,18 +5,22 @@
 A release file must stay under 2 GiB, a whole image is about 6 GB: so the
 image goes compressed, and in parts when even that is too big.
 
-    image-pack.py pack RAW DIR VERSION ARCH BUILT
+    image-pack.py pack RAW DIR VERSION ARCH BUILT [NAME [STAGE]]
         DIR/ferrix_VERSION_ARCH.raw.zst: RAW, zstd -10 --long=27 --check, one
         frame whose header carries the unpacked size. Over 2,000,000,000 bytes
         it is split into ferrix_VERSION_ARCH.raw.zst.001, .002, … (each 1 GiB
         but the last) and the whole one goes. Then DIR/ferrix_VERSION_ARCH.json
         names the raw image, the .zst and each part, with sizes and SHA-256.
-        BUILT: when it was built, unix seconds.
+        BUILT: when it was built, unix seconds. NAME: what it's called, as
+        its os-release's PRETTY_NAME ("Ferrix 0.9 Beta"; "Ferrix VERSION"
+        when not given); STAGE: beta or rc (scripts/release.conf), left out
+        for a finished release. USB Maker shows the name.
     image-pack.py check DIR
         Every .json in DIR against the files there: names, sizes, SHA-256, the
         part sizes, the frame header (unpacked size, window no bigger than
-        2^27), and the parts unpacked again are the raw image. Prints what it
-        checked; exit 1 if anything doesn't hold.
+        2^27), the parts unpacked again are the raw image, and every image
+        of one version has the same name and stage. Prints what it checked;
+        exit 1 if anything doesn't hold.
 """
 import hashlib, json, os, re, subprocess, sys, threading
 
@@ -28,6 +32,7 @@ PART = int(os.environ.get("FERRIX_IMAGE_PACK_TEST_PART", PART))
 WINDOW_LOG = 27            # --long=27; USB Maker decodes with at most this
 CHUNK = 8 << 20
 ARCHES = ("x86-64", "arm64")
+STAGES = ("beta", "rc")
 
 
 def sha256_file(path):
@@ -67,11 +72,16 @@ def frame_header(first):
     return size, wlog
 
 
-def pack(raw, out, version, arch, built):
+def pack(raw, out, version, arch, built, name="", stage=""):
     if arch not in ARCHES:
         sys.exit(f"ARCH: one of {', '.join(ARCHES)}")
     if not re.fullmatch(r"[0-9]+(\.[0-9]+)*", version):
         sys.exit("VERSION: digits and dots")
+    name = name or f"Ferrix {version}"
+    if not re.fullmatch(r"Ferrix [0-9][0-9.]*( Beta| RC)?", name):
+        sys.exit("NAME: like Ferrix 0.9 Beta")
+    if stage and stage not in STAGES:
+        sys.exit(f"STAGE: {' or '.join(STAGES)}, or nothing")
     base = f"ferrix_{version}_{arch}.raw"
     zst = os.path.join(out, base + ".zst")
     for f in os.listdir(out):
@@ -79,7 +89,8 @@ def pack(raw, out, version, arch, built):
             os.remove(os.path.join(out, f))
     print(f"Compressing {os.path.basename(raw)} ({os.path.getsize(raw) / 1e9:.2f} GB)…", flush=True)
     subprocess.run([zstd(), "-q", "-f", "-10", f"--long={WINDOW_LOG}", "--check", "-T0", raw, "-o", zst], check=True)
-    info = {"version": version, "arch": arch, "built": int(built),
+    info = {"version": version, "arch": arch, "built": int(built), "name": name,
+            **({"stage": stage} if stage else {}),
             "raw": {"name": base, "size": os.path.getsize(raw), "sha256": sha256_file(raw)},
             "zst": {"name": base + ".zst", "size": os.path.getsize(zst), "sha256": sha256_file(zst)},
             "parts": []}
@@ -114,6 +125,7 @@ def check(d):
     if not jsons:
         bad.append("no ferrix_<version>_<arch>.json")
     claimed = set(jsons)
+    named = {}
     for jn in jsons:
         try:
             j = json.load(open(os.path.join(d, jn)))
@@ -122,10 +134,15 @@ def check(d):
             assert jn == f"ferrix_{v}_{a}.json" and isinstance(j["built"], int)
             raw, z, parts = j["raw"], j["zst"], j["parts"]
             assert raw["name"] == base and z["name"] == base + ".zst" and isinstance(parts, list)
+            name, stage = j.get("name", f"Ferrix {v}"), j.get("stage", "")
+            assert isinstance(name, str) and re.fullmatch(r"Ferrix [0-9][0-9.]*( Beta| RC)?", name)
+            assert stage in ("",) + STAGES and (" Beta" in name) == (stage == "beta") and (" RC" in name) == (stage == "rc")
         except (OSError, ValueError, KeyError, TypeError, AssertionError):
             bad.append(f"{jn}: not a Ferrix image description")
             continue
-        print(f"  {base}: {raw['size'] / 1e9:.2f} GB, as {z['size'] / 1e9:.2f} GB", end="")
+        if named.setdefault(v, (name, stage)) != (name, stage):
+            bad.append(f"{jn}: {name}, but the other image of {v} is {named[v][0]}")
+        print(f"  {base} ({name}): {raw['size'] / 1e9:.2f} GB, as {z['size'] / 1e9:.2f} GB", end="")
         if parts:
             print(f" in {len(parts)} parts")
             files = []
@@ -208,7 +225,7 @@ def check(d):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if len(a) == 6 and a[0] == "pack":
+    if 6 <= len(a) <= 8 and a[0] == "pack":
         pack(*a[1:])
     elif len(a) == 2 and a[0] == "check":
         sys.exit(check(a[1]))

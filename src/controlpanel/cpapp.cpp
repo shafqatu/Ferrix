@@ -63,7 +63,7 @@ QVariantMap ControlPanelApp::about() const
     char host[256] = {};
     gethostname(host, sizeof host - 1);
     const QStorageInfo root = QStorageInfo::root();
-    return {{"os", ferrix::osPrettyName()}, {"version", ferrix::osVersion()},
+    return {{"os", ferrix::osPrettyName()}, {"version", ferrix::osVersion()}, {"stage", ferrix::osStage()},
             {"kernel", QSysInfo::kernelVersion()}, {"architecture", QSysInfo::currentCpuArchitecture()},
             {"hostName", QString::fromLocal8Bit(host)}, {"qt", QString::fromLatin1(qVersion())},
             {"licences", QFileInfo::exists("/usr/share/common-licenses") ? "/usr/share/common-licenses" : ""},

@@ -25,7 +25,9 @@
 #       with the release keys updates use; ML-DSA-65 with the context string
 #       ferrix-images, so it never passes as an update list. TARGET as for
 #       add; a PC's image is x86-64-sealed-hardware. The USB Maker builds
-#       waiting in out/publish/usb-maker/ go into the same release.
+#       waiting in out/publish/usb-maker/ go into the same release. Its name
+#       ("Ferrix 0.9 Beta") comes from scripts/release.conf at build time;
+#       a beta or rc is added to the beta channel only.
 #   scripts/publish.sh usb-maker FOLDER
 #       Puts Ferrix USB Maker's builds from FOLDER (and folders in it, as
 #       gh run download leaves them) into out/publish/usb-maker/ for the next
@@ -339,6 +341,14 @@ EOF
         d=${d%/}
         [ -f "$d/SHA256SUMS" ] || continue
         repo=$(fx_fpr "$d/.line" REPO); tag=$(basename "$d"); dir=${d#"$ROOT"/}; commit=$(fx_fpr "$d/.line" COMMIT)
+        name=$(fx_fpr "$d/.line" NAME); stage=$(fx_fpr "$d/.line" STAGE); [ -n "$name" ] || name="Ferrix ${tag#v}"
+        # A beta says so first. Not GitHub's "pre-release": that can never be
+        # the latest release, and USB Maker reads releases/latest.
+        case "$stage" in
+            beta) first="This is a beta of Ferrix: things may still change or break, so keep a copy of anything important. " ;;
+            rc) first="This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important. " ;;
+            *) first="" ;;
+        esac
         if [ -z "$repo" ]; then
             echo "# images/$tag: its updates aren't on GitHub, so there's no GitHub release to put it in"
             continue
@@ -350,7 +360,7 @@ EOF
 # so nobody sees it half uploaded), then published and marked latest. Its tag
 # is the commit the images were built from: GitHub adds that source to it.
 gh api repos/$repo/commits/${commit:-COMMIT} --silent || echo "Push commit ${commit:-?} to $repo first (git push)"
-gh release create $tag --repo $repo --draft --target ${commit:-COMMIT} --title "Ferrix ${tag#v}" --notes "Get Ferrix USB Maker for your computer (Windows, macOS or Linux) from the files below: it writes Ferrix to a USB stick and checks every signature. The images themselves: ferrix_${tag#v}_x86-64 for PCs, ferrix_${tag#v}_arm64 for ARM computers. The source code is at the bottom."
+gh release create $tag --repo $repo --draft --target ${commit:-COMMIT} --title "$name" --notes "${first}Get Ferrix USB Maker for your computer (Windows, macOS or Linux) from the files below: it writes Ferrix to a USB stick and checks every signature. The images themselves: ferrix_${tag#v}_x86-64 for PCs, ferrix_${tag#v}_arm64 for ARM computers. The source code is at the bottom."
 
 
 # Each time after scripts/publish.sh image, from the folder (the second
@@ -415,7 +425,7 @@ EOF
 case "$CMD" in
 add|withdraw)
     T="${2:-}"; V="${3:-}"; CH="${4:-stable}"
-    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,48p' "$0" >&2; exit 1; }
+    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,50p' "$0" >&2; exit 1; }
     [[ "$V" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fx_die "Version: digits and dots, like 1.0.0"
     case "$CH" in stable|beta) ;; *) fx_die "Channel: stable or beta" ;; esac
     if [ "$CMD" = add ]; then
@@ -428,6 +438,10 @@ add|withdraw)
         ARCH=$(sed -n 's/^ARCH=//p' "$INFO")
         KEYKIND=$(sed -n 's/^KEYS=//p' "$INFO")
         [ "$MODE" = test ] || [ "$KEYKIND" = release ] || fx_die "$V was signed with $KEYKIND keys; a real channel takes release keys only"
+        # A beta or release candidate (scripts/release.conf) goes to beta only:
+        # computers that follow stable never get one
+        STAGE=$(fx_fpr "$INFO" STAGE)
+        [ -z "$STAGE" ] || [ "$CH" = beta ] || fx_die "$V is $(fx_fpr "$INFO" NAME), a $STAGE: it goes to the beta channel only (scripts/publish.sh add $T $V beta)"
     else
         ARCH="$T"
         case "$ARCH" in arm64|x86-64) ;; *) fx_die "withdraw ARCH VERSION [CHANNEL]: ARCH is arm64 or x86-64" ;; esac
@@ -494,7 +508,7 @@ add|withdraw)
     ;;
 image)
     T="${2:-}"; V="${3:-}"
-    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,48p' "$0" >&2; exit 1; }
+    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,50p' "$0" >&2; exit 1; }
     [[ "$V" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fx_die "Version: digits and dots, like 1.0.0"
     case "$T" in arm64|x86-64) T="$T-sealed" ;; esac
     S="$ROOT/out/$T$SUFFIX"
@@ -520,6 +534,10 @@ image)
         [ "$(fx_fpr "$INFO" DIRTY)" = no ] || fx_die "$V was built with changes that weren't committed: a release must be built from a commit (its source)"
         [ -n "$COMMIT" ] || fx_die "$V was built from commit $(fx_fpr "$INFO" COMMIT), which this repository doesn't have"
     fi
+    # What the release is called (scripts/release.conf at build time):
+    # "Ferrix 0.9 Beta"; the same for both architectures of a version
+    NAME=$(fx_fpr "$INFO" NAME); STAGE=$(fx_fpr "$INFO" STAGE)
+    [ -n "$NAME" ] || NAME="Ferrix $V"
     # The GitHub repository the updates come from: the images go to the same one
     REPO=""
     [[ "$(fx_fpr "$INFO" BASEURL)" =~ ^https://github\.com/([^/]+/[^/]+)/releases/download/ ]] && REPO=${BASH_REMATCH[1]}
@@ -532,6 +550,7 @@ image)
             [ "$(fx_fpr "$LINE" "$k")" = "$(fx_fpr "$INFO" "$k")" ] || fx_die "images/v$V was signed with other keys ($k)"
         done
         [ "$(fx_fpr "$LINE" REPO)" = "$REPO" ] || fx_die "images/v$V goes to $(fx_fpr "$LINE" REPO), this build's updates to ${REPO:-another host}"
+        [ "$(fx_fpr "$LINE" NAME)" = "$NAME" ] || fx_die "images/v$V is $(fx_fpr "$LINE" NAME), this build $NAME: one release, one name (scripts/release.conf)"
         [ "$MODE" = test ] || [ "$(fx_fpr "$LINE" COMMIT)" = "$COMMIT" ] || fx_die "images/v$V was built from commit $(fx_fpr "$LINE" COMMIT), this one from $COMMIT: one release, one source"
     fi
     rm -rf "$NEW"; mkdir -p "$NEW"
@@ -552,7 +571,7 @@ image)
     done
     built=$(date -j -u -f '%Y-%m-%dT%H:%MZ' "$(fx_fpr "$INFO" BUILT)" +%s 2> /dev/null || stat -f %m "$RAW")
     trap 'rm -rf "$NEW"' EXIT
-    python3 -I "$ROOT/scripts/image-pack.py" pack "$RAW" "$NEW" "$V" "$ARCH" "$built" || fx_die "Couldn't pack $RAW"
+    python3 -I "$ROOT/scripts/image-pack.py" pack "$RAW" "$NEW" "$V" "$ARCH" "$built" "$NAME" "$STAGE" || fx_die "Couldn't pack $RAW"
     VMKEYS=$(fx_vm_load "$KEYDIR")
     trap 'fx_vm_unload "$VMKEYS"; rm -rf "$NEW"' EXIT
     trap 'exit 130' INT
@@ -566,8 +585,8 @@ image)
     mv "$NEW" "$D"
     rm -rf "$D.old"
     trap - EXIT
-    { grep -E '^(KEYS|GPG_FPR|MLDSA_SHA256)=' "$INFO"; echo "REPO=$REPO"; echo "COMMIT=$COMMIT"; } > "$LINE"
-    echo "images/v$V now has: $(cd "$D" && ls ferrix_*.json | sed -E 's/^ferrix_[0-9.]+_(.*)\.json$/\1/' | paste -sd' ' -)"
+    { grep -E '^(KEYS|GPG_FPR|MLDSA_SHA256)=' "$INFO"; echo "REPO=$REPO"; echo "COMMIT=$COMMIT"; echo "NAME=$NAME"; echo "STAGE=$STAGE"; } > "$LINE"
+    echo "images/v$V ($NAME) now has: $(cd "$D" && ls ferrix_*.json | sed -E 's/^ferrix_[0-9.]+_(.*)\.json$/\1/' | paste -sd' ' -)"
     um=$(cd "$D" && ls Ferrix-USB-Maker-* 2> /dev/null | sed -E 's/^Ferrix-USB-Maker-[0-9.]+-//' | paste -sd' ' -)
     echo "USB Maker: ${um:-none (scripts/publish.sh usb-maker FOLDER, then image again)}"
     manifest
@@ -576,7 +595,7 @@ image)
     ;;
 usb-maker)
     F="${2:-}"
-    [ -d "$F" ] || { sed -n '2,48p' "$0" >&2; exit 1; }
+    [ -d "$F" ] || { sed -n '2,50p' "$0" >&2; exit 1; }
     re='^Ferrix-USB-Maker-([0-9][0-9.]*)-(macos-universal|windows-x64|windows-arm64|linux-x86_64|linux-aarch64)(-setup)?\.(dmg|app\.zip|exe|AppImage|deb)$'
     files=(); ver=""
     while IFS= read -r f; do
@@ -630,5 +649,5 @@ serve)
     exec python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$PUBROOT"
     ;;
 how) if [ "${2:-}" = github ]; then how_github; else how; fi ;;
-*) sed -n '2,48p' "$0" >&2; exit 1 ;;
+*) sed -n '2,50p' "$0" >&2; exit 1 ;;
 esac

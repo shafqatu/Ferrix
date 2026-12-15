@@ -249,6 +249,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "دا کمپيوټر مخکښې نه د Ferrix په کۍ باور لري (کله چې سټک اول ځل شروع شو، تاسو ورته آو وئيلي وو)، نو Ferrix بغېر د تپوس نه شروع کوي.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "دا کمپيوټر مخکښې نه د Ferrix په کۍ باور لري: په بل شروع کښې د تصديق ضرورت نشته.",
  "This disk’s files aren’t encrypted, so no key is needed.": "د دې ډسک فائلونه انکرپټ نۀ دي، نو کۍ نۀ ده پکار.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "دا د Ferrix بيټا ده: شيان لا بدلېدے يا خرابېدے شي، نو د هر ضروري څيز کاپي وساتئ.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "دا د Ferrix وروستۍ ازمايښتي نسخه ده: تقريباً تياره ده، خو بيا هم د هر ضروري څيز کاپي وساتئ.",
  "This stick": "دا سټک",
  "Too small": "ډېر وړوکے",
  "Took %1 min %2 s": "%1 منټه او %2 سېکنډه ولګېدل",

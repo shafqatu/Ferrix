@@ -98,6 +98,25 @@ Item {
                     color: page.k.muted
                     font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5)
                 }
+                // A beta or release candidate says so before anything is
+                // copied (scripts/release.conf; 16 Dec 2026)
+                Row {
+                    visible: Setup.facts.stage === "beta" || Setup.facts.stage === "rc"
+                    width: Math.min(parent.width, 440)
+                    spacing: 7
+                    PathIcon { y: 1; size: 14; lineWidth: 2.2; color: Look.hero(Look.installHue).ink
+                               path: "M9 3h6 M10 3v6L4.5 18.5A1.6 1.6 0 0 0 5.9 21h12.2a1.6 1.6 0 0 0 1.4-2.5L14 9V3 M7.5 15h9" }
+                    Text {
+                        width: parent.width - 21
+                        wrapMode: Text.Wrap
+                        lineHeight: 1.3
+                        text: Setup.facts.stage === "rc"
+                              ? qsTr("This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.")
+                              : qsTr("This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.")
+                        color: page.k.text
+                        font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.Medium
+                    }
+                }
                 Item { width: 1; height: 2 }
                 Flow {
                     width: parent.width

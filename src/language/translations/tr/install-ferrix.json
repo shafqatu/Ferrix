@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Bu bilgisayar Ferrix’in anahtarına zaten güveniyor (bellek ilk açıldığında buna evet dediniz), bu yüzden Ferrix’i sormadan başlatır.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Bu bilgisayar Ferrix’in anahtarına zaten güveniyor: bir sonraki açılışta onaylanacak bir şey yok.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Bu diskin dosyaları şifreli değil, bu yüzden anahtar gerekmez.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Bu, Ferrix’in beta sürümüdür: bazı şeyler hâlâ değişebilir ya da bozulabilir, bu yüzden önemli her şeyin bir kopyasını saklayın.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Bu, Ferrix’in sürüm adayıdır: neredeyse bitti, ama önemli her şeyin bir kopyasını saklayın.",
  "This stick": "Bu bellek",
  "Too small": "Çok küçük",
  "Took %1 min %2 s": "%1 dk %2 sn sürdü",

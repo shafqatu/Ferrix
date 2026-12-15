@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Máy tính này đã tin cậy khóa của Ferrix (bạn đã đồng ý khi ổ USB khởi động lần đầu) nên khởi động Ferrix mà không hỏi.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Máy tính này đã tin cậy khóa của Ferrix: không có gì cần xác nhận ở lần khởi động sau.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Tệp trên đĩa này không được mã hóa nên không cần khóa.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Đây là bản beta của Ferrix: mọi thứ vẫn có thể thay đổi hoặc hỏng, vì vậy hãy giữ một bản sao của mọi thứ quan trọng.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Đây là bản sắp phát hành chính thức của Ferrix: gần như hoàn thiện, nhưng hãy giữ một bản sao của mọi thứ quan trọng.",
  "This stick": "Ổ USB này",
  "Too small": "Quá nhỏ",
  "Took %1 min %2 s": "Mất %1 phút %2 giây",

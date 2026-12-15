@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Kompyuta hii tayari inaamini ufunguo wa Ferrix (ulikubali ulipoanza kijiti mara ya kwanza), kwa hivyo inaanzisha Ferrix bila kuuliza.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Kompyuta hii tayari inaamini ufunguo wa Ferrix: hakuna cha kuthibitisha wakati wa kuanza kunakofuata.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Faili za diski hii hazijasimbwa fiche, kwa hivyo ufunguo hauhitajiki.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Hili ni toleo la beta la Ferrix: mambo bado yanaweza kubadilika au kuharibika, kwa hiyo hifadhi nakala ya kila kitu muhimu.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Hili ni toleo la Ferrix linalokaribia kuwa la mwisho: karibu limekamilika, lakini hifadhi nakala ya kila kitu muhimu.",
  "This stick": "Kijiti hiki",
  "Too small": "Ndogo mno",
  "Took %1 min %2 s": "Imechukua dak %1 sek %2",

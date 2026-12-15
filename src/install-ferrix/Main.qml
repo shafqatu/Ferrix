@@ -93,7 +93,7 @@ Window {
 
     Component.onCompleted: {
         // --step for pictures; a suffix (-sboff, -trusted, -nosb) picks a Secure Boot case
-        const s = Setup.startStep.replace(/-(sboff|trusted|nosb)$/, "")
+        const s = Setup.startStep.replace(/-(sboff|trusted|nosb|beta)$/, "")
         if (s === "whole" || s === "where") { step = "where"; mode = "erase" }
         else if (s === "beside") { step = "where"; mode = "beside" }
         else if (s === "copy" || s === "copying" || s === "copied") step = "copy"

@@ -96,6 +96,10 @@ Column {
     // ---- where updates stand (the service's Status()) ----------------------------------------
     readonly property var s: UpdatesInfo.status
     readonly property string current: s.Current || page.about.version || ""
+    // The running version as os-release names it ("0.9 Beta" for 0.9.0 in a
+    // beta, scripts/release.conf); other versions by their number
+    readonly property string currentShown: page.about.os && page.about.os.startsWith("Ferrix ") && current === page.about.version
+                                           ? page.about.os.slice(7) : current
     readonly property string previous: s.Previous || ""
     readonly property string available: s.Available || ""
     readonly property string ready: s.Ready || ""
@@ -234,16 +238,16 @@ Column {
                      button: failed ? qsTr("Try again") : qsTr("Download"), act: "download", tick: false }
         }
         if (failed)
-            return { kicker: qsTr("COULDN’T CHECK"), title: qsTr("Ferrix %1 is running").arg(current), sub: s.Error,
+            return { kicker: qsTr("COULDN’T CHECK"), title: qsTr("Ferrix %1 is running").arg(currentShown), sub: s.Error,
                      button: qsTr("Try again"), act: "check", tick: false }
         const looked = checking ? qsTr("Looking for updates…")
                      : (s.LastCheck || 0) > 0 ? qsTr("Checked %1. Ferrix looks again tonight; updates come about once a week.").arg(ago(s.LastCheck))
                      : qsTr("Not checked yet. Ferrix looks by itself tonight; updates come about once a week.")
         if (userWentBack !== "")
-            return { kicker: qsTr("WENT BACK"), title: qsTr("Ferrix %1 is running").arg(current),
+            return { kicker: qsTr("WENT BACK"), title: qsTr("Ferrix %1 is running").arg(currentShown),
                      sub: qsTr("You went back from %1. It stays in the second copy until the next update, so you can come back to it.").arg(userWentBack),
                      button: checking ? qsTr("Checking…") : qsTr("Check now"), act: "check", tick: false }
-        return { kicker: qsTr("UP TO DATE"), title: qsTr("Ferrix %1 is up to date").arg(current), sub: looked,
+        return { kicker: qsTr("UP TO DATE"), title: qsTr("Ferrix %1 is up to date").arg(currentShown), sub: looked,
                  button: checking ? qsTr("Checking…") : qsTr("Check now"), act: "check", tick: true }
     }
 
@@ -295,7 +299,7 @@ Column {
     // { letter, where, name, sub, pill, kind: use | kept | next | fill | bad | empty, pct }
     function slotInfo(sl, isMine) {
         const v = sl.version || ""
-        const out = { letter: sl.letter || (isMine ? "A" : "B"), where: isMine ? qsTr("This copy") : qsTr("Second copy"), name: v ? fx(v) : qsTr("Empty"), pct: 0 }
+        const out = { letter: sl.letter || (isMine ? "A" : "B"), where: isMine ? qsTr("This copy") : qsTr("Second copy"), name: v ? fx(v === current ? currentShown : v) : qsTr("Empty"), pct: 0 }
         const inPlaceOf = previous !== "" && previous !== v ? previous : ""
         switch (sl.state) {
         case "in-use":
@@ -1065,9 +1069,16 @@ Column {
                     width: (parent.width - parent.spacing) / 2
                     height: channels.cardHeight
                     name: qsTr("Stable")
-                    sub: qsTr("Tested in Beta first, then sent out in waves")
+                    // A beta (or release candidate) follows Beta: Stable has
+                    // nothing until the first finished release, which moves
+                    // this computer over by itself (scripts/release.conf)
+                    readonly property bool closed: !!page.about.stage && page.s.Channel === "beta"
+                    sub: closed ? qsTr("Opens with the first finished release; this computer moves over by itself")
+                                : qsTr("Tested in Beta first, then sent out in waves")
                     glyph: page.shieldD
                     on: page.s.Channel !== "beta"
+                    enabled: !closed
+                    opacity: closed ? 0.55 : 1
                     onPicked: UpdatesInfo.setChannel("stable")
                 }
                 ChannelCard {

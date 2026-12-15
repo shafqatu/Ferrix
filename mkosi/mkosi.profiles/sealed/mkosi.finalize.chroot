@@ -89,8 +89,9 @@ else
 fi
 
 # The version everywhere: mkosi wrote IMAGE_VERSION into os-release; the
-# branding's VERSION, VERSION_ID and PRETTY_NAME follow it.
-if [ -n "${IMAGE_VERSION:-}" ]; then
+# branding's VERSION, VERSION_ID and PRETTY_NAME follow it. (A release build's
+# are written by scripts/build.sh, with its stage: "Ferrix 0.9 Beta".)
+if [ -n "${IMAGE_VERSION:-}" ] && grep -q '(development)' /usr/lib/os-release; then
     sed -i -E \
         -e "s/^VERSION_ID=.*/VERSION_ID=$IMAGE_VERSION/" \
         -e "s/^VERSION=\"[0-9.]+/VERSION=\"$IMAGE_VERSION/" \
@@ -118,6 +119,15 @@ if [ -n "${FERRIX_UPDATE_URL:-}" ]; then
     esac
     case "$FERRIX_UPDATE_URL" in *'|'*|*'&'*|*' '*|*'"'*|*"'"*|*'\'*) echo "mkosi.finalize.chroot (sealed): odd characters in FERRIX_UPDATE_URL" >&2; exit 1 ;; esac
     sed -i "s|^BaseURL=.*|BaseURL=$FERRIX_UPDATE_URL|" /usr/lib/ferrix/updates.conf
+fi
+# The channel a new computer follows: a release's comes from scripts/
+# release.conf (a beta follows beta). It is this /usr's, so an update that
+# says stable moves the computers that didn't pick a channel themselves.
+if [ -n "${FERRIX_CHANNEL:-}" ]; then
+    case "$FERRIX_CHANNEL" in
+        beta|stable) sed -i "s|^Channel=.*|Channel=$FERRIX_CHANNEL|" /usr/lib/ferrix/updates.conf ;;
+        *) echo "mkosi.finalize.chroot (sealed): FERRIX_CHANNEL is beta or stable" >&2; exit 1 ;;
+    esac
 fi
 # Every add-on in the catalog (/usr/share/ferrix/addons/NAME.conf) is its own
 # sysupdate component, addon-NAME. The ones made by scripts (language packs,

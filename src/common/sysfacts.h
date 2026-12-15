@@ -18,6 +18,8 @@ QString tpmVersion();
 /** PRETTY_NAME from /etc/os-release, e.g. "Ferrix 0.0.1". */
 QString osPrettyName();
 QString osVersion();
+// beta or rc for a beta or release candidate (scripts/release.conf), else empty
+QString osStage();
 
 /** The first line of a small text file, trimmed, or "". */
 QString readLine(const QString &path);

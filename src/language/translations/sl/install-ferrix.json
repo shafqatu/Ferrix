@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Ta računalnik že zaupa Ferrixovemu ključu (rekli ste da, ko se je ključ prvič zagnal), zato Ferrix zažene brez vprašanja.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Ta računalnik že zaupa Ferrixovemu ključu: ob naslednjem zagonu ni ničesar za potrditi.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Datoteke na tem disku niso šifrirane, zato ključ ni potreben.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "To je različica beta sistema Ferrix: stvari se lahko še spremenijo ali pokvarijo, zato shranite kopijo vsega pomembnega.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "To je kandidat za izdajo sistema Ferrix: skoraj dokončan, vendar shranite kopijo vsega pomembnega.",
  "This stick": "Ta ključ",
  "Too small": "Premajhno",
  "Took %1 min %2 s": "Trajalo je %1 min %2 s",

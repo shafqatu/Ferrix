@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "يثق هذا الكمبيوتر بمفتاح Ferrix بالفعل (وافقت عليه عندما بدأت الذاكرة أول مرة)، لذا يبدأ Ferrix دون سؤال.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "يثق هذا الكمبيوتر بمفتاح Ferrix بالفعل: لا شيء لتأكيده عند البدء التالي.",
  "This disk’s files aren’t encrypted, so no key is needed.": "ملفات هذا القرص غير مشفرة، فلا حاجة إلى مفتاح.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "هذه نسخة تجريبية من Ferrix: قد يتغير شيء أو يتعطل، فاحتفظ بنسخة من كل ما هو مهم.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "هذه نسخة مرشحة للإصدار من Ferrix: شبه مكتملة، لكن احتفظ بنسخة من كل ما هو مهم.",
  "This stick": "هذه الذاكرة",
  "Too small": "صغير جدا",
  "Took %1 min %2 s": "استغرق %1 د %2 ث",

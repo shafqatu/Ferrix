@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Šis dators jau uzticas Ferrix atslēgai (jūs tam piekritāt, kad zibatmiņa startēja pirmo reizi), tāpēc tas startē Ferrix, nejautājot.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Šis dators jau uzticas Ferrix atslēgai: nākamajā startēšanā nekas nav jāapstiprina.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Šī diska faili nav šifrēti, tāpēc atslēga nav vajadzīga.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Šī ir Ferrix beta versija: lietas vēl var mainīties vai salūzt, tāpēc saglabājiet visa svarīgā kopiju.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Šī ir Ferrix laidiena kandidāte: gandrīz gatava, taču saglabājiet visa svarīgā kopiju.",
  "This stick": "Šī zibatmiņa",
  "Too small": "Pārāk mazs",
  "Took %1 min %2 s": "Aizņēma %1 min %2 s",

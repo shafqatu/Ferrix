@@ -59,6 +59,7 @@ Status: **designing** = on the canvas now · **to design** = not started · **la
 
 - **Before a release:**
   - publish: GitHub releases of the public `shafqatu/Ferrix` (updates per architecture and channel; stick images and USB Maker in `v<version>`, decided 16 Dec 2026);
+  - the first public release is a beta, 0.9.0 "Ferrix 0.9 Beta" on the beta channel (scripts/release.conf, decided 16 Dec 2026); the first finished one, 1.0.0, drops the label and moves those computers to Stable;
   - register Mail (and Calendar) with Google and Microsoft for sign-in;
   - legal checks (GPL-3.0-or-later chosen 16 Dec 2026, `LICENSE`, `CREDITS.md`, `TRADEMARKS.md`; still: the sources of the packages Ferrix builds itself (Wine, Rosenpass, rclone, the Rocky boxes' Xwayland) beside each release, NVIDIA's terms, the macOS-like design);
   - release notes and a download page;

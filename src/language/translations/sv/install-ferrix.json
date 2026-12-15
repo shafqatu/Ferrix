@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Den här datorn litar redan på Ferrix nyckel (du sa ja till den när minnet först startade), så den startar Ferrix utan att fråga.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Den här datorn litar redan på Ferrix nyckel: inget att bekräfta vid nästa start.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Den här diskens filer är inte krypterade, så ingen nyckel behövs.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Det här är en beta av Ferrix: saker kan fortfarande ändras eller gå sönder, så spara en kopia av allt viktigt.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Det här är en releasekandidat av Ferrix: nästan klar, men spara en kopia av allt viktigt.",
  "This stick": "Det här minnet",
  "Too small": "För liten",
  "Took %1 min %2 s": "Tog %1 min %2 s",

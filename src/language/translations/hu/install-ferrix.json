@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Ez a számítógép már megbízik a Ferrix kulcsában (igent mondott rá, amikor a meghajtó először elindult), ezért kérdés nélkül indítja a Ferrixet.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Ez a számítógép már megbízik a Ferrix kulcsában: a következő indításkor nincs mit megerősíteni.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Ennek a lemeznek a fájljai nincsenek titkosítva, így nincs szükség kulcsra.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Ez a Ferrix bétaváltozata: a dolgok még változhatnak vagy elromolhatnak, ezért őrizzen meg másolatot mindenről, ami fontos.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Ez a Ferrix kiadásra jelölt változata: majdnem kész, de őrizzen meg másolatot mindenről, ami fontos.",
  "This stick": "Ez a meghajtó",
  "Too small": "Túl kicsi",
  "Took %1 min %2 s": "%1 perc %2 mp-ig tartott",

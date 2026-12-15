@@ -119,6 +119,8 @@ void Setup::readFacts()
     f["version"] = osRelease(QStringLiteral("IMAGE_VERSION"));
     f["stick"] = QString();
     f["sealed"] = QFile::exists(QStringLiteral("/dev/mapper/usr"));
+    // beta or rc (scripts/release.conf): the first page says so
+    f["stage"] = osRelease(QStringLiteral("FERRIX_STAGE"));
     m_facts = f;
     emit factsChanged();
 }
@@ -374,6 +376,8 @@ void Setup::loadDemo()
     if (s_step.endsWith(QLatin1String("-sboff"))) m_facts["secureBoot"] = false;
     if (s_step.endsWith(QLatin1String("-trusted"))) m_facts["mokEnrolled"] = true;
     if (s_step.endsWith(QLatin1String("-nosb"))) { m_facts["secureBoot"] = false; m_facts["secureBootCapable"] = false; }
+    // A beta's first page
+    if (s_step.endsWith(QLatin1String("-beta"))) m_facts["stage"] = QStringLiteral("beta");
     const QVariantMap ssd{
         {"path", "/dev/nvme0n1"}, {"name", "nvme0n1"}, {"model", "Samsung SSD 980"}, {"size", 512 * G}, {"removable", false},
         {"transport", "nvme"}, {"table", "gpt"}, {"isBootDisk", false}, {"inUse", false},

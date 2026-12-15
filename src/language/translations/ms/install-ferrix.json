@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Komputer ini sudah mempercayai kunci Ferrix (anda bersetuju apabila pemacu mula pertama kali), jadi ia memulakan Ferrix tanpa bertanya.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Komputer ini sudah mempercayai kunci Ferrix: tiada apa-apa untuk disahkan pada permulaan seterusnya.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Fail cakera ini tidak disulitkan, jadi tiada kunci diperlukan.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Ini ialah versi beta Ferrix: perkara masih boleh berubah atau rosak, jadi simpan salinan apa-apa yang penting.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Ini ialah calon keluaran Ferrix: hampir siap, tetapi simpan salinan apa-apa yang penting.",
  "This stick": "Pemacu ini",
  "Too small": "Terlalu kecil",
  "Took %1 min %2 s": "Mengambil masa %1 min %2 s",

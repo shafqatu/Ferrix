@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Deze computer vertrouwt de sleutel van Ferrix al (je zei ja toen de stick voor het eerst startte), dus hij start Ferrix zonder te vragen.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Deze computer vertrouwt de sleutel van Ferrix al: bij de volgende start hoef je niets te bevestigen.",
  "This disk’s files aren’t encrypted, so no key is needed.": "De bestanden van deze schijf zijn niet versleuteld, dus er is geen sleutel nodig.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Dit is een betaversie van Ferrix: er kan nog iets veranderen of stukgaan, dus bewaar een kopie van alles wat belangrijk is.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Dit is een releasekandidaat van Ferrix: bijna klaar, maar bewaar een kopie van alles wat belangrijk is.",
  "This stick": "Deze stick",
  "Too small": "Te klein",
  "Took %1 min %2 s": "Duurde %1 min %2 s",

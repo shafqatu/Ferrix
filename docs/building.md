@@ -119,23 +119,25 @@ The other way: turn Secure Boot off in the PC's firmware settings (often a key l
 
 ## Making a release
 
-Builds signed with Ferrix's real keys, which live only in an encrypted disk image on this Mac and its copy on a USB stick. Making and backing up the keys, once, step by step: [keys/README.md](../keys/README.md). Then each release:
+Builds signed with Ferrix's real keys, which live only in an encrypted disk image on this Mac and its copy on a USB stick. Making and backing up the keys, once, step by step: [keys/README.md](../keys/README.md).
+
+What a release is called comes from [scripts/release.conf](../scripts/release.conf), in the commit it's built from: `Stage=beta` makes 0.9.0 "Ferrix 0.9 Beta", on the beta update channel; `Stage=` (nothing) and `Channel=stable` make 1.0.0 plain "Ferrix 1.0". Each update brings its own, so the first finished release drops "Beta" on every computer that takes it and moves them to Stable (unless their owner picked a channel). Then each release (the first one: 0.9.0, beta):
 
 ```bash
 scripts/release-keys.sh mount        # asks for the passphrase; read-only
 FERRIX_UPDATE_URL='https://github.com/shafqatu/Ferrix/releases/download/{arch}-{channel}' \
 FERRIX_PROJECT_URL=https://github.com/shafqatu/Ferrix \
-FERRIX_BUILD_BY=release scripts/build.sh x86-64 sealed,hardware 1.0.0 --release
-scripts/publish.sh add x86-64-sealed-hardware 1.0.0 stable      # the update
+FERRIX_BUILD_BY=release scripts/build.sh x86-64 sealed,hardware 0.9.0 --release
+scripts/publish.sh add x86-64-sealed-hardware 0.9.0 beta        # the update (a finished one: stable, then beta too)
 run=$(gh run list --repo shafqatu/Ferrix --workflow 'USB Maker' --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
 gh run download "$run" --repo shafqatu/Ferrix --pattern 'ferrix-usb-maker-*' --dir out/usb-maker-builds
 scripts/publish.sh usb-maker out/usb-maker-builds                  # USB Maker for every computer
-scripts/publish.sh image x86-64-sealed-hardware 1.0.0              # the stick image, with USB Maker
+scripts/publish.sh image x86-64-sealed-hardware 0.9.0              # the stick image, with USB Maker
 scripts/release-keys.sh unmount
 scripts/publish.sh how github     # the gh commands that upload it; prints only
 ```
 
-A release is built from a commit (no uncommitted changes), pushed to GitHub first: the release `v1.0.0` points at it, so its source is the "Source code" download beside the images. The two `gh run` lines take USB Maker's builds from the USB Maker workflow's latest good run on main (GitHub Actions keeps them 90 days).
+A release is built from a commit (no uncommitted changes), pushed to GitHub first: the release `v0.9.0` points at it, so its source is the "Source code" download beside the images. The two `gh run` lines take USB Maker's builds from the USB Maker workflow's latest good run on main (GitHub Actions keeps them 90 days).
 
 The release build has no development account or wording, keeps the keys in the build VM's memory only while it runs, checks its own result, and refuses the development keys or an address that isn't https. `out/publish/` is the signed folder for any static web host: `scripts/publish.sh how` says how to upload it (nothing uploads it for you), and `FERRIX_UPDATE_URL` is where it will be. `--release-test` and `scripts/publish.sh --test` do the same with a TEST RELEASE key image (`scripts/release-keys.sh --test create`) and a local address, for trying it in QEMU. Details: docs/design.md, "Release builds, keys and publishing".
 

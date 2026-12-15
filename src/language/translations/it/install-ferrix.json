@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Questo computer si fida già della chiave di Ferrix (hai detto di sì al primo avvio della chiavetta), quindi avvia Ferrix senza chiedere.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Questo computer si fida già della chiave di Ferrix: niente da confermare al prossimo avvio.",
  "This disk’s files aren’t encrypted, so no key is needed.": "I file di questo disco non sono cifrati, quindi non serve nessuna chiave.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Questa è una beta di Ferrix: alcune cose possono ancora cambiare o rompersi, quindi conserva una copia di tutto ciò che è importante.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Questa è una release candidate di Ferrix: quasi finita, ma conserva una copia di tutto ciò che è importante.",
  "This stick": "Questa chiavetta",
  "Too small": "Troppo piccolo",
  "Took %1 min %2 s": "Ci sono voluti %1 min %2 s",

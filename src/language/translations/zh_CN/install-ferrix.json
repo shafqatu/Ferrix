@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "这台电脑已经信任 Ferrix 的密钥（U 盘首次启动时你已选择同意），因此启动 Ferrix 时不会询问。",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "这台电脑已经信任 Ferrix 的密钥：下次启动时无需确认。",
  "This disk’s files aren’t encrypted, so no key is needed.": "这个磁盘上的文件未加密，因此不需要密钥。",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "这是 Ferrix 的测试版：仍可能有变化或出错，请保留一份重要内容的副本。",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "这是 Ferrix 的候选发布版：已接近完成，但请保留一份重要内容的副本。",
  "This stick": "这个 U 盘",
  "Too small": "太小",
  "Took %1 min %2 s": "用时 %1 分 %2 秒",

@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "Aquest ordinador ja confia en la clau de Ferrix (hi vau dir que sí quan el llapis es va iniciar per primera vegada), de manera que inicia Ferrix sense preguntar.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "Aquest ordinador ja confia en la clau de Ferrix: no cal confirmar res en el proper arrencament.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Els fitxers d’aquest disc no són xifrats, de manera que no cal cap clau.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "Aquesta és una beta de Ferrix: encara hi pot haver canvis o errors, així que guardeu una còpia de tot el que sigui important.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "Aquesta és una versió candidata de Ferrix: gairebé acabada, però guardeu una còpia de tot el que sigui important.",
  "This stick": "Aquest llapis",
  "Too small": "Massa petit",
  "Took %1 min %2 s": "Ha trigat %1 min %2 s",

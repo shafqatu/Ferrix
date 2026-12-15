@@ -238,6 +238,8 @@
  "This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.": "See arvuti usaldab Ferrixi võtit juba (ütlesite sellele jah, kui pulk esimest korda käivitus), seega käivitab see Ferrixi küsimata.",
  "This computer trusts Ferrix’s key already: nothing to confirm at the next start.": "See arvuti usaldab Ferrixi võtit juba: järgmisel käivitamisel pole midagi kinnitada.",
  "This disk’s files aren’t encrypted, so no key is needed.": "Selle ketta failid pole krüptitud, seega võtit pole vaja.",
+ "This is a beta of Ferrix: things may still change or break, so keep a copy of anything important.": "See on Ferrixi beetaversioon: asjad võivad veel muutuda või katki minna, seega hoidke kõigest olulisest koopiat.",
+ "This is a release candidate of Ferrix: nearly finished, but keep a copy of anything important.": "See on Ferrixi väljalaskekandidaat: peaaegu valmis, kuid hoidke kõigest olulisest koopiat.",
  "This stick": "See pulk",
  "Too small": "Liiga väike",
  "Took %1 min %2 s": "Võttis %1 min %2 s",
