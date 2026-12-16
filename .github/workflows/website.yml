@@ -1,8 +1,12 @@
 # Ferrix's website (website/): put together by website/build.py and published
 # with GitHub Pages (https://OWNER.github.io/REPO/, or the domain Pages is
 # given). It's built again whenever the site or the pictures it uses change,
-# and whenever a release is published, edited or deleted, so the download
-# page always offers the newest release. Drafts and pre-releases never show.
+# and whenever a stick-image release (tag v…) is published or deleted, so the
+# download page always offers the newest release. Drafts and pre-releases
+# never show. Not on "edited": GitHub sends that for every file added to a
+# release, and the update channels' releases (arm64-beta, x86-64-beta, …)
+# get hundreds at a time. A release event runs this file as it is at the
+# release's tag, so those channel tags point at a commit with this version.
 #
 # Once, in the repository's Settings › Pages: Source "GitHub Actions".
 name: Website
@@ -20,7 +24,7 @@ on:
       - 'keys/release/FINGERPRINTS'
       - '.github/workflows/website.yml'
   release:
-    types: [published, edited, deleted, unpublished]
+    types: [published, deleted, unpublished]
   workflow_dispatch:
 
 permissions:
@@ -34,7 +38,7 @@ jobs:
   # A release event runs on the release's tag, and Pages deploys only from
   # the default branch: so it asks for a run there instead.
   again-on-main:
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     permissions:
       actions: write
