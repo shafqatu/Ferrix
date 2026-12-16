@@ -156,7 +156,9 @@ QString saved(const QString &dir, const QString &name, const QImage &img)
 
 QImage samplePhoto()
 {
-    for (const QString &p : {QStringLiteral("/Users/shafqat/work/linux-distro/branding/wallpapers/photos/frosted-lake.jpg"),
+    // A real photograph when one is at hand (FERRIX_SAMPLE_PHOTO, e.g. the
+    // repository's branding/wallpapers/photos/frosted-lake.jpg), else a made-up texture
+    for (const QString &p : {qEnvironmentVariable("FERRIX_SAMPLE_PHOTO"),
                              QStringLiteral("/var/tmp/fp-samples/photo.jpg")}) {
         if (QFileInfo::exists(p)) {
             QImage img = readPicture(p);
