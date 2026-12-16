@@ -242,6 +242,15 @@ usb-maker: ## Build the Mac app, a .dmg and a zipped .app, into usb-maker/dist
 usb-maker-test: ## Its tests (none touch a real disk)
 	cd usb-maker && scripts/test.sh
 
+##@ The website (website/, published by .github/workflows/website.yml)
+site: ## Build it into out/site with the newest release from GitHub, and serve it on http://127.0.0.1:8000
+	python3 website/build.py
+	python3 -m http.server -b 127.0.0.1 8000 -d out/site
+
+site-offline: ## The same without asking GitHub: the page then says no release is out yet
+	python3 website/build.py --offline
+	python3 -m http.server -b 127.0.0.1 8000 -d out/site
+
 ##@ Settings, after the command
 ##- ARCH=arm64|x86-64     which kind of computer (arm64; image-pc, image-stick, image-release: x86-64)
 ##- PROFILE=a,b           image profiles: hardware, sealed, kernel-backports
@@ -260,4 +269,4 @@ usb-maker-test: ## Its tests (none touch a real disk)
 	run-usb push usb-list usb vm-create vm-start vm-stop vm-shell vm-status space vm-trim vm-delete \
 	updates-publish updates-withdraw keys-create keys-mount keys-unmount keys-status keys-export \
 	keys-backup publish-add publish-withdraw publish-check publish-serve publish-how usb-maker \
-	usb-maker-test
+	usb-maker-test site site-offline

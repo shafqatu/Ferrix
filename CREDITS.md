@@ -11,6 +11,7 @@ Some parts come from others and keep their own licences:
 |---|---|---|
 | Fonts: Caveat, Chivo, IBM Plex Sans, Noto Naskh Arabic, Noto Nastaliq Urdu, Noto Sans Devanagari, Pixelify Sans, and Ferrix Naskh and Ferrix Nastaliq (renamed Noto) | `mkosi/mkosi.extra/usr/share/fonts/truetype/ferrix/` | SIL Open Font License 1.1, authors in `OFL.txt` there |
 | USB Maker's fonts: Chivo, IBM Plex Sans, Inter, JetBrains Mono, Pixelify Sans | `usb-maker/ui/fonts/` | SIL Open Font License 1.1, a licence file beside each |
+| The website's wordmark font: Sora SemiBold, as Debian's fonts-sora ships it | `website/fonts/` | SIL Open Font License 1.1, `Sora-OFL.txt` there |
 | Three wallpaper photographs | `branding/wallpapers/photos/` | Unsplash License; photographers in `branding/wallpapers/CREDITS.md` |
 | Code from Wayfire's plugins | `src/capture/`, `src/decoration/`, `src/desktop-plugin/` | MIT, `LICENSE.wayfire` there |
 | Cast's trusted roots, from Open Screen | `src/cast/roots/` | BSD-3-Clause, `LICENSE.openscreen` there |

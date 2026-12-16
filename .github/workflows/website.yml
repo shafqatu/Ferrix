@@ -1,0 +1,95 @@
+# Ferrix's website (website/): put together by website/build.py and published
+# with GitHub Pages (https://OWNER.github.io/REPO/, or the domain Pages is
+# given). It's built again whenever the site or the pictures it uses change,
+# and whenever a release is published, edited or deleted, so the download
+# page always offers the newest release. Drafts and pre-releases never show.
+#
+# Once, in the repository's Settings › Pages: Source "GitHub Actions".
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - 'usb-maker/ui/look/**'
+      - 'usb-maker/ui/fonts/**'
+      - 'branding/icons/**'
+      - 'branding/professor/*.webp'
+      - 'branding/ferrix-mark-flat*.svg'
+      - 'keys/release/FINGERPRINTS'
+      - '.github/workflows/website.yml'
+  release:
+    types: [published, edited, deleted, unpublished]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  # A release event runs on the release's tag, and Pages deploys only from
+  # the default branch: so it asks for a run there instead.
+  again-on-main:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run website.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+
+  build:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    steps:
+      # Only what the site uses (and, as git's cone mode does, the files
+      # beside those folders' parents, such as branding/*.svg).
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            website
+            usb-maker/ui/look
+            usb-maker/ui/fonts
+            branding/icons
+            branding/professor
+            keys/release
+          sparse-checkout-cone-mode: true
+
+      # cwebp and webpmux for the pictures; fontTools and brotli cut the
+      # fonts down to WOFF2.
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends webp python3-fonttools python3-brotli
+
+      - id: pages
+        uses: actions/configure-pages@v6
+
+      - name: Build
+        run: python3 website/build.py --out _site --base-url "$BASE_URL/"
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

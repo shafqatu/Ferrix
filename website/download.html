@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download Ferrix</title>
+<meta name="claude:search" content="The download page for Ferrix, a free Linux system: Ferrix USB Maker for Windows, macOS or Linux, the Ferrix image for PCs or ARM computers, how to start from the USB stick, what you need, and how to check the signatures. A step-by-step download page like an operating system's get-it page.">
+<meta name="description" content="Download Ferrix USB Maker and Ferrix for your PC, start it from a USB stick, and check the signatures.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f7fc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0f14" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Download Ferrix">
+<meta property="og:description" content="Ferrix USB Maker and Ferrix for PCs and ARM computers, with signed checksums.">
+<meta property="og:image" content="{{base_url}}img/og.jpg">
+<meta property="og:url" content="{{base_url}}download.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Ferrix, home"><img src="img/mark.svg" alt="" width="30" height="30"><span>Ferrix</span></a>
+    <nav aria-label="Pages">
+      <a href="./#looks">Looks</a>
+      <a href="./#security">Security</a>
+      <a href="./#apps">Apps</a>
+      <a class="opt" href="#check">Checking</a>
+      <a class="opt" href="{{repo_url}}">GitHub</a>
+    </nav>
+    <a class="btn primary" href="download.html" aria-current="page">Download</a>
+  </div>
+</header>
+
+<main>
+<section class="dl-hero" style="padding-inline:max(5vw,16px)" aria-labelledby="dl-h">
+  <div class="wrap">
+    <div class="glass">
+      <h1 id="dl-h">Download Ferrix</h1>
+      <p class="lead" style="color:var(--ink);opacity:.85" data-status>Ferrix is in early development. The first public release, a beta, is on its way.</p>
+      <div class="facts"><span>Free, no account</span><span>Signed twice, one signature post-quantum</span><span>For PCs and ARM computers</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="padding-top:clamp(32px,5vw,64px)" aria-label="Downloads">
+  <div class="wrap dl" id="dl">
+    <noscript>
+      <div class="wait"><img src="img/professor-wait.webp" width="360" height="360" alt=""><div class="txt"><h2>Downloads are on GitHub</h2><p class="muted">This page lists them with a little JavaScript. Without it, every release and its files are on the project's releases page.</p><div class="btns"><a class="btn primary" href="{{repo_url}}/releases">Releases on GitHub</a></div></div></div>
+    </noscript>
+  </div>
+</section>
+
+<section class="band" style="padding-top:0" aria-labelledby="need-h">
+  <div class="wrap">
+    <div class="head"><h2 id="need-h">What you need</h2></div>
+    <div class="need">
+      <div><b>A 64-bit computer</b><span>A PC with an Intel or AMD processor (x86-64), or an ARM computer (arm64), that starts with UEFI.</span></div>
+      <div><b>A USB stick</b><span>8 GB or more. Everything on it is erased.</span></div>
+      <div><b>40 GB of disk</b><span>Only to install. Trying Ferrix from the stick leaves your disk alone.</span></div>
+      <div><b>A computer for USB Maker</b><span>Windows, macOS or Linux, 64-bit. It can be the same PC.</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band tour" id="check" aria-labelledby="check-h">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="check-h">Check what you downloaded</h2>
+      <p class="lead">USB Maker does this by itself before it writes anything. To check by hand, put <code>SHA256SUMS</code>, <code>SHA256SUMS.gpg</code> and <code>SHA256SUMS.mldsa</code> from the same release beside your download, with Ferrix's two public keys.</p>
+    </div>
+    <div class="dl">
+      <div class="step"><span class="n">1</span><h2>Get the public keys</h2><div class="body">
+        <div class="choices">
+          <a class="choice" href="{{repo_url}}/raw/main/keys/release/import-pubring.gpg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8m-3 3 2 2m-4 0 2 2"/></svg><b>import-pubring.gpg</b><span>GnuPG key, ed25519</span></a>
+          <a class="choice" href="{{repo_url}}/raw/main/keys/release/ferrix-mldsa.pem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8m-3 3 2 2m-4 0 2 2"/></svg><b>ferrix-mldsa.pem</b><span>Post-quantum key, ML-DSA-65</span></a>
+        </div>
+        <p class="small muted">GnuPG fingerprint <span class="fpr">{{gpg_fpr}}</span><br>SHA-256 of ferrix-mldsa.pem <span class="fpr">{{mldsa_sha256}}</span></p>
+      </div></div>
+      <div class="step"><span class="n">2</span><h2>Check the list, then the file</h2><div class="body">
+        <p class="muted">On Linux (the post-quantum check needs OpenSSL 3.5 or newer). Each command should end by saying the signature or file is good.</p>
+<pre><code>gpg --no-default-keyring --keyring ./import-pubring.gpg --verify SHA256SUMS.gpg SHA256SUMS
+openssl pkeyutl -verify -pubin -inkey ferrix-mldsa.pem -rawin -in SHA256SUMS \
+  -sigfile SHA256SUMS.mldsa -pkeyopt context-string:ferrix-images
+sha256sum --check --ignore-missing SHA256SUMS</code></pre>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" aria-labelledby="faq-h">
+  <div class="wrap" style="max-width:860px">
+    <div class="head"><h2 id="faq-h">Questions</h2></div>
+    <details><summary>Is Ferrix ready for everyday use?</summary><div><p>Not yet. It's in early development, and the first public release is a beta. Try it from a USB stick, and keep copies of your important files somewhere else.</p></div></details>
+    <details><summary>What does it cost?</summary><div><p>Nothing. Ferrix is free software under the GNU GPL, with no accounts, adverts or telemetry.</p></div></details>
+    <details><summary>Can I keep Windows?</summary><div><p>Yes. Install Ferrix can make Windows smaller and install beside it, keeping Windows and its files. Each time the computer starts, you choose which one.</p></div></details>
+    <details><summary>Which computers does it run on?</summary><div><p>64-bit PCs with Intel or AMD processors that start with UEFI, and ARM computers (arm64), which so far are tested in virtual machines. NVIDIA graphics get their driver as a signed add-on, picked for your card.</p><p>Macs with Apple chips can't start Ferrix yet; M1 to M3 are on the <a href="{{repo_url}}/blob/main/docs/roadmap.md">roadmap</a>.</p></div></details>
+    <details><summary>My PC uses Secure Boot. Do I need to turn it off?</summary><div><p>No. The first time Ferrix starts, a blue screen asks once to trust Ferrix's key, which is on the stick. USB Maker shows a picture of it before you start.</p></div></details>
+    <details><summary>Where do updates come from?</summary><div><p>From this project's releases on GitHub. Your computer checks both signatures before it writes anything, and keeps the version before to go back to.</p></div></details>
+    <details><summary>Can I build it myself?</summary><div><p>Yes, on a Mac with Apple Silicon: <a href="{{repo_url}}/blob/main/docs/building.md">docs/building.md</a> takes you through it, and <code>make</code> lists every command.</p></div></details>
+  </div>
+</section>
+</main>
+
+<footer class="band">
+  <div class="wrap">
+    <div>
+      <a class="brand" href="./"><img src="img/mark.svg" alt="" width="30" height="30"><span>Ferrix</span></a>
+      <p>A Linux system for people who want privacy and security without becoming Linux experts.</p>
+    </div>
+    <div><h3>Ferrix</h3><ul><li><a href="./">Home</a></li><li><a href="{{repo_url}}/releases">All releases</a></li><li><a href="{{repo_url}}/blob/main/docs/apps.md">What's inside</a></li><li><a href="{{repo_url}}/blob/main/docs/roadmap.md">Roadmap</a></li></ul></div>
+    <div><h3>Take part</h3><ul><li><a href="{{repo_url}}">Source code</a></li><li><a href="{{repo_url}}/blob/main/docs/building.md">Build it yourself</a></li><li><a href="{{repo_url}}/blob/main/docs/design.md">Design decisions</a></li><li><a href="{{repo_url}}/issues">Report a problem</a></li></ul></div>
+    <div><h3>Licences</h3><ul><li><a href="{{repo_url}}/blob/main/LICENSE">GNU GPL 3 or later</a></li><li><a href="{{repo_url}}/blob/main/CREDITS.md">Credits</a></li><li><a href="{{repo_url}}/blob/main/TRADEMARKS.md">Name and logo</a></li></ul></div>
+    <p class="credit">Ferrix is free software under the GNU General Public License, version 3 or later; pictures and text are CC BY-SA 4.0. Photographs from Unsplash: “Mountain ranges near lake” by Kathrine Coonjohn and “Sunlight filtering through dark ocean water” by Marcos Paulo Prado.</p>
+  </div>
+</footer>
+{{release_json}}
+<script src="site.js" defer></script>
+</body>
+</html>
