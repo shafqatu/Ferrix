@@ -36,8 +36,9 @@
 #   scripts/publish.sh check
 #       Checks everything in out/publish/ again (no keys needed).
 #   scripts/publish.sh serve [PORT]
-#       Serves out/publish/ on http://127.0.0.1:PORT/ (8431) for testing; a
-#       QEMU machine reaches it as http://10.0.2.2:PORT/.
+#       Serves out/publish/ on http://127.0.0.1:PORT/ (8431) for testing, with
+#       byte ranges as GitHub answers them (scripts/range-server.py); a QEMU
+#       machine reaches it as http://10.0.2.2:PORT/.
 #   scripts/publish.sh how [github]
 #       How to upload out/publish/ to a static host; "github": the exact gh
 #       commands that put each channel onto its GitHub release (when the
@@ -70,9 +71,14 @@ if [ "${1:-}" = --in-vm ]; then
     sub=$1; DIR=$2; PUB=$3; DEVDIR=$4; ARCH=$5; KEYS=${6:-}
     T=$(mktemp -d -p /dev/shm ferrix-publish-check.XXXXXX)
     trap 'rm -rf "$T"' EXIT
-    files() { (cd "$DIR" && find . -maxdepth 1 -type f \( -name 'ferrix_*.xz' -o -name 'ferrix_*.json' -o -name 'addon-*.xz' -o -name 'addon-*.json' \) -printf '%f\n' | sort); }
+    files() { (cd "$DIR" && find . -maxdepth 1 -type f \( -name 'ferrix_*.xz' -o -name 'ferrix_*.json' -o -name 'addon-*.xz' -o -name 'addon-*.json' \
+                                                       -o -name 'ferrix_*.raw' -o -name 'ferrix_*.efi' -o -name 'addon-*.raw' -o -name '*.pieces' \
+                                                       -o -name 'ferrix-sizes.json' \) -printf '%f\n' | sort); }
     if [ "$sub" = sign ]; then
         case "$KEYS" in /run/ferrix-release-??????) ;; *) echo "No release keys loaded" >&2; exit 1 ;; esac
+        # What each version costs to download from each earlier one (smaller
+        # updates: scripts/pieces.py), then the list of everything
+        python3 -I "$(dirname "$0")/pieces.py" sizes "$DIR" > /dev/null
         (cd "$DIR" && files | xargs -r sha256sum > SHA256SUMS)
         h=$(mktemp -d "$KEYS/gnupg.XXXXXX")
         gpg --homedir "$h" --batch --quiet --import "$KEYS/updates-signing.asc"
@@ -145,6 +151,9 @@ if [ "${1:-}" = --in-vm ]; then
     # The list names exactly the files there, and each one's sum matches
     diff <(files) <(awk '{ sub(/^\*/, "", $2); print $2 }' SHA256SUMS | sort) > /dev/null || bad "SHA256SUMS doesn't list exactly the files in the folder"
     sha256sum --quiet -c SHA256SUMS || bad "a file doesn't match its SHA-256"
+    # Smaller updates: each plain image is its .xz uncompressed, each piece
+    # list is its plain image's, and every plain image has one
+    python3 -I "$(dirname "$0")/pieces.py" check "$DIR" || bad "the plain images and their piece lists don't check out"
     # Both signatures, with the release keys (and not with the development ones)
     h=$(mktemp -d "$T/gnupg.XXXXXX")
     st=$(gpg --homedir "$h" --batch --no-default-keyring --keyring "$PUB/import-pubring.gpg" --trust-model always \
@@ -412,7 +421,8 @@ SHA256SUMS changes on every publish, so it must not be cached for long):
   channel folder's files (build with
   FERRIX_UPDATE_URL=https://github.com/OWNER/REPO/releases/download/{arch}-{channel});
   the exact commands: scripts/publish.sh how github. Assets up to 2 GB each;
-  /usr is about 0.8 GB compressed.
+  /usr is about 1.3 GB compressed and 1.5 GB plain (the plain one is what
+  computers take byte ranges of: smaller updates).
 - Stick images (scripts/publish.sh image): only as a GitHub release, v<version>
   in the same repository, the one marked latest; the gh commands are in
   scripts/publish.sh how github too.
@@ -425,7 +435,7 @@ EOF
 case "$CMD" in
 add|withdraw)
     T="${2:-}"; V="${3:-}"; CH="${4:-stable}"
-    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,50p' "$0" >&2; exit 1; }
+    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,51p' "$0" >&2; exit 1; }
     [[ "$V" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fx_die "Version: digits and dots, like 1.0.0"
     case "$CH" in stable|beta) ;; *) fx_die "Channel: stable or beta" ;; esac
     if [ "$CMD" = add ]; then
@@ -508,7 +518,7 @@ add|withdraw)
     ;;
 image)
     T="${2:-}"; V="${3:-}"
-    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,50p' "$0" >&2; exit 1; }
+    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,51p' "$0" >&2; exit 1; }
     [[ "$V" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fx_die "Version: digits and dots, like 1.0.0"
     case "$T" in arm64|x86-64) T="$T-sealed" ;; esac
     S="$ROOT/out/$T$SUFFIX"
@@ -595,7 +605,7 @@ image)
     ;;
 usb-maker)
     F="${2:-}"
-    [ -d "$F" ] || { sed -n '2,50p' "$0" >&2; exit 1; }
+    [ -d "$F" ] || { sed -n '2,51p' "$0" >&2; exit 1; }
     re='^Ferrix-USB-Maker-([0-9][0-9.]*)-(macos-universal|windows-x64|windows-arm64|linux-x86_64|linux-aarch64)(-setup)?\.(dmg|app\.zip|exe|AppImage|deb)$'
     files=(); ver=""
     while IFS= read -r f; do
@@ -646,8 +656,8 @@ serve)
     [[ "$PORT" =~ ^[0-9]+$ ]] || fx_die "PORT: a number"
     [ -d "$PUBROOT" ] || fx_die "Nothing in ${PUBROOT#"$ROOT"/} yet"
     echo "Serving ${PUBROOT#"$ROOT"/}/ on http://127.0.0.1:$PORT/ (QEMU: http://10.0.2.2:$PORT/); Ctrl-C stops it."
-    exec python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$PUBROOT"
+    exec python3 -I "$ROOT/scripts/range-server.py" --port "$PORT" --directory "$PUBROOT"
     ;;
 how) if [ "${2:-}" = github ]; then how_github; else how; fi ;;
-*) sed -n '2,50p' "$0" >&2; exit 1 ;;
+*) sed -n '2,51p' "$0" >&2; exit 1 ;;
 esac

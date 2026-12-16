@@ -21,7 +21,6 @@ add_library(ferrix-weather-core STATIC
 )
 target_include_directories(ferrix-weather-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
 target_link_libraries(ferrix-weather-core PUBLIC Qt6::Core)
-target_compile_definitions(ferrix-weather-core PRIVATE WX_VERSION="${FERRIX_VERSION}")
 set_target_properties(ferrix-weather-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(ferrix-weather-core PRIVATE -Wall -Wextra)
 

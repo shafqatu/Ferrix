@@ -1,4 +1,5 @@
 #include "app.h"
+#include "imageversion.h"
 
 #include "basics.h"
 #include "editor.h"
@@ -70,11 +71,7 @@ RecorderApp *RecorderApp::create(QQmlEngine *, QJSEngine *)
 
 QString RecorderApp::version() const
 {
-#ifdef FERRIX_VERSION_STRING
-    return QStringLiteral(FERRIX_VERSION_STRING);
-#else
-    return {};
-#endif
+    return ferrixImageVersion();
 }
 
 QString RecorderApp::minutes(double seconds) const

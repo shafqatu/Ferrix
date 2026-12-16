@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include "imageversion.h"
 
 #include <QDBusArgument>
 #include <QDBusConnectionInterface>
@@ -14,9 +15,13 @@
 #include <algorithm>
 #include <cmath>
 
-#ifndef FERRIX_VERSION
-#define FERRIX_VERSION "0"
-#endif
+// The version the add-on is told: read from os-release, not compiled in
+// (imageversion.h); "0" where there is none
+static QString versionForAddOn()
+{
+    const QString v = ferrixImageVersion();
+    return v.isEmpty() ? QStringLiteral("0") : v;
+}
 
 namespace ferrix::downloads
 {
@@ -270,7 +275,7 @@ void Bridge::handle(QByteArray &json)
     }
     m_open.insert(id);
 
-    if (type == "hello") ok(id, {{"protocol", kProtocol}, {"version", QStringLiteral(FERRIX_VERSION)}, {"look", m_look.look().toJson()}});
+    if (type == "hello") ok(id, {{"protocol", kProtocol}, {"version", versionForAddOn()}, {"look", m_look.look().toJson()}});
     else if (type == "settings") settings(id);
     else if (type == "handOver") handOver(id, o);
     else if (type == "takeBack") takeBack(id, o.value("download").toString());

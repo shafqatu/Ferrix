@@ -128,13 +128,36 @@ Column {
         const known = Addons.list   // (read again once the add-ons' titles are in)
         const list = sl.addons || []
         if (!list.length || !sl.version) return null
-        const a = list[0], title = (Addons.get(a.name).title || a.name).replace(/ driver$/, "")   // "NVIDIA"
+        const a = list[0], title = (Addons.get(a.name).title || a.name).replace(/ driver$/, "").replace(/ add-on$/i, "")   // "NVIDIA"
         // (the copy's version is on the line above)
         if (!a.here) return { text: qsTr("%1 add-on: not yet").arg(title), ok: false }
         return { text: qsTr("%1 add-on: %2").arg(title).arg(isMine ? qsTr("in use") : qsTr("here")), ok: true }
     }
     readonly property bool checking: uState === "checking" || UpdatesInfo.pending === "check"
     readonly property bool failed: uState === "error" && (s.Error || "") !== ""
+    // ---- smaller updates: only the pieces this computer doesn't have --------------------------
+    // How the download goes ({ mode: pieces | whole, step, fetched, toDownload, thisCopy,
+    // secondCopy, map, reason, ... }) and what the update coming costs ({ download, whole, addons })
+    readonly property var dl: s.Download || null
+    readonly property var est: s.Estimate || ({})
+    readonly property bool pieced: !!dl && dl.mode === "pieces"
+    // (pieces still coming: the second copy is written only at the end)
+    readonly property bool piecesFirst: pieced && dl.step !== "writing"
+    // The pieces didn't match (or the server sent none): the whole update, this time
+    readonly property bool wholeNow: !!dl && dl.mode === "whole" && (dl.reason === "mismatch" || dl.reason === "noRanges")
+    readonly property real wholeSize: (dl && dl.whole) || est.whole || size
+    // What it downloads: counted once compared, the channel's word before that; -1 when not known
+    readonly property real toGet: pieced && typeof dl.toDownload === "number" ? dl.toDownload
+                                 : pieced && typeof dl.estimate === "number" ? dl.estimate
+                                 : !dl && typeof est.download === "number" ? est.download : -1
+    readonly property bool saving: toGet >= 0 && wholeSize > 0 && toGet < wholeSize * 0.9
+    // Waiting for a connection that doesn't count data
+    readonly property bool meteredWait: available !== "" && uState !== "downloading" && s.AutoDownload === true && s.WaitOnMetered === true && s.Metered === "yes"
+    readonly property string netName: s.NetworkName || ""
+    readonly property var lastDownloads: (s.Downloads || []).slice(0, 4)
+    readonly property var addonSizes: (est.addons || []).filter((a) => typeof a.whole === "number")
+    // (without a closing "add-on": the lines that use it say "%1 add-on")
+    function addonTitle(name) { const known = Addons.list; return (Addons.get(name).title || name).replace(/ add-on$/i, "") }
 
     property double now: Date.now()
     Timer { interval: 30000; running: true; repeat: true; onTriggered: page.now = Date.now() }
@@ -227,14 +250,24 @@ Column {
     readonly property var up: {
         const size = page.size > 0 ? UpdatesInfo.bytes(page.size) : ""
         if (available !== "") {
+            // How much it downloads: only the missing pieces when the channel says so
+            const getting = page.toGet >= 0 ? UpdatesInfo.bytes(page.toGet) : size
+            const sizeLine = page.saving ? qsTr("%1 to download · the rest is already on this computer").arg(getting)
+                           : getting ? qsTr("%1 to download").arg(getting) : ""
+            const wholeLine = page.saving ? qsTr("A whole download would be %1").arg(UpdatesInfo.bytes(page.wholeSize)) : ""
+            if (page.meteredWait && !failed)
+                return { kicker: qsTr("WAITING · METERED CONNECTION"),
+                         title: getting ? qsTr("Ferrix %1 · %2").arg(available).arg(getting) : qsTr("Ferrix %1 is available").arg(available),
+                         sub: page.netName ? qsTr("You’re on %1, which counts data, so the update waits for a connection that doesn’t.").arg(page.netName)
+                                           : qsTr("This connection counts data, so the update waits for one that doesn’t."),
+                         size: qsTr("Download now if you’d rather not wait."), whole: wholeLine,
+                         button: qsTr("Download now"), act: "download", tick: false, metered: true }
             let sub
             if (failed) sub = s.Error
-            else if (s.AutoDownload === true && s.WaitOnMetered === true && s.Metered === "yes")
-                sub = qsTr("It downloads by itself once this computer is off the metered connection.")
             else if (s.AutoDownload === true) sub = qsTr("It downloads by itself, quietly, while you work.")
-            else sub = (size ? size + ". " : "") + qsTr("It goes into the second copy of Ferrix, so nothing changes until you restart.")
+            else sub = qsTr("It goes into the second copy of Ferrix, so nothing changes until you restart.")
             return { kicker: s.Security === true ? qsTr("UPDATE AVAILABLE · SECURITY FIX") : qsTr("UPDATE AVAILABLE"),
-                     title: qsTr("Ferrix %1 is available").arg(available), sub: sub,
+                     title: qsTr("Ferrix %1 is available").arg(available), sub: sub, size: sizeLine, whole: wholeLine,
                      button: failed ? qsTr("Try again") : qsTr("Download"), act: "download", tick: false }
         }
         if (failed)
@@ -270,11 +303,26 @@ Column {
         if (m < 60) return qsTr("about %1 minutes left").arg(m)
         return qsTr("about %1 h %2 min left").arg(Math.floor(m / 60)).arg(m % 60)
     }
+    // The ring: how far the comparing has come, then the download
+    readonly property bool comparing: pieced && (dl.step === "comparing" || dl.step === "lists")
+    readonly property int ringPct: comparing ? (dl.comparePct || 0) : progress
     readonly property string dlWords: {
-        const parts = [size > 0 ? qsTr("%1 of %2").arg(UpdatesInfo.bytes(size * progress / 100)).arg(UpdatesInfo.bytes(size)) : qsTr("%1% done").arg(progress)]
+        if (pieced && dl.step === "lists") return qsTr("Getting the list of pieces…")
+        if (pieced && dl.step === "comparing") return qsTr("Comparing it with what’s already on this computer")
+        if (pieced && dl.step === "writing") return qsTr("Writing it into the second copy · %1%").arg(dl.writePct || 0)
+        const total = pieced && toGet >= 0 ? toGet : size
+        const got = pieced ? (dl.fetched || 0) : total * progress / 100
+        const parts = [total > 0 ? qsTr("%1 of %2").arg(UpdatesInfo.bytes(got)).arg(UpdatesInfo.bytes(total)) : qsTr("%1% done").arg(progress)]
         if (leftWords) parts.push(leftWords)
         return parts.join(" · ")
     }
+    // The pieces strip's colours: already here, from the second copy, downloaded
+    readonly property var pc: mono ? ({ a: c.text, b: c.text, d: c.text })
+                            : dark ? ({ a: Qt.rgba(1, 1, 1, 0.2), b: Qt.rgba(1, 1, 1, 0.45), d: "#60A5FA" })
+                            : t.style === "unix" ? ({ a: "#9EA3B2", b: "#6E7486", d: "#2F4A86" })
+                            : t.style === "gray" ? ({ a: "#C4C4C4", b: "#969696", d: "#3A3AB4" })
+                            : t.style === "gel" ? ({ a: "#C5D3E8", b: "#8FA6CC", d: "#1E6FE0" })
+                            : ({ a: "#CBD5E1", b: "#94A3B8", d: "#2563EB" })
 
     // ---- the two copies ----------------------------------------------------------------------
     readonly property var slotList: s.Slots || []
@@ -314,8 +362,13 @@ Column {
             break
         case "writing":
             out.name = v ? qsTr("Ferrix %1 going in").arg(v) : qsTr("The update going in")
-            out.sub = inPlaceOf ? qsTr("In place of %1 · %2%").arg(inPlaceOf).arg(progress) : qsTr("%1% written").arg(progress)
-            out.pill = qsTr("Writing"); out.kind = "fill"; out.pct = progress
+            if (piecesFirst) {   // (in pieces, nothing goes into the copy until every piece is here)
+                out.sub = qsTr("Goes in once the pieces are here"); out.pill = qsTr("Waiting"); out.kind = "fill"; out.pct = 0
+                break
+            }
+            const pct = pieced ? (dl.writePct || 0) : progress   // (in pieces: how far into the copy)
+            out.sub = inPlaceOf ? qsTr("In place of %1 · %2%").arg(inPlaceOf).arg(pct) : qsTr("%1% written").arg(pct)
+            out.pill = qsTr("Writing"); out.kind = "fill"; out.pct = pct
             break
         case "ready":
             out.sub = inPlaceOf ? qsTr("Ready, in place of %1").arg(inPlaceOf) : qsTr("Ready")
@@ -346,7 +399,7 @@ Column {
     readonly property int failedTries: tryList.filter((x) => x.result !== "back").length
     readonly property var arrowWords: {
         switch (view) {
-        case "downloading": return [qsTr("Writing the spare copy"), qsTr("Yours isn’t touched")]
+        case "downloading": return [piecesFirst ? qsTr("Then into the spare copy") : qsTr("Writing the spare copy"), qsTr("Yours isn’t touched")]
         case "ready": return [qsTr("Restart switches"), qsTr("Back by itself if it fails")]
         case "held": return [heldMany ? qsTr("Waits for its add-ons") : qsTr("Waits for its add-on"), qsTr("Then a restart switches")]
         case "updated": return [qsTr("Switched %1").arg(dayWord(s.UpdatedAt || 0)), qsTr("Go back any time")]
@@ -744,6 +797,127 @@ Column {
         }
     }
 
+
+    // ---- smaller updates ------------------------------------------------------------------------
+    // The new /usr in squares (64 a row): already here (this copy), from the
+    // second copy, downloaded, or still to come (an outline). Mono draws the
+    // first two as a dot and as stripes.
+    component PieceStrip: Canvas {
+        id: ps
+        property string map
+        property int cols: 64
+        readonly property int rows: Math.max(1, Math.ceil(map.length / cols))
+        readonly property real gap: page.c.square ? 1 : 2
+        readonly property real cell: Math.max(2, (width - (cols - 1) * gap) / cols)
+        height: rows * cell + (rows - 1) * gap
+        Accessible.role: Accessible.Graphic
+        Accessible.name: qsTr("The pieces of the new version")
+        onMapChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onCellChanged: requestPaint()
+        readonly property var colours: [page.pc.a, page.pc.b, page.pc.d, page.c.bg, page.c.text]
+        onColoursChanged: requestPaint()
+        onPaint: {
+            const g = getContext("2d")
+            g.reset()
+            const r = page.c.square ? 0 : Math.min(2, cell / 4)
+            for (let i = 0; i < map.length; ++i) {
+                const x = (i % cols) * (cell + gap), y = Math.floor(i / cols) * (cell + gap), k = map[i]
+                if (page.mono) {
+                    g.fillStyle = page.c.bg
+                    g.fillRect(x, y, cell, cell)
+                    g.fillStyle = page.c.text
+                    if (k === "d") g.fillRect(x, y, cell, cell)
+                    else if (k === "a") {
+                        const dot = Math.max(2, Math.round(cell / 4))
+                        g.fillRect(x + Math.round((cell - dot) / 2), y + Math.round((cell - dot) / 2), dot, dot)
+                    } else if (k === "b") {
+                        g.save(); g.beginPath(); g.rect(x, y, cell, cell); g.clip()
+                        g.strokeStyle = page.c.text; g.lineWidth = 1.2
+                        for (let d = -cell; d < cell; d += 3) { g.beginPath(); g.moveTo(x + d, y + cell); g.lineTo(x + d + cell, y); g.stroke() }
+                        g.restore()
+                    }
+                    if (k !== "d") { g.strokeStyle = page.c.text; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1) }
+                    continue
+                }
+                if (k === "n") {
+                    g.strokeStyle = page.pc.d; g.globalAlpha = 0.55; g.lineWidth = 1.2
+                    g.strokeRect(x + 0.8, y + 0.8, cell - 1.6, cell - 1.6)
+                    g.globalAlpha = 1
+                    continue
+                }
+                g.fillStyle = k === "d" ? page.pc.d : k === "b" ? page.pc.b : page.pc.a
+                if (r > 0) { g.beginPath(); g.roundedRect(x, y, cell, cell, r, r); g.fill() }
+                else g.fillRect(x, y, cell, cell)
+            }
+        }
+    }
+    // A swatch of the strip's colours, for its key
+    component PieceSwatch: Canvas {
+        id: sw
+        property string kind: "a"
+        width: 12; height: 12
+        onKindChanged: requestPaint()
+        onPaint: {
+            const g = getContext("2d")
+            g.reset()
+            if (page.mono) {
+                g.fillStyle = page.c.bg; g.fillRect(0, 0, 12, 12)
+                g.fillStyle = page.c.text
+                if (kind === "d") g.fillRect(0, 0, 12, 12)
+                else if (kind === "a") g.fillRect(4, 4, 4, 4)
+                else if (kind === "b") { g.strokeStyle = page.c.text; for (let d = -12; d < 12; d += 3) { g.beginPath(); g.moveTo(d, 12); g.lineTo(d + 12, 0); g.stroke() } }
+                g.strokeStyle = page.c.text; g.strokeRect(0.5, 0.5, 11, 11)
+                return
+            }
+            if (kind === "n") { g.strokeStyle = page.pc.d; g.lineWidth = 1.2; g.strokeRect(1, 1, 10, 10); return }
+            g.fillStyle = kind === "d" ? page.pc.d : kind === "b" ? page.pc.b : page.pc.a
+            g.fillRect(0, 0, 12, 12)
+        }
+    }
+    // One line of what an update downloads: a name, the words, and a bar of how much of the whole
+    component SizeLine: Column {
+        id: sl
+        property string name
+        property string value
+        property real part: 0          // 0..1 of the bar
+        property bool quiet: false     // nothing (or nearly) to download
+        width: parent ? parent.width : 0
+        spacing: 5
+        Item {
+            width: parent.width
+            height: Math.max(slName.implicitHeight, slValue.implicitHeight)
+            Text {
+                id: slName
+                width: parent.width - slValue.implicitWidth - 12
+                elide: Text.ElideRight
+                text: sl.name
+                color: page.c.text
+                font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+            }
+            Text {
+                id: slValue
+                anchors.right: parent.right
+                text: sl.value
+                color: sl.quiet ? page.toneInk("ok") : page.c.muted
+                font.family: page.t.font; font.pixelSize: Theme.fs(12)
+                font.features: { "tnum": 1 }
+            }
+        }
+        Rectangle {
+            width: parent.width
+            height: 8
+            radius: page.c.square ? 0 : 4
+            color: page.track
+            border.width: page.mono ? 1 : 0; border.color: page.c.text
+            Rectangle {
+                width: Math.max(sl.part > 0 ? 3 : 0, parent.width * Math.min(1, sl.part))
+                height: parent.height
+                radius: parent.radius
+                color: page.mono ? page.c.text : page.pc.d
+            }
+        }
+    }
     // -- on the page --
     // A copy of Ferrix: its letter, its version, what it's for
     component SlotTile: Rectangle {
@@ -1236,7 +1410,8 @@ Column {
         id: upHero
         visible: page.view === "uptodate"
         width: parent.width
-        hue: page.greenHue
+        // (amber while it waits on a metered connection)
+        hue: page.up.metered ? page.amberHue : page.greenHue
         deep: true
         padding: 20
         Accessible.role: Accessible.Grouping
@@ -1266,6 +1441,23 @@ Column {
                     text: page.up.sub
                     color: page.failed ? upHero.text : upHero.muted
                     font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+                }
+                // Smaller updates: what it downloads, and what a whole download would be
+                Text {
+                    visible: !!page.up.size
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: page.up.size || ""
+                    color: upHero.text
+                    font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+                    font.features: { "tnum": 1 }
+                }
+                Text {
+                    visible: !!page.up.whole
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: page.up.whole || ""
+                    color: upHero.muted
+                    font.family: page.t.font; font.pixelSize: Theme.fs(12)
+                    font.features: { "tnum": 1 }
                 }
             }
             Column {
@@ -1309,7 +1501,7 @@ Column {
                 width: 100; height: 100
                 anchors.verticalCenter: parent.verticalCenter
                 Accessible.role: Accessible.ProgressBar
-                Accessible.name: qsTr("%1% downloaded").arg(page.progress)
+                Accessible.name: page.comparing ? qsTr("%1% compared").arg(page.ringPct) : qsTr("%1% downloaded").arg(page.progress)
                 Shape {
                     anchors.fill: parent
                     preferredRendererType: Shape.CurveRenderer
@@ -1320,12 +1512,12 @@ Column {
                     ShapePath {
                         strokeColor: page.mono ? page.c.bg : "#FFFFFF"; strokeWidth: 10; fillColor: "transparent"
                         capStyle: page.c.square ? ShapePath.FlatCap : ShapePath.RoundCap
-                        PathAngleArc { centerX: 50; centerY: 50; radiusX: 40; radiusY: 40; startAngle: -90; sweepAngle: 3.6 * Math.max(0.5, page.progress) }
+                        PathAngleArc { centerX: 50; centerY: 50; radiusX: 40; radiusY: 40; startAngle: -90; sweepAngle: 3.6 * Math.max(0.5, page.ringPct) }
                     }
                 }
                 Text {
                     anchors.centerIn: parent
-                    text: qsTr("%1%").arg(page.progress)
+                    text: qsTr("%1%").arg(page.ringPct)
                     color: dlHero.text
                     font.family: page.t.font; font.pixelSize: Theme.fs(22); font.weight: Font.DemiBold
                     font.features: { "tnum": 1 }
@@ -1337,7 +1529,15 @@ Column {
                 width: parent.width - x - pauseButton.width - 20
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 4
-                Kicker { width: parent.width; text: qsTr("DOWNLOADING · IN THE BACKGROUND"); color: dlHero.muted }
+                Kicker {
+                    width: parent.width
+                    text: page.pieced && page.dl.step === "comparing" ? qsTr("COMPARING · WHAT’S ALREADY HERE")
+                        : page.pieced && page.dl.step === "writing" ? qsTr("PUTTING IT IN PLACE")
+                        : page.pieced ? qsTr("DOWNLOADING · ONLY THE MISSING PIECES")
+                        : page.wholeNow ? qsTr("DOWNLOADING · THE WHOLE UPDATE")
+                        : qsTr("DOWNLOADING · IN THE BACKGROUND")
+                    color: dlHero.muted
+                }
                 Text {
                     width: parent.width; wrapMode: Text.Wrap
                     text: page.incoming ? page.fx(page.incoming) : qsTr("An update for Ferrix")
@@ -1345,6 +1545,15 @@ Column {
                     font.family: page.t.font; font.pixelSize: Theme.fs(23); font.weight: Font.DemiBold
                     Accessible.role: Accessible.Heading
                     Accessible.name: text
+                }
+                Text {
+                    visible: page.wholeNow
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: page.dl && page.dl.reason === "noRanges"
+                          ? qsTr("The update server didn’t send pieces, so Ferrix is downloading the whole update (%1).").arg(UpdatesInfo.bytes(page.wholeSize))
+                          : qsTr("The pieces didn’t match, so Ferrix is downloading the whole update (%1).").arg(UpdatesInfo.bytes(page.wholeSize))
+                    color: dlHero.text
+                    font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
                 }
                 Text {
                     width: parent.width; wrapMode: Text.Wrap
@@ -1365,7 +1574,11 @@ Column {
                         anchors.centerIn: parent
                         spacing: 6
                         PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 13; lineWidth: 2.2; color: dlHero.text; path: page.shieldD }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Nothing changes until you restart."); color: dlHero.text; font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: page.pieced ? qsTr("If it breaks off, it carries on where it stopped.") : qsTr("Nothing changes until you restart.")
+                            color: dlHero.text; font.family: page.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold
+                        }
                     }
                 }
             }
@@ -1864,6 +2077,179 @@ Column {
     }
 
     // ================= up to date: where updates come from, and how =================
+    // ================= smaller updates: what an update downloads =================
+    Row {
+        id: sizeRow
+        visible: page.view === "uptodate" && page.available !== "" && page.wholeSize > 0
+        width: parent.width
+        spacing: 12
+        readonly property bool hasLast: page.lastDownloads.length > 0
+        readonly property real cardHeight: Math.max(getCard.implicitHeight, hasLast ? lastCard.implicitHeight : 0)
+        Card {
+            id: getCard
+            width: sizeRow.hasLast ? (parent.width - parent.spacing) * 0.58 : parent.width
+            height: sizeRow.cardHeight
+            padding: 16
+            spacing: 12
+            CardTitle { title: qsTr("What this update downloads"); sub: page.saving ? qsTr("Only the pieces this computer doesn’t have") : "" }
+            SizeLine {
+                name: page.fx(page.available)
+                value: page.saving ? qsTr("%1 of %2").arg(UpdatesInfo.bytes(page.toGet)).arg(UpdatesInfo.bytes(page.wholeSize))
+                                   : UpdatesInfo.bytes(page.toGet >= 0 ? page.toGet : page.wholeSize)
+                part: page.toGet >= 0 ? page.toGet / page.wholeSize : 1
+            }
+            Repeater {
+                model: page.addonSizes
+                delegate: SizeLine {
+                    required property var modelData
+                    readonly property bool same: modelData.download === 0
+                    name: qsTr("%1 add-on").arg(page.addonTitle(modelData.name))
+                    quiet: same
+                    value: same ? qsTr("Unchanged, nothing to download")
+                         : typeof modelData.download === "number" && modelData.download < modelData.whole ? qsTr("%1 of %2").arg(UpdatesInfo.bytes(modelData.download)).arg(UpdatesInfo.bytes(modelData.whole))
+                         : UpdatesInfo.bytes(modelData.whole)
+                    part: typeof modelData.download === "number" ? modelData.download / Math.max(1, modelData.whole) : 1
+                }
+            }
+            Text {
+                width: parent.width; wrapMode: Text.Wrap
+                text: page.saving ? qsTr("The rest comes from both copies of Ferrix on this computer. Every piece is checked against Ferrix’s signed list, and the whole update again at the end.")
+                                  : qsTr("Checked against Ferrix’s signed list before it goes in.")
+                color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5); lineHeight: 1.1
+            }
+        }
+        Card {
+            id: lastCard
+            visible: sizeRow.hasLast
+            width: parent.width - getCard.width - parent.spacing
+            height: sizeRow.cardHeight
+            padding: 16
+            spacing: 12
+            CardTitle { title: qsTr("The last updates"); sub: qsTr("What each one downloaded") }
+            Repeater {
+                model: page.lastDownloads
+                delegate: SizeLine {
+                    required property var modelData
+                    name: page.fx(modelData.version)
+                    value: modelData.mode === "pieces" && modelData.whole > 0 ? qsTr("%1 of %2").arg(UpdatesInfo.bytes(modelData.bytes)).arg(UpdatesInfo.bytes(modelData.whole))
+                                                                             : qsTr("%1, the whole update").arg(UpdatesInfo.bytes(modelData.bytes))
+                    part: modelData.whole > 0 ? modelData.bytes / modelData.whole : 1
+                }
+            }
+        }
+    }
+
+    // ================= smaller updates: putting it together =================
+    Card {
+        id: puzzleCard
+        visible: page.view === "downloading" && page.pieced
+        width: parent.width
+        padding: 16
+        spacing: 12
+        readonly property string step: page.dl ? page.dl.step || "" : ""
+        CardTitle {
+            title: qsTr("Putting %1 together").arg(page.fx(page.incoming || (page.dl ? page.dl.version : "")))
+            sub: puzzleCard.step === "comparing" || puzzleCard.step === "lists" ? qsTr("Looking up every piece in both copies")
+               : puzzleCard.step === "writing" ? qsTr("Every piece checked out")
+               : qsTr("Each piece is checked as it arrives")
+        }
+        Row {
+            id: sourceRow
+            width: parent.width
+            spacing: 10
+            readonly property real tileW: (width - 2 * spacing) / 3
+            Repeater {
+                model: [
+                    { kind: "a", where: qsTr("This copy · %1").arg(page.current), what: page.dl ? qsTr("%1 of pieces").arg(UpdatesInfo.bytes(page.dl.thisCopy || 0)) : "" },
+                    { kind: "b", where: page.other.version ? qsTr("Second copy · %1").arg(page.other.version) : qsTr("Second copy"),
+                      what: page.dl ? qsTr("%1 of pieces").arg(UpdatesInfo.bytes(page.dl.secondCopy || 0)) : "" },
+                    { kind: "d", where: qsTr("Downloaded"),
+                      what: page.comparing && page.toGet >= 0 ? qsTr("About %1 to come").arg(UpdatesInfo.bytes(page.toGet))
+                          : page.dl && page.toGet >= 0 ? qsTr("%1 of %2 so far").arg(UpdatesInfo.bytes(page.dl.fetched || 0)).arg(UpdatesInfo.bytes(page.toGet))
+                                                       : page.dl ? qsTr("%1 so far").arg(UpdatesInfo.bytes(page.dl.fetched || 0)) : "" }
+                ]
+                delegate: Rectangle {
+                    required property var modelData
+                    width: sourceRow.tileW
+                    height: 56
+                    radius: page.c.radius
+                    color: page.tileColor
+                    border.width: 1; border.color: page.c.cardBorder
+                    PieceSwatch { x: 12; anchors.verticalCenter: parent.verticalCenter; kind: modelData.kind }
+                    Column {
+                        x: 34
+                        width: parent.width - x - 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.where; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                        Text { width: parent.width; elide: Text.ElideRight; text: modelData.what; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12); font.features: { "tnum": 1 } }
+                    }
+                }
+            }
+        }
+        PieceStrip {
+            width: parent.width
+            map: page.dl && page.dl.map ? page.dl.map : ""
+            visible: map.length > 0
+        }
+        Row {
+            visible: page.dl && !!page.dl.map
+            spacing: 16
+            Repeater {
+                model: [{ k: "a", t: qsTr("This copy") }, { k: "b", t: qsTr("Second copy") }, { k: "d", t: qsTr("Downloaded") }, { k: "n", t: qsTr("Still to come") }]
+                delegate: Row {
+                    required property var modelData
+                    spacing: 6
+                    PieceSwatch { anchors.verticalCenter: parent.verticalCenter; kind: modelData.k }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.t; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5) }
+                }
+            }
+        }
+        Text {
+            width: parent.width; wrapMode: Text.Wrap
+            text: page.other.version ? qsTr("When every piece checks out, %1 goes into the second copy, in place of %2. This copy is only read, never changed.").arg(page.fx(page.incoming)).arg(page.other.version)
+                                     : qsTr("When every piece checks out, %1 goes into the second copy. This copy is only read, never changed.").arg(page.fx(page.incoming))
+            color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5); lineHeight: 1.1
+        }
+    }
+
+    // ================= smaller updates: the whole update instead =================
+    Card {
+        visible: page.view === "downloading" && page.wholeNow
+        width: parent.width
+        padding: 16
+        spacing: 12
+        CardTitle { title: qsTr("What happened"); sub: qsTr("Ferrix tried the pieces first") }
+        Row {
+            id: whyRow
+            width: parent.width
+            spacing: 10
+            readonly property real tileW: (width - 2 * spacing) / 3
+            readonly property real tileH: Math.max(why1.need, why2.need, why3.need)
+            NextCard {
+                id: why1
+                width: whyRow.tileW; height: whyRow.tileH
+                kind: "ok"; glyph: page.checkD
+                title: qsTr("Pieces compared")
+                sub: qsTr("Most of the update was already on this computer.")
+            }
+            NextCard {
+                id: why2
+                width: whyRow.tileW; height: whyRow.tileH
+                kind: "bad"; glyph: "M6 6l12 12 M18 6L6 18"
+                title: page.dl && page.dl.reason === "noRanges" ? qsTr("No pieces from the server") : qsTr("A piece didn’t match")
+                sub: page.dl && page.dl.reason === "noRanges" ? qsTr("It sends only whole files.") : qsTr("It arrived damaged, twice.")
+            }
+            NextCard {
+                id: why3
+                width: whyRow.tileW; height: whyRow.tileH
+                kind: "info"; glyph: "M12 4v11 M7 10l5 5 5-5 M5 20h14"
+                title: qsTr("The whole update instead")
+                sub: qsTr("%1, checked against Ferrix’s signed list.").arg(UpdatesInfo.bytes(page.wholeSize))
+            }
+        }
+    }
+
     SettingsRow { visible: page.view === "uptodate"; width: parent.width }
 
     // ================= the two copies of Ferrix =================

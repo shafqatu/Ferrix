@@ -51,7 +51,6 @@ qt_add_qml_module(ferrix-camera
         app.cpp app.h
 )
 target_include_directories(ferrix-camera PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(ferrix-camera PRIVATE FERRIX_VERSION_STRING="${FERRIX_VERSION}")
 target_link_libraries(ferrix-camera PRIVATE
     Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus
     PkgConfig::PIPEWIRE PkgConfig::LIBAV PkgConfig::ZXING PkgConfig::EXIV2 PkgConfig::QRENCODE

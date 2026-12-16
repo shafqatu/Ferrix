@@ -50,7 +50,11 @@ if [ "${FERRIX_DEV:-0}" = 1 ]; then
     if ! id dev >/dev/null 2>&1; then
         useradd --create-home --shell /bin/zsh --comment "Ferrix Developer" \
             --groups audio,video,render,netdev,bluetooth,systemd-journal dev
-        echo 'dev:ferrix' | chpasswd
+        # The same hash in every build (a fixed salt; chpasswd would pick a
+        # new one each time and /usr/share/factory/etc/shadow would differ:
+        # mkosi.conf, SourceDateEpoch=). Development builds only.
+        devhash=$(openssl passwd -6 -salt ferrix.dev ferrix)
+        echo "dev:$devhash" | chpasswd -e
     fi
     # Console shows the whole system's log to members of systemd-journal
     # (the Welcome will add the first person too).

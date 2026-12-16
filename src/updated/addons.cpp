@@ -258,10 +258,10 @@ QJsonObject Updates::addonState(const QJsonObject &entry) const
     QString state, reason, detail;
     if (!installed) {
         state = merged ? QStringLiteral("removing") : QStringLiteral("none");
-    } else if ((m_addonProc && m_addonJob.name == name && m_addonJob.version == m_current)
+    } else if ((addonBusy() && m_addonJob.name == name && m_addonJob.version == m_current)
                || std::any_of(m_addonJobs.begin(), m_addonJobs.end(), [&](const AddonJob &j) { return j.name == name && j.version == m_current; })) {
         state = QStringLiteral("installing");
-        o[QStringLiteral("progress")] = m_addonProc && m_addonJob.name == name ? int(m_addonProgress) : 0;
+        o[QStringLiteral("progress")] = addonBusy() && m_addonJob.name == name ? int(m_addonProgress) : 0;
     } else if (!addonHas(name, m_current)) {
         state = merged ? QStringLiteral("on") : QStringLiteral("waiting");
     } else if (!linked && merged && entry.value(QLatin1String("live")).toBool()) {
@@ -333,7 +333,7 @@ QJsonObject Updates::addonState(const QJsonObject &entry) const
     if (!reason.isEmpty()) o[QStringLiteral("reason")] = reason;
     if (!detail.isEmpty()) o[QStringLiteral("detail")] = detail;
     if (m_addonErrors.contains(name)) o[QStringLiteral("error")] = m_addonErrors.value(name);
-    if (m_addonProc && m_addonJob.name == name) o[QStringLiteral("job")] = QJsonObject{{"version", m_addonJob.version}, {"progress", int(m_addonProgress)}};
+    if (addonBusy() && m_addonJob.name == name) o[QStringLiteral("job")] = QJsonObject{{"version", m_addonJob.version}, {"progress", int(m_addonProgress)}};
     for (const AddonJob &j : m_addonJobs)
         if (j.name == name && !o.contains(QLatin1String("job"))) o[QStringLiteral("job")] = QJsonObject{{"version", j.version}, {"progress", 0}};
     return o;
@@ -498,7 +498,7 @@ void Updates::retryAddons()
 
 void Updates::queueAddon(const QString &name, const QString &version, bool install)
 {
-    if (m_addonProc && m_addonJob.name == name && m_addonJob.version == version) return;
+    if (addonBusy() && m_addonJob.name == name && m_addonJob.version == version) return;
     for (AddonJob &j : m_addonJobs)
         if (j.name == name && j.version == version) {
             j.install = j.install || install;
@@ -511,12 +511,23 @@ void Updates::queueAddon(const QString &name, const QString &version, bool insta
 void Updates::runAddonJobs()
 {
     // One at a time, and not while Ferrix itself downloads
-    if (m_addonProc || m_addonJobs.isEmpty() || m_phase == QLatin1String("downloading")) return;
+    if (addonBusy() || m_addonJobs.isEmpty() || m_phase == QLatin1String("downloading")) return;
     m_addonJob = m_addonJobs.takeFirst();
     m_addonProgress = 0;
     const AddonJob job = m_addonJob;
-    const QString component = QStringLiteral("--component=addon-") + job.name;
     QDir().mkpath(addonDir(job.name));
+    // Smaller updates: from the add-on's earlier version here, only the pieces
+    // that changed (smaller.cpp); the whole add-on otherwise
+    if (startAddonPieces(job.name, job.version)) {
+        emit Changed();
+        return;
+    }
+    runAddonSysupdate(job);
+}
+
+void Updates::runAddonSysupdate(const AddonJob &job)
+{
+    const QString component = QStringLiteral("--component=addon-") + job.name;
     // Is it published for that version? (sysupdate lists what the server has)
     m_addonProc = new QProcess(this);
     setSysupdate(m_addonProc, {component, QStringLiteral("--json=short"), QStringLiteral("--no-pager"), QStringLiteral("list")});
@@ -653,7 +664,10 @@ void Updates::InstallAddon(const QString &name)
                 if (!kName.match(other).hasMatch() || !QFileInfo(addonDir(other)).isDir()) continue;
                 for (int i = m_addonJobs.size() - 1; i >= 0; --i)
                     if (m_addonJobs[i].name == other) m_addonJobs.removeAt(i);
-                if (m_addonProc && m_addonJob.name == other) m_addonProc->terminate();
+                if (m_addonJob.name == other) {
+                    if (m_addonProc) m_addonProc->terminate();
+                    else if (addonBusy()) stopAddonPieces();
+                }
                 QDir(addonDir(other)).removeRecursively();
                 addHistory(m_current, QStringLiteral("addon-removed"), tr("Replaced %1 with %2; at the next restart.").arg(other, name));
             }
@@ -684,7 +698,10 @@ void Updates::RemoveAddon(const QString &name)
         if (!kName.match(name).hasMatch() || !QFileInfo(addonDir(name)).isDir()) return tr("That add-on isn’t installed.");
         for (int i = m_addonJobs.size() - 1; i >= 0; --i)
             if (m_addonJobs[i].name == name) m_addonJobs.removeAt(i);
-        if (m_addonProc && m_addonJob.name == name) m_addonProc->terminate();
+        if (m_addonJob.name == name) {
+            if (m_addonProc) m_addonProc->terminate();
+            else if (addonBusy()) stopAddonPieces();
+        }
         // Every version's image; the one merged now stays in use (its loop
         // device keeps it) until the restart, which no longer links it
         if (!QDir(addonDir(name)).removeRecursively()) return tr("The add-on couldn’t be removed.");

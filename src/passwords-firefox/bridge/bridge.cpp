@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include "imageversion.h"
 
 #include <QFileInfo>
 #include <QJsonArray>
@@ -19,9 +20,13 @@
 #ifndef FERRIX_PASSWORDS_APP
 #define FERRIX_PASSWORDS_APP "/usr/bin/ferrix-passwords"
 #endif
-#ifndef FERRIX_VERSION
-#define FERRIX_VERSION "0"
-#endif
+// The version the add-on is told: read from os-release, not compiled in
+// (imageversion.h); "0" where there is none
+static QString versionForAddOn()
+{
+    const QString v = ferrixImageVersion();
+    return v.isEmpty() ? QStringLiteral("0") : v;
+}
 
 using namespace ferrix::keyring;
 
@@ -367,7 +372,7 @@ void Bridge::hello(qint64 id)
 {
     m_keyring.status([this, id](Status s, Error e) {
         const QJsonObject keyring{{"available", e.ok()}, {"exists", s.exists}, {"unlocked", s.unlocked}, {"canPrompt", s.canPrompt}};
-        ok(id, {{"protocol", kProtocol}, {"version", QStringLiteral(FERRIX_VERSION)}, {"keyring", keyring}, {"look", m_look.look().toJson()}});
+        ok(id, {{"protocol", kProtocol}, {"version", versionForAddOn()}, {"keyring", keyring}, {"look", m_look.look().toJson()}});
     });
 }
 

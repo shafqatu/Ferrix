@@ -191,6 +191,9 @@ bool Updates::start()
     m_daily.start();
     m_retry.setSingleShot(true);
     connect(&m_retry, &QTimer::timeout, this, [this] { retryDownload(m_retryVersion); });
+    // Pieces arrive often: the page hears about them at most every 0.4 s
+    m_progressTimer.setSingleShot(true);
+    connect(&m_progressTimer, &QTimer::timeout, this, [this] { emit Changed(); });
     // Metered networks: a download waits while on one (and stops if one is
     // joined mid-way), and starts by itself once off it
     auto *meteredWatch = new QTimer(this);
@@ -201,9 +204,9 @@ bool Updates::start()
         if (m == was) return;
         was = m;
         emit Changed();
-        if (m == QLatin1String("yes") && waitOnMetered() && m_proc && m_phase == QLatin1String("downloading")) {
-            m_pausing = true;
-            m_proc->terminate();
+        if (m == QLatin1String("yes") && waitOnMetered() && m_phase == QLatin1String("downloading")) {
+            // (what came so far is kept: it carries on once off the metered connection)
+            pauseDownload();
         } else if (m != QLatin1String("yes")) {
             maybeAutoDownload();
         }
@@ -508,6 +511,11 @@ QString Updates::Status()
         {"AutoDownload", autoDownload()},
         {"WaitOnMetered", waitOnMetered()},
         {"Metered", metered()},
+        // (the network's name, for "You're on …, which counts data")
+        {"NetworkName", [] {
+             QFile f(QStringLiteral("/run/ferrix-net/network.json"));
+             return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object().value(QLatin1String("name")).toString() : QString();
+         }()},
         {"LastCheck", double(lastCheck())},
         {"Error", m_error},
         {"WentBack", wb},
@@ -534,8 +542,20 @@ QString Updates::Status()
     } else {
         o[QStringLiteral("Held")] = QJsonValue(QJsonValue::Null);
     }
-    o[QStringLiteral("AddonJob")] = m_addonProc ? QJsonValue(QJsonObject{{"name", m_addonJob.name}, {"version", m_addonJob.version}, {"progress", int(m_addonProgress)}})
+    o[QStringLiteral("AddonJob")] = addonBusy() ? QJsonValue(QJsonObject{{"name", m_addonJob.name}, {"version", m_addonJob.version}, {"progress", int(m_addonProgress)},
+                                                                     {"pieces", m_addonPieces != nullptr}})
                                                 : QJsonValue(QJsonValue::Null);
+    // Smaller updates: how the download goes (pieces or whole), what the
+    // version coming costs to download, and what the last ones cost
+    const QJsonObject dl = downloadStatus();
+    o[QStringLiteral("Download")] = dl.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(dl);
+    if (!dl.isEmpty() && m_pieced && m_pc.step == QLatin1String("writing")) {
+        QJsonObject d = dl;
+        d[QStringLiteral("writePct")] = int(m_writePct);
+        o[QStringLiteral("Download")] = d;
+    }
+    o[QStringLiteral("Estimate")] = sizeEstimate(!av.isEmpty() ? av : m_downloading);
+    o[QStringLiteral("Downloads")] = downloadHistory();
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
@@ -582,6 +602,9 @@ void Updates::runCheck(bool manual)
         rescan();
         const QString av = available();
         if (!av.isEmpty()) fetchInfo(av);
+        // What each version costs to download from this one (smaller updates)
+        fetchSizes();
+        cleanStaging();
         // What the channel has in add-ons, for this version and the next
         fetchAddonInfo(m_current);
         if (!av.isEmpty()) fetchAddonInfo(av);
@@ -679,6 +702,8 @@ void Updates::fetchListed(const QStringList &names, const std::function<void(con
                     fail(QStringLiteral("mldsa"));
                     return;
                 }
+                // (smaller updates check every file they put together against it)
+                if (base == sourceUrl()) noteSums(list);
                 for (const QString &name : names) {
                     QByteArray want;
                     for (const QByteArray &line : list.split('\n')) {
@@ -791,7 +816,7 @@ void Updates::Download()
 void Updates::retryDownload(const QString &version)
 {
     if (version.isEmpty() || available() != version || !ready().isEmpty() || m_phase != QLatin1String("idle")) return;
-    if (m_addonProc) {   // an add-on's download first
+    if (addonBusy()) {   // an add-on's download first
         m_retry.start(60 * 1000);
         return;
     }
@@ -812,7 +837,7 @@ void Updates::maybeAutoDownload()
     // (refused for its signatures: not again by itself, only when asked)
     if (m_refused.contains(v)) return;
     // (an add-on download first; this comes after it)
-    if (m_addonProc) return;
+    if (addonBusy()) return;
     if (waitOnMetered() && metered() == QLatin1String("yes")) return;
     startDownload(v);
 }
@@ -835,7 +860,7 @@ void Updates::startDownload(const QString &version)
     const QString name = QStringLiteral("ferrix_%1.json").arg(version);
     auto refused = std::make_shared<bool>(false);
     fetchListed({name}, [this, version](const QString &, const QByteArray &body) {
-        if (m_phase != QLatin1String("downloading") || m_downloading != version || m_proc) return;
+        if (m_phase != QLatin1String("downloading") || m_downloading != version || m_proc || m_pieced) return;
         const QJsonObject o = QJsonDocument::fromJson(body).object();
         QJsonObject info = m_state.value(QLatin1String("info")).toObject();
         info[version] = o;
@@ -853,9 +878,11 @@ void Updates::startDownload(const QString &version)
         }
         m_verifiedUki[version] = uki;
         m_refused.removeAll(version);
-        launchSysupdate(version);
+        // Smaller updates: only the pieces this computer doesn't have, when
+        // the channel offers them; the whole update otherwise
+        if (!startPieces(version)) launchSysupdate(version);
     }, [this, version, refused](const QString &why) {
-        if (*refused || m_phase != QLatin1String("downloading") || m_downloading != version || m_proc) return;
+        if (*refused || m_phase != QLatin1String("downloading") || m_downloading != version || m_proc || m_pieced) return;
         *refused = true;
         m_phase = QStringLiteral("idle");
         m_downloading.clear();
@@ -908,6 +935,10 @@ void Updates::readNotify()
                     m_addonProgress = p;
                     emit Changed();
                 }
+            } else if (l.startsWith(QLatin1String("X_SYSUPDATE_PROGRESS=")) && m_pieced && m_pc.step == QLatin1String("writing")) {
+                // (writing what was put together here: the download is done)
+                m_writePct = std::min(l.mid(21).toUInt(), 100u);
+                if (!m_progressTimer.isActive()) m_progressTimer.start(400);
             } else if (l.startsWith(QLatin1String("X_SYSUPDATE_PROGRESS="))) {
                 const uint p = l.mid(21).toUInt();
                 if (p != m_progress && m_phase == QLatin1String("downloading")) {
@@ -924,8 +955,12 @@ void Updates::finishDownload(int code, const QString &err)
     if (m_proc) m_proc->deleteLater();
     m_proc = nullptr;
     const QString v = m_downloading;
+    // (put together from pieces here, and written by systemd-sysupdate from that)
+    const bool pieced = m_pieced && m_pc.version == v;
+    bool written = false;
     m_phase = QStringLiteral("idle");
     m_downloading.clear();
+    m_writePct = 0;
     // The partition systemd-sysupdate just labelled ferrix_<version>: udev
     // reads the new label a moment later, and lsblk (rescan) reads udev's
     // copy, so wait for it, and look once more shortly after (the copies
@@ -950,6 +985,7 @@ void Updates::finishDownload(int code, const QString &err)
         rs[v] = double(now());
         m_state[QStringLiteral("readySince")] = rs;
         save();
+        written = true;
         qInfo("ferrix-updated: Ferrix %s is downloaded", qPrintable(v));
         // Its add-ons come with it; until they're here it waits
         afterDownload(v);
@@ -986,6 +1022,10 @@ void Updates::finishDownload(int code, const QString &err)
         }
         m_progress = 0;
     }
+    if (pieced) piecesWritten(v, written);
+    else if (written) noteDownloaded(v, qint64(m_state.value(QLatin1String("info")).toObject().value(v).toObject().value(QLatin1String("size")).toDouble()),
+                                     QStringLiteral("whole"));
+    if (!pieced) m_fallback.clear();
     emit Changed();
 }
 
@@ -1020,12 +1060,25 @@ bool Updates::checkDownloaded(const QString &version)
 void Updates::Pause()
 {
     authorize(QStringLiteral("org.ferrix.updates.download"), [this] {
-        if (m_proc && m_phase == QLatin1String("downloading")) {
-            m_pausing = true;
-            m_proc->terminate();
-        }
+        if (m_phase == QLatin1String("downloading")) pauseDownload();
         return QString();
     });
+}
+
+// Stops a download; pieces that came are kept (smaller updates), so it
+// carries on from there
+void Updates::pauseDownload()
+{
+    if (m_proc && m_phase == QLatin1String("downloading")) {
+        m_pausing = true;
+        m_proc->terminate();
+    } else if (m_pieced) {
+        stopPieces();
+        m_phase = QStringLiteral("idle");
+        m_downloading.clear();
+        m_progress = 0;
+        emit Changed();
+    }
 }
 
 // ---- Restarting, going back -------------------------------------------------------

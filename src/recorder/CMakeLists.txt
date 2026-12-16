@@ -68,7 +68,6 @@ qt_add_qml_module(ferrix-recorder
         app.cpp app.h
 )
 target_include_directories(ferrix-recorder PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(ferrix-recorder PRIVATE FERRIX_VERSION_STRING="${FERRIX_VERSION}")
 target_link_libraries(ferrix-recorder PRIVATE
     Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::Concurrent Qt6::DBus
     PkgConfig::PIPEWIRE PkgConfig::OPUS PkgConfig::LIBAV PkgConfig::TAGLIB PkgConfig::MPV

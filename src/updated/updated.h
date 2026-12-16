@@ -30,6 +30,14 @@
 // tries, so it doesn't take over at a restart; state.json "held" says why).
 // A security fix can go in without them ("Update now, with simple graphics").
 //
+// Smaller updates (smaller.cpp, pieces.cpp; docs/design.md, "Smaller
+// updates"): when the channel has piece lists, a version is put together in
+// /var/lib/ferrix-updated/staging/VERSION/ from the pieces this computer
+// already has (both copies, the start files) and byte ranges of the plain
+// files for the rest, then written from there by systemd-sysupdate; anything
+// that doesn't check out means the whole update, downloaded as before.
+// Add-ons the same way, from their earlier version.
+//
 // Nothing is sent anywhere but the update check and the download themselves.
 // Who may do what is polkit's (org.ferrix.updates.policy): checking,
 // downloading and restarting are for the person at the computer; the channel
@@ -45,6 +53,9 @@
 
 #include <functional>
 
+#include "pieces.h"
+
+class QNetworkReply;
 class QProcess;
 class QSocketNotifier;
 
@@ -175,6 +186,42 @@ private:
     void setError(const QString &text);
     bool renameEntry(const Entry &e, int left, int done);
 
+    // Smaller updates (smaller.cpp)
+    struct Pieced {
+        QString version, dir, usr, efi;   // the folder; /usr's and the start file's plain names
+        QStringList whole;                // what comes whole: the piece lists, the verity data, its signature
+        QList<PieceJob *> jobs;           // the start file, /usr
+        QString step;                     // lists, comparing, downloading, writing
+        bool resumed = false;             // carrying on from an earlier start
+        qint64 wholeBytes = 0, fetchedBefore = 0, wholeNow = 0;
+    };
+    void noteSums(const QByteArray &list);
+    void fetchSizes();
+    QJsonObject sizeEstimate(const QString &version) const;
+    bool piecesWorth(const QString &addon, const QString &version, const QString &from) const;
+    QString stageDir(const QString &version) const;
+    bool startPieces(const QString &version);
+    void fetchWholeFiles(int i);
+    QList<PieceJob::Source> usrSources() const;
+    QList<PieceJob::Source> ukiSources() const;
+    void piecesJobs();
+    void pieceJobDone(PieceJob *job, const QString &result);
+    void noteProgress();
+    void stopPieces();
+    void piecesFailed(const QString &why);
+    bool writeLocalDefinitions(const QString &from, const QString &into, const QString &stage);
+    void launchLocalSysupdate(const QString &version);
+    void piecesWritten(const QString &version, bool ok);
+    void noteDownloaded(const QString &version, qint64 bytes, const QString &mode);
+    QJsonObject downloadStatus() const;
+    QJsonArray downloadHistory() const;
+    void pauseDownload();
+    void cleanStaging();
+    bool startAddonPieces(const QString &name, const QString &version);
+    void addonPiecesFailed(const QString &name, const QString &version, const QString &why);
+    bool addonBusy() const;
+    void stopAddonPieces();
+
     // System add-ons (addons.cpp)
     struct AddonJob {
         QString name, version;
@@ -193,6 +240,7 @@ private:
     void retryAddons();
     void queueAddon(const QString &name, const QString &version, bool install);
     void runAddonJobs();
+    void runAddonSysupdate(const AddonJob &job);
     void addonJobDone(const AddonJob &job, int code, const QString &err, bool unavailable);
     void mergeLive(const QString &name);
 
@@ -227,4 +275,13 @@ private:
     uint m_addonProgress = 0;
     QHash<QString, QString> m_addonErrors;   // name → what went wrong last
     mutable QHash<QString, QString> m_addonLog;   // "name/kind" → the log line why it didn't load (this start)
+    // Smaller updates
+    QHash<QString, QString> m_sums;   // the channel's SHA256SUMS (name → SHA-256), once both signatures checked out
+    Pieced m_pc;
+    bool m_pieced = false;            // m_pc is in use
+    QString m_fallback;               // why the version downloading comes whole: mismatch, noRanges, space, local
+    uint m_writePct = 0;              // systemd-sysupdate writing a version put together here
+    QTimer m_progressTimer;           // Changed() at most every 0.4 s while pieces come
+    PieceJob *m_addonPieces = nullptr;
+    QNetworkReply *m_addonListReply = nullptr;
 };

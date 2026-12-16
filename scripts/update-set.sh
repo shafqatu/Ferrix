@@ -8,10 +8,15 @@
 #       out/TARGET/updates/VERSION/: /usr, its verity hashes and their
 #       signature (the partition files mkosi split out, xz-compressed), the
 #       UKI (.efi.xz), ferrix_VERSION.json (size, security fix, what's new),
-#       SHA256SUMS, SHA256SUMS.gpg and SHA256SUMS.mldsa.
+#       SHA256SUMS, SHA256SUMS.gpg and SHA256SUMS.mldsa. For smaller updates
+#       (docs/design.md, "Smaller updates") /usr and the UKI are there plain
+#       as well, each with its piece list (.pieces, scripts/pieces.py): a
+#       computer downloads only the pieces it doesn't have, as byte ranges.
 #   update-set.sh publish TARGET VERSION CHANNEL
 #       Adds VERSION to out/TARGET/updates/CHANNEL/ (stable or beta), the
-#       folder a server serves (BaseURL/CHANNEL/), and signs its SHA256SUMS.
+#       folder a server serves (BaseURL/CHANNEL/; it must answer byte ranges:
+#       scripts/range-server.py), writes what each version costs to download
+#       from each earlier one (ferrix-sizes.json) and signs its SHA256SUMS.
 #   update-set.sh withdraw TARGET VERSION CHANNEL
 #       Takes VERSION out of that channel again.
 #   update-set.sh sign TARGET VERSION
@@ -63,7 +68,9 @@ esac
 # update key in a throwaway keyring
 sign_folder() {
     local dir="$1" home
-    (cd "$dir" && find . -maxdepth 1 -type f \( -name 'ferrix_*.xz' -o -name 'ferrix_*.json' -o -name 'addon-*.xz' -o -name 'addon-*.json' \) -printf '%f\n' | sort \
+    (cd "$dir" && find . -maxdepth 1 -type f \( -name 'ferrix_*.xz' -o -name 'ferrix_*.json' -o -name 'addon-*.xz' -o -name 'addon-*.json' \
+                                                -o -name 'ferrix_*.raw' -o -name 'ferrix_*.efi' -o -name 'addon-*.raw' -o -name '*.pieces' \
+                                                -o -name 'ferrix-sizes.json' \) -printf '%f\n' | sort \
         | xargs -r sha256sum > SHA256SUMS.new && mv SHA256SUMS.new SHA256SUMS)
     home=$(mktemp -d -p "${FERRIX_GNUPG_TMP:-/tmp}"); chmod 700 "$home"
     gpg --homedir "$home" --batch --quiet --import "$KEY"
@@ -105,7 +112,23 @@ make)
     [ "$n" = 3 ] || { echo "Expected 3 partition files for $version in $OUTPUT, found $n" >&2; exit 1; }
     [ -f "$OUTPUT/ferrix_$version.efi" ] || { echo "No UKI ferrix_$version.efi in $OUTPUT" >&2; exit 1; }
     xz -T0 -3 -c --check=crc64 "$OUTPUT/ferrix_$version.efi" > "$dest/ferrix_$version.efi.xz"
+    # (the whole download, every .xz: what a computer far behind, or one whose
+    # pieces didn't check out, downloads; and what an install starts from)
     size=$(du -cb "$dest"/*.xz | tail -1 | cut -f1)
+    # Smaller updates: /usr and the start file plain too, each with its piece
+    # list (the verity data and its signature always come whole). /usr's
+    # partition is 4 GiB and its erofs about 1.5 GB: the plain file stops at
+    # its last piece that isn't zeros (--trim; the list says how long the whole
+    # partition is, and the computer adds the zeros back before writing it)
+    for f in "$OUTPUT/ferrix_$version".usr-*.raw "$OUTPUT/ferrix_$version.efi"; do
+        case "$f" in *-verity.*|*-verity-sig.*) continue ;; esac
+        case "$f" in
+            *.usr-*) cp --sparse=always "$f" "$dest/$(basename "$f")"
+                     python3 -I "$ROOT/scripts/pieces.py" make --trim "$dest/$(basename "$f")" > /dev/null ;;
+            *)       cp --sparse=never "$f" "$dest/$(basename "$f")"
+                     python3 -I "$ROOT/scripts/pieces.py" make "$dest/$(basename "$f")" > /dev/null ;;
+        esac
+    done
     # The start file's SHA-256 as it lands on the ESP (uncompressed): with it
     # in this signed list ferrix-updated checks the start file systemd-sysupdate
     # wrote against both signatures (it pins /usr through usrhash=)
@@ -138,6 +161,7 @@ withdraw-addon)
     [[ "$name" =~ ^[a-z0-9-]+$ ]] || { echo "Add-on name: lower-case letters, digits and -" >&2; exit 1; }
     dir="$UPDATES/$channel"
     rm -f "$dir/addon-${name}_$version".*
+    python3 -I "$ROOT/scripts/pieces.py" sizes "$dir" > /dev/null
     sign_folder "$dir"
     echo "$channel no longer offers the add-on $name for $version"
     ;;
@@ -154,6 +178,9 @@ publish|withdraw)
             ln "$f" "$dir/" 2>/dev/null || cp "$f" "$dir/"
         done
     fi
+    # What each version costs to download from each earlier one in the channel
+    # (Control Panel shows it before downloading, also on a metered connection)
+    python3 -I "$ROOT/scripts/pieces.py" sizes "$dir" > /dev/null
     sign_folder "$dir"
     echo "$channel now offers: $(find "$dir" -name 'ferrix_*.efi.xz' -printf '%f\n' | sed 's/^ferrix_//; s/\.efi\.xz$//' | sort -V | paste -sd' ')"
     ;;

@@ -28,9 +28,9 @@ qt_add_executable(ferrix-passwords-bridge
     bridge/look.cpp bridge/look.h
 )
 target_link_libraries(ferrix-passwords-bridge PRIVATE Qt6::Core Qt6::DBus OpenSSL::Crypto ferrix-keyring-client)
+target_include_directories(ferrix-passwords-bridge PRIVATE ${CMAKE_SOURCE_DIR}/common)
 target_compile_definitions(ferrix-passwords-bridge PRIVATE
-    FERRIX_PASSWORDS_APP="${FERRIX_PASSWORDS_APP}"
-    FERRIX_VERSION="${FERRIX_VERSION}")
+    FERRIX_PASSWORDS_APP="${FERRIX_PASSWORDS_APP}")
 target_compile_options(ferrix-passwords-bridge PRIVATE -Wall -Wextra)
 install(TARGETS ferrix-passwords-bridge RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/ferrix)
 

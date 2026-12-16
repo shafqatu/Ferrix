@@ -14,7 +14,8 @@
 #            "Virtual machines")
 #   NAME     a folder in mkosi/addons/ (nvidia, vm, tailscale, test)
 #   VERSION  a sealed version already built: out/TARGET/ferrix_VERSION.raw
-# Writes out/TARGET/updates/VERSION/addon-NAME_VERSION.raw.xz and .json and
+# Writes out/TARGET/updates/VERSION/addon-NAME_VERSION.raw.xz and .json (and
+# the plain .raw with its piece list, .raw.pieces: smaller updates) and
 # signs that folder's SHA256SUMS again (scripts/update-set.sh sign); publish
 # with "scripts/update-set.sh publish TARGET VERSION CHANNEL" as for updates.
 #
@@ -589,9 +590,13 @@ chown -R root:root "$W/tree"
 
 # ---- The image: erofs, dm-verity, the signed root hash ------------------------
 RAW="$W/$NAME.raw"
+# The seed (partition UUIDs, the verity salt) is the add-on's own, the same
+# for every version, so an add-on whose files didn't change comes out the same
+# and an update downloads nothing of it (smaller updates, scripts/pieces.py)
+SEED=$(python3 -I -c 'import sys, uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "ferrix-addon:" + sys.argv[1] + ":" + sys.argv[2]))' "$NAME" "$ARCH")
 systemd-repart --empty=create --size=auto --dry-run=no --offline=yes --architecture="$ARCH" \
     --definitions="$ROOT/mkosi/addons/repart.d" --copy-source="$W/tree" \
-    --private-key="$KEY" --certificate="$CRT" --seed=random --json=off "$RAW" > "$W/log/repart.log" 2>&1 \
+    --private-key="$KEY" --certificate="$CRT" --seed="$SEED" --json=off "$RAW" > "$W/log/repart.log" 2>&1 \
     || { tail -n 30 "$W/log/repart.log" >&2; exit 1; }
 # The post-quantum signature: ML-DSA-65 over the same root hash, added to
 # the signature partition's JSON (16 KiB, room to spare) beside systemd's
@@ -613,8 +618,11 @@ with open(raw, "r+b") as f:
     j = json.loads(f.read(size).rstrip(b"\0"))
     with open(rhfile, "w") as h:
         h.write(j["rootHash"])
+    # (deterministic, FIPS 204's other mode: the same root hash gets the same
+    # signature, so an unchanged add-on stays byte for byte the same)
     sig = subprocess.run(["openssl", "pkeyutl", "-sign", "-inkey", key, "-rawin", "-in", rhfile,
-                          "-pkeyopt", "context-string:ferrix-addon"], capture_output=True, check=True).stdout
+                          "-pkeyopt", "context-string:ferrix-addon", "-pkeyopt", "deterministic:1"],
+                         capture_output=True, check=True).stdout
     j["ferrixMlDsa65"] = base64.b64encode(sig).decode()
     out = json.dumps(j, separators=(",", ":")).encode()
     if len(out) >= size:
@@ -628,6 +636,10 @@ systemd-dissect --no-pager "$RAW" 2>/dev/null | sed -n '1,/^$/p' | sed 's/^/  /'
 rawsize=$(stat -c %s "$RAW")
 xz -T0 -6 -c --check=crc64 "$RAW" > "$DEST/addon-${NAME}_$VERSION.raw.xz"
 size=$(stat -c %s "$DEST/addon-${NAME}_$VERSION.raw.xz")
+# Plain as well, with its piece list: a computer that has the add-on for an
+# earlier version downloads only the pieces that changed (smaller updates)
+cp --sparse=never "$RAW" "$DEST/addon-${NAME}_$VERSION.raw"
+python3 -I "$ROOT/scripts/pieces.py" make "$DEST/addon-${NAME}_$VERSION.raw" > /dev/null
 signer=$(openssl x509 -in "$CRT" -noout -subject -nameopt multiline | sed -n 's/^ *commonName *= //p')
 [ "$MLKEY" = none ] || signer="$signer + ML-DSA-65"
 # What the add-on is, for ferrix-updated (Control Panel shows the size before

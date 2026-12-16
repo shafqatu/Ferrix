@@ -26,11 +26,10 @@ set(FERRIX_DOWNLOADS_BRIDGE_SOURCES
     ${FERRIX_PASSWORDS_FIREFOX_DIR}/bridge/look.cpp ${FERRIX_PASSWORDS_FIREFOX_DIR}/bridge/look.h
 )
 function(ferrix_downloads_bridge target)
-    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/bridge ${FERRIX_PASSWORDS_FIREFOX_DIR}/bridge)
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/bridge ${FERRIX_PASSWORDS_FIREFOX_DIR}/bridge ${CMAKE_SOURCE_DIR}/common)
     target_link_libraries(${target} PRIVATE Qt6::Core Qt6::DBus)
     target_compile_definitions(${target} PRIVATE
-        FERRIX_FIREFOX_EXE="${FERRIX_FIREFOX_EXE}"
-        FERRIX_VERSION="${FERRIX_VERSION}")
+        FERRIX_FIREFOX_EXE="${FERRIX_FIREFOX_EXE}")
     target_compile_options(${target} PRIVATE -Wall -Wextra)
 endfunction()
 

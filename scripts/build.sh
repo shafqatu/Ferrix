@@ -101,6 +101,16 @@ if [ "${FERRIX_TEST_BROKEN_DESKTOP:-0}" = 1 ]; then
   [ "$SEALED" = yes ] || { echo "FERRIX_TEST_BROKEN_DESKTOP is only for sealed builds" >&2; exit 1; }
   VERSION_ARG="$VERSION_ARG --environment=FERRIX_TEST_BROKEN_DESKTOP=1"
 fi
+# Reproducible builds (docs/design.md, "Smaller updates"): systemd-repart's
+# seed (the /usr erofs's UUID, the verity salt, the image's partition and
+# disk IDs) is the version's own, not a new random one each build, so a
+# version built again comes out the same. Each version still gets its own
+# IDs, as before (an older and a newer Ferrix on one disk, or two sticks).
+if [ "$SEALED" = yes ]; then
+  SEED_VERSION="${VERSION:-$(tr -d '[:space:]' < "$ROOT/mkosi/mkosi.version")}"
+  SEED=$(python3 -I -c 'import sys, uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "ferrix-image:" + sys.argv[1] + ":" + sys.argv[2]))' "$ARCH" "$SEED_VERSION")
+  VERSION_ARG="$VERSION_ARG --seed=$SEED"
+fi
 
 # --- release ---
 # OUTT: the folder in out/ (a release build's has -release or -release-test
