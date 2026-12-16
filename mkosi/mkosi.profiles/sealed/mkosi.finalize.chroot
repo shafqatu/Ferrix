@@ -97,6 +97,8 @@ if [ -n "${IMAGE_VERSION:-}" ] && grep -q '(development)' /usr/lib/os-release; t
         -e "s/^VERSION=\"[0-9.]+/VERSION=\"$IMAGE_VERSION/" \
         -e "s/^PRETTY_NAME=\"Ferrix [0-9.]+/PRETTY_NAME=\"Ferrix $IMAGE_VERSION/" \
         /usr/lib/os-release
+    # and the console's login line (mkosi.extra/etc/issue said 0.0.1)
+    [ ! -f /etc/issue ] || sed -i -E "s/^Ferrix [0-9.]+ /Ferrix $IMAGE_VERSION /" /etc/issue
 fi
 
 # Updates (systemd-sysupdate, /usr/lib/sysupdate.d): where they come from,
