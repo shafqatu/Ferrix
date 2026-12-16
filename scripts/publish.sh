@@ -363,13 +363,20 @@ EOF
             continue
         fi
         found=yes
+        # The release's text: docs/release-notes/<tag>.md when it's written
+        # (it says it's a beta itself), else a short one
+        if [ -f "$ROOT/docs/release-notes/$tag.md" ]; then
+            notes="--notes-file '$ROOT/docs/release-notes/$tag.md'"
+        else
+            notes="--notes \"${first}Get Ferrix USB Maker for your computer (Windows, macOS or Linux) from the files below: it writes Ferrix to a USB stick and checks every signature. The images themselves: ferrix_${tag#v}_x86-64 for PCs, ferrix_${tag#v}_arm64 for ARM computers. The source code is at the bottom.\""
+        fi
         cat <<EOF
 # ---- stick images $tag -> https://github.com/$repo/releases/tag/$tag (USB Maker reads the latest release)
 # Once: the release, as a draft first (a draft's files can't be downloaded,
 # so nobody sees it half uploaded), then published and marked latest. Its tag
 # is the commit the images were built from: GitHub adds that source to it.
 gh api repos/$repo/commits/${commit:-COMMIT} --silent || echo "Push commit ${commit:-?} to $repo first (git push)"
-gh release create $tag --repo $repo --draft --target ${commit:-COMMIT} --title "$name" --notes "${first}Get Ferrix USB Maker for your computer (Windows, macOS or Linux) from the files below: it writes Ferrix to a USB stick and checks every signature. The images themselves: ferrix_${tag#v}_x86-64 for PCs, ferrix_${tag#v}_arm64 for ARM computers. The source code is at the bottom."
+gh release create $tag --repo $repo --draft --target ${commit:-COMMIT} --title "$name" $notes
 
 
 # Each time after scripts/publish.sh image, from the folder (the second

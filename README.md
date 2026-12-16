@@ -56,5 +56,6 @@ Every design decision: [docs/design.md](docs/design.md).
 
 Ferrix is free software under the [GNU GPL, version 3 or later](LICENSE).
 Pictures and documentation: CC BY-SA 4.0. Parts from others keep their own
-licences: [CREDITS.md](CREDITS.md). The Ferrix name and logo:
-[TRADEMARKS.md](TRADEMARKS.md).
+licences: [CREDITS.md](CREDITS.md). The sources of the programs Ferrix
+builds itself (Wine, MuPDF, rclone and others): [SOURCES.md](SOURCES.md).
+The Ferrix name and logo: [TRADEMARKS.md](TRADEMARKS.md).
