@@ -154,7 +154,7 @@ if [ "$RELEASE" != no ]; then
   [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fx_die "A release's version is digits and dots, like 0.9.0 (the stage, $REL_STAGE, is in scripts/release.conf)"
   # Shown as 0.9 for 0.9.0 and 1.0 for 1.0.0; 0.9.1 stays 0.9.1
   if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.0$ ]]; then REL_SHOWN="${VERSION%.0}$_label"; else REL_SHOWN="$VERSION$_label"; fi
-  echo "Release build ($REL_KIND) of $TARGET $VERSION with the $(cat "$REL_KEYS/KIND") keys, updates from ${REL_URL}<channel>/ -> out/$OUTT/" >&2
+  echo "Release build ($REL_KIND) of $TARGET $VERSION with the $(cat "$REL_KEYS/KIND") keys, updates from $(fx_channel_url "$REL_URL" "$REL_CHANNEL") -> out/$OUTT/" >&2
   echo "It says \"Ferrix $REL_SHOWN\" and follows the $REL_CHANNEL channel (scripts/release.conf)" >&2
 fi
 # --- end release ---
@@ -596,7 +596,7 @@ if [ -z "$(cd "$ROOT" && git status --porcelain 2>/dev/null | head -n 1)" ]; the
   if [ "$RELEASE" != no ]; then
     echo "kind: $REL_KIND ($(cat "$REL_KEYS/KIND") keys)"
     echo "keys: Secure Boot $(fx_fpr "$REL_KEYS/FINGERPRINTS" SECUREBOOT_SHA256), chip PCR $(fx_fpr "$REL_KEYS/FINGERPRINTS" PCR_SHA256), updates GPG $(fx_fpr "$REL_KEYS/FINGERPRINTS" GPG_FPR), ML-DSA $(fx_fpr "$REL_KEYS/FINGERPRINTS" MLDSA_SHA256)"
-    echo "updates from: ${REL_URL}<channel>/"
+    echo "updates from: $(fx_channel_url "$REL_URL" "$REL_CHANNEL")"
     echo "name: Ferrix $REL_SHOWN, follows the $REL_CHANNEL channel (scripts/release.conf)"
     echo "project address (SBAT): $REL_PROJECT"
   elif [ "$SEALED" = yes ]; then

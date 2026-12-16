@@ -332,15 +332,17 @@ gh release create $tag --repo $repo --title "Ferrix $(basename "$d") $(basename 
 
 # Each time after scripts/publish.sh add/withdraw, from the folder:
 cd $dir
-have=\$(gh release view $tag --repo $repo --json assets --jq '.assets[].name')
-# 1. New files: their names carry their version, so they never change; only what isn't there yet
-for f in ferrix_* addon-*; do printf '%s\n' "\$have" | grep -qxF "\$f" || gh release upload $tag "\$f" --repo $repo; done
+# What the release has, with each file's SHA-256 as GitHub keeps it
+have=\$(gh api "repos/$repo/releases?per_page=100" --jq '.[] | select(.tag_name == "$tag") | .assets[] | "\\(.name) \\(.digest // "-")"')
+# 1. Each file SHA256SUMS names that isn't there as it is now: versioned files once,
+#    ferrix-sizes.json (no version in its name) whenever it changes
+while read -r sum f; do printf '%s\n' "\$have" | grep -qxF "\$f sha256:\$sum" || gh release upload $tag "\$f" --repo $repo --clobber < /dev/null; done < SHA256SUMS
 # 2. The two signatures, then SHA256SUMS last (--clobber replaces them; a check in that
 #    minute fails and the next one takes the new list)
 gh release upload $tag SHA256SUMS.gpg SHA256SUMS.mldsa --repo $repo --clobber
 gh release upload $tag SHA256SUMS --repo $repo --clobber
 # 3. Files the new list no longer names (a withdrawn version), after it
-for f in \$have; do case "\$f" in SHA256SUMS*) continue ;; esac; [ -e "\$f" ] || gh release delete-asset $tag "\$f" --repo $repo --yes; done
+for f in \$(printf '%s\n' "\$have" | cut -d' ' -f1); do case "\$f" in SHA256SUMS*) continue ;; esac; [ -e "\$f" ] || gh release delete-asset $tag "\$f" --repo $repo --yes; done
 # 4. Check: GitHub serves the new list (it answers with a redirect to its file servers)
 curl -fsSL ${url}SHA256SUMS | diff - SHA256SUMS && echo "$tag serves this SHA256SUMS"
 cd - > /dev/null
@@ -387,7 +389,7 @@ cd $dir
 # What the release has, with each file's SHA-256 as GitHub keeps it (drafts included)
 have=\$(gh api "repos/$repo/releases?per_page=100" --jq '.[] | select(.tag_name == "$tag") | .assets[] | "\\(.name) \\(.digest // "-")"')
 # 1. Each image file and description that isn't there as it is now (one made again included)
-while read -r sum f; do printf '%s\n' "\$have" | grep -qxF "\$f sha256:\$sum" || gh release upload $tag "\$f" --repo $repo --clobber; done < SHA256SUMS
+while read -r sum f; do printf '%s\n' "\$have" | grep -qxF "\$f sha256:\$sum" || gh release upload $tag "\$f" --repo $repo --clobber < /dev/null; done < SHA256SUMS
 # 2. The two signatures, then SHA256SUMS last
 gh release upload $tag SHA256SUMS.gpg SHA256SUMS.mldsa --repo $repo --clobber
 gh release upload $tag SHA256SUMS --repo $repo --clobber
@@ -588,13 +590,13 @@ image)
     for f in "$src"/Ferrix-USB-Maker-*; do
         [ -f "$f" ] && { cp -c "$f" "$NEW/" 2> /dev/null || cp "$f" "$NEW/"; }
     done
-    built=$(date -j -u -f '%Y-%m-%dT%H:%MZ' "$(fx_fpr "$INFO" BUILT)" +%s 2> /dev/null || stat -f %m "$RAW")
-    trap 'rm -rf "$NEW"' EXIT
     # Ferrix for Mac, the same way
     if ls "$UM"/Ferrix-for-Mac-*.zip > /dev/null 2>&1; then src="$UM"; else src="$D"; fi
     for f in "$src"/Ferrix-for-Mac-*.zip; do
         [ -f "$f" ] && { cp -c "$f" "$NEW/" 2> /dev/null || cp "$f" "$NEW/"; }
     done
+    built=$(date -j -u -f '%Y-%m-%dT%H:%MZ' "$(fx_fpr "$INFO" BUILT)" +%s 2> /dev/null || stat -f %m "$RAW")
+    trap 'rm -rf "$NEW"' EXIT
     python3 -I "$ROOT/scripts/image-pack.py" pack "$RAW" "$NEW" "$V" "$ARCH" "$built" "$NAME" "$STAGE" || fx_die "Couldn't pack $RAW"
     VMKEYS=$(fx_vm_load "$KEYDIR")
     trap 'fx_vm_unload "$VMKEYS"; rm -rf "$NEW"' EXIT
@@ -613,10 +615,10 @@ image)
     echo "images/v$V ($NAME) now has: $(cd "$D" && ls ferrix_*.json | sed -E 's/^ferrix_[0-9.]+_(.*)\.json$/\1/' | paste -sd' ' -)"
     um=$(cd "$D" && ls Ferrix-USB-Maker-* 2> /dev/null | sed -E 's/^Ferrix-USB-Maker-[0-9.]+-//' | paste -sd' ' -)
     echo "USB Maker: ${um:-none (scripts/publish.sh usb-maker FOLDER, then image again)}"
-    manifest
-    echo
     mac=$(cd "$D" && ls Ferrix-for-Mac-*.zip 2> /dev/null | paste -sd' ' -)
     echo "Ferrix for Mac: ${mac:-none}"
+    manifest
+    echo
     echo "The gh commands: scripts/publish.sh$([ "$MODE" = test ] && echo " --test") how github"
     ;;
 usb-maker)
@@ -632,8 +634,6 @@ usb-maker)
         files+=("$f")
     done < <(find "$F" -type f -name 'Ferrix-USB-Maker-*' | sort)
     [ ${#files[@]} -gt 0 ] || fx_die "No Ferrix-USB-Maker-<version>-<system>.<dmg|app.zip|exe|AppImage|deb> in $F"
-    UM="$PUBROOT/usb-maker"
-    rm -rf "$UM.new"; mkdir -p "$UM.new"
     # Ferrix for Mac's zip, if FOLDER has one (at most one version)
     macs=()
     while IFS= read -r f; do
@@ -641,6 +641,8 @@ usb-maker)
     done < <(find "$F" -type f -name 'Ferrix-for-Mac-*.zip' | sort)
     [ ${#macs[@]} -le 1 ] || fx_die "$F holds ${#macs[@]} Ferrix for Mac zips: one at a time"
     [ ${#macs[@]} -eq 0 ] || files+=("${macs[@]}")
+    UM="$PUBROOT/usb-maker"
+    rm -rf "$UM.new"; mkdir -p "$UM.new"
     for f in "${files[@]}"; do
         [ -e "$UM.new/$(basename "$f")" ] && { rm -rf "$UM.new"; fx_die "$(basename "$f") is in $F twice"; }
         cp -c "$f" "$UM.new/" 2> /dev/null || cp "$f" "$UM.new/"
@@ -651,9 +653,9 @@ usb-maker)
     for sys in macos-universal windows-x64 windows-arm64 linux-x86_64 linux-aarch64; do
         ls "$UM"/Ferrix-USB-Maker-"$ver"-"$sys"* > /dev/null 2>&1 || echo "  (none for $sys)"
     done
+    [ ${#macs[@]} -eq 1 ] || echo "  (no Ferrix for Mac)"
     echo "Then scripts/publish.sh$([ "$MODE" = test ] && echo " --test") image TARGET VERSION (again, for a release already made)."
     ;;
-    [ ${#macs[@]} -eq 1 ] || echo "  (no Ferrix for Mac)"
 check)
     [ -d "$PUBROOT" ] || fx_die "Nothing in ${PUBROOT#"$ROOT"/} yet"
     rc=0
