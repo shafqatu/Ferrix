@@ -337,9 +337,25 @@ style_t style_for_theme(const std::string& name)
     return light_style(name);
 }
 
+namespace
+{
+// The theme in ferrix-decoration/theme, read once when the frame is made: a
+// new theme makes new frames (decoration.cpp). A frame must not keep an
+// option_wrapper_t on that option. The plugin rebuilds the frames from
+// inside the option's change handler, and wf-config calls the handlers from
+// a copy of its list, so the handler of a frame freed by the rebuild was
+// called next: Wayfire crashed in notify_updated() when the look changed,
+// as soon as the new frame didn't land at the old one's address (16 Dec 2026).
+std::string current_theme_name()
+{
+    auto option = wf::get_core().config.get_option("ferrix-decoration/theme");
+    return option ? option->get_value_str() : std::string("Frosted");
+}
+}
+
 decoration_theme_t::decoration_theme_t(bool frame_only) : frame_only(frame_only)
 {
-    s = style_for_theme(theme_name);
+    s = style_for_theme(current_theme_name());
     if (frame_only)
     {
         s.title_height = 0;

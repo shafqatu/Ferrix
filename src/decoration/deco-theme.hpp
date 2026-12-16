@@ -102,7 +102,7 @@ class decoration_theme_t
     cairo_surface_t *get_button_surface(button_type_t button, const button_state_t& state) const;
 
   private:
-    wf::option_wrapper_t<std::string> theme_name{"ferrix-decoration/theme"};
+    // No option_wrapper_t here: see current_theme_name() in deco-theme.cpp
     style_t s;
     bool frame_only = false;
 };

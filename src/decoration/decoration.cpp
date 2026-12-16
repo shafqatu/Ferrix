@@ -105,7 +105,9 @@ class wayfire_decoration : public wf::plugin_interface_t
         }
 
         // A new theme can change the frame's size, so frames are rebuilt
-        // with the window's content size kept.
+        // with the window's content size kept. This runs inside the option's
+        // change handlers, so nothing a frame owns may hold a handler on
+        // this option (deco-theme.cpp, current_theme_name()).
         theme.set_callback([=] ()
         {
             for (auto& view : wf::get_core().get_all_views())
