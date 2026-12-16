@@ -1,7 +1,7 @@
 {
   "name": "ferrix-usb-maker",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Ferrix USB Maker: writes a Ferrix image to a USB stick on Windows, macOS and Linux",
   "scripts": {
     "tauri": "tauri",

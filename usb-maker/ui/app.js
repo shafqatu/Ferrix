@@ -1263,6 +1263,9 @@ function onDownloadEvent(e) {
     S.downloading = false;
     S.dl = null;
     S.dlLook = 'idle';
+    // Off the download screen first: it's drawn from S.dl, and useImage draws
+    // the window at once (drawing it here froze it on "Checked")
+    S.step = 'Image';
     announce('Downloaded and checked');
     useImage(e.path);
   } else if (e.type === 'failed') {
