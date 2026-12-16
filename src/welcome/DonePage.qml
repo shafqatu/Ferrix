@@ -35,7 +35,7 @@ Item {
               value: Theme.displayName(h.theme, h.dark) + (h.theme === "Frosted" && h.accent ? qsTr(", own accent") : "") },
             { step: "privacy", hue: "#D97706", label: qsTr("Privacy"), d: "M12 21s-7-6.3-7-11.5a7 7 0 0 1 14 0C19 14.7 12 21 12 21z",
               value: (h.camera !== false ? qsTr("Camera on, apps ask") : qsTr("Camera off")) + " · " + (h.mic !== false ? qsTr("microphone on, apps ask") : qsTr("microphone off")) },
-            { step: "ai", hue: "#9333EA", label: qsTr("AI assistant"), d: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z",
+            { step: "ai", hue: "#9333EA", label: qsTr("Professor"), d: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z",
               value: h.aiOn && h.aiModelName ? qsTr("On · %1 downloads after setup").arg(h.aiModelName) : qsTr("Off") }
         ]
     }

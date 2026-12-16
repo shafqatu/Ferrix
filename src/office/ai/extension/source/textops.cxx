@@ -21,7 +21,7 @@ using namespace ::com::sun::star;
 
 namespace ferrixai
 {
-const char *const kAuthor = "Ferrix AI";
+const char *const kAuthor = "Professor (Ferrix AI)";
 
 Reference<document::XUndoManager> undoManager(const Reference<frame::XModel> &model)
 {

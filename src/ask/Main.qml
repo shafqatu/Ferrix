@@ -75,6 +75,8 @@ Window {
             if (what.stop) { chat.stop(); return }
             if (what.history) { win.page = "history"; return }
             win.page = "chat"
+            // His card's "Open in a window": the same conversation, carried on here
+            if (what.carryOn) { chat.carryOn(); chat.focusInput(); return }
             if (what.selection) {
                 win.wantSelection = true
                 win.pendingQuestion = what.question || ""
@@ -195,7 +197,7 @@ Window {
             else if (step === "waking") { chat.demoWaking(qsTr("How do I share my screen in a Huddle Meet call?")) }
             else if (step === "refused") chat.dragInfo = { name: "beach.jpg", why: qsTr("beach.jpg isn’t a text file. Ask Professor reads text, Markdown and code; for a PDF or a picture, copy the words you need and paste them here.") }
             else if (step === "picker") chat.openPicker()
-            else if (step === "error") chat.demoFailed(qsTr("Why does my laptop get warm?"), qsTr("The assistant stopped before answering: the model ran out of memory. Close a few apps, or choose a smaller model in Control Panel › AI Assistant."))
+            else if (step === "error") chat.demoFailed(qsTr("Why does my laptop get warm?"), qsTr("The AI stopped before answering: the model ran out of memory. Close a few apps, or choose a smaller model in Control Panel › AI Assistant."))
             else if (step === "history") win.page = "history"
             if (step === "drop") demoLater.restart()
             if (step === "confirm") demoLater.restart()

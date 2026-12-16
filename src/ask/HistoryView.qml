@@ -91,7 +91,7 @@ Item {
                 id: settingsButton
                 anchors.verticalCenter: parent.verticalCenter
                 icon: Look.icons.gear; label: qsTr("History settings")
-                tip: qsTr("Control Panel › AI Assistant")
+                tip: qsTr("Control Panel › Professor")
                 onClicked: Ask.openPage("ai")
             }
         }

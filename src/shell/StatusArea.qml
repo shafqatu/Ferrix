@@ -26,23 +26,6 @@ StatusRow {
             metered: n.metered === true, meteredName: n.name || ""
         }
     }
-    // The built-in assistant's light (Ai, src/common/aiclient.h): only while
-    // it's on; whom it works for comes from the service (the app that asked,
-    // or the file it reads)
-    readonly property var aiLight: {
-        if (!Ai.present || !Ai.on) return ({ show: false })
-        const s = Ai.status
-        const w = s.working || {}
-        const handed = w.handed || []
-        let who = w.source || ""
-        if (w.kind === "file" && handed.length > 0 && handed[0].label) who = handed[0].label
-        let min = 0
-        if (s.state === "paused" && (s.pausedUntil || 0) > 0) {
-            void Shell.timeText   // once a minute
-            min = Math.max(1, Math.ceil((s.pausedUntil - Date.now() / 1000) / 60))
-        }
-        return { show: true, state: s.state || "ready", who: who, pausedMin: min }
-    }
     input: ({
         style: Shell.topBar.style, size: Shell.topBar.size, activity: Shell.topBar.activity,
         meters: Shell.topBar.meters || {}, custom: Shell.topBar.custom || {},
@@ -56,7 +39,8 @@ StatusRow {
         time: Shell.timeText, date: Shell.dateText, longDate: Shell.longDateText,
         week: Shell.weekText, longWeek: Shell.longWeekText,
         day: Shell.dateText !== "" ? new Date().getDate() : 1,
-        ai: aiLight,
+        // The AI has no light of its own: the professor's face is its door (TopBar.qml)
+        ai: ({ show: false }),
         // An alarm within the next 24 hours (Ferrix Clocks, clocks.h): the bar's small alarm clock
         alarm: Clocks.nextAlarm.at ? ({ on: true, time: Say.date(new Date(Clocks.nextAlarm.at), "HH:mm"),
                                        tip: Clocks.nextAlarm.snoozed ? qsTr("Alarm snoozed until %1").arg(Say.date(new Date(Clocks.nextAlarm.at), "HH:mm"))

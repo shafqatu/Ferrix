@@ -7,6 +7,7 @@
 #include <QJsonObject>
 #include <QLocalSocket>
 #include <QObject>
+#include <QTimer>
 
 #include <functional>
 
@@ -19,9 +20,14 @@ public:
     // GET /health: ok when the model is loaded
     void health(const std::function<void(bool)> &then);
     // POST /v1/chat/completions; stream: tokens through `token`, then `done`
-    void chat(const QJsonObject &body, bool stream);
+    // firstWordMs: how long the engine may take before its first word (0: the
+    // default, for a long question on a slow processor)
+    void chat(const QJsonObject &body, bool stream, int firstWordMs = 0);
     void cancel();
     bool busy() const { return m_sock != nullptr; }
+    // The last request failed because the engine went silent (no word within
+    // the time limits below), not because it said no or went away
+    bool timedOut() const { return m_timedOut; }
 
 signals:
     void token(const QString &text);
@@ -35,6 +41,7 @@ private:
     void onClosed();
     void feedBody(const QByteArray &bytes);
     void feedEvents(const QByteArray &bytes);
+    void silent();
 
     QString m_path;
     QLocalSocket *m_sock = nullptr;
@@ -50,4 +57,11 @@ private:
     bool m_finished = false;
     bool m_sawEnd = false;  // streamed: "[DONE]" came (a stream cut short is a failure)
     std::function<void(bool)> m_healthThen;
+    // Time limits: a health check 10 s; an answer's first word may take long
+    // (reading a long question on a slow processor), then words keep coming
+    QTimer m_watch;
+    bool m_gotData = false;
+    bool m_timedOut = false;
+    int m_firstWordMs = 0;
+    QString m_streamError;  // an error the engine sent inside the stream
 };

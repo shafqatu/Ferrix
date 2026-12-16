@@ -202,17 +202,66 @@ Window {
             width: shown ? 34 : 0
             height: Math.min(31, win.barH - 2)
             active: Shell.openPanel === "professor"
-            tip: qsTr("Ask Professor")
+            tip: professor.working ? qsTr("Professor: thinking") : professor.aiState === "paused" ? qsTr("Professor: the AI is paused") : qsTr("Professor: ask, or tell him what to do")
             Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Ask Professor")
+            Accessible.name: tip
             // (the tour ends with a click on him)
             onClicked: if (Guide.wantsFace) Guide.faceClicked(); else win.act("professor")
-            Image {
-                readonly property int box: Math.min(29, win.barH - 3)
-                width: box; height: box
-                source: professor.shown ? "file:///usr/share/ferrix/professor/face-" + (win.t.style === "mono" ? "pen" : "ink") + ".webp" : ""
-                sourceSize: Qt.size(box * Screen.devicePixelRatio, box * Screen.devicePixelRatio)
-                smooth: true; mipmap: true
+            readonly property string aiState: Ai.present && Ai.on ? (Ai.status.state || "") : ""
+            readonly property bool working: aiState === "working" || aiState === "starting"
+            // (one item: the button lays its children out in a row)
+            Item {
+                width: face.box; height: face.box
+                Image {
+                    id: face
+                    readonly property int box: Math.min(29, win.barH - 3)
+                    anchors.fill: parent
+                    source: professor.shown ? "file:///usr/share/ferrix/professor/face-" + (win.t.style === "mono" ? "pen" : "ink") + ".webp" : ""
+                    sourceSize: Qt.size(box * Screen.devicePixelRatio, box * Screen.devicePixelRatio)
+                    smooth: true; mipmap: true
+                }
+                // The one door to the professor and the AI (16 Dec 2026): a ring
+                // turns while he works, a thin one shows the AI is awake, a small
+                // mark that it's paused; nothing while it's asleep or off. Only a
+                // turning ring costs repaints.
+                Shape {
+                    id: ring
+                    visible: professor.working || professor.aiState === "ready"
+                    anchors.centerIn: face
+                    width: face.box + 4; height: width
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeColor: win.t.style === "mono" ? win.t.barText : Theme.c.accent
+                        strokeWidth: professor.working ? 2.2 : 1.2
+                        fillColor: "transparent"
+                        capStyle: ShapePath.RoundCap
+                        PathAngleArc {
+                            centerX: ring.width / 2; centerY: ring.height / 2
+                            radiusX: ring.width / 2 - 1.2; radiusY: radiusX
+                            startAngle: -90
+                            sweepAngle: professor.working ? 250 : 360
+                        }
+                    }
+                    RotationAnimator on rotation {
+                        running: professor.working && ring.visible && !Theme.reduceMotion
+                        from: 0; to: 360; duration: 1100
+                        loops: Animation.Infinite
+                    }
+                    opacity: professor.working ? 1 : 0.55
+                }
+                Rectangle {
+                    visible: professor.aiState === "paused" || professor.aiState === "broken"
+                    anchors { right: face.right; bottom: face.bottom; rightMargin: -2; bottomMargin: -1 }
+                    width: 10; height: 10; radius: win.t.style === "mono" || win.t.style === "unix" || win.t.style === "gray" ? 2 : 5
+                    color: professor.aiState === "broken" ? "#D97706" : (win.t.style === "mono" ? win.t.barText : "#64748B")
+                    border.width: 1; border.color: win.t.style === "mono" ? "#FFFFFF" : win.t.barSolid
+                    Row {
+                        visible: professor.aiState === "paused"
+                        anchors.centerIn: parent; spacing: 1.5
+                        Rectangle { width: 1.5; height: 5; color: "#FFFFFF" }
+                        Rectangle { width: 1.5; height: 5; color: "#FFFFFF" }
+                    }
+                }
             }
         }
         // The red light while something records or shares the screen, just

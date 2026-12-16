@@ -36,7 +36,7 @@ Item {
     function doorY(row) { return Math.round(roomY + roomH * (row + 1) / 4) }
 
     Accessible.role: Accessible.Graphic
-    Accessible.name: qsTr("The assistant in its own room. It gets what you type, what you hand it and security questions. It can never reach the internet, your files, other apps or your screen.")
+    Accessible.name: qsTr("The professor’s AI in its own room. It gets what you type, what you hand it and security questions. It can never reach the internet, your files, other apps or your screen.")
 
     // The lines, from each tag to the wall
     Canvas {
@@ -110,8 +110,8 @@ Item {
             IconTile { visible: !pic.available; size: 48; path: AiPaint.icons.spark; fg: "#7E22CE"; bg: "#F3E8FF" }
         }
         Text {
-            width: parent.width; horizontalAlignment: Text.AlignHCenter
-            text: qsTr("The assistant")
+            width: parent.width - 8; x: 4; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+            text: qsTr("The AI")
             color: walls.c.text; font.family: walls.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold
         }
         Text {

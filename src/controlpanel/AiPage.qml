@@ -282,7 +282,7 @@ Column {
             id: absentText
             x: 14; anchors.verticalCenter: parent.verticalCenter
             width: parent.width - 28; wrapMode: Text.Wrap
-            text: qsTr("Ferrix’s AI service isn’t answering, so the assistant can’t be turned on from here just now. Restarting the computer usually brings it back.")
+            text: qsTr("Ferrix’s AI service isn’t answering, so the professor’s AI can’t be turned on from here just now. Restarting the computer usually brings it back.")
             color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
         }
     }
@@ -740,7 +740,7 @@ Column {
                     { arrow: true },
                     { d: page.ic.shield, title: qsTr("Ferrix’s AI service"), sub: qsTr("Downloads and checks. Never runs the model"), hot: true },
                     { arrow: true },
-                    { d: page.ic.lock, title: qsTr("The models folder"), sub: qsTr("Read-only to the assistant; never leaves"), hot: false }]
+                    { d: page.ic.lock, title: qsTr("The models folder"), sub: qsTr("Read-only to the AI; never leaves"), hot: false }]
                 delegate: Item {
                     required property var modelData
                     width: modelData.arrow ? pathRow.arrowW : pathRow.nodeW
@@ -793,7 +793,7 @@ Column {
         readonly property string err: page.dl.error || ""
         Item {
             width: parent.width; height: 36
-            Text { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Ferrix checks the file before the assistant may read it"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold; Accessible.role: Accessible.Heading; Accessible.name: text }
+            Text { x: 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Ferrix checks the file before the AI may read it"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold; Accessible.role: Accessible.Heading; Accessible.name: text }
         }
         Repeater {
             model: [
@@ -1073,7 +1073,7 @@ Column {
                         { key: "office", d: page.ic.doc, title: qsTr("In Ferrix Office"),
                           sub: page.strict ? ((page.s.office || {}).on ? qsTr("Writes in documents; turned on at Strict by an administrator")
                                                                         : qsTr("Writes in documents; at Strict an administrator turns it on"))
-                                           : qsTr("Writes in documents, marked as a change by “Ferrix AI” until you keep it") },
+                                           : qsTr("Writes in documents, marked as a change by “Professor (Ferrix AI)” until you keep it") },
                         { key: "", d: page.ic.eye, title: qsTr("Your screen"), sub: qsTr("Not in this version") }]
                     delegate: Item {
                         id: seeRow
@@ -1127,7 +1127,7 @@ Column {
                             width: parent.width; wrapMode: Text.Wrap
                             text: page.strict ? qsTr("At Strict, Ferrix Office always shows a draft first.")
                                   : officeRow.o.draftFirst ? qsTr("Nothing changes in the document until you press Insert.")
-                                  : qsTr("It writes in place as a change by “Ferrix AI”; Keep or Undo.")
+                                  : qsTr("It writes in place as a change by “Professor (Ferrix AI)”; Keep or Undo.")
                             color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11)
                         }
                         Repeater {

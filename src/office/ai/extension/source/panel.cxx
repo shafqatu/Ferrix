@@ -66,7 +66,7 @@ Reference<ui::XUIElement> SAL_CALL PanelFactory::createUIElement(const OUString 
         else if (a.Name == "ParentWindow") a.Value >>= parent;
         else if (a.Name == "Sidebar") a.Value >>= sidebar;
     }
-    if (!parent.is()) throw lang::IllegalArgumentException(S("Ferrix AI: no parent window"), nullptr, 1);
+    if (!parent.is()) throw lang::IllegalArgumentException(S("Professor: no parent window"), nullptr, 1);
     return new Panel(m_ctx, url, frame, parent, sidebar);
 }
 
@@ -288,7 +288,7 @@ void StateCard::build(Ui &ui)
     title = ui.label(OUString(), Ui::CardTitle);
     body = ui.label(OUString(), Ui::CardBody);
     ui.cardEnd();
-    button = ui.button(S("Open AI Assistant settings"), S("fx:settings"), true);
+    button = ui.button(S("Open the professor’s settings"), S("fx:settings"), true);
     end = button;
     ui.setVisible(card, end, false);
 }
@@ -299,22 +299,22 @@ bool StateCard::show(Ui &ui, const Json &s, const char *what)
     ui.setVisible(card, end, !b.isEmpty());
     if (b.isEmpty()) return false;
     OUString t, w;
-    OUString btn = S("Open AI Assistant settings");
+    OUString btn = S("Open the professor’s settings");
     if (b == "unreachable") {
-        t = S("Ferrix AI can't be reached");
+        t = S("The professor can't be reached");
         w = s["why"].str().isEmpty() ? S("The AI service didn't answer from Ferrix Office.") : s["why"].str();
         btn = S("Try again");
     } else if (b == "off") {
-        t = S("Ferrix AI is off");
-        w = S("It stays off until someone at this computer turns it on in Control Panel › AI Assistant. It can also be turned off "
+        t = S("The professor is off");
+        w = S("It stays off until someone at this computer turns it on in Control Panel › Professor. It can also be turned off "
               "for Ferrix Office alone.");
     } else if (b == "admin") {
         t = S("Waiting for an administrator");
-        w = S("At the Strict level, Ferrix AI works in Ferrix Office only after an administrator turns it on in Control Panel › "
-              "AI Assistant (In Ferrix Office).");
+        w = S("At the Strict level, the professor works in Ferrix Office only after an administrator turns it on in Control Panel › "
+              "Professor (In Ferrix Office).");
     } else if (b == "officeoff") {
         t = S("Off for Ferrix Office");
-        w = S("Ferrix AI is on, but switched off for Ferrix Office in Control Panel › AI Assistant.");
+        w = S("The professor is on, but switched off for Ferrix Office in Control Panel › Professor.");
     } else if (b == "nomodel") {
         t = S("No model yet");
         const Json &rec = s["recommended"];
@@ -324,7 +324,7 @@ bool StateCard::show(Ui &ui, const Json &s, const char *what)
         btn = S("Choose a model");
     } else {
         t = S("The assistant is paused");
-        w = S("It answers again when it's resumed in Control Panel › AI Assistant or the top bar.");
+        w = S("It answers again when it's resumed in Control Panel › Professor or the top bar.");
     }
     // The deck's first panel says it all; the panels below it say it in a line
     const bool first = what && (std::string(what) == "write" || std::string(what) == "formula" || std::string(what) == "slides");

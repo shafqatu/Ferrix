@@ -34,7 +34,7 @@ Item {
         id: header
         width: parent.width
         eyebrow: qsTr("STEP 8 OF 9")
-        title: qsTr("An assistant on this computer")
+        title: qsTr("The professor’s AI, on this computer")
         sub: qsTr("Optional, and off unless you turn it on. You can change this any time in Control Panel.")
     }
 
@@ -64,7 +64,7 @@ Item {
             }
             Text {
                 width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.15
-                text: qsTr("It answers questions, explains things and drafts text, using only what you hand it. It can’t go online, open your files or do anything by itself.")
+                text: qsTr("It answers questions, explains things and drafts text. Ask it to do something, like a timer or the night light, and it does it with an Undo. It can’t go online or open your files by itself.")
                 color: page.k.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
             }
         }
@@ -80,7 +80,7 @@ Item {
         Toggle {
             id: toggle
             x: 16; anchors.verticalCenter: parent.verticalCenter
-            name: qsTr("Turn on the AI assistant")
+            name: qsTr("Turn on the professor’s AI")
             enabled: page.can
             checked: page.h.aiOn === true
             onToggled: (on) => page.host.aiOn = on
@@ -89,10 +89,10 @@ Item {
             x: 70; anchors.verticalCenter: parent.verticalCenter
             width: modelCard.x - x - 16
             spacing: 2
-            Text { text: qsTr("Turn on the AI assistant"); color: page.k.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold }
+            Text { text: qsTr("Turn on the professor’s AI"); color: page.k.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(13.5); font.weight: Font.DemiBold }
             Text {
                 width: parent.width; wrapMode: Text.Wrap
-                text: !page.can ? qsTr("The AI service isn’t answering, so this waits: turn it on later in Control Panel › AI Assistant.")
+                text: !page.can ? qsTr("The AI service isn’t answering, so this waits: turn it on later in Control Panel › Professor.")
                     : page.h.aiOn ? qsTr("On. The model downloads after setup, on a network that isn’t metered.")
                     : qsTr("Off for now. If you turn it on, the model downloads after setup, on a network that isn’t metered.")
                 color: page.k.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
@@ -140,9 +140,9 @@ Item {
         width: parent.width
         spacing: 10
         Repeater {
-            model: [[AiPaint.icons.lock, qsTr("Only on this computer"), qsTr("The assistant has no way to the internet. The system cuts it off; it isn’t a setting.")],
+            model: [[AiPaint.icons.lock, qsTr("Only on this computer"), qsTr("The AI has no way to the internet. The system cuts it off; it isn’t a setting.")],
                     [AiPaint.icons.hand, qsTr("Sees what you give it"), qsTr("What you type, select or drop on it. Never your files or your screen by itself.")],
-                    [AiPaint.icons.click, qsTr("You do the clicking"), qsTr("It answers and suggests. Nothing changes until you click.")]]
+                    [AiPaint.icons.click, qsTr("An Undo for each thing"), qsTr("Only what you ask, from Ferrix’s own list. Never passwords or protections.")]]
             delegate: Tile {
                 id: promise
                 required property var modelData

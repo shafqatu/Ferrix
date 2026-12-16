@@ -332,18 +332,18 @@ Item {
             color: AiLook.mono ? "#FFFFFF" : AiLook.mid
             border.width: AiLook.mono ? 2 : 0; border.color: "#000000"
             PathIcon { x: 16; y: 16; size: 22; lineWidth: 1.9; color: AiLook.mono ? "#000000" : "#FFFFFF"; path: AiLook.sparkle }
-            Text { x: 48; y: 16; text: qsTr("Hand Ferrix your words?"); color: AiLook.mono ? "#000000" : "#FFFFFF"; font.family: pane.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.Bold }
+            Text { x: 48; y: 16; text: qsTr("Hand the professor your words?"); color: AiLook.mono ? "#000000" : "#FFFFFF"; font.family: pane.t.font; font.pixelSize: Theme.fs(15); font.weight: Font.Bold }
             Text {
                 x: 16; y: 48; width: parent.width - 32; wrapMode: Text.Wrap
-                text: qsTr("Ask Professor would answer “%1” here on this computer. It gets your words and nothing from search’s index.").arg(pane.view ? pane.view.query : "")
+                text: qsTr("He would answer “%1” here on this computer, or do it with an Undo. He gets your words and nothing from search’s index.").arg(pane.view ? pane.view.query : "")
                 color: AiLook.mono ? "#000000" : "#FFFFFF"; font.family: pane.t.font; font.pixelSize: Theme.fs(12)
             }
             FButton { x: 16; anchors.bottom: parent.bottom; anchors.bottomMargin: 12; text: qsTr("Ask Professor"); onClicked: pane.view.launcher.askFerrix() }
         }
         Repeater {
             model: [[qsTr("Search never feeds the AI"), qsTr("The index, your recent things and the other results stay out of it.")],
-                    [qsTr("You hand it your words"), qsTr("Only after you press Tab or the button; Ask Professor keeps its own log.")],
-                    [qsTr("Assistant off? No Ask row"), qsTr("Search works the same; this row and this preview aren’t there.")]]
+                    [qsTr("You hand it your words"), qsTr("Only after you press Tab or the button; the professor keeps his own log.")],
+                    [qsTr("Professor’s AI off? No Ask row"), qsTr("Search works the same; this row and this preview aren’t there.")]]
             delegate: Card {
                 required property var modelData
                 width: pane.width; height: 46

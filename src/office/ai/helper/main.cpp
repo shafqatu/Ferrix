@@ -191,7 +191,7 @@ private slots:
         }
         m_in.append(buf, n);
         if (m_in.size() > kMaxLine) {
-            fail(QStringLiteral("That's more than Ferrix AI takes at once (1 MB of text)."));
+            fail(QStringLiteral("That's more than the professor takes at once (1 MB of text)."));
             end();
             return;
         }
@@ -335,7 +335,7 @@ private:
             messages.append(QJsonObject{{"role", role}, {"content", content}});
         }
         if (size > kMaxText) {
-            fail(QStringLiteral("That's more than Ferrix AI takes at once (1 MB of text)."));
+            fail(QStringLiteral("That's more than the professor takes at once (1 MB of text)."));
             end();
             return;
         }

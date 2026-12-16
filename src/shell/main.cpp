@@ -17,6 +17,7 @@
 #include "fullframes.h"
 #include "iconprovider.h"
 #include "shell.h"
+#include "professoracts.h"
 #include "guide.h"
 #include "sessionsettings.h"
 #include "notifications.h"
@@ -27,8 +28,8 @@
 #include "cameraguard.h"
 #include "btagent.h"
 #include "uninstall.h"
-#include <LayerShellQt/Shell>
 #include "maclink.h"
+#include <LayerShellQt/Shell>
 #include <LayerShellQt/Window>
 #include <QCommandLineParser>
 #include <QtConcurrent/QtConcurrentRun>
@@ -180,6 +181,19 @@ public slots:
     void Professor() { if (Guide *g = Guide::instance()) emit g->keyPressed(); }
     void OpenHelp(const QString &about) { if (Guide *g = Guide::instance()) g->openHelp(about); }
     void AskProfessor(const QString &question) { if (Guide *g = Guide::instance()) emit g->asked(question.simplified().left(300)); }
+    // The professor's list (professoracts.h), for the Ask Professor window: the
+    // same things done the same way as from his card. Answers {ok, said, sub, why, undo} as JSON.
+    QString ProfessorDo(const QString &json, const QDBusMessage &msg)
+    {
+        const QVariantMap a = QJsonDocument::fromJson(json.toUtf8()).object().toVariantMap();
+        msg.setDelayedReply(true);
+        ProfessorActs::instance()->run(a, [msg](const QVariantMap &r) {
+            QDBusConnection::sessionBus().send(msg.createReply(QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(r)).toJson(QJsonDocument::Compact))));
+        });
+        return {};
+    }
+    // The comfort settings as they are now, in a line for the model
+    QString ProfessorSettingsNow() { return ProfessorActs::instance()->settingsNow(); }
     // From ferrix-open (Ferrix Camera read a Wi-Fi code): the card asks whether to join; "" or why not
     QString JoinWifiCode(const QString &code) { return CameraGuard::instance() ? CameraGuard::instance()->askWifi(code) : QStringLiteral("The desktop isn't ready."); }
     void SetSlideshow(const QString &interval, const QString &source) { m_c->setSlideshow(interval, source); }
@@ -438,6 +452,8 @@ int main(int argc, char *argv[])
     // The camera's questions (WirePlumber's Ferrix hook) and Wi-Fi codes (Ferrix Camera)
     CameraGuard::create(nullptr, nullptr);
     BtAgent::create(nullptr, nullptr);
+    // Ferrix for Mac: the clipboard, Finder drops and the window's sharpness (maclink.h; nothing elsewhere)
+    MacLink::create(nullptr, nullptr);
     // The desktop's notification server (org.freedesktop.Notifications)
     if (!NotificationServer::create(nullptr, nullptr)->registerOnBus())
         qWarning() << "ferrix-shell: could not become the notification server:" << session.lastError().message();
@@ -452,8 +468,6 @@ int main(int argc, char *argv[])
     DriveMounter drives;
     // Chromium-based and Electron apps already installed get Wayland's and the
     // input method's switches, a little after login (chromiumflags.h)
-    // Ferrix for Mac: the clipboard, Finder drops and the window's sharpness (maclink.h; nothing elsewhere)
-    MacLink::create(nullptr, nullptr);
     QTimer::singleShot(20000, [] { (void)QtConcurrent::run([] { ferrix::chromium::sweep(); }); });
 
     return app.exec();

@@ -98,6 +98,11 @@ private:
         QString text;       // answer so far
         bool stopped = false;
         qint64 logAt = 0;
+        // The professor (16 Dec 2026): what Ferrix does for the person before
+        // the answer, chosen from the asker's list, and the buttons it offers
+        bool chose = false;
+        QJsonArray did;     // [{do, …}] the asker carries out at once (signal Chose)
+        QJsonArray buttons; // [{do, …}] offered under the answer
     };
 
     // ---- the list, the files and the state
@@ -122,16 +127,25 @@ private:
 
     // ---- the engine
     void ensureEngine(const std::function<void(bool, QString)> &then);
+    void startEngine();
+    void pollStart();
+    void startEnded(bool ok, const QString &why);
     void stopEngine();
     void engineIdle();
+    void unbreak();
     void runNext();
-    void sendSuggestions(Request &r);
+    void choose(Request &r);
+    void answer(Request &r);
+    void afterAnswer(Request &r);
+    QString known(const Request &r) const;
     QJsonArray buildMessages(const QJsonObject &req, const QString &purpose) const;
     static QString officePrompt(const QString &purpose);
     QJsonObject officeStatus() const;
     void finish(const QString &id, const QJsonObject &result);
     void fail(const QString &id, const QString &why);
+    void failAll(const QString &why);
     void engineFailed(const QString &id, const QString &why);
+    void callerGone(const QString &caller);
     void signalTo(const QString &caller, const QString &name, const QVariantList &args);
 
     // ---- the log
@@ -150,8 +164,14 @@ private:
     qint64 m_wallsChecked = 0;     // when the engine last started (its wall check passed)
     QString m_engineUnit;
     bool m_checking = false;       // an answer failed: looking whether the engine is gone
+    bool m_answering = false;      // a question is with the engine (not a start-up health check)
+    bool m_gpuFailed = false;      // the graphics chip failed the engine since this service started: the processor only
     Engine *m_engine = nullptr;
     QTimer m_idle;
+    QTimer m_startPoll;            // while the engine starts: loaded yet, or failed?
+    QElapsedTimer m_startClock;
+    quint64 m_startGen = 0;        // which start a health answer belongs to
+    class QDBusServiceWatcher *m_callers = nullptr;   // the askers' bus names: one that goes, its questions go
     QTimer m_meteredTimer;
     QTimer m_pauseTimer;
     QList<std::function<void(bool, QString)>> m_waiting;   // for the engine to be ready

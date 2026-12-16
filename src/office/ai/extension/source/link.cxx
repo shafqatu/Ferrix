@@ -75,13 +75,13 @@ private:
 Json request(const std::string &line, int timeoutMs)
 {
     const int fd = connectDoor();
-    if (fd < 0) return failed("Ferrix AI's door isn't open: the AI service can't be reached from Ferrix Office.");
+    if (fd < 0) return failed("The professor's door isn't open: the AI service can't be reached from Ferrix Office.");
     struct Closer
     {
         int fd;
         ~Closer() { ::close(fd); }
     } closer{fd};
-    if (!writeAll(fd, line)) return failed("Ferrix AI's door closed.");
+    if (!writeAll(fd, line)) return failed("The professor's door closed.");
     std::string in;
     char buf[16384];
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
@@ -97,7 +97,7 @@ Json request(const std::string &line, int timeoutMs)
         if (n <= 0) break;
         in.append(buf, size_t(n));
     }
-    if (in.empty()) return failed("Ferrix AI's door closed without an answer.");
+    if (in.empty()) return failed("The professor's door closed without an answer.");
     return Json::parse(in.substr(0, in.find('\n')));
 }
 
@@ -110,7 +110,7 @@ std::shared_ptr<Answer> Answer::ask(const Reference<css::uno::XComponentContext>
     a->m_listener = listener;
     a->m_fd = connectDoor();
     if (a->m_fd < 0 || !writeAll(a->m_fd, line)) {
-        Event e{3, "Ferrix AI's door isn't open: the AI service can't be reached from Ferrix Office.", Json()};
+        Event e{3, "The professor's door isn't open: the AI service can't be reached from Ferrix Office.", Json()};
         a->m_finished = true;
         a->post(std::move(e));
         return a;
@@ -138,7 +138,7 @@ void Answer::read()
             const ssize_t n = ::read(m_fd, buf, sizeof buf);
             if (n < 0 && errno == EINTR) continue;
             if (n <= 0) {
-                if (!m_finished) post({3, "Ferrix AI's door closed before the answer was done.", Json()});
+                if (!m_finished) post({3, "The professor's door closed before the answer was done.", Json()});
                 break;
             }
             in.append(buf, size_t(n));

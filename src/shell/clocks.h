@@ -17,6 +17,8 @@
 //     inhibitors), so a closed laptop that woke for it rings, then sleeps;
 //   - the shutdown question's "Sleep instead" (shutdownAlarm, Overlay.qml).
 #include <QDBusUnixFileDescriptor>
+#include <QJsonObject>
+#include <functional>
 #include <QObject>
 #include <QSet>
 #include <QTimer>
@@ -73,6 +75,8 @@ class ShellClocks : public QObject
     Q_INVOKABLE QVariantMap zoneNow(const QString &tz, double lat, double lon) const;
     /** For pictures: show this state (FERRIX_SHELL_DEMO). */
     void useSample(const QVariantMap &state);
+    /** One request to the agent, with its answer (the professor's timers and alarms: professoracts.h). */
+    void ask(const QString &op, const QJsonObject &args, const std::function<void(const QJsonObject &)> &answer);
 
   signals:
     void changed();

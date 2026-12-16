@@ -4,9 +4,17 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 
+namespace {
+constexpr int kHealthMs = 10 * 1000;
+constexpr int kFirstWordMs = 10 * 60 * 1000;   // an 8,192-piece question on a slow processor
+constexpr int kNextWordMs = 2 * 60 * 1000;
+}
+
 Engine::Engine(const QString &socketPath, QObject *parent)
     : QObject(parent), m_path(socketPath)
 {
+    m_watch.setSingleShot(true);
+    connect(&m_watch, &QTimer::timeout, this, &Engine::silent);
 }
 
 void Engine::health(const std::function<void(bool)> &then)
@@ -17,10 +25,11 @@ void Engine::health(const std::function<void(bool)> &then)
     send("GET", "/health", QByteArray());
 }
 
-void Engine::chat(const QJsonObject &body, bool stream)
+void Engine::chat(const QJsonObject &body, bool stream, int firstWordMs)
 {
     if (m_sock) { emit failed(QStringLiteral("The assistant is busy.")); return; }
     m_healthThen = nullptr;
+    m_firstWordMs = firstWordMs > 0 ? firstWordMs : kFirstWordMs;
     m_stream = stream;
     QJsonObject b = body;
     b.insert(QStringLiteral("stream"), stream);
@@ -30,6 +39,7 @@ void Engine::chat(const QJsonObject &body, bool stream)
 void Engine::cancel()
 {
     if (!m_sock) return;
+    m_watch.stop();
     // Closing the connection makes llama-server stop generating
     m_finished = true;
     QLocalSocket *s = m_sock;
@@ -41,8 +51,10 @@ void Engine::cancel()
 
 void Engine::send(const QByteArray &method, const QByteArray &path, const QByteArray &body)
 {
-    m_headersDone = m_chunked = m_finished = m_sawEnd = false;
+    m_headersDone = m_chunked = m_finished = m_sawEnd = m_gotData = m_timedOut = false;
+    m_streamError.clear();
     m_status = 0;
+    m_watch.start(m_healthThen ? kHealthMs : m_firstWordMs);
     m_in.clear();
     m_body.clear();
     m_events.clear();
@@ -66,6 +78,8 @@ void Engine::onRead()
 {
     if (!m_sock) return;
     m_in += m_sock->readAll();
+    // Words are coming: the next must follow within the shorter limit
+    if (!m_healthThen) { m_gotData = true; m_watch.start(kNextWordMs); }
     if (!m_headersDone) {
         const qsizetype end = m_in.indexOf("\r\n\r\n");
         if (end < 0) return;
@@ -126,11 +140,23 @@ void Engine::feedEvents(const QByteArray &bytes)
         if (nl < 0) return;
         const QByteArray line = m_events.left(nl).trimmed();
         m_events.remove(0, nl + 1);
+        if (line.startsWith("error:")) {     // another form of the same
+            const QJsonObject e = QJsonDocument::fromJson(line.mid(6).trimmed()).object();
+            m_streamError = e.value(QLatin1String("message")).toString(QString::fromUtf8(line.mid(6).trimmed()));
+            continue;
+        }
         if (!line.startsWith("data:")) continue;
         const QByteArray data = line.mid(5).trimmed();
         if (data == "[DONE]") { m_sawEnd = true; onClosed(); return; }
         const QJsonObject o = QJsonDocument::fromJson(data).object();
         if (o.isEmpty()) continue;
+        // An error inside the stream (the question too long for its context, say)
+        if (o.contains(QLatin1String("error"))) {
+            const QJsonValue e = o.value(QLatin1String("error"));
+            m_streamError = e.isObject() ? e.toObject().value(QLatin1String("message")).toString() : e.toString();
+            if (m_streamError.isEmpty()) m_streamError = QStringLiteral("The assistant couldn't answer.");
+            continue;
+        }
         m_last = o;
         const QJsonObject choice = o.value(QLatin1String("choices")).toArray().at(0).toObject();
         if (!choice.value(QLatin1String("finish_reason")).toString().isEmpty()) m_sawEnd = true;
@@ -144,6 +170,7 @@ void Engine::feedEvents(const QByteArray &bytes)
 void Engine::onClosed()
 {
     if (m_finished || !m_sock) return;
+    m_watch.stop();
     m_finished = true;
     QLocalSocket *s = m_sock;
     m_sock = nullptr;
@@ -157,14 +184,28 @@ void Engine::onClosed()
         return;
     }
     // Streamed answers end with "[DONE]"; without it the engine went away mid-answer
-    if (m_status == 200 && (!m_stream || m_sawEnd)) {
+    if (m_status == 200 && m_streamError.isEmpty() && (!m_stream || m_sawEnd)) {
         if (m_stream) emit done(m_last);
         else emit done(QJsonDocument::fromJson(m_body).object());
         return;
     }
     QString why;
     const QJsonObject err = QJsonDocument::fromJson(m_body).object().value(QLatin1String("error")).toObject();
-    if (m_status == 0 || m_status == 200) why = QStringLiteral("The assistant stopped answering.");
+    if (!m_streamError.isEmpty()) why = m_streamError;
+    else if (m_status == 0 || m_status == 200) why = QStringLiteral("The assistant stopped answering.");
     else why = err.value(QLatin1String("message")).toString(QStringLiteral("The assistant couldn't answer (%1).").arg(m_status));
     emit failed(why);
+}
+
+// No word within the limit: give up on this request, as if the engine had
+// gone away; ferrix-aid sees timedOut() and starts the engine afresh
+void Engine::silent()
+{
+    if (!m_sock) return;
+    if (!m_healthThen) qWarning("ferrix-aid: the engine sent nothing for %d s", (m_gotData ? kNextWordMs : m_firstWordMs) / 1000);
+    // Set before onClosed(): whoever hears `failed` asks timedOut() at once
+    m_timedOut = !m_healthThen;
+    m_status = 0;
+    m_streamError.clear();
+    onClosed();
 }

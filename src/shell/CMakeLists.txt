@@ -24,6 +24,7 @@ qt_add_executable(ferrix-shell
     printjobs.cpp printjobs.h
     cast.cpp cast.h
     media.cpp media.h
+    professoracts.cpp professoracts.h ${CMAKE_SOURCE_DIR}/common/professorchat.h
     ${CMAKE_SOURCE_DIR}/capture/trust.cpp ${CMAKE_SOURCE_DIR}/capture/trust.hpp
     ${CMAKE_SOURCE_DIR}/capture/program.cpp ${CMAKE_SOURCE_DIR}/capture/capture.h
     ${CMAKE_SOURCE_DIR}/capture/keptgroup.cpp
@@ -45,8 +46,8 @@ qt_add_executable(ferrix-shell
     ${CMAKE_SOURCE_DIR}/common/activation.cpp ${CMAKE_SOURCE_DIR}/common/activation.h
     ${CMAKE_SOURCE_DIR}/common/installedpackages.cpp ${CMAKE_SOURCE_DIR}/common/installedpackages.h
     ${CMAKE_SOURCE_DIR}/common/wallpapers.cpp ${CMAKE_SOURCE_DIR}/common/wallpapers.h
-    # The built-in assistant: its light, panel, the launcher's Ask Professor row and
-    # Explain this request (Ai, AiHistory for the panel's counts, AiShell)
+    # The built-in AI, the professor's way of thinking: his card, the launcher's
+    # Ask Professor row and Explain this request (Ai, AiHistory, AiShell)
     ${CMAKE_SOURCE_DIR}/common/aiclient.cpp ${CMAKE_SOURCE_DIR}/common/aiclient.h
     ${CMAKE_SOURCE_DIR}/common/aihistory.cpp ${CMAKE_SOURCE_DIR}/common/aihistory.h
     aishell.cpp aishell.h
@@ -79,9 +80,9 @@ qt_add_executable(ferrix-shell
     ${CMAKE_SOURCE_DIR}/pim/client/pimclient.cpp ${CMAKE_SOURCE_DIR}/pim/client/pimclient.h
     # Ferrix Phone (src/phone): the top bar's phone, its panel, the phone's cards, the shared clipboard
     phone.cpp phone.h ${CMAKE_SOURCE_DIR}/phone/client/phonebus.h
-    # Cloud drives (src/clouds): the top bar's capsule and its panel ask ferrix-clouds
     # Ferrix for Mac (src/mac): the clipboard, Finder drops and the window's sharpness, in Apple's virtual machines
     maclink.cpp maclink.h
+    # Cloud drives (src/clouds): the top bar's capsule and its panel ask ferrix-clouds
     ${CMAKE_SOURCE_DIR}/clouds/client/cloudsclient.cpp ${CMAKE_SOURCE_DIR}/clouds/client/cloudsclient.h ${CMAKE_SOURCE_DIR}/clouds/common/cloudswire.h
     # Ferrix Weather (src/weather): the top bar's weather, the clock panel's block, warnings as notifications
     weather.cpp weather.h
@@ -97,6 +98,8 @@ set_source_files_properties(AiLook.qml SecurityExplain.qml PROPERTIES QT_QML_SIN
 set_source_files_properties(${CMAKE_SOURCE_DIR}/controlpanel/Items.js PROPERTIES QT_RESOURCE_ALIAS CpItems.js)
 # Ferrix Help's pages, for his card and "Show me" (one list: src/help/pages)
 include(${CMAKE_SOURCE_DIR}/help/pages.cmake)
+# What the professor looks up before the model answers (src/common/professor)
+include(${CMAKE_SOURCE_DIR}/common/professor/professor.cmake)
 qt_add_qml_module(ferrix-shell
     URI Ferrix.Shell
     VERSION 1.0
@@ -136,6 +139,7 @@ qt_add_qml_module(ferrix-shell
         GuideCard.qml
         GuideMark.qml
         ${HELP_PAGES}
+        ${PROFESSOR_FACTS}
         PowerMenu.qml
         ScreenSharedPanel.qml
         CaptureLight.qml
@@ -151,7 +155,6 @@ qt_add_qml_module(ferrix-shell
         NowPlayingPanel.qml
         VpnSignIn.qml
         AiLook.qml
-        AiPanel.qml
         SecurityExplain.qml
         ReaderLight.qml
         ReaderPanel.qml

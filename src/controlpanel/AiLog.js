@@ -119,7 +119,7 @@ function rows(entries, models, bytes) {
         const oldestFirst = events.list.slice().reverse()
         const on = events.list.find((e) => e.event === "on" || e.event === "off")
         const who = events.list.find((e) => (e.uid || 0) !== 0) || events.list[0]
-        out.push({ head: false, t: events.list[0].t, kind: "change", where: qsTr("AI Assistant"), icon: "ai",
+        out.push({ head: false, t: events.list[0].t, kind: "change", where: qsTr("Professor"), icon: "ai",
                    what: on && !events.list[0].model ? (on.event === "on" ? qsTr("Turned on") : qsTr("Turned off")) : eventWords(oldestFirst, models),
                    answer: "", sugg: "", who: who.uid === 0 ? qsTr("Ferrix") : (who.who || ""), uid: who.uid || 0, failed: false })
         events = null

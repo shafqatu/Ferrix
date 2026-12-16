@@ -1,7 +1,8 @@
 # Ask Professor (canvas boards AIDesktop "An answer" and "Handing it things",
-# AIRecords "Past answers"): the window where a person asks the built-in
-# assistant (src/ai, ferrix-aid on the system bus), hands it selected text or a
-# text file, uses its suggestions and rereads past answers.
+# AIRecords "Past answers"; one professor since 16 Dec 2026): the window where
+# a person talks with the professor and the AI on this computer (src/ai,
+# ferrix-aid on the system bus) at length, carrying on what his card in the
+# top bar began, hands it selected text or a text file, and rereads past answers.
 #
 #   ferrix-ask                  /usr/bin; one window (a socket in $XDG_RUNTIME_DIR)
 #   org.ferrix.Ask.desktop      the app
@@ -17,6 +18,10 @@ qt_add_executable(ferrix-ask
     ${CMAKE_SOURCE_DIR}/common/themeicon.cpp ${CMAKE_SOURCE_DIR}/common/themeicon.h
 )
 set_source_files_properties(Look.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+# What the professor looks up before the model answers: Ferrix Help's pages
+# (src/help/pages) and the look-up his card uses too (src/common/professor)
+include(${CMAKE_SOURCE_DIR}/help/pages.cmake)
+include(${CMAKE_SOURCE_DIR}/common/professor/professor.cmake)
 qt_add_qml_module(ferrix-ask
     URI Ferrix.Ask
     VERSION 1.0
@@ -34,8 +39,12 @@ qt_add_qml_module(ferrix-ask
         HistoryView.qml
         IconButton.qml
         Sparkle.qml
+        ${HELP_PAGES}
+        ${PROFESSOR_FACTS}
     SOURCES
         askapp.cpp askapp.h
+        # One conversation with his card in the top bar
+        ${CMAKE_SOURCE_DIR}/common/professorchat.h
         # The assistant (Ai) and the person's kept answers (AiHistory)
         ${CMAKE_SOURCE_DIR}/common/aiclient.cpp ${CMAKE_SOURCE_DIR}/common/aiclient.h
         ${CMAKE_SOURCE_DIR}/common/aihistory.cpp ${CMAKE_SOURCE_DIR}/common/aihistory.h

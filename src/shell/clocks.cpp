@@ -77,6 +77,7 @@ ShellClocks *ShellClocks::create(QQmlEngine *, QJSEngine *)
 }
 
 void ShellClocks::useSample(const QVariantMap &state) { m_client->useSample(state); }
+void ShellClocks::ask(const QString &op, const QJsonObject &args, const std::function<void(const QJsonObject &)> &answer) { m_client->ask(op, args, answer); }
 bool ShellClocks::connected() const { return m_client->connected(); }
 QVariantMap ShellClocks::state() const { return m_client->state(); }
 

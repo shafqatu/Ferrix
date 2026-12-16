@@ -44,7 +44,7 @@ Column {
     // ---- the way back, the name, and Past answers --------------------------------------
     NetHead {
         page: view.page
-        crumbs: [{ label: qsTr("AI Assistant"), view: "" }]
+        crumbs: [{ label: qsTr("Professor"), view: "" }]
         title: qsTr("History")
         sub: qsTr("Your own answers, on this computer only.")
         AiButton { text: qsTr("Past answers"); icon: view.ic.history; onClicked: view.pastAnswers() }

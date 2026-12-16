@@ -129,7 +129,7 @@ public:
         m_keep = u.button(S("✓ Keep"), S("keep"), true);
         u.sameRow(0);
         m_undo = u.button(S("Undo"), S("undo"));
-        m_pictures = u.label(S("Pictures aren't made: Ferrix AI writes words only. Add your own from Insert › Image."), Ui::Small);
+        m_pictures = u.label(S("Pictures aren't made: the professor writes words only. Add your own from Insert › Image."), Ui::Small);
         show(Idle);
         m_state.show(u, P.status(), "slides");
     }
@@ -141,7 +141,7 @@ public:
         if (!b && s.has("office") && !s["office"]["impress"].truthy()) {
             P.ui().setVisible(m_state.card, m_state.end, true);
             P.ui().setText(m_state.title, S("Slides are switched off"));
-            P.ui().setText(m_state.body, S("Ferrix AI's slides in Impress are switched off in Control Panel › AI Assistant."));
+            P.ui().setText(m_state.body, S("The professor's slides in Impress are switched off in Control Panel › Professor."));
             b = true;
         }
         if (b) show(Blocked);
@@ -165,7 +165,7 @@ public:
             // The words go with the Undo step; the slides themselves too (Impress
             // doesn't record slides added through its API as an Undo step)
             Reference<document::XUndoManager> u = undoManager(P.model());
-            if (u.is() && u->isUndoPossible() && u->getCurrentUndoActionTitle() == S("Ferrix AI: slides")) u->undo();
+            if (u.is() && u->isUndoPossible() && u->getCurrentUndoActionTitle() == S("Professor: slides")) u->undo();
             Reference<drawing::XDrawPagesSupplier> dps(P.model(), UNO_QUERY);
             if (dps.is()) {
                 Reference<drawing::XDrawPages> pages = dps->getDrawPages();
@@ -344,7 +344,7 @@ private:
         Reference<document::XUndoManager> u = undoManager(P.model());
         const bool notes = P.ui().checked(m_notes);
         try {
-            u->enterUndoContext(S("Ferrix AI: slides"));
+            u->enterUndoContext(S("Professor: slides"));
             sal_Int32 at = m_after;
             m_made.clear();
             for (const Slide &s : m_slides) {
@@ -527,7 +527,7 @@ public:
             finish("kept");
         } else if (cmd == "undo") {
             Reference<document::XUndoManager> u = undoManager(P.model());
-            if (u.is() && u->isUndoPossible() && u->getCurrentUndoActionTitle() == S("Ferrix AI: rewrite")) u->undo();
+            if (u.is() && u->isUndoPossible() && u->getCurrentUndoActionTitle() == S("Professor: rewrite")) u->undo();
             finish("undone");
         }
     }
@@ -576,7 +576,7 @@ public:
         }
         try {
             Reference<document::XUndoManager> u = undoManager(P.model());
-            u->enterUndoContext(S("Ferrix AI: rewrite"));
+            u->enterUndoContext(S("Professor: rewrite"));
             m_box->setString(cleaned);
             u->leaveUndoContext();
         } catch (const uno::Exception &e) {
@@ -708,7 +708,7 @@ public:
         Ui &u = P.ui();
         m_state.build(u);
         m_offer = u.cardBegin(Ui::Ai);
-        u.label(S("Hand Ferrix AI this whole presentation?"), Ui::CardTitle);
+        u.label(S("Hand the professor this whole presentation?"), Ui::CardTitle);
         u.label(S("Only the words on its slides go: not the pictures, speaker notes or the file's details."), Ui::CardBody);
         u.cardEnd();
         m_facts = u.label(OUString(), Ui::Body);

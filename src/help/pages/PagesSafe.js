@@ -108,15 +108,15 @@ var pages = [
       note: "Import looks for the file in Downloads, Documents and on the Desktop. Save it there first.",
       say: "Open Control Panel, then Certificates, and import yours or make one.", label: "Open Certificates", open: { page: "certificates" },
       about: ["page:certificates"], also: ["passwords", "app-online"] },
-    { id: "ai-see", q: "Choose what the assistant may read",
+    { id: "ai-see", q: "Choose what the professor’s AI may read",
       words: "ai artificial intelligence professor privacy see files history clear delete asked questions turn off chat chatgpt private", sure: "ai chatgpt",
-      steps: [{ t: "Open Control Panel, then AI Assistant.", at: { cp: "ai" } },
+      steps: [{ t: "Open Control Panel, then Professor.", at: { cp: "ai" } },
               { t: "Turn off what you don’t want under What you can hand it.",
                 at: { page: "ai", rows: [["Text you select", "When you press Super, Shift and Space", "on"], ["Files you drop on Ask Professor", "Text, up to 1 MB each", "on"], ["In Ferrix Office", "Writes in documents", "on"],
                                          ["Your screen", "Not in this version", ""]], n: 1, find: ["Files you drop on Ask Professor"] } },
               { t: "To clear what you asked, press History, then Delete all history.",
                 at: { page: "ai/history", rows: [["Keep answers for", "30 days", ""], ["Your answers", "Locked with your password", "Delete all history…"]], n: 1, find: ["Delete all history…"] } }],
       note: "It works on this computer without the internet, and sees only what you give it.",
-      say: "Open Control Panel, then AI Assistant. It sees only what you give it, and nothing leaves here.", label: "Open AI Assistant", open: { page: "ai" },
+      say: "Open Control Panel, then Professor. It sees only what you give it, and nothing leaves here.", label: "Open Professor", open: { page: "ai" },
       about: ["page:ai", "org.ferrix.Ask"], also: ["ask", "camera-off"] }
 ]

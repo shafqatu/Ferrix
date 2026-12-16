@@ -62,8 +62,16 @@ public:
     // What a suggestion does (each only after the person's click)
     Q_INVOKABLE bool openPage(const QString &id) const;
     Q_INVOKABLE bool openApp(const QString &id) const;
-    // A comfort setting from the assistant's list (Ai.suggestCatalog()): "" or why not
-    Q_INVOKABLE QString applySetting(const QString &key, const QString &value) const;
+    // One thing from the professor's list, done by the desktop exactly as from
+    // his card (org.ferrix.Shell.ProfessorDo, src/shell/professoracts.h): the
+    // result comes in professorDone(ticket, {ok, said, sub, why, undo})
+    Q_INVOKABLE QString professorDo(const QVariantMap &action);
+    // The conversation shared with his card (professorchat.h)
+    Q_INVOKABLE QVariantMap conversation() const;
+    Q_INVOKABLE void saveConversation(const QVariantMap &c) const;
+    // Ferrix Help at a page, and Show me (the desktop's)
+    Q_INVOKABLE void openHelp(const QString &page) const;
+    Q_INVOKABLE void showMe(const QString &page) const;
 
     // Words for sizes: "214 characters", "3 KB"
     Q_INVOKABLE QString chars(int n) const;
@@ -73,11 +81,13 @@ public:
     void handle(const QStringList &args);
 
 signals:
-    // {question, selection: bool, history: bool, stop: bool}
+    // {question, selection: bool, history: bool, stop: bool, carryOn: bool}
     void request(const QVariantMap &what);
+    void professorDone(const QString &ticket, const QVariantMap &result);
     void fromAppChanged();
 
 private:
     explicit AskApp(QObject *parent = nullptr);
     QString m_demo, m_fromApp;
+    int m_next = 1;
 };

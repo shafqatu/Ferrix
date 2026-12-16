@@ -129,8 +129,8 @@ var icons = {
 
 // "Things people ask it" (examples; they're the boards' own)
 function asks() {
-    return [qsTr("Explain this error message"), qsTr("Make this email shorter and kinder"), qsTr("What does “metered network” mean?"),
-            qsTr("Turn these notes into a to-do list"), qsTr("Why would an app want the microphone?")]
+    return [qsTr("Turn on the night light"), qsTr("Set a timer for 10 minutes"), qsTr("Explain this error message"),
+            qsTr("Make this email shorter and kinder"), qsTr("What does “metered network” mean?"), qsTr("Why would an app want the microphone?")]
 }
 
 // Numbers in words

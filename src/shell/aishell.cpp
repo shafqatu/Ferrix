@@ -37,7 +37,9 @@ bool AiShell::looksLikeQuestion(const QString &text) const
     const QString t = text.simplified();
     if (t.size() < 4 || (!t.contains(u' ') && !t.endsWith(u'?'))) return false;
     if (t.endsWith(u'?')) return true;
-    static const QRegularExpression first(QStringLiteral("^(how|what|why|when|where|who|which|can|should|is|are|do|does|explain|help)\\b"),
+    // A question, or something to do ("turn on night light", "set a timer for 5 minutes")
+    static const QRegularExpression first(QStringLiteral("^(how|what|why|when|where|who|which|can|should|is|are|do|does|explain|help|please|turn|switch|set|make|"
+                                                         "put|open|start|take|lock|mute|unmute|create|change|move|show|restart|remind|wake)\\b"),
                                           QRegularExpression::CaseInsensitiveOption);
     return first.match(t).hasMatch();
 }

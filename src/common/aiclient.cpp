@@ -4,6 +4,7 @@
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusServiceWatcher>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -28,37 +29,133 @@ QString personLanguage()
     return wanted.section(u'.', 0, 0).section(u'@', 0, 0);
 }
 
-// Control Panel's pages (src/controlpanel/Items.js) and their FxIcon
-struct Page { const char *id, *label, *icon; };
+// Control Panel's pages (src/controlpanel/Items.js), their FxIcon, and the
+// words people use for what each holds: ferrix-aid offers a page as a button
+// only when the question or the answer is about it
+struct Page { const char *id, *label, *icon, *words; };
 const Page kPages[] = {
-    {"appearance", "Appearance", "appearance"}, {"wallpaper", "Wallpaper", "wallpaper"}, {"fonts", "Fonts", "fonts"},
-    {"desktop", "Desktop & Dock", "desktop"}, {"notifications", "Notifications", "notifications"}, {"webapps", "Web Apps", "webapps"},
-    {"language", "Language & Region", "language"}, {"accessibility", "Accessibility", "accessibility"}, {"users", "Users", "users"},
-    {"displays", "Displays", "displays"}, {"screenshot", "Screenshot & Recording", "screenshot"}, {"sound", "Sound", "sound"},
-    {"network", "Network", "network"}, {"bluetooth", "Bluetooth", "bluetooth"}, {"input", "Keyboard & Mouse", "input"},
-    {"printers", "Printers & Scanners", "printers"}, {"power", "Power & Battery", "power"}, {"hardware", "Hardware", "hardware"},
-    {"drivers", "Drivers", "drivers"}, {"sharing", "Sharing & Casting", "cast"}, {"tasks", "Task Manager", "taskmanager"},
-    {"disks", "Disks", "diskusage"}, {"env", "Environment & Aliases", "env"}, {"software", "Software", "software"},
-    {"updates", "Updates & Recovery", "updates"}, {"backup", "Backup", "backup"}, {"about", "About", "about"},
-    {"security", "Security Center", "security"}, {"netmonitor", "Network Monitor", "netmonitor"}, {"certificates", "Certificates", "certificates"},
-    {"privacy", "Privacy", "privacy"}, {"ai", "AI Assistant", "ai"}};
+    {"appearance", "Appearance", "appearance", "theme dark light colour color accent look style frosted glass gel mono"},
+    {"wallpaper", "Wallpaper", "wallpaper", "background picture desktop image"},
+    {"fonts", "Fonts", "fonts", "font typeface text size letters"},
+    {"desktop", "Desktop & Dock", "desktop", "dock icons desktop favourites favorites pinned"},
+    {"notifications", "Notifications", "notifications", "notification alerts disturb quiet banners"},
+    {"webapps", "Web Apps", "webapps", "website site streaming netflix youtube teams whatsapp gmail"},
+    {"language", "Language & Region", "language", "language region translation urdu english format date time zone timezone clock"},
+    {"accessibility", "Accessibility", "accessibility", "zoom contrast reader larger magnifier colourblind colorblind motion transparency"},
+    {"users", "Users", "users", "user account password login sign people family child"},
+    {"displays", "Displays", "displays", "display screen monitor resolution scale scaling brightness night refresh mirror projector"},
+    {"screenshot", "Screenshot & Recording", "screenshot", "screenshot capture record recording screencast"},
+    {"sound", "Sound", "sound", "sound volume speaker speakers headphones microphone mic audio mute"},
+    {"network", "Network", "network", "network wifi internet ethernet vpn hotspot proxy connection connect wireless"},
+    {"bluetooth", "Bluetooth", "bluetooth", "bluetooth pair pairing earbuds airpods headset wireless"},
+    {"input", "Keyboard & Mouse", "input", "keyboard mouse trackpad touchpad shortcut shortcuts typing layout pointer scroll"},
+    {"printers", "Printers & Scanners", "printers", "printer printing print scanner scan"},
+    {"power", "Power & Battery", "power", "power battery sleep suspend charge charging lid energy"},
+    {"hardware", "Hardware", "hardware", "hardware processor cpu memory ram device devices"},
+    {"drivers", "Drivers", "drivers", "driver drivers nvidia graphics gpu firmware"},
+    {"sharing", "Sharing & Casting", "cast", "cast casting share sharing remote desktop ssh tv"},
+    {"tasks", "Task Manager", "taskmanager", "task process frozen slow hang stuck kill quit memory"},
+    {"disks", "Disks", "diskusage", "disk disks storage space full partition drive"},
+    {"env", "Environment & Aliases", "env", "environment variable variables alias aliases path"},
+    {"software", "Software", "software", "install uninstall remove software store package packages"},
+    {"updates", "Updates & Recovery", "updates", "update updates upgrade recovery restore reset"},
+    {"backup", "Backup", "backup", "backup backups restore"},
+    {"about", "About", "about", "version release serial"},
+    {"security", "Security Center", "security", "security firewall usb virus malware protection"},
+    {"netmonitor", "Network Monitor", "netmonitor", "traffic connections bandwidth monitor"},
+    {"certificates", "Certificates", "certificates", "certificate certificates tls"},
+    {"privacy", "Privacy", "privacy", "privacy location camera microphone permission permissions history tracking"},
+    {"ai", "Professor", "ai", "assistant model professor ai artificial intelligence"}};
 
-// The settings the assistant may offer to change: comfort only, never
-// security, sharing or anything that needs an administrator. Ask Professor
-// applies them (each after a confirm box saying what changes).
-struct Setting { const char *key, *label; QStringList values; };
+// The settings the professor may change: comfort only, never security,
+// sharing or anything that needs an administrator. Asked to, he changes them
+// at once with an Undo (src/shell/professoracts.h); offered as a button, they
+// change after a confirm box. free: any of the values may be meant without
+// being named ("bigger text").
+struct Setting { const char *key, *label; QStringList values; const char *words; bool free = false; };
 const QList<Setting> &settings()
 {
     static const QList<Setting> list{
-        {"theme", "Theme", {"Frosted", "Glass", "Gel", "Unix Classic", "Gray Classic", "Mono"}},
-        {"dark", "Dark look", {"on", "off"}},
-        {"nightLight", "Night light", {"on", "off"}},
-        {"reduceMotion", "Reduce motion", {"on", "off"}},
-        {"reduceTransparency", "Reduce transparency", {"on", "off"}},
-        {"doNotDisturb", "Do not disturb", {"on", "off"}},
-        {"dockPosition", "Where the dock sits", {"bottom", "left", "right"}},
-        {"topBarSize", "Top bar size", {"Compact", "Standard", "Large"}}};
+        {"theme", "Theme", {"Frosted", "Glass", "Gel", "Unix Classic", "Gray Classic", "Mono"}, "theme look style frosted glass gel unix gray grey mono"},
+        {"dark", "Dark look", {"on", "off"}, "dark"},
+        {"nightLight", "Night light", {"on", "off"}, "night warm blue eyes"},
+        {"reduceMotion", "Reduce motion", {"on", "off"}, "motion animation animations moving"},
+        {"reduceTransparency", "Reduce transparency", {"on", "off"}, "transparency transparent blur solid"},
+        {"doNotDisturb", "Do not disturb", {"on", "off"}, "disturb notification notifications quiet"},
+        {"dockPosition", "Where the dock sits", {"bottom", "left", "right"}, "dock"},
+        {"topBarSize", "Top bar size", {"Compact", "Standard", "Large"}, "top bar"},
+        {"textSize", "Text size", {"Small", "Default", "Large", "Larger"}, "text font size bigger smaller larger letters read", true},
+        {"mute", "Mute", {"on", "off"}, "mute muted silence silent unmute sound"}};
     return list;
+}
+
+// What the professor can do besides settings (professoracts.h has how): the
+// model picks one and fills in its value (needs); ask: the shell's own question first
+struct Action { const char *what, *id, *label, *words; QStringList needs; bool ask = false; };
+const QList<Action> &actions()
+{
+    static const QList<Action> list{
+        {"volume", "", "Set the sound volume to a level", "volume louder quieter loud quiet sound speaker level percent", {"percent"}},
+        {"brightness", "", "Set the screen brightness", "brightness bright brighter dim dimmer darker screen", {"percent"}},
+        {"timer", "", "Start a timer", "timer countdown minute minutes hour hours remind", {"minutes", "name"}},
+        {"alarm", "", "Set an alarm for a time of day", "alarm wake morning ring clock", {"time", "name"}},
+        {"folder", "", "Make a new folder", "folder folders directory new create make", {"name", "place"}},
+        {"openFolder", "", "Open one of the home folders in Files", "folder files documents downloads pictures music videos desktop home", {"place"}},
+        // A picture of the screen is the person's to allow: Ferrix's own capture card asks
+        {"screenshot", "", "Take a screenshot of the whole screen", "screenshot capture grab snap", {}, true},
+        {"showDesktop", "", "Show the desktop, every window out of the way", "desktop minimise minimize windows clear", {}},
+        {"lock", "", "Lock the screen", "lock away", {}},
+        {"power", "restart", "Restart the computer", "restart reboot computer", {}, true},
+        {"power", "shutdown", "Shut the computer down", "shut shutdown computer", {}, true},
+        {"power", "logout", "Sign out", "sign logout signout log", {}, true}};
+    return list;
+}
+
+// What an app is for, in its own launcher file's words (GenericName, Keywords),
+// in English: what ferrix-aid matches a question against
+QString desktopWords(const QString &path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    QStringList out;
+    bool entry = false;
+    for (const QByteArray &raw : f.read(64 * 1024).split('\n')) {
+        const QByteArray line = raw.trimmed();
+        if (line.startsWith('[')) { entry = line == "[Desktop Entry]"; continue; }
+        if (entry && (line.startsWith("GenericName=") || line.startsWith("Keywords=")))
+            out << QString::fromUtf8(line.mid(line.indexOf('=') + 1)).replace(QLatin1Char(';'), QLatin1Char(' '));
+    }
+    return out.join(QLatin1Char(' ')).simplified();
+}
+
+// A comfort setting's value now, as the shell saved it ("" when unknown), so a
+// button never offers what is already so
+QString currentSetting(const QString &key)
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/ferrix/");
+    auto read = [](const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+    };
+    auto onOff = [](const QJsonValue &v) {
+        if (v.isBool()) return v.toBool() ? QStringLiteral("on") : QStringLiteral("off");
+        if (v.isString() && (v.toString() == QLatin1String("true") || v.toString() == QLatin1String("false")))
+            return v.toString() == QLatin1String("true") ? QStringLiteral("on") : QStringLiteral("off");
+        return QString();
+    };
+    if (key == QLatin1String("doNotDisturb")) return onOff(read(dir + QStringLiteral("notifications.json")).value(QLatin1String("doNotDisturb")));
+    const QJsonObject o = read(dir + QStringLiteral("shell.json"));
+    if (o.isEmpty()) return {};
+    if (key == QLatin1String("theme")) return o.value(QLatin1String("theme")).toString();
+    if (key == QLatin1String("dark") || key == QLatin1String("nightLight") || key == QLatin1String("reduceMotion")) return onOff(o.value(key).toBool(false));
+    if (key == QLatin1String("reduceTransparency")) return onOff(o.value(QLatin1String("prefs")).toObject().value(QLatin1String("a11y.solid")));
+    if (key == QLatin1String("dockPosition")) return o.value(QLatin1String("dock")).toString(QStringLiteral("bottom"));
+    if (key == QLatin1String("textSize")) return o.value(QLatin1String("textSize")).toString(QStringLiteral("Default"));
+    if (key == QLatin1String("topBarSize")) {
+        const QString size = o.value(QLatin1String("topBar")).toObject().value(QLatin1String("size")).toString(QStringLiteral("standard"));
+        return size.left(1).toUpper() + size.mid(1);
+    }
+    return {};
 }
 
 QVariantMap parse(const QString &json) { return QJsonDocument::fromJson(json.toUtf8()).object().toVariantMap(); }
@@ -82,6 +179,12 @@ AiClient::AiClient(QObject *parent)
     bus.connect(kService, kPath, kIface, QStringLiteral("Token"), this, SLOT(onToken(QString,QString)));
     bus.connect(kService, kPath, kIface, QStringLiteral("Done"), this, SLOT(onDone(QString,QString)));
     bus.connect(kService, kPath, kIface, QStringLiteral("Failed"), this, SLOT(onFailed(QString,QString)));
+    bus.connect(kService, kPath, kIface, QStringLiteral("Chose"), this, SLOT(onChose(QString,QString)));
+    // The service restarted or went away: answers it was giving won't come
+    auto *watcher = new QDBusServiceWatcher(kService, bus, QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, [this](const QString &, const QString &oldOwner, const QString &) {
+        if (!oldOwner.isEmpty()) serviceRestarted();
+    });
     refresh();
 }
 
@@ -169,23 +272,40 @@ QString AiClient::ask(const QVariantMap &request)
     QVariantMap req = request;
     if (!req.contains(QStringLiteral("language")))
         if (const QString l = personLanguage(); !l.isEmpty()) req.insert(QStringLiteral("language"), l);
+    // The professor knows how this computer is set now (the shell says; professoracts.h)
+    if (req.contains(QStringLiteral("suggest"))) {
+        QDBusMessage now = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.Shell"), QStringLiteral("/org/ferrix/Shell"), QStringLiteral("org.ferrix.Shell"),
+                                                          QStringLiteral("ProfessorSettingsNow"));
+        const QDBusMessage r = QDBusConnection::sessionBus().call(now, QDBus::Block, 1500);
+        if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty() && !r.arguments().first().toString().isEmpty()) {
+            QVariantList facts = req.value(QStringLiteral("facts")).toList();
+            facts.append(QVariantMap{{"from", "Settings now on this computer"}, {"text", r.arguments().first().toString()}});
+            req.insert(QStringLiteral("facts"), facts);
+        }
+    }
     QDBusMessage m = QDBusMessage::createMethodCall(kService, kPath, kIface, QStringLiteral("Ask"));
     m.setArguments({QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(req)).toJson(QJsonDocument::Compact))});
+    m_asking.insert(local);
     auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 60 * 1000), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this, local](QDBusPendingCallWatcher *w) {
         w->deleteLater();
+        if (!m_asking.remove(local)) return;      // given up on already (the service restarted)
         QDBusPendingReply<QString> r = *w;
         if (r.isError()) {
+            m_stopEarly.remove(local);
             emit failed(local, r.error().message());
             return;
         }
         m_ids.insert(r.value(), local);
+        // Stopped while the question was on its way: stop it now
+        if (m_stopEarly.remove(local)) call(QStringLiteral("Stop"), {r.value()}, QString());
         // Anything that came before the id did
         for (const QString &line : m_early.take(r.value())) {
             const QString kind = line.section(QLatin1Char('\t'), 0, 0), rest = line.section(QLatin1Char('\t'), 1);
             if (kind == QLatin1String("T")) emit token(local, rest);
             else if (kind == QLatin1String("D")) { QVariantMap d = parse(rest); d.insert(QStringLiteral("ref"), r.value()); emit done(local, d); m_ids.remove(r.value()); }
             else if (kind == QLatin1String("F")) { emit failed(local, rest); m_ids.remove(r.value()); }
+            else if (kind == QLatin1String("C")) emit chose(local, parse(rest));
         }
     });
     return local;
@@ -205,6 +325,12 @@ void AiClient::onDone(const QString &id, const QString &result)
     emit done(m_ids.take(id), r);
 }
 
+void AiClient::onChose(const QString &id, const QString &json)
+{
+    if (!m_ids.contains(id)) { m_early[id].append(QStringLiteral("C\t") + json); return; }
+    emit chose(m_ids.value(id), parse(json));
+}
+
 void AiClient::onFailed(const QString &id, const QString &why)
 {
     if (!m_ids.contains(id)) { m_early[id].append(QStringLiteral("F\t") + why); return; }
@@ -214,8 +340,24 @@ void AiClient::onFailed(const QString &id, const QString &why)
 void AiClient::stop(const QString &id)
 {
     const QString service = m_ids.key(id);
-    if (service.isEmpty()) return;
+    if (service.isEmpty()) {
+        if (m_asking.contains(id)) m_stopEarly.insert(id);
+        return;
+    }
     call(QStringLiteral("Stop"), {service}, QString());
+}
+
+// ferrix-aid restarted (or stopped): every answer still awaited ends with a
+// plain line, so no window keeps "thinking" for ever
+void AiClient::serviceRestarted()
+{
+    const QStringList waiting = m_ids.values() + QStringList(m_asking.values());
+    m_ids.clear();
+    m_early.clear();
+    m_asking.clear();
+    m_stopEarly.clear();
+    for (const QString &local : waiting) emit failed(local, tr("The assistant restarted. Ask again."));
+    refresh();
 }
 
 void AiClient::used(const QString &id, const QString &what)
@@ -250,7 +392,8 @@ void AiClient::loadLog(bool everyone)
 QVariantMap AiClient::suggestCatalog() const
 {
     QVariantList pages, apps, sets;
-    for (const Page &p : kPages) pages.append(QVariantMap{{"id", QString::fromLatin1(p.id)}, {"label", QString::fromLatin1(p.label)}});
+    for (const Page &p : kPages)
+        pages.append(QVariantMap{{"id", QString::fromLatin1(p.id)}, {"label", QString::fromLatin1(p.label)}, {"words", QString::fromLatin1(p.words)}});
     // Apps people can open: what Apps shows
     QStringList dirs = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
     dirs << QStringLiteral("/var/lib/flatpak/exports/share/applications");
@@ -264,12 +407,25 @@ QVariantMap AiClient::suggestCatalog() const
                 || d.value(QStringLiteral("Type")).toString() != QLatin1String("Application"))
                 continue;
             seen.insert(name);
-            apps.append(QVariantMap{{"id", name.chopped(8)}, {"name", d.value(QStringLiteral("Name")).toString()}});
+            apps.append(QVariantMap{{"id", name.chopped(8)}, {"name", d.value(QStringLiteral("Name")).toString()},
+                                    {"words", desktopWords(dir + QLatin1Char('/') + name)}});
         }
     }
-    for (const Setting &s : settings())
-        sets.append(QVariantMap{{"key", QString::fromLatin1(s.key)}, {"label", QString::fromLatin1(s.label)}, {"values", s.values}});
-    return {{"pages", pages}, {"apps", apps}, {"settings", sets}};
+    for (const Setting &s : settings()) {
+        QVariantMap one{{"key", QString::fromLatin1(s.key)}, {"label", QString::fromLatin1(s.label)}, {"values", s.values},
+                        {"words", QString::fromLatin1(s.words)}, {"now", currentSetting(QString::fromLatin1(s.key))}};
+        if (s.free) one.insert(QStringLiteral("free"), true);
+        sets.append(one);
+    }
+    QVariantList acts;
+    for (const Action &a : actions()) {
+        QVariantMap one{{"do", QString::fromLatin1(a.what)}, {"label", QString::fromLatin1(a.label)}, {"words", QString::fromLatin1(a.words)}};
+        if (*a.id) one.insert(QStringLiteral("id"), QString::fromLatin1(a.id));
+        if (!a.needs.isEmpty()) one.insert(QStringLiteral("needs"), a.needs);
+        if (a.ask) one.insert(QStringLiteral("ask"), true);
+        acts.append(one);
+    }
+    return {{"pages", pages}, {"apps", apps}, {"settings", sets}, {"actions", acts}};
 }
 
 QVariantMap AiClient::describe(const QVariantMap &s) const
@@ -279,18 +435,22 @@ QVariantMap AiClient::describe(const QVariantMap &s) const
         for (const Page &p : kPages)
             if (s.value(QStringLiteral("id")).toString() == QLatin1String(p.id))
                 return {{"label", tr("Open %1").arg(QString::fromLatin1(p.label))}, {"does", tr("Control Panel › %1").arg(QString::fromLatin1(p.label))},
-                        {"icon", QString::fromLatin1(p.icon)}, {"confirm", QString()}};
+                        {"icon", QString::fromLatin1(p.icon)}, {"confirm", QString()}, {"done", tr("Opened %1").arg(QString::fromLatin1(p.label))},
+                        {"sub", tr("Control Panel › %1").arg(QString::fromLatin1(p.label))}};
     } else if (what == QLatin1String("app")) {
         const QString id = s.value(QStringLiteral("id")).toString();
         QString name = id;
         const QVariantList apps = suggestCatalog().value(QStringLiteral("apps")).toList();
         for (const QVariant &a : apps)
             if (a.toMap().value(QStringLiteral("id")).toString() == id) name = a.toMap().value(QStringLiteral("name")).toString();
-        return {{"label", tr("Open %1").arg(name)}, {"does", tr("Starts the app")}, {"icon", QString()}, {"app", id}, {"confirm", QString()}};
+        return {{"label", tr("Open %1").arg(name)}, {"does", tr("Starts the app")}, {"icon", QString()}, {"app", id}, {"confirm", QString()},
+                {"done", tr("Opened %1").arg(name)}, {"sub", QString()}};
     } else if (what == QLatin1String("copy")) {
         return {{"label", tr("Copy the answer")}, {"does", tr("To the clipboard")}, {"icon", QString()}, {"confirm", QString()}};
     } else if (what == QLatin1String("set")) {
         const QString key = s.value(QStringLiteral("key")).toString(), value = s.value(QStringLiteral("value")).toString();
+        // Already so: no button (the pictures' made-up answers aside)
+        if (m_sample.isEmpty() && currentSetting(key) == value) return {};
         for (const Setting &st : settings()) {
             if (key != QLatin1String(st.key)) continue;
             const QString label = QString::fromLatin1(st.label);

@@ -37,7 +37,7 @@ Item {
             { n: 6, step: "look", label: qsTr("Look"), sub: done(6) ? Theme.displayName(h.theme, h.dark) : qsTr("Theme, light or dark") },
             { n: 7, step: "privacy", label: qsTr("Privacy"),
               sub: done(7) ? (h.camera === false || h.mic === false ? qsTr("Nothing sent · camera or mic off") : qsTr("Nothing sent")) : qsTr("What leaves this computer") },
-            { n: 8, step: "ai", label: qsTr("AI assistant"), isNew: true,
+            { n: 8, step: "ai", label: qsTr("Professor"), isNew: true,
               sub: done(8) ? (h.aiOn && h.aiModelName ? qsTr("On · %1").arg(h.aiModelName) : qsTr("Off")) : qsTr("Off unless you turn it on") },
             { n: 9, step: "done", label: qsTr("Done"), sub: qsTr("Start using Ferrix") }
         ]

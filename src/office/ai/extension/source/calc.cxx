@@ -421,12 +421,12 @@ public:
             finish("kept");
         } else if (cmd == "undo") {
             Reference<document::XUndoManager> u = undoManager(P.model());
-            if (u.is() && u->isUndoPossible() && u->getCurrentUndoActionTitle() == S("Ferrix AI: formula")) u->undo();
+            if (u.is() && u->isUndoPossible() && u->getCurrentUndoActionTitle() == S("Professor: formula")) u->undo();
             finish("undone");
         } else if (cmd == "again") {
             if (m_mode == Written) {
                 Reference<document::XUndoManager> u = undoManager(P.model());
-                if (u.is() && u->isUndoPossible() && u->getCurrentUndoActionTitle() == S("Ferrix AI: formula")) u->undo();
+                if (u.is() && u->isUndoPossible() && u->getCurrentUndoActionTitle() == S("Professor: formula")) u->undo();
                 if (m_answer) m_answer->used("undone");
                 m_answer.reset();
             }
@@ -502,7 +502,7 @@ private:
             m_state.show(P.ui(), s, "formula");
             P.ui().setVisible(m_state.card, m_state.end, true);
             P.ui().setText(m_state.title, S("Formulas are switched off"));
-            P.ui().setText(m_state.body, S("Ferrix AI's formulas in Calc are switched off in Control Panel › AI Assistant."));
+            P.ui().setText(m_state.body, S("The professor's formulas in Calc are switched off in Control Panel › Professor."));
             show(Blocked);
         } else {
             P.ui().setVisible(m_state.card, m_state.end, false);
@@ -568,7 +568,7 @@ private:
         const OUString where = address(m_cell.col, m_cell.row);
         sal_Int32 err = 0;
         try {
-            u->enterUndoContext(S("Ferrix AI: formula"));
+            u->enterUndoContext(S("Professor: formula"));
             m_cell.cell->setFormula(apiFormula(m_f));
             u->leaveUndoContext();
             err = m_cell.cell->getError();
@@ -579,7 +579,7 @@ private:
         if (err != 0 && !anyway) {
             // A formula that comes out as an error isn't written: asked once
             // more, saying which error; a second one is shown, not written
-            if (u->isUndoPossible() && u->getCurrentUndoActionTitle() == S("Ferrix AI: formula")) u->undo();
+            if (u->isUndoPossible() && u->getCurrentUndoActionTitle() == S("Professor: formula")) u->undo();
             if (m_try == 0) {
                 retry(S("it gave ") + errorName(err) + errorWhy(err));
                 return;

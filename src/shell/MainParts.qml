@@ -30,7 +30,6 @@ Item {
     Popup { id: p11; name: "casting"; edge: "right"; margin: 240; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p11); CastingPanel {} }
     // Now playing: the card under the top bar's capsule (NowPlayingPanel.qml)
     Popup { id: p12; name: "media";   edge: "right"; margin: 240; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p12); NowPlayingPanel {} }
-    // The built-in assistant: its light's panel (AiPanel.qml)
     // Ferrix Phone: the panel under the top bar's phone (PhonePanel.qml), and the
     // reply box for its cards, which takes the keyboard only once Reply is clicked
     Popup { id: p30; name: "phone";   edge: "right"; margin: 160; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p30); PhonePanel {} }
@@ -44,8 +43,8 @@ Item {
     Popup { id: p32; name: "timers";  edge: "right"; margin: 220; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p32); TimersPanel {} }
     Lazy { when: Clocks.timerRings.length > 0; sourceComponent: Component { TimerBanner { id: timerBanner; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(timerBanner) } } }
     Lazy { when: Clocks.alarmRing.key !== undefined; sourceComponent: Component { AlarmCard { id: alarmCard; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(alarmCard) } } }
-    Popup { id: p13; name: "ai";      edge: "right"; margin: 6;   screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p13); AiPanel {} }
-    // The professor's card under his face in the top bar (ProfessorPanel.qml)
+    // The professor's card under his face in the top bar (ProfessorPanel.qml): the
+    // one door to Ferrix Help and the AI on this computer
     Popup { id: p50; name: "professor"; edge: "right"; margin: 14; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p50); ProfessorPanel {} }
     Popup { id: p9; name: "appmenu";  edge: "left";  margin: 72;  screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p9); AppMenu {} }
     // Security questions (apps going online, USB devices), top right; they never take the keyboard

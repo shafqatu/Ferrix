@@ -167,7 +167,7 @@ Window {
     function isSite(a) { return a.id.startsWith("org.ferrix.Site.") }
 
     // Ask Professor: only while the assistant is on and has a model
-    readonly property bool askShown: Ai.present && Ai.on && !["nomodel", "broken", "off"].includes(Ai.status.state || "off")
+    readonly property bool askShown: Ai.present && Ai.on && !["nomodel", "off"].includes(Ai.status.state || "off")
                                      && AiShell.looksLikeQuestion(query)
     readonly property string aiModel: {
         for (const m of (Ai.status.models || [])) if (m.id === Ai.status.model) return m.name
@@ -177,9 +177,12 @@ Window {
     readonly property Item guideField: searchField
     // Pictures (ferrix-shell's FERRIX_SHELL_PICTURE_TYPE) and the tour's "Do it for me": words in the search field
     function typeText(text) { search.text = text }
+    // His card takes it, and carries on in a window if wanted (ProfessorPanel.qml)
     function askFerrix() {
         if (!askShown) return
-        AiShell.ask(query)
+        const q = query.trim()
+        Shell.closePanels()
+        Guide.asked(q)
     }
     function enter(ctrl) {
         if (searching) {
@@ -337,8 +340,13 @@ Window {
                 x: 12; anchors.verticalCenter: parent.verticalCenter
                 width: 34; height: 34
                 radius: win.t.popRadius > 0 ? 8 : 0
-                color: AiLook.mid
-                PathIcon { anchors.centerIn: parent; size: 19; lineWidth: 1.9; color: AiLook.mono ? win.t.popSolid : "#FFFFFF"; path: AiLook.sparkle }
+                color: "transparent"
+                Image {
+                    anchors.fill: parent
+                    source: askRow.visible ? "file:///usr/share/ferrix/professor/face-" + (AiLook.mono ? "pen" : "ink") + ".webp" : ""
+                    sourceSize: Qt.size(34 * Screen.devicePixelRatio, 34 * Screen.devicePixelRatio)
+                    smooth: true; mipmap: true
+                }
             }
             Column {
                 x: 58; anchors.verticalCenter: parent.verticalCenter
@@ -351,8 +359,8 @@ Window {
                 }
                 Text {
                     width: parent.width; elide: Text.ElideRight
-                    text: win.aiModel !== "" ? qsTr("Answered here on this computer, by %1 · nothing leaves it").arg(win.aiModel)
-                                             : qsTr("Answered here on this computer · nothing leaves it")
+                    text: win.aiModel !== "" ? qsTr("He answers or does it here, with %1 · nothing leaves this computer").arg(win.aiModel)
+                                             : qsTr("He answers or does it here · nothing leaves this computer")
                     color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(11.5)
                 }
             }

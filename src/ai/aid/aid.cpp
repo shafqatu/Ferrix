@@ -12,6 +12,7 @@
 #include <QDBusMetaType>
 #include <QDBusPendingCallWatcher>
 #include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QDBusVariant>
 #include <QDateTime>
 #include <QDir>
@@ -63,6 +64,9 @@ const QString kUnitCpu = QStringLiteral("ferrix-ai-engine.service");
 const QString kUnitGpu = QStringLiteral("ferrix-ai-engine-gpu.service");
 constexpr qint64 kMaxRequest = 160 * 1024;     // characters in one question, all messages together
 const QString kOutOfMemory = QStringLiteral("The AI ran out of memory on this computer and was stopped; try a smaller model or a shorter piece.");
+const QString kTooLong = QStringLiteral("That’s more text than the model can read at once. Start a new conversation, or hand it a shorter piece.");
+const QString kNotAnswering = QStringLiteral("The assistant stopped responding, so Ferrix restarted it. Ask again.");
+constexpr int kLoadLimitSecs = 240;     // a big model from a slow disk
 constexpr int kLogDays = 30;
 
 qint64 now() { return QDateTime::currentSecsSinceEpoch(); }
@@ -119,6 +123,69 @@ QString firstLine(const QString &path)
 }
 
 QString chars(qint64 n) { return n == 1 ? QStringLiteral("1 character") : QStringLiteral("%1 characters").arg(n); }
+
+// About how many of the model's pieces (tokens) a text takes, erring high:
+// English and code about 3 characters a piece, other scripts (Urdu, Hindi,
+// Chinese…) up to one piece a character. The engine's context is counted in
+// pieces, not characters.
+int pieces(const QString &t)
+{
+    qint64 ascii = 0, other = 0;
+    for (const QChar c : t) (c.unicode() < 128 ? ascii : other)++;
+    return int(qMin<qint64>(ascii / 3 + other + 4, 1 << 30));
+}
+
+// The words of a text that say what it is about, lower-case, roughly stemmed
+// ("printers" → "printer", "Wi-Fi" → "wifi"), without the words every
+// question and answer has
+QSet<QString> topicWords(const QString &text)
+{
+    static const QSet<QString> common{
+        "the", "and", "for", "you", "your", "with", "this", "that", "what", "how", "can", "are", "about", "from", "have", "into", "use",
+        "using", "make", "want", "need", "help", "please", "then", "there", "here", "will", "also", "more", "some", "any", "all",
+        "ferrix", "computer", "open", "click", "choose", "pick", "find", "show", "get", "see", "would", "could", "should", "doe", "does",
+        "not", "don", "dont", "it", "its", "way", "like", "just", "out", "when", "where", "which", "who", "why", "has", "had", "was",
+        "were", "been", "one", "new", "let", "may", "might", "must", "our", "they", "them", "their", "than", "too", "very", "each",
+        "other", "only", "own", "same", "such", "now", "but", "yes", "thank", "thanks", "hello", "control", "panel", "setting",
+        "settings", "app", "apps", "page", "button", "window", "turn", "change", "set", "go", "on", "off", "my", "me", "is", "to", "of",
+        "in", "do", "if", "or", "an", "at", "by", "be", "as", "no", "so", "up", "we", "he", "she", "him", "her", "i", "a", "sure",
+        "step", "steps", "first", "next", "right", "left", "top", "bottom", "side", "select", "try", "again", "still", "work", "works"};
+    QString t = text.toLower();
+    // "wi-fi", "sign-in": one word
+    static const QRegularExpression joined(QStringLiteral("(\\w)-(\\w)"));
+    t.replace(joined, QStringLiteral("\\1\\2"));
+    QSet<QString> out;
+    static const QRegularExpression gaps(QStringLiteral("[^\\w]+"), QRegularExpression::UseUnicodePropertiesOption);
+    for (QString w : t.split(gaps, Qt::SkipEmptyParts)) {
+        if (w.size() > 4 && w.endsWith(QLatin1String("ing"))) w.chop(3);
+        else if (w.size() > 4 && w.endsWith(QLatin1String("ies"))) { w.chop(3); w += QLatin1Char('y'); }
+        else if (w.size() > 3 && w.endsWith(QLatin1Char('s')) && !w.endsWith(QLatin1String("ss"))) w.chop(1);
+        if ((w.size() < 3 && w != QLatin1String("ai") && w != QLatin1String("tv")) || common.contains(w)) continue;
+        out.insert(w);
+    }
+    return out;
+}
+
+// The answer points to it by name: "Control Panel › Network", "open Files",
+// "the Camera app", "**Sound**"
+bool namedIn(const QString &answer, const QString &label)
+{
+    if (label.size() < 3) return false;
+    const QString l = QRegularExpression::escape(label);
+    static QHash<QString, QRegularExpression> cache;
+    auto it = cache.find(label);
+    if (it == cache.end())
+        it = cache.insert(label, QRegularExpression(QStringLiteral("(›\\s*|>\\s*|\\*\\*|\\b[Oo]pen (the )?)%1\\b|\\b%1( app| page|\\*\\*)").arg(l)));
+    return it->match(answer).hasMatch();
+}
+
+// Room for the question in the model's context: what's left after the answer
+// (up to 900 pieces, and 768 more for a model that reasons first) and the
+// instructions
+int questionRoom(const QJsonObject &model)
+{
+    return model.value(QLatin1String("ctx")).toInt(8192) - 900 - (model.contains(QLatin1String("reasoning")) ? 768 : 0) - 700;
+}
 }   // namespace
 
 AiService::AiService(QObject *parent)
@@ -139,6 +206,14 @@ AiService::AiService(QObject *parent)
     connect(&m_changedSoon, &QTimer::timeout, this, &AiService::Changed);
     m_meteredTimer.setInterval(30 * 1000);
     connect(&m_meteredTimer, &QTimer::timeout, this, &AiService::checkMetered);
+    m_startPoll.setInterval(400);
+    connect(&m_startPoll, &QTimer::timeout, this, &AiService::pollStart);
+    // An app that asked and then went away (closed, crashed): its questions go
+    // too, so the next person's question isn't kept waiting behind them
+    m_callers = new QDBusServiceWatcher(this);
+    m_callers->setConnection(QDBusConnection::systemBus());
+    m_callers->setWatchMode(QDBusServiceWatcher::WatchForUnregistration);
+    connect(m_callers, &QDBusServiceWatcher::serviceUnregistered, this, &AiService::callerGone);
 }
 
 bool AiService::start()
@@ -426,10 +501,10 @@ void AiService::SetOn(bool on)
     authorize(action, [this, on] {
         m_state.insert(QStringLiteral("on"), on);
         if (!on) {
-            for (const Request &r : std::as_const(m_queue)) fail(r.id, QStringLiteral("The assistant was turned off."));
-            m_queue.clear();
+            failAll(QStringLiteral("The assistant was turned off."));
             stopEngine();
         }
+        unbreak();     // off and on again is a fresh start
         logEntry({{"event", on ? QStringLiteral("on") : QStringLiteral("off")}});
         save();
         emit Changed();
@@ -443,7 +518,8 @@ void AiService::Use(const QString &id)
         if (!installed(id)) return QStringLiteral("That model isn't on this computer.");
         if (m_state.value(QLatin1String("model")).toString() == id) return QString();
         m_state.insert(QStringLiteral("model"), id);
-        if (m_queue.isEmpty()) stopEngine();     // the next question starts it with this model
+        if (m_queue.isEmpty() || m_phase == QLatin1String("starting")) stopEngine();     // the next question starts it with this model
+        unbreak();
         logEntry({{"event", QStringLiteral("use")}, {"model", id}});
         save();
         emit Changed();
@@ -513,7 +589,9 @@ void AiService::SetGpu(const QString &mode)
     authorize(QStringLiteral("org.ferrix.ai.use"), [this, mode] {
         if (mode != QLatin1String("auto") && mode != QLatin1String("off")) return QStringLiteral("auto or off");
         m_state.insert(QStringLiteral("gpu"), mode);
-        if (m_queue.isEmpty()) stopEngine();
+        m_gpuFailed = false;     // chosen again: try it again
+        if (m_queue.isEmpty() || m_phase == QLatin1String("starting")) stopEngine();
+        unbreak();
         save();
         emit Changed();
         return QString();
@@ -526,9 +604,9 @@ void AiService::Pause(int minutes)
         const qint64 until = minutes > 0 ? now() + qint64(minutes) * 60 : -1;
         m_state.insert(QStringLiteral("pausedUntil"), until);
         if (minutes > 0) m_pauseTimer.start(minutes * 60 * 1000);
-        for (const Request &r : std::as_const(m_queue)) fail(r.id, QStringLiteral("The assistant was paused."));
-        m_queue.clear();
+        failAll(QStringLiteral("The assistant was paused."));
         stopEngine();
+        unbreak();
         save();
         emit Changed();
         return QString();
@@ -540,6 +618,7 @@ void AiService::Resume()
     auto go = [this] {
         m_pauseTimer.stop();
         m_state.remove(QStringLiteral("pausedUntil"));
+        unbreak();
         save();
         emit Changed();
         return QString();
@@ -553,6 +632,7 @@ void AiService::Sleep()
     authorize(QStringLiteral("org.ferrix.ai.use"), [this] {
         if (!m_queue.isEmpty()) return QStringLiteral("It’s answering now.");
         stopEngine();
+        unbreak();
         emit Changed();
         return QString();
     });
@@ -602,6 +682,15 @@ void AiService::startDownload(const QString &id)
 {
     const QJsonObject m = model(id);
     if (m.isEmpty() || installed(id)) return;
+    // Already on its way (the start-up resume and a click at once): one download only
+    if (m_reply && m_dlId == id) return;
+    if (m_reply) {
+        QNetworkReply *old = m_reply;
+        m_reply = nullptr;
+        old->disconnect(this);
+        old->abort();
+        old->deleteLater();
+    }
     const qint64 total = qint64(m.value(QLatin1String("bytes")).toDouble());
     const QString part = kModels + QStringLiteral("/.") + m.value(QLatin1String("file")).toString() + QStringLiteral(".part");
     m_dlId = id;
@@ -786,6 +875,13 @@ void AiService::ensureEngine(const std::function<void(bool, QString)> &then)
     if (m_phase == QLatin1String("ready") || m_phase == QLatin1String("working")) { then(true, {}); return; }
     m_waiting.append(then);
     if (m_phase == QLatin1String("starting")) return;
+    startEngine();
+}
+
+// Start the engine with the model in use; whoever waits (m_waiting) hears
+// once, from startEnded: loaded, or why not
+void AiService::startEngine()
+{
     const QJsonObject m = model(m_state.value(QLatin1String("model")).toString());
     if (m.isEmpty()) {
         const auto waiting = std::exchange(m_waiting, {});
@@ -793,7 +889,7 @@ void AiService::ensureEngine(const std::function<void(bool, QString)> &then)
         return;
     }
     const QJsonObject hw = hardware();
-    const bool gpu = m_state.value(QLatin1String("gpu")).toString() != QLatin1String("off")
+    const bool gpu = !m_gpuFailed && m_state.value(QLatin1String("gpu")).toString() != QLatin1String("off")
                      && hw.value(QLatin1String("gpu")).toObject().value(QLatin1String("usable")).toBool();
     // What the engine starts with (ferrix-ai-engine*.service reads it); with the
     // graphics chip, only its own Vulkan driver, never the processor's stand-in
@@ -830,50 +926,81 @@ void AiService::ensureEngine(const std::function<void(bool, QString)> &then)
     if (limited.type() == QDBusMessage::ErrorMessage) qWarning("ferrix-aid: no memory ceiling for the engine: %s", qPrintable(limited.errorMessage()));
     const QDBusMessage reply = mgr.call(QStringLiteral("StartUnit"), m_engineUnit, QStringLiteral("replace"));
     if (reply.type() == QDBusMessage::ErrorMessage) {
-        m_phase = QStringLiteral("broken");
-        m_brokenWhy = reply.errorMessage();
-        const auto waiting = std::exchange(m_waiting, {});
-        for (const auto &w : waiting) w(false, QStringLiteral("The assistant couldn’t start."));
-        emit Changed();
+        qWarning("ferrix-aid: %s didn't start: %s", qPrintable(m_engineUnit), qPrintable(reply.errorMessage()));
+        startEnded(false, QStringLiteral("The assistant couldn’t start."));
         return;
     }
     // Wait for the model to be loaded (/health), or for the unit to fail: its
     // wall check (ferrix-ai-wallcheck) refuses to start it if anything gets out
-    auto *poll = new QTimer(this);
-    poll->setInterval(400);
-    auto *clock = new QElapsedTimer;
-    clock->start();
-    connect(poll, &QTimer::timeout, this, [this, poll, clock] {
-        if (m_engine->busy()) return;
-        const QString st = unitProperty(m_engineUnit, QStringLiteral("org.freedesktop.systemd1.Unit"), QStringLiteral("ActiveState")).toString();
-        auto give = [this, poll, clock](bool ok, const QString &why) {
-            poll->stop();
-            poll->deleteLater();
-            delete clock;
-            m_phase = ok ? QStringLiteral("ready") : QStringLiteral("broken");
-            m_brokenWhy = why;
-            if (ok) m_wallsChecked = now();
-            const auto waiting = std::exchange(m_waiting, {});
-            for (const auto &w : waiting) w(ok, why);
-            emit Changed();
-        };
-        if (st == QLatin1String("failed") || (st == QLatin1String("inactive") && clock->elapsed() > 3000)) {
-            give(false, QStringLiteral("The assistant didn’t start. Ferrix checks its walls at every start; the system log says more."));
-            return;
-        }
-        if (clock->elapsed() > 180 * 1000) {
-            stopEngine();
-            give(false, QStringLiteral("The model took too long to load."));
-            return;
-        }
-        m_engine->health([give](bool ok) { if (ok) give(true, {}); });
+    ++m_startGen;
+    m_startClock.start();
+    m_startPoll.start();
+}
+
+void AiService::pollStart()
+{
+    if (m_phase != QLatin1String("starting")) { m_startPoll.stop(); return; }
+    if (m_engine->busy()) return;      // the last health check is still out
+    const QString st = unitProperty(m_engineUnit, QStringLiteral("org.freedesktop.systemd1.Unit"), QStringLiteral("ActiveState")).toString();
+    if (st == QLatin1String("failed") || (st == QLatin1String("inactive") && m_startClock.elapsed() > 3000)) {
+        const QString result = unitProperty(m_engineUnit, QStringLiteral("org.freedesktop.systemd1.Service"), QStringLiteral("Result")).toString();
+        startEnded(false, result == QLatin1String("oom-kill")
+                              ? kOutOfMemory
+                              : QStringLiteral("The assistant didn’t start. Ferrix checks its walls at every start; the system log says more."));
+        return;
+    }
+    if (m_startClock.elapsed() > kLoadLimitSecs * 1000) {
+        startEnded(false, QStringLiteral("The model took too long to load."));
+        return;
+    }
+    // Still checking its walls, or the last engine still stopping (it may
+    // answer a health check on its way out): only the new one counts
+    if (st != QLatin1String("active")) return;
+    const quint64 gen = m_startGen;
+    m_engine->health([this, gen](bool ok) {
+        if (ok && gen == m_startGen && m_phase == QLatin1String("starting")) startEnded(true, {});
     });
-    poll->start();
+}
+
+// The start is over. A failed start on the graphics chip goes again on the
+// processor at once (real chips' Vulkan drivers can fail where the processor
+// works); any other failure is told to whoever waits, and the next question
+// tries afresh.
+void AiService::startEnded(bool ok, const QString &why)
+{
+    m_startPoll.stop();
+    ++m_startGen;
+    if (!ok) {
+        const bool onGpu = m_engineUnit == kUnitGpu;
+        for (const QString &u : {kUnitCpu, kUnitGpu}) {
+            const QString st = unitProperty(u, QStringLiteral("org.freedesktop.systemd1.Unit"), QStringLiteral("ActiveState")).toString();
+            if (st == QLatin1String("active") || st == QLatin1String("activating")) systemd().call(QStringLiteral("StopUnit"), u, QStringLiteral("replace"));
+        }
+        m_engine->cancel();
+        m_engineUnit.clear();
+        if (onGpu && why != kOutOfMemory) {
+            qWarning("ferrix-aid: the engine failed on the graphics chip (%s); the processor from now on", qPrintable(why));
+            m_gpuFailed = true;
+            logEntry({{"event", QStringLiteral("gpu-failed")}});
+            m_phase = QStringLiteral("asleep");
+            startEngine();
+            return;
+        }
+    }
+    m_phase = ok ? QStringLiteral("ready") : QStringLiteral("broken");
+    m_brokenWhy = why;
+    if (ok) m_wallsChecked = now();
+    const auto waiting = std::exchange(m_waiting, {});
+    for (const auto &w : waiting) w(ok, why);
+    emit Changed();
 }
 
 void AiService::stopEngine()
 {
     m_idle.stop();
+    m_startPoll.stop();
+    ++m_startGen;
+    m_answering = false;
     m_engine->cancel();
     for (const QString &u : {kUnitCpu, kUnitGpu}) {
         const QString st = unitProperty(u, QStringLiteral("org.freedesktop.systemd1.Unit"), QStringLiteral("ActiveState")).toString();
@@ -881,6 +1008,18 @@ void AiService::stopEngine()
     }
     if (m_phase != QLatin1String("broken")) m_phase = QStringLiteral("asleep");
     m_engineUnit.clear();
+    // A start given up halfway (paused, another model, the graphics chip
+    // switched): questions still waiting for it go again with what's chosen now
+    if (!std::exchange(m_waiting, {}).isEmpty() && !m_queue.isEmpty()) QTimer::singleShot(0, this, &AiService::runNext);
+}
+
+// "Can't start" isn't for ever: turning it off and on, pausing, another model
+// or the graphics chip switch, and every new question try again
+void AiService::unbreak()
+{
+    if (m_phase != QLatin1String("broken")) return;
+    m_phase = QStringLiteral("asleep");
+    m_brokenWhy.clear();
 }
 
 void AiService::engineIdle()
@@ -934,13 +1073,13 @@ QString AiService::Ask(const QString &request)
         if (!m_state.value(QLatin1String("on")).toBool()) { reply(QStringLiteral("The assistant is off."), {}); return; }
         if (m_state.value(QLatin1String("pausedUntil")).toDouble() != 0) { reply(QStringLiteral("The assistant is paused."), {}); return; }
         if (m_state.value(QLatin1String("model")).toString().isEmpty()) { reply(QStringLiteral("No model is on this computer yet."), {}); return; }
-        // What may be handed is the person's choice (Control Panel › AI Assistant)
+        // What may be handed is the person's choice (Control Panel › Professor)
         const QJsonObject sees = m_state.value(QLatin1String("sees")).toObject();
         const QString kind = req.value(QLatin1String("kind")).toString(QStringLiteral("typed"));
         if ((kind == QLatin1String("text") && !sees.value(QLatin1String("selection")).toBool())
             || (kind == QLatin1String("file") && !sees.value(QLatin1String("files")).toBool())
             || (kind == QLatin1String("security") && !sees.value(QLatin1String("explain")).toBool())) {
-            reply(QStringLiteral("Handing it that is switched off in Control Panel › AI Assistant."), {});
+            reply(QStringLiteral("Handing it that is switched off in Control Panel › Professor."), {});
             return;
         }
         // Ferrix Office (src/office/ai): its own switch and choices, and its own purposes only
@@ -954,17 +1093,17 @@ QString AiService::Ask(const QString &request)
             }
             if (!o.value(QLatin1String("on")).toBool()) {
                 reply(o.value(QLatin1String("needsAdmin")).toBool()
-                          ? QStringLiteral("At the Strict level, Ferrix AI in Ferrix Office waits until an administrator turns it on in Control Panel › AI Assistant.")
-                          : QStringLiteral("Ferrix AI is switched off for Ferrix Office in Control Panel › AI Assistant."), {});
+                          ? QStringLiteral("At the Strict level, the professor in Ferrix Office waits until an administrator turns it on in Control Panel › Professor.")
+                          : QStringLiteral("The professor is switched off for Ferrix Office in Control Panel › Professor."), {});
                 return;
             }
             if ((purpose.startsWith(QLatin1String("office-formula")) || purpose == QLatin1String("office-explain") || purpose == QLatin1String("office-sheet"))
                 && !o.value(QLatin1String("calc")).toBool()) {
-                reply(QStringLiteral("Formulas in Calc are switched off in Control Panel › AI Assistant."), {});
+                reply(QStringLiteral("Formulas in Calc are switched off in Control Panel › Professor."), {});
                 return;
             }
             if (purpose == QLatin1String("office-slides") && !o.value(QLatin1String("impress")).toBool()) {
-                reply(QStringLiteral("Slides in Impress are switched off in Control Panel › AI Assistant."), {});
+                reply(QStringLiteral("Slides in Impress are switched off in Control Panel › Professor."), {});
                 return;
             }
         }
@@ -972,6 +1111,11 @@ QString AiService::Ask(const QString &request)
         for (const QJsonValue &v : req.value(QLatin1String("messages")).toArray()) size += v.toObject().value(QLatin1String("content")).toString().size();
         if (size == 0) { reply(QStringLiteral("Nothing to ask."), {}); return; }
         if (size > kMaxRequest) { reply(QStringLiteral("That’s too much text for the assistant at once."), {}); return; }
+        if (!purpose.startsWith(QLatin1String("office-"))) {
+            const QJsonArray all = req.value(QLatin1String("messages")).toArray();
+            const QString newest = all.isEmpty() ? QString() : all.last().toObject().value(QLatin1String("content")).toString();
+            if (pieces(newest) > questionRoom(model(m_state.value(QLatin1String("model")).toString()))) { reply(kTooLong, {}); return; }
+        }
         Request rq;
         rq.id = id;
         rq.caller = msg.service();
@@ -979,6 +1123,7 @@ QString AiService::Ask(const QString &request)
         rq.req = req;
         m_queue.append(rq);
         m_usedBy.insert(id, msg.service());
+        m_callers->addWatchedService(msg.service());
         reply({}, id);
         runNext();
         emit Changed();
@@ -1106,12 +1251,16 @@ QJsonArray AiService::buildMessages(const QJsonObject &req, const QString &purpo
     // In the person's language (14 Dec 2026: "Ask Professor shall show its
     // messages in the native languages"), or in another one they write in
     const QString lang = answerLanguage(req);
+    // The professor (16 Dec 2026: one helper, who knows Ferrix and does what's
+    // asked): Ferrix looks things up and does them; the model only words it
     const QString chat = QStringLiteral(
-        "You are the assistant built into Ferrix, a Linux desktop. You run only on this computer, with no internet, so you "
-        "can't look anything up. You only see what the person typed or handed you. Answer in plain, short %1; if they write "
-        "to you in another language, answer in theirs. Use numbered steps when there are steps. You can't do anything on "
-        "the computer yourself, and you must never say you did. Ferrix may show the person buttons after your answer. If "
-        "you don't know, say so.").arg(lang);
+        "You are the professor, the helper built into Ferrix, a Linux desktop. You run only on this computer, with no "
+        "internet, so you can't look anything up. You only see what the person typed or handed you, and what Ferrix tells "
+        "you below. Answer in plain, short %1; if they write to you in another language, answer in theirs. Use numbered "
+        "steps when there are steps. You do things on the computer only through Ferrix: what it lists below as done was "
+        "done, and nothing else, so never say anything else was done. You never type or ask for passwords, never use "
+        "administrator rights, never turn a protection off (the firewall, USB devices, app walls) and never run commands: "
+        "if asked, say you won't, and where the person can do it themselves. If you don't know, say so.").arg(lang);
     const QString explain = QStringLiteral(
         "You help a person decide on a firewall question from Ferrix, a Linux desktop. You get the app's name, where it came "
         "from, the address it wants to reach and the port. You can't look anything up. In two or three short sentences of "
@@ -1122,14 +1271,78 @@ QJsonArray AiService::buildMessages(const QJsonObject &req, const QString &purpo
     if ((purpose.startsWith(QLatin1String("office-formula")) || purpose == QLatin1String("office-explain")) && !office.isEmpty() && lang != u"English")
         office += QStringLiteral(" Write the plain-words lines in %1 (formulas and function names stay as they are).").arg(lang);
     QJsonArray out{QJsonObject{{"role", "system"}, {"content", !office.isEmpty() ? office : purpose == QLatin1String("explain") ? explain : chat}}};
+    QList<QJsonObject> turns;
     for (const QJsonValue &v : req.value(QLatin1String("messages")).toArray()) {
         const QJsonObject m = v.toObject();
         const QString role = m.value(QLatin1String("role")).toString();
         if (role != QLatin1String("user") && role != QLatin1String("assistant")) continue;   // no system prompts from callers
-        out.append(QJsonObject{{"role", role}, {"content", m.value(QLatin1String("content")).toString()}});
+        turns.append(QJsonObject{{"role", role}, {"content", m.value(QLatin1String("content")).toString()}});
     }
+    // A long conversation: its oldest turns give way, so the newest always fits
+    // the model's context (Ferrix Office sizes its own parts)
+    if (office.isEmpty()) {
+        const int room = questionRoom(model(m_state.value(QLatin1String("model")).toString()));
+        int used = 0;
+        for (const QJsonObject &t : std::as_const(turns)) used += pieces(t.value(QLatin1String("content")).toString());
+        while (turns.size() > 1 && used > room) {
+            used -= pieces(turns.first().value(QLatin1String("content")).toString());
+            turns.removeFirst();
+            // a conversation starts with the person's words
+            while (turns.size() > 1 && turns.first().value(QLatin1String("role")).toString() != QLatin1String("user")) {
+                used -= pieces(turns.first().value(QLatin1String("content")).toString());
+                turns.removeFirst();
+            }
+        }
+    }
+    for (const QJsonObject &t : std::as_const(turns)) out.append(t);
     return out;
 }
+
+namespace {
+// What the person said last, and the turn before it when the last is short
+// ("yes, do it", "and the dock?"): the words the list is matched against
+QString lastWords(const QJsonObject &req, bool withBefore)
+{
+    QStringList said;
+    for (const QJsonValue &v : req.value(QLatin1String("messages")).toArray())
+        if (v.toObject().value(QLatin1String("role")).toString() == QLatin1String("user")) said << v.toObject().value(QLatin1String("content")).toString();
+    if (said.isEmpty()) return {};
+    QString last = said.last();
+    if (withBefore && said.size() > 1 && last.split(QLatin1Char(' '), Qt::SkipEmptyParts).size() <= 5) last = said.at(said.size() - 2) + QLatin1Char('\n') + last;
+    return last;
+}
+bool chatLike(const QJsonObject &req)
+{
+    const QString purpose = req.value(QLatin1String("purpose")).toString(QStringLiteral("chat"));
+    return req.contains(QLatin1String("suggest")) && purpose != QLatin1String("explain") && !purpose.startsWith(QLatin1String("office-"));
+}
+// An order or a question, by its first English words ("turn on…", "can you
+// open…"; "how do I…", "where is…"); Other for anything else, another
+// language included, which the model judges alone
+enum class Kind { Order, Question, Other };
+Kind kindOf(const QString &words)
+{
+    static const QRegularExpression ask(QStringLiteral("^\\W*(how|where|what|why|which|when|who|is there|are there|is it|does|do i|can i|could i|should i|show me how|tell me)\\b"),
+                                        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression order(QStringLiteral(
+        "^\\W*(?:(?:please|pls|can you|could you|would you|will you|kindly|now)[ ,]+)*"
+        "(turn|switch|set|make|put|open|start|launch|take|lock|mute|unmute|create|change|move|show|restart|reboot|shut|log|sign|remind|wake|"
+        "enable|disable|increase|decrease|lower|raise|dim|brighten|go|bring|use|stop|pause|hide|close|"
+        "louder|quieter|softer|brighter|darker|dimmer|bigger|smaller|larger)\\b"),
+                                          QRegularExpression::CaseInsensitiveOption);
+    if (ask.match(words).hasMatch()) return Kind::Question;
+    if (order.match(words).hasMatch()) return Kind::Order;
+    return Kind::Other;
+}
+
+// One line of the list the model reads, for an action from the asker's list
+QString actionLine(const QJsonObject &a)
+{
+    QString line = a.value(QLatin1String("label")).toString().left(80);
+    if (a.value(QLatin1String("ask")).toBool()) line += QStringLiteral(" (Ferrix asks the person first)");
+    return line;
+}
+}   // namespace
 
 void AiService::runNext()
 {
@@ -1137,138 +1350,450 @@ void AiService::runNext()
     m_idle.stop();
     ensureEngine([this](bool ok, const QString &why) {
         if (!ok) {
-            const QList<Request> q = std::exchange(m_queue, {});
-            for (const Request &r : q) fail(r.id, why);
+            failAll(why);
             return;
         }
-        if (m_queue.isEmpty() || m_engine->busy()) return;
+        if (m_queue.isEmpty() || m_engine->busy() || m_answering) return;
         Request &r = m_queue.first();
         r.clock.start();
+        m_answering = true;
         m_phase = QStringLiteral("working");
         emit Changed();
-        const QJsonObject m = model(m_state.value(QLatin1String("model")).toString());
-        const QString purpose = r.req.value(QLatin1String("purpose")).toString(QStringLiteral("chat"));
-        // Ferrix Office's tasks: steadier for formulas and readings, room for rewrites and slides
-        double temperature = purpose == QLatin1String("explain") ? 0.2 : 0.6;
-        int maxTokens = purpose == QLatin1String("explain") ? 220 : 900;
-        if (purpose == QLatin1String("office-write")) { temperature = 0.7; maxTokens = 1200; }
-        else if (purpose == QLatin1String("office-rewrite")) { temperature = 0.4; maxTokens = 2000; }
-        else if (purpose == QLatin1String("office-document") || purpose == QLatin1String("office-parts") || purpose == QLatin1String("office-sheet")) { temperature = 0.3; maxTokens = 700; }
-        else if (purpose == QLatin1String("office-formula") || purpose == QLatin1String("office-explain")) { temperature = 0.1; maxTokens = 400; }
-        else if (purpose == QLatin1String("office-slides")) { temperature = 0.5; maxTokens = 1500; }
-        QJsonObject body{{"messages", buildMessages(r.req, purpose)}, {"temperature", temperature},
-                         {"max_tokens", maxTokens}, {"cache_prompt", true}};
-        QJsonObject kwargs;
-        if (m.value(QLatin1String("noThink")).toBool()) kwargs.insert(QStringLiteral("enable_thinking"), false);
-        if (m.contains(QLatin1String("reasoning"))) kwargs.insert(QStringLiteral("reasoning_effort"), m.value(QLatin1String("reasoning")).toString());
-        if (!kwargs.isEmpty()) body.insert(QStringLiteral("chat_template_kwargs"), kwargs);
-        disconnect(m_engine, nullptr, this, nullptr);
-        const QString rid = r.id, caller = r.caller;
-        connect(m_engine, &Engine::token, this, [this, rid, caller](const QString &t) {
-            if (m_queue.isEmpty() || m_queue.first().id != rid) return;
-            m_queue.first().text += t;
-            signalTo(caller, QStringLiteral("Token"), {rid, t});
-        });
-        connect(m_engine, &Engine::failed, this, [this, rid](const QString &why) {
-            if (m_queue.isEmpty() || m_queue.first().id != rid) return;
-            engineFailed(rid, why);
-        });
-        connect(m_engine, &Engine::done, this, [this, rid](const QJsonObject &) {
-            if (m_queue.isEmpty() || m_queue.first().id != rid) return;
-            Request &cur = m_queue.first();
-            if (!cur.stopped && cur.req.contains(QLatin1String("suggest")) && cur.req.value(QLatin1String("purpose")).toString() != QLatin1String("explain")
-                && !cur.req.value(QLatin1String("purpose")).toString().startsWith(QLatin1String("office-")))
-                sendSuggestions(cur);
-            else
-                finish(rid, {});
-        });
-        m_engine->chat(body, true);
+        if (chatLike(r.req) && !r.chose) choose(r);
+        else answer(r);
     });
 }
 
-// Suggestions: a second, short question whose answer must fit a schema made of
-// what the asker may offer (pages, apps, settings and their values), so the
-// model can only pick from that list; checked again here and by the asker
-void AiService::sendSuggestions(Request &r)
+// The answer itself, streamed to the asker
+void AiService::answer(Request &r)
 {
-    const QJsonObject s = r.req.value(QLatin1String("suggest")).toObject();
-    QJsonArray anyOf;
-    QSet<QString> pages, apps;
-    QHash<QString, QSet<QString>> settings;
-    QJsonArray pageIds, appIds;
-    for (const QJsonValue &v : s.value(QLatin1String("pages")).toArray()) { pages.insert(v.toObject().value(QLatin1String("id")).toString()); pageIds.append(v.toObject().value(QLatin1String("id"))); }
-    for (const QJsonValue &v : s.value(QLatin1String("apps")).toArray()) { apps.insert(v.toObject().value(QLatin1String("id")).toString()); appIds.append(v.toObject().value(QLatin1String("id"))); }
-    if (!pageIds.isEmpty())
-        anyOf.append(QJsonObject{{"type", "object"}, {"properties", QJsonObject{{"do", QJsonObject{{"const", "page"}}}, {"id", QJsonObject{{"enum", pageIds}}}}}, {"required", QJsonArray{"do", "id"}}});
-    if (!appIds.isEmpty())
-        anyOf.append(QJsonObject{{"type", "object"}, {"properties", QJsonObject{{"do", QJsonObject{{"const", "app"}}}, {"id", QJsonObject{{"enum", appIds}}}}}, {"required", QJsonArray{"do", "id"}}});
-    anyOf.append(QJsonObject{{"type", "object"}, {"properties", QJsonObject{{"do", QJsonObject{{"const", "copy"}}}}}, {"required", QJsonArray{"do"}}});
-    QString setLines;
-    for (const QJsonValue &v : s.value(QLatin1String("settings")).toArray()) {
-        const QJsonObject o = v.toObject();
-        const QString key = o.value(QLatin1String("key")).toString();
-        const QJsonArray values = o.value(QLatin1String("values")).toArray();
-        if (key.isEmpty() || values.isEmpty()) continue;
-        for (const QJsonValue &x : values) settings[key].insert(x.toString());
-        anyOf.append(QJsonObject{{"type", "object"},
-                                 {"properties", QJsonObject{{"do", QJsonObject{{"const", "set"}}}, {"key", QJsonObject{{"const", key}}}, {"value", QJsonObject{{"enum", values}}}}},
-                                 {"required", QJsonArray{"do", "key", "value"}}});
-        setLines += QStringLiteral("- set %1 (%2): one of %3\n").arg(key, o.value(QLatin1String("label")).toString(),
-                                                                      QString::fromUtf8(QJsonDocument(values).toJson(QJsonDocument::Compact)));
-    }
-    QString pageLines, appLines;
-    for (const QJsonValue &v : s.value(QLatin1String("pages")).toArray())
-        pageLines += QStringLiteral("- page %1: %2\n").arg(v.toObject().value(QLatin1String("id")).toString(), v.toObject().value(QLatin1String("label")).toString());
-    for (const QJsonValue &v : s.value(QLatin1String("apps")).toArray())
-        appLines += QStringLiteral("- app %1: %2\n").arg(v.toObject().value(QLatin1String("id")).toString(), v.toObject().value(QLatin1String("name")).toString());
-    const QJsonObject schema{{"type", "object"},
-                             {"properties", QJsonObject{{"suggestions", QJsonObject{{"type", "array"}, {"maxItems", 3}, {"items", QJsonObject{{"anyOf", anyOf}}}}}}},
-                             {"required", QJsonArray{"suggestions"}}};
-    QString question;
-    const QJsonArray msgs = r.req.value(QLatin1String("messages")).toArray();
-    for (const QJsonValue &v : msgs)
-        if (v.toObject().value(QLatin1String("role")).toString() == QLatin1String("user")) question = v.toObject().value(QLatin1String("content")).toString();
-    const QString prompt = QStringLiteral(
-        "The person asked:\n%1\n\nThe answer was:\n%2\n\nPick up to three buttons that would help the person do what the answer says, "
-        "only from this list, or none if nothing fits. A page opens a settings page, an app opens an app, copy copies the answer, "
-        "set changes a setting (the person confirms first).\n%3%4%5")
-                               .arg(question.left(4000), r.text.left(4000), pageLines, appLines, setLines);
-    QJsonObject body{{"messages", QJsonArray{QJsonObject{{"role", "system"}, {"content", "You choose helpful follow-up buttons. Reply with JSON only."}},
-                                                   QJsonObject{{"role", "user"}, {"content", prompt}}}},
-                           {"temperature", 0}, {"max_tokens", 160},
-                           {"response_format", QJsonObject{{"type", "json_schema"}, {"json_schema", QJsonObject{{"name", "suggestions"}, {"schema", schema}}}}}};
-    QJsonObject kwargs;
     const QJsonObject m = model(m_state.value(QLatin1String("model")).toString());
+    const QString purpose = r.req.value(QLatin1String("purpose")).toString(QStringLiteral("chat"));
+    // Ferrix Office's tasks: steadier for formulas and readings, room for rewrites and slides
+    double temperature = purpose == QLatin1String("explain") ? 0.2 : 0.6;
+    int maxTokens = purpose == QLatin1String("explain") ? 220 : 900;
+    if (purpose == QLatin1String("office-write")) { temperature = 0.7; maxTokens = 1200; }
+    else if (purpose == QLatin1String("office-rewrite")) { temperature = 0.4; maxTokens = 2000; }
+    else if (purpose == QLatin1String("office-document") || purpose == QLatin1String("office-parts") || purpose == QLatin1String("office-sheet")) { temperature = 0.3; maxTokens = 700; }
+    else if (purpose == QLatin1String("office-formula") || purpose == QLatin1String("office-explain")) { temperature = 0.1; maxTokens = 400; }
+    else if (purpose == QLatin1String("office-slides")) { temperature = 0.5; maxTokens = 1500; }
+    // A model that reasons first (gpt-oss) spends pieces on that before the answer
+    if (m.contains(QLatin1String("reasoning"))) maxTokens += 768;
+    QJsonArray messages = buildMessages(r.req, purpose);
+    // What Ferrix looked up and did, after the professor's own rules
+    if (chatLike(r.req)) {
+        QJsonObject sys = messages.at(0).toObject();
+        sys.insert(QStringLiteral("content"), sys.value(QLatin1String("content")).toString() + known(r));
+        messages[0] = sys;
+        if (!r.did.isEmpty()) temperature = 0.3;
+    }
+    QJsonObject body{{"messages", messages}, {"temperature", temperature}, {"max_tokens", maxTokens}, {"cache_prompt", true}};
+    QJsonObject kwargs;
     if (m.value(QLatin1String("noThink")).toBool()) kwargs.insert(QStringLiteral("enable_thinking"), false);
+    if (m.contains(QLatin1String("reasoning"))) kwargs.insert(QStringLiteral("reasoning_effort"), m.value(QLatin1String("reasoning")).toString());
     if (!kwargs.isEmpty()) body.insert(QStringLiteral("chat_template_kwargs"), kwargs);
     disconnect(m_engine, nullptr, this, nullptr);
-    const QString rid = r.id;
-    auto done = [this, rid, pages, apps, settings](const QJsonObject &reply) {
+    const QString rid = r.id, caller = r.caller;
+    connect(m_engine, &Engine::token, this, [this, rid, caller](const QString &t) {
         if (m_queue.isEmpty() || m_queue.first().id != rid) return;
-        const QString content = reply.value(QLatin1String("choices")).toArray().at(0).toObject().value(QLatin1String("message")).toObject()
-                                    .value(QLatin1String("content")).toString();
-        QJsonArray out;
-        QSet<QString> seen;
-        for (const QJsonValue &v : QJsonDocument::fromJson(content.toUtf8()).object().value(QLatin1String("suggestions")).toArray()) {
-            const QJsonObject o = v.toObject();
-            const QString d = o.value(QLatin1String("do")).toString();
-            QJsonObject ok;
-            if (d == QLatin1String("page") && pages.contains(o.value(QLatin1String("id")).toString())) ok = {{"do", d}, {"id", o.value(QLatin1String("id"))}};
-            else if (d == QLatin1String("app") && apps.contains(o.value(QLatin1String("id")).toString())) ok = {{"do", d}, {"id", o.value(QLatin1String("id"))}};
-            else if (d == QLatin1String("copy")) ok = {{"do", d}};
-            else if (d == QLatin1String("set") && settings.value(o.value(QLatin1String("key")).toString()).contains(o.value(QLatin1String("value")).toString()))
-                ok = {{"do", d}, {"key", o.value(QLatin1String("key"))}, {"value", o.value(QLatin1String("value"))}};
-            const QString sig = QString::fromUtf8(QJsonDocument(ok).toJson(QJsonDocument::Compact));
-            if (ok.isEmpty() || seen.contains(sig)) continue;
-            seen.insert(sig);
-            out.append(ok);
-            if (out.size() == 3) break;
-        }
-        finish(rid, {{"suggestions", out}});
+        m_queue.first().text += t;
+        signalTo(caller, QStringLiteral("Token"), {rid, t});
+    });
+    connect(m_engine, &Engine::failed, this, [this, rid](const QString &why) {
+        if (m_queue.isEmpty() || m_queue.first().id != rid) return;
+        engineFailed(rid, why);
+    });
+    connect(m_engine, &Engine::done, this, [this, rid](const QJsonObject &) {
+        if (m_queue.isEmpty() || m_queue.first().id != rid) return;
+        Request &cur = m_queue.first();
+        if (!cur.stopped && chatLike(cur.req)) afterAnswer(cur);
+        else finish(rid, {});
+    });
+    m_engine->chat(body, true);
+}
+
+// What the model is told besides the conversation: what the asker looked up
+// (Ferrix Help's pages, the settings as they are now), the places and apps
+// the question is about, and what Ferrix has just done for the person
+QString AiService::known(const Request &r) const
+{
+    const QJsonObject s = r.req.value(QLatin1String("suggest")).toObject();
+    const QSet<QString> asked = topicWords(lastWords(r.req, true).left(4000));
+    auto clean = [](QString t, int room) { return t.replace(QRegularExpression(QStringLiteral("[\\x00-\\x1f]+")), QStringLiteral(" ")).simplified().left(room); };
+    QStringList lines;
+    int room = 2600;
+    for (const QJsonValue &v : r.req.value(QLatin1String("facts")).toArray()) {
+        const QJsonObject f = v.toObject();
+        const QString line = QStringLiteral("- %1: %2").arg(clean(f.value(QLatin1String("from")).toString(), 80), clean(f.value(QLatin1String("text")).toString(), 700));
+        if (line.size() > room) break;
+        room -= int(line.size());
+        lines << line;
+        if (lines.size() == 5) break;
+    }
+    QStringList pages, apps;
+    for (const QJsonValue &v : s.value(QLatin1String("pages")).toArray()) {
+        const QJsonObject o = v.toObject();
+        const QString label = o.value(QLatin1String("label")).toString();
+        if (!QSet<QString>(topicWords(label + QLatin1Char(' ') + o.value(QLatin1String("words")).toString())).intersect(asked).isEmpty()) pages << clean(label, 40);
+    }
+    for (const QJsonValue &v : s.value(QLatin1String("apps")).toArray()) {
+        const QJsonObject o = v.toObject();
+        const QString name = o.value(QLatin1String("name")).toString();
+        if (!QSet<QString>(topicWords(name + QLatin1Char(' ') + o.value(QLatin1String("words")).toString())).intersect(asked).isEmpty()) apps << clean(name, 40);
+    }
+    if (!pages.isEmpty()) lines << QStringLiteral("- Control Panel's pages about this: %1").arg(pages.mid(0, 4).join(QStringLiteral(", ")));
+    if (!apps.isEmpty()) lines << QStringLiteral("- Apps on this computer about this: %1").arg(apps.mid(0, 4).join(QStringLiteral(", ")));
+    QString out;
+    if (!lines.isEmpty())
+        out += QStringLiteral("\n\nWhat Ferrix knows about this. It's true for this computer, so use it first and name the places it names:\n") + lines.join(QLatin1Char('\n'));
+    QStringList done, asking;
+    for (const QJsonValue &v : r.did) {
+        const QJsonObject a = v.toObject();
+        (a.value(QLatin1String("ask")).toBool() ? asking : done) << QStringLiteral("- ") + a.value(QLatin1String("line")).toString();
+    }
+    if (!done.isEmpty())
+        out += QStringLiteral("\n\nYou have just done this for the person, and each shows under your answer with a tick and an Undo button:\n%1\n"
+                              "Say in one or two short sentences, as yourself (\"I've turned on…\"), that it's done, and anything worth knowing. "
+                              "Don't give steps for it.").arg(done.join(QLatin1Char('\n')));
+    if (!asking.isEmpty())
+        out += QStringLiteral("\n\nFerrix has put a question on the screen, and only if the person says yes there will it:\n%1\n"
+                              "Say in one short sentence that it's waiting for their answer on the screen. Don't say it's done or that you will.")
+                   .arg(asking.join(QLatin1Char('\n')));
+    // Nothing done: a small model otherwise says "I've set an alarm" anyway
+    if (r.chose && done.isEmpty() && asking.isEmpty())
+        out += QStringLiteral("\n\nNothing has been done on the computer for this message: you changed nothing, started nothing and made "
+                              "nothing. Never say you did (no \"I've set…\", \"I've turned…\", \"Done\"). If they asked you to do something, "
+                              "say plainly that you couldn't do it from here, and how or where they can do it themselves.");
+    return out;
+}
+
+// Before the answer: what the person wants done, and which buttons fit. Ferrix
+// first keeps only the things the question is about, then the model picks
+// from that short numbered list (an answer forced into a schema of those
+// numbers, so it can't make one up); the asker carries the picks out at once
+// (signal Chose) and checks each against its own list again.
+void AiService::choose(Request &r)
+{
+    const QJsonObject s = r.req.value(QLatin1String("suggest")).toObject();
+    const QString question = lastWords(r.req, true);
+    const QSet<QString> asked = topicWords(question.left(4000));
+    // Text or a file handed over can give orders of its own: with one, nothing
+    // is done at once, only buttons offered for the person to press
+    const bool handed = !r.req.value(QLatin1String("handed")).toArray().isEmpty();
+    struct Choice { QJsonObject s; QString line; int score; QSet<QString> words; };
+    QList<Choice> choices;
+    auto consider = [&](QJsonObject sugg, const QString &label, const QString &words, const QString &line) {
+        const QSet<QString> own = topicWords(label + QLatin1Char(' ') + words + QLatin1Char(' ') + line);
+        const int hits = int(QSet<QString>(topicWords(label + QLatin1Char(' ') + words)).intersect(asked).size());
+        if (hits == 0) return;
+        sugg.insert(QStringLiteral("line"), line);
+        choices.append({sugg, line, hits, own});
     };
-    connect(m_engine, &Engine::done, this, done);
-    connect(m_engine, &Engine::failed, this, [this, rid](const QString &) { finish(rid, {{"suggestions", QJsonArray()}}); });
-    m_engine->chat(body, false);
+    for (const QJsonValue &v : s.value(QLatin1String("pages")).toArray()) {
+        const QJsonObject o = v.toObject();
+        const QString id = o.value(QLatin1String("id")).toString(), label = o.value(QLatin1String("label")).toString();
+        consider({{"do", "page"}, {"id", id}}, label, o.value(QLatin1String("words")).toString() + QLatin1Char(' ') + id,
+                 QStringLiteral("open the page Control Panel › %1").arg(label));
+    }
+    for (const QJsonValue &v : s.value(QLatin1String("apps")).toArray()) {
+        const QJsonObject o = v.toObject();
+        const QString name = o.value(QLatin1String("name")).toString();
+        consider({{"do", "app"}, {"id", o.value(QLatin1String("id"))}}, name, o.value(QLatin1String("words")).toString(), QStringLiteral("open the app %1").arg(name));
+    }
+    // A change in the direction asked: "turn off night light" offers off, never
+    // on; a question in words Ferrix can't tell (another language) offers both
+    // and the model picks. A theme or a dock side only when the question names it.
+    static const QRegularExpression offWords(QStringLiteral("\\b(off|disable|stop|remove|hide|no longer|less|without|get rid)\\b"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression onWords(QStringLiteral("\\b(on|enable|start|show|use|want|more|switch to)\\b"), QRegularExpression::CaseInsensitiveOption);
+    const bool wantsOff = offWords.match(question).hasMatch(), wantsOn = !wantsOff && onWords.match(question).hasMatch();
+    for (const QJsonValue &v : s.value(QLatin1String("settings")).toArray()) {
+        const QJsonObject o = v.toObject();
+        const QString key = o.value(QLatin1String("key")).toString(), label = o.value(QLatin1String("label")).toString(), now = o.value(QLatin1String("now")).toString();
+        const QJsonArray values = o.value(QLatin1String("values")).toArray();
+        const bool onOff = values.size() == 2 && values.contains(QStringLiteral("on")) && values.contains(QStringLiteral("off"));
+        for (const QJsonValue &x : values) {
+            const QString value = x.toString();
+            if (key.isEmpty() || value.isEmpty() || value.compare(now, Qt::CaseInsensitive) == 0) continue;   // already so
+            if (onOff ? ((wantsOff && value != QLatin1String("off")) || (wantsOn && value != QLatin1String("on")))
+                      : !QRegularExpression(QStringLiteral("\\b%1\\b").arg(QRegularExpression::escape(value)), QRegularExpression::CaseInsensitiveOption)
+                             .match(question).hasMatch() && !o.value(QLatin1String("free")).toBool())
+                continue;
+            consider({{"do", "set"}, {"key", key}, {"value", value}}, label, o.value(QLatin1String("words")).toString(),
+                     onOff ? QStringLiteral("turn %1 %2").arg(value, label) : QStringLiteral("set %1 to %2").arg(label, value));
+        }
+    }
+    // Things Ferrix does (a timer, a folder, the volume…), some with a value the model fills in
+    for (const QJsonValue &v : handed ? QJsonArray() : s.value(QLatin1String("actions")).toArray()) {
+        const QJsonObject o = v.toObject();
+        QJsonObject a{{"do", o.value(QLatin1String("do"))}};
+        if (o.contains(QLatin1String("id"))) a.insert(QStringLiteral("id"), o.value(QLatin1String("id")));
+        if (o.value(QLatin1String("ask")).toBool()) a.insert(QStringLiteral("ask"), true);
+        if (o.contains(QLatin1String("needs"))) a.insert(QStringLiteral("needs"), o.value(QLatin1String("needs")));
+        consider(a, o.value(QLatin1String("label")).toString(), o.value(QLatin1String("words")).toString(), actionLine(o));
+    }
+    // An order lists what Ferrix can do before the pages and apps about it, a
+    // question the other way round (a small model leans to the first lines);
+    // within each, the best match first
+    const Kind kind = kindOf(lastWords(r.req, false));
+    auto opens = [](const Choice &c) { const QString d = c.s.value(QLatin1String("do")).toString(); return d == QLatin1String("page") || d == QLatin1String("app"); };
+    std::stable_sort(choices.begin(), choices.end(), [&](const Choice &a, const Choice &b) {
+        if (kind != Kind::Other && opens(a) != opens(b)) return kind == Kind::Order ? !opens(a) : opens(a);
+        if (a.score != b.score) return a.score > b.score;
+        return !opens(a) && opens(b);
+    });
+    if (choices.size() > 9) choices.resize(9);
+    r.chose = true;
+    if (choices.isEmpty()) { answer(r); return; }
+
+    QString lines;
+    QJsonArray numbers;
+    QSet<QString> needs;
+    for (int i = 0; i < choices.size(); ++i) {
+        lines += QStringLiteral("%1. %2\n").arg(i + 1).arg(choices.at(i).line);
+        numbers.append(i + 1);
+        for (const QJsonValue &n : choices.at(i).s.value(QLatin1String("needs")).toArray()) needs.insert(n.toString());
+    }
+    QJsonObject props{{"do", QJsonObject{{"type", "array"}, {"maxItems", handed ? 0 : 3}, {"items", QJsonObject{{"enum", numbers}}}}},
+                      {"buttons", QJsonObject{{"type", "array"}, {"maxItems", 2}, {"items", QJsonObject{{"enum", numbers}}}}}};
+    QJsonArray required{"do", "buttons"};
+    QString fill;
+    if (needs.contains(QStringLiteral("minutes"))) {
+        props.insert(QStringLiteral("minutes"), QJsonObject{{"type", "integer"}, {"minimum", 0}, {"maximum", 1440}});
+        required.append(QStringLiteral("minutes"));
+        fill += QStringLiteral("\"minutes\": how long the timer runs, in minutes, as the person said (0 if they didn't say).\n");
+    }
+    if (needs.contains(QStringLiteral("percent"))) {
+        props.insert(QStringLiteral("percent"), QJsonObject{{"type", "integer"}, {"minimum", 0}, {"maximum", 100}});
+        required.append(QStringLiteral("percent"));
+        fill += QStringLiteral("\"percent\": the level the person asked for, 0 to 100 (for louder or brighter, about 20 more than now; quieter or darker, about 20 less).\n");
+    }
+    if (needs.contains(QStringLiteral("time"))) {
+        props.insert(QStringLiteral("time"), QJsonObject{{"type", "string"}, {"pattern", "^([01][0-9]|2[0-3]):[0-5][0-9]$"}});
+        required.append(QStringLiteral("time"));
+        fill += QStringLiteral("\"time\": the alarm's time on a 24-hour clock, like 07:30.\n");
+    }
+    if (needs.contains(QStringLiteral("name"))) {
+        props.insert(QStringLiteral("name"), QJsonObject{{"type", "string"}, {"maxLength", 60}});
+        required.append(QStringLiteral("name"));
+        fill += QStringLiteral("\"name\": the name the person gave (a folder's, a timer's, an app's), in their own words; \"\" if none.\n");
+    }
+    if (needs.contains(QStringLiteral("place"))) {
+        props.insert(QStringLiteral("place"), QJsonObject{{"enum", QJsonArray{"Home", "Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"}}});
+        required.append(QStringLiteral("place"));
+        fill += QStringLiteral("\"place\": the folder it's in: Home, Desktop, Documents, Downloads, Pictures, Music or Videos (Documents if they didn't say).\n");
+    }
+    const QJsonObject schema{{"type", "object"}, {"properties", props}, {"required", required}};
+    // English orders and questions Ferrix can tell by their first words (the
+    // model judges other languages itself): an order is done, a question only
+    // gets buttons. Small models sometimes put an order's number in "buttons"
+    // or a how-question's in "do"; the reply is corrected below.
+    const QString hint = kind == Kind::Order ? QStringLiteral("Ferrix reads this as an order: the person wants it done now, so its number goes in \"do\".\n")
+                       : kind == Kind::Question ? QStringLiteral("Ferrix reads this as a question: the person wants to know how or where, so nothing goes in \"do\"; a number in \"buttons\" lets them do it themselves.\n")
+                                                : QString();
+    // A short follow-up ("and louder", "no, the left") comes with what they
+    // wrote before, as background only: that was dealt with already
+    const QString now = lastWords(r.req, false);
+    const QString before = question.size() > now.size() ? question.left(question.size() - now.size()).trimmed() : QString();
+    const QString said = before.isEmpty() ? now.left(1200)
+                                          : QStringLiteral("%1\n\n(Before that they wrote \"%2\". That was dealt with already: use it only to "
+                                                           "understand what they mean now, and pick nothing for it.)").arg(now.left(600), before.left(600));
+    const QString prompt = QStringLiteral(
+        "The person wrote:\n%1\n\nFerrix can do these things now:\n%2\n"
+        "Put a number in \"do\" when the person told Ferrix to do exactly that, now: \"turn on night light\", \"open "
+        "Files\", \"make the text bigger\", \"set a timer for 5 minutes\", \"can you mute the sound\". Ferrix does it at "
+        "once, with an Undo. Put a number in \"buttons\" when they asked how, where or about it, and it would help them. "
+        "If nothing clearly fits, leave both empty: a wrong choice is worse than none.\n%4%3Reply with JSON.")
+                               .arg(said, lines, fill, hint);
+    QJsonObject body{{"messages", QJsonArray{QJsonObject{{"role", "system"}, {"content", "You decide carefully what a person asked a computer to do. Reply with JSON only."}},
+                                             QJsonObject{{"role", "user"}, {"content", prompt}}}},
+                     {"temperature", 0}, {"max_tokens", 90},
+                     {"response_format", QJsonObject{{"type", "json_schema"}, {"json_schema", QJsonObject{{"name", "choice"}, {"schema", schema}}}}}};
+    const QJsonObject m = model(m_state.value(QLatin1String("model")).toString());
+    if (m.value(QLatin1String("noThink")).toBool()) body.insert(QStringLiteral("chat_template_kwargs"), QJsonObject{{"enable_thinking", false}});
+    QList<QJsonObject> list;
+    for (const Choice &c : std::as_const(choices)) list << c.s;
+    // With a follow-up, what only the earlier message was about is never done:
+    // a thing to do must share a word with what they wrote now (when those
+    // words are ones Ferrix knows; another language is left to the model)
+    QList<bool> aboutNow;
+    {
+        const QSet<QString> nowWords = topicWords(now);
+        bool known = false;
+        for (const Choice &c : std::as_const(choices)) {
+            aboutNow << c.words.intersects(nowWords);
+            known = known || aboutNow.last();
+        }
+        if (before.isEmpty() || !known) aboutNow.fill(true);
+    }
+    disconnect(m_engine, nullptr, this, nullptr);
+    const QString rid = r.id, caller = r.caller;
+    connect(m_engine, &Engine::done, this, [this, rid, caller, list, kind, aboutNow](const QJsonObject &reply) {
+        if (m_queue.isEmpty() || m_queue.first().id != rid) return;
+        Request &cur = m_queue.first();
+        QJsonObject got = QJsonDocument::fromJson(reply.value(QLatin1String("choices")).toArray().at(0).toObject().value(QLatin1String("message")).toObject()
+                                                      .value(QLatin1String("content")).toString().toUtf8()).object();
+        // An order whose one thing came back as a button is done; a question's
+        // "do" becomes buttons (a thing that needs a value the model filled in
+        // stays done only for an order)
+        auto plain = [&list](const QJsonValue &v) { const int i = v.toInt() - 1; return i >= 0 && i < list.size() && !list.at(i).contains(QLatin1String("needs")); };
+        if (kind == Kind::Order && got.value(QLatin1String("do")).toArray().isEmpty()) {
+            // A change before a page (the page stays a button when not asked for, below)
+            const QJsonArray b = got.value(QLatin1String("buttons")).toArray();
+            int pick = -1;
+            for (int k = 0; k < b.size() && pick < 0; ++k) {
+                const int i = b.at(k).toInt() - 1;
+                if (plain(b.at(k)) && list.at(i).value(QLatin1String("do")).toString() != QLatin1String("page")
+                    && list.at(i).value(QLatin1String("do")).toString() != QLatin1String("app"))
+                    pick = k;
+            }
+            if (pick < 0 && !b.isEmpty() && plain(b.first())) pick = 0;
+            if (pick >= 0) {
+                got.insert(QStringLiteral("do"), QJsonArray{b.at(pick)});
+                QJsonArray rest = b; rest.removeAt(pick);
+                got.insert(QStringLiteral("buttons"), rest);
+            }
+        }
+        // Opening a page or an app is done only when the person asked for it
+        // ("open Files", "show me the Sound page"); beside a change, or for an
+        // order Ferrix can't carry out itself, it's a button (it would close
+        // the professor's card and take the answer away)
+        if (kind != Kind::Question) {
+            static const QRegularExpression openWords(QStringLiteral("\\b(open|show|launch|start|run|go to|bring up|take me)\\b"), QRegularExpression::CaseInsensitiveOption);
+            const bool wantsOpen = openWords.match(lastWords(cur.req, false)).hasMatch();
+            QJsonArray keep, moved;
+            bool other = false;
+            for (const QJsonValue &v : got.value(QLatin1String("do")).toArray()) {
+                const int i = v.toInt() - 1;
+                if (i < 0 || i >= list.size()) continue;
+                const QString d = list.at(i).value(QLatin1String("do")).toString();
+                if (d != QLatin1String("page") && d != QLatin1String("app")) other = true;
+            }
+            for (const QJsonValue &v : got.value(QLatin1String("do")).toArray()) {
+                const int i = v.toInt() - 1;
+                if (i < 0 || i >= list.size()) continue;
+                const QString d = list.at(i).value(QLatin1String("do")).toString();
+                const bool opens = d == QLatin1String("page") || d == QLatin1String("app");
+                if (opens && !wantsOpen && (kind == Kind::Order || other)) moved.append(v); else keep.append(v);
+            }
+            if (!moved.isEmpty()) {
+                for (const QJsonValue &v : got.value(QLatin1String("buttons")).toArray()) if (!moved.contains(v)) moved.append(v);
+                got.insert(QStringLiteral("do"), keep);
+                got.insert(QStringLiteral("buttons"), moved);
+            }
+        }
+        if (kind == Kind::Question && !got.value(QLatin1String("do")).toArray().isEmpty()) {
+            QJsonArray b;
+            for (const QJsonValue &v : got.value(QLatin1String("do")).toArray()) if (plain(v)) b.append(v);
+            for (const QJsonValue &v : got.value(QLatin1String("buttons")).toArray()) if (!b.contains(v)) b.append(v);
+            got.insert(QStringLiteral("do"), QJsonArray());
+            got.insert(QStringLiteral("buttons"), b);
+        }
+        // What was picked, by number and kind only (never the person's words), for the journal
+        {
+            QStringList kinds;
+            for (const QJsonObject &c : list) kinds << c.value(QLatin1String("line")).toString();
+            qInfo("ferrix-aid: choosing from [%s]: do %s, buttons %s", qPrintable(kinds.join(QStringLiteral(" | "))),
+                  qPrintable(QString::fromUtf8(QJsonDocument(got.value(QLatin1String("do")).toArray()).toJson(QJsonDocument::Compact))),
+                  qPrintable(QString::fromUtf8(QJsonDocument(got.value(QLatin1String("buttons")).toArray()).toJson(QJsonDocument::Compact))));
+        }
+        QList<int> doing;
+        const bool handed = !cur.req.value(QLatin1String("handed")).toArray().isEmpty();
+        for (const QJsonValue &v : handed ? QJsonArray() : got.value(QLatin1String("do")).toArray())
+            if (const int i = v.toInt() - 1; i >= 0 && i < list.size() && !doing.contains(i) && aboutNow.at(i)) doing.append(i);
+        // The values filled in, checked again: a thing missing its value isn't done
+        QSet<QString> sets;
+        for (int i : std::as_const(doing)) {
+            QJsonObject a = list.at(i);
+            bool ok = true;
+            for (const QJsonValue &n : a.value(QLatin1String("needs")).toArray()) {
+                const QString need = n.toString();
+                if (need == QLatin1String("minutes")) { const int x = got.value(need).toInt(); ok = ok && x > 0; a.insert(need, x); }
+                else if (need == QLatin1String("percent")) { const int x = got.value(need).toInt(-1); ok = ok && x >= 0 && x <= 100; a.insert(need, x); }
+                else if (need == QLatin1String("name")) {
+                    QString x = got.value(need).toString().simplified().left(60);
+                    // A small model often hands back the order itself ("set a timer for 10 minutes")
+                    // as a timer's or an alarm's name: that's no name
+                    static const QRegularExpression notName(QStringLiteral("\\b(timer|alarm|minutes?|hours?|seconds?|set|wake me)\\b"), QRegularExpression::CaseInsensitiveOption);
+                    const QString what = a.value(QLatin1String("do")).toString();
+                    if ((what == QLatin1String("timer") || what == QLatin1String("alarm")) && notName.match(x).hasMatch()) x.clear();
+                    if (a.value(QLatin1String("do")).toString() == QLatin1String("folder") || a.value(QLatin1String("do")).toString() == QLatin1String("install"))
+                        ok = ok && !x.isEmpty() && !x.contains(u'/') && !x.startsWith(u'.');
+                    a.insert(need, x);
+                } else { const QString x = got.value(need).toString(); ok = ok && !x.isEmpty(); a.insert(need, x); }
+            }
+            a.remove(QStringLiteral("needs"));
+            // One value a setting at most ("theme Glass" and "theme Gel" can't both be)
+            if (a.value(QLatin1String("do")).toString() == QLatin1String("set")) {
+                const QString key = a.value(QLatin1String("key")).toString();
+                if (sets.contains(key)) ok = false;
+                sets.insert(key);
+            }
+            if (ok) cur.did.append(a);
+        }
+        for (const QJsonValue &v : got.value(QLatin1String("buttons")).toArray()) {
+            const int i = v.toInt() - 1;
+            if (i < 0 || i >= list.size() || doing.contains(i) || list.at(i).contains(QLatin1String("needs"))) continue;
+            QJsonObject b = list.at(i);
+            if (b.value(QLatin1String("do")).toString() != QLatin1String("page") && b.value(QLatin1String("do")).toString() != QLatin1String("app")
+                && b.value(QLatin1String("do")).toString() != QLatin1String("set"))
+                continue;
+            b.remove(QStringLiteral("line"));
+            cur.buttons.append(b);
+        }
+        if (!cur.did.isEmpty()) {
+            QJsonArray out;
+            for (const QJsonValue &v : std::as_const(cur.did)) { QJsonObject a = v.toObject(); a.remove(QStringLiteral("line")); out.append(a); }
+            signalTo(caller, QStringLiteral("Chose"), {rid, QString::fromUtf8(QJsonDocument(QJsonObject{{"do", out}}).toJson(QJsonDocument::Compact))});
+        }
+        answer(cur);
+    });
+    connect(m_engine, &Engine::failed, this, [this, rid](const QString &why) {
+        if (m_queue.isEmpty() || m_queue.first().id != rid) return;
+        // Silent: the answer would wait as long, so it ends here with a fresh start next time
+        if (m_engine->timedOut()) { engineFailed(rid, why); return; }
+        qWarning("ferrix-aid: choosing what to do failed: %s", qPrintable(why.left(200)));
+        answer(m_queue.first());
+    });
+    // A minute and a half at most
+    m_engine->chat(body, false, 90 * 1000);
+}
+
+// After the answer: the buttons chosen, and any place the answer itself names
+// ("Control Panel › Sound"), which is always worth a button; never what was
+// just done, one setting at most, three in all. No second question.
+void AiService::afterAnswer(Request &r)
+{
+    const QJsonObject s = r.req.value(QLatin1String("suggest")).toObject();
+    QJsonArray out;
+    QSet<QString> seen;
+    auto keyOf = [](const QJsonObject &o) {
+        return o.value(QLatin1String("do")).toString() + QLatin1Char(':') + o.value(QLatin1String("id")).toString() + o.value(QLatin1String("key")).toString();
+    };
+    for (const QJsonValue &v : std::as_const(r.did)) seen.insert(keyOf(v.toObject()));
+    bool aSetting = false;
+    auto add = [&](const QJsonObject &o) {
+        if (out.size() >= 3 || seen.contains(keyOf(o))) return;
+        if (o.value(QLatin1String("do")).toString() == QLatin1String("set")) {
+            if (aSetting) return;
+            aSetting = true;
+        }
+        seen.insert(keyOf(o));
+        out.append(o);
+    };
+    for (const QJsonValue &v : std::as_const(r.buttons)) add(v.toObject());
+    const QString said = r.text.left(6000);
+    for (const QJsonValue &v : s.value(QLatin1String("pages")).toArray()) {
+        const QJsonObject o = v.toObject();
+        if (namedIn(said, o.value(QLatin1String("label")).toString())) add({{"do", "page"}, {"id", o.value(QLatin1String("id"))}});
+    }
+    for (const QJsonValue &v : s.value(QLatin1String("apps")).toArray()) {
+        const QJsonObject o = v.toObject();
+        if (namedIn(said, o.value(QLatin1String("name")).toString())) add({{"do", "app"}, {"id", o.value(QLatin1String("id"))}});
+    }
+    QJsonArray did;
+    for (const QJsonValue &v : std::as_const(r.did)) { QJsonObject a = v.toObject(); a.remove(QStringLiteral("line")); did.append(a); }
+    const QString rid = r.id;
+    finish(rid, {{"suggestions", out}, {"did", did}});
 }
 
 void AiService::Stop(const QString &id)
@@ -1277,7 +1802,7 @@ void AiService::Stop(const QString &id)
     for (int i = 0; i < m_queue.size(); ++i) {
         // The asker, or the same person from elsewhere (the shell's AI panel)
         if (m_queue[i].id != id || (!caller.isEmpty() && m_queue[i].caller != caller && callerUid() != m_queue[i].uid)) continue;
-        if (i == 0 && m_engine->busy()) {
+        if (i == 0 && m_answering) {
             m_queue[0].stopped = true;
             m_engine->cancel();
             finish(id, {{"stopped", true}});
@@ -1294,8 +1819,10 @@ void AiService::Used(const QString &id, const QString &what)
     logEntry({{"used", what.left(80)}, {"ref", id}, {"uid", qint64(callerUid())}});
 }
 
-void AiService::finish(const QString &id, const QJsonObject &extra)
+void AiService::finish(const QString &idRef, const QJsonObject &extra)
 {
+    // A copy: the caller's may live in the request taken off the queue below
+    const QString id = idRef;
     for (int i = 0; i < m_queue.size(); ++i) {
         if (m_queue[i].id != id) continue;
         Request r = m_queue.takeAt(i);
@@ -1323,9 +1850,10 @@ void AiService::finish(const QString &id, const QJsonObject &extra)
                   {"task", r.req.value(QLatin1String("task")).toString().left(40)}, {"retry", qBound(0, r.req.value(QLatin1String("retry")).toInt(), 2)},
                   {"suggestions", result.value(QLatin1String("suggestions")).toArray().size()}});
         save();
+        if (i == 0) m_answering = false;
         break;
     }
-    m_phase = m_engineUnit.isEmpty() ? QStringLiteral("asleep") : QStringLiteral("ready");
+    if (m_phase == QLatin1String("working")) m_phase = m_engineUnit.isEmpty() ? QStringLiteral("asleep") : QStringLiteral("ready");
     emit Changed();
     if (m_queue.isEmpty()) engineIdle();
     else QTimer::singleShot(0, this, &AiService::runNext);
@@ -1337,11 +1865,21 @@ void AiService::finish(const QString &id, const QJsonObject &extra)
 void AiService::engineFailed(const QString &id, const QString &why)
 {
     m_checking = true;
-    QTimer::singleShot(1500, this, [this, id, why] {
+    const bool hung = m_engine->timedOut();
+    QTimer::singleShot(1500, this, [this, id, why, hung] {
         m_checking = false;
         QString said = why;
+        // llama-server's own words for a question longer than its context
+        const QString low = why.toLower();
+        if (low.contains(QLatin1String("context")) && (low.contains(QLatin1String("exceed")) || low.contains(QLatin1String("too long")) || low.contains(QLatin1String("n_ctx"))))
+            said = kTooLong;
         const QString unit = m_engineUnit;
-        if (!unit.isEmpty()) {
+        if (hung) {
+            // Still running but silent (a graphics driver stuck, say): a fresh start next time
+            qWarning("ferrix-aid: the engine stopped responding; stopping it");
+            stopEngine();
+            said = kNotAnswering;
+        } else if (!unit.isEmpty()) {
             const QString st = unitProperty(unit, QStringLiteral("org.freedesktop.systemd1.Unit"), QStringLiteral("ActiveState")).toString();
             const QString result = unitProperty(unit, QStringLiteral("org.freedesktop.systemd1.Service"), QStringLiteral("Result")).toString();
             if (result == QLatin1String("oom-kill")) said = kOutOfMemory;
@@ -1355,11 +1893,13 @@ void AiService::engineFailed(const QString &id, const QString &why)
     });
 }
 
-void AiService::fail(const QString &id, const QString &why)
+void AiService::fail(const QString &idRef, const QString &why)
 {
+    const QString id = idRef;   // as in finish()
     for (int i = 0; i < m_queue.size(); ++i) {
         if (m_queue[i].id != id) continue;
         const Request r = m_queue.takeAt(i);
+        if (i == 0) m_answering = false;
         signalTo(r.caller, QStringLiteral("Failed"), {id, why});
         logEntry({{"uid", qint64(r.uid)}, {"source", r.req.value(QLatin1String("source")).toString().left(40)}, {"kind", r.req.value(QLatin1String("kind")).toString()},
                   {"failed", why}, {"ref", id}, {"task", r.req.value(QLatin1String("task")).toString().left(40)}});
@@ -1369,6 +1909,41 @@ void AiService::fail(const QString &id, const QString &why)
     emit Changed();
     if (m_queue.isEmpty()) engineIdle();
     else QTimer::singleShot(0, this, &AiService::runNext);
+}
+
+// Every question there is (turned off, paused, the engine couldn't start):
+// each asker is told, by name, whatever was going on
+void AiService::failAll(const QString &why)
+{
+    if (m_answering) { m_engine->cancel(); m_answering = false; }
+    const QList<Request> q = std::exchange(m_queue, {});
+    for (const Request &r : q) {
+        signalTo(r.caller, QStringLiteral("Failed"), {r.id, why});
+        logEntry({{"uid", qint64(r.uid)}, {"source", r.req.value(QLatin1String("source")).toString().left(40)}, {"kind", r.req.value(QLatin1String("kind")).toString()},
+                  {"failed", why}, {"ref", r.id}, {"task", r.req.value(QLatin1String("task")).toString().left(40)}});
+    }
+    if (m_phase == QLatin1String("working")) m_phase = m_engineUnit.isEmpty() ? QStringLiteral("asleep") : QStringLiteral("ready");
+    emit Changed();
+    engineIdle();
+}
+
+// An asker left the bus (its window closed, it crashed): its questions are
+// dropped, and the one being answered stops, so nobody waits behind them
+void AiService::callerGone(const QString &caller)
+{
+    m_callers->removeWatchedService(caller);
+    QStringList ids;
+    for (const Request &r : std::as_const(m_queue))
+        if (r.caller == caller) ids << r.id;
+    for (const QString &id : std::as_const(ids)) {
+        if (!m_queue.isEmpty() && m_queue.first().id == id && m_answering) {
+            m_queue.first().stopped = true;
+            m_engine->cancel();
+            finish(id, {{"stopped", true}});
+        } else {
+            fail(id, QStringLiteral("Stopped."));
+        }
+    }
 }
 
 // Only the asker hears its answer: signals addressed to its bus name

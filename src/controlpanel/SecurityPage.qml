@@ -32,10 +32,10 @@ Column {
     // The assistant's engine, as a sixth guard
     readonly property var aiStatus: Ai.status || ({})
     readonly property var aiModel: (aiStatus.models || []).find((m) => m.inUse) || null
-    readonly property var aiGuard: !Ai.present ? { key: "ai", title: qsTr("AI engine"), value: qsTr("Not set up"), kind: "none", detail: qsTr("Its service isn’t answering.") }
-                                 : !Ai.on ? { key: "ai", title: qsTr("AI engine"), value: qsTr("Off"), kind: "none", detail: qsTr("Nothing is running. Off unless you turn it on.") }
-                                 : !aiModel ? { key: "ai", title: qsTr("AI engine"), value: qsTr("Not set up"), kind: "none", detail: qsTr("On, but no model yet.") }
-                                 : { key: "ai", title: qsTr("AI engine"), value: qsTr("Walled off"), kind: "ok", detail: qsTr("No internet · %1").arg(aiModel.name) }
+    readonly property var aiGuard: !Ai.present ? { key: "ai", title: qsTr("Professor’s AI"), value: qsTr("Not set up"), kind: "none", detail: qsTr("Its service isn’t answering.") }
+                                 : !Ai.on ? { key: "ai", title: qsTr("Professor’s AI"), value: qsTr("Off"), kind: "none", detail: qsTr("Nothing is running. Off unless you turn it on.") }
+                                 : !aiModel ? { key: "ai", title: qsTr("Professor’s AI"), value: qsTr("Not set up"), kind: "none", detail: qsTr("On, but no model yet.") }
+                                 : { key: "ai", title: qsTr("Professor’s AI"), value: qsTr("Walled off"), kind: "ok", detail: qsTr("No internet · %1").arg(aiModel.name) }
     readonly property var allGuards: guards.concat([aiGuard])
 
     // Security Center's own pages: "" (this one) or "ailog"

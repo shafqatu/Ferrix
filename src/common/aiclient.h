@@ -25,6 +25,7 @@
 // asking the service, and answers with a made-up reply, for pictures.
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QTimer>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
@@ -98,12 +99,17 @@ signals:
     void token(const QString &id, const QString &text);
     void done(const QString &id, const QVariantMap &result);
     void failed(const QString &id, const QString &why);
+    // Before the answer: what the person asked to have done ({do: [actions]}),
+    // for the professor to carry out at once (src/shell/professoracts.h)
+    void chose(const QString &id, const QVariantMap &picks);
     void logLoaded(const QVariantList &entries, bool everyone);
 
 private slots:
     void onToken(const QString &id, const QString &text);
     void onDone(const QString &id, const QString &result);
     void onFailed(const QString &id, const QString &why);
+    void onChose(const QString &id, const QString &json);
+    void serviceRestarted();
 
 private:
     void call(const QString &method, const QVariantList &args, const QString &doing);
@@ -118,5 +124,7 @@ private:
     QTimer m_refreshSoon;
     QHash<QString, QString> m_ids;        // service id → local id
     QHash<QString, QStringList> m_early;  // signals for ids not yet mapped
+    QSet<QString> m_asking;               // local ids asked, the service's id not back yet
+    QSet<QString> m_stopEarly;            // local ids stopped before the service's id came back
     int m_next = 1;
 };

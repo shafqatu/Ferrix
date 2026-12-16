@@ -1,10 +1,16 @@
 #include "askapp.h"
 #include "opener.h"
+#include "professorchat.h"
 
 #include <QClipboard>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
+#include <QTimer>
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QDBusPendingReply>
+#include <QDBusPendingCallWatcher>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -229,35 +235,40 @@ bool AskApp::openApp(const QString &id) const
     return ferrix::launchApp(id);
 }
 
-QString AskApp::applySetting(const QString &key, const QString &value) const
+QString AskApp::professorDo(const QVariantMap &action)
 {
-    const bool on = value == QLatin1String("on");
-    const bool onOff = value == QLatin1String("on") || value == QLatin1String("off");
-    if (key == QLatin1String("theme")) {
-        static const QStringList themes{"Frosted", "Glass", "Gel", "Unix Classic", "Gray Classic", "Mono"};
-        if (!themes.contains(value)) return tr("That isn’t one of Ferrix’s themes.");
-        return shellCall(QStringLiteral("SetTheme"), {value});
+    const QString ticket = QStringLiteral("do%1").arg(m_next++);
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    auto fail = [this, ticket](const QString &why) {
+        QTimer::singleShot(0, this, [this, ticket, why] { emit professorDone(ticket, {{"ok", false}, {"why", why}}); });
+    };
+    if (!bus.isConnected() || !bus.interface()->isServiceRegistered(QStringLiteral("org.ferrix.Shell"))) {
+        fail(tr("The Ferrix desktop isn’t running here, so the professor can’t do it now."));
+        return ticket;
     }
-    if (key == QLatin1String("dockPosition")) {
-        if (value != QLatin1String("bottom") && value != QLatin1String("left") && value != QLatin1String("right")) return tr("The dock sits at the bottom, left or right.");
-        return shellCall(QStringLiteral("SetDockPosition"), {value});
-    }
-    if (key == QLatin1String("topBarSize")) {
-        const QString size = value.toLower();
-        if (size != QLatin1String("compact") && size != QLatin1String("standard") && size != QLatin1String("large")) return tr("The top bar is Compact, Standard or Large.");
-        return shellCall(QStringLiteral("SetTopBar"), {QStringLiteral("size"), size});
-    }
-    if (!onOff) return tr("That isn’t a choice for this setting.");
-    if (key == QLatin1String("dark")) return shellCall(QStringLiteral("SetDark"), {on});
-    if (key == QLatin1String("nightLight")) return shellCall(QStringLiteral("SetNightLight"), {on});
-    if (key == QLatin1String("reduceMotion")) return shellCall(QStringLiteral("SetReduceMotion"), {on});
-    // Accessibility › Reduce transparency (everything solid)
-    if (key == QLatin1String("reduceTransparency"))
-        return shellCall(QStringLiteral("SetPref"), {QStringLiteral("a11y.solid"), on ? QStringLiteral("true") : QStringLiteral("false")});
-    if (key == QLatin1String("doNotDisturb"))
-        return shellCall(QStringLiteral("SetNotificationSetting"), {QStringLiteral("doNotDisturb"), on ? QStringLiteral("on") : QStringLiteral("off")});
-    return tr("Ask Professor can’t change that setting.");
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.Shell"), QStringLiteral("/org/ferrix/Shell"),
+                                                    QStringLiteral("org.ferrix.Shell"), QStringLiteral("ProfessorDo"));
+    m.setArguments({QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(action)).toJson(QJsonDocument::Compact))});
+    auto *w = new QDBusPendingCallWatcher(bus.asyncCall(m, 20 * 1000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, ticket](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        QDBusPendingReply<QString> r = *w;
+        if (r.isError()) { emit professorDone(ticket, {{"ok", false}, {"why", tr("The desktop didn’t do it: %1").arg(r.error().message())}}); return; }
+        emit professorDone(ticket, QJsonDocument::fromJson(r.value().toUtf8()).object().toVariantMap());
+    });
+    return ticket;
 }
+
+QVariantMap AskApp::conversation() const { return professorchat::load(); }
+void AskApp::saveConversation(const QVariantMap &c) const { professorchat::save(c); }
+
+void AskApp::openHelp(const QString &page) const
+{
+    const QString why = shellCall(QStringLiteral("OpenHelp"), {page});
+    if (!why.isEmpty()) ferrix::launchApp(QStringLiteral("org.ferrix.Help"));
+}
+
+void AskApp::showMe(const QString &page) const { shellCall(QStringLiteral("ShowMe"), {page, 0}); }
 
 QString AskApp::chars(int n) const
 {
@@ -273,7 +284,7 @@ QString AskApp::bytes(double n) const
 
 void AskApp::handle(const QStringList &args)
 {
-    QVariantMap what{{"question", QString()}, {"selection", false}, {"history", false}, {"stop", false}};
+    QVariantMap what{{"question", QString()}, {"selection", false}, {"history", false}, {"stop", false}, {"carryOn", false}};
     QStringList words;
     bool rest = false;
     for (int i = 0; i < args.size(); ++i) {
@@ -283,6 +294,7 @@ void AskApp::handle(const QStringList &args)
         else if (a == QLatin1String("--selection")) what.insert("selection", true);
         else if (a == QLatin1String("--history")) what.insert("history", true);
         else if (a == QLatin1String("--stop")) what.insert("stop", true);
+        else if (a == QLatin1String("--carry-on")) what.insert("carryOn", true);
         else if (a == QLatin1String("--from") && i + 1 < args.size()) setFromApp(args.at(++i));
         else words << a;
     }

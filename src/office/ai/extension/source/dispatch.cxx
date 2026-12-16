@@ -210,7 +210,7 @@ public:
             sep->setPropertyValue(S("SeparatorType"), Any(ui::ActionTriggerSeparatorType::LINE));
             menu->insertByIndex(menu->getCount(), Any(sep));
             Reference<beans::XPropertySet> top(f->createInstance(S("com.sun.star.ui.ActionTrigger")), UNO_QUERY_THROW);
-            top->setPropertyValue(S("Text"), Any(S("✦ Ferrix AI")));
+            top->setPropertyValue(S("Text"), Any(S("Professor")));
             top->setPropertyValue(S("SubContainer"), Any(sub));
             menu->insertByIndex(menu->getCount(), Any(top));
             return ui::ContextMenuInterceptorAction_EXECUTE_MODIFIED;

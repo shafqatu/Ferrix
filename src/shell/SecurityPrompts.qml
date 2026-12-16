@@ -298,7 +298,7 @@ Window {
                             }
                         }
 
-                        // Explain this request: the assistant's guess at what it is
+                        // Explain this request: the professor's guess at what it is (the AI on this computer)
                         Item {
                             visible: card.goingOnline && !card.explaining && SecurityExplain.available
                             width: parent.width; height: 22
@@ -307,8 +307,8 @@ Window {
                                 x: 80
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 6
-                                PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 14; lineWidth: 2; color: AiLook.ink; path: AiLook.sparkle }
-                                Text { text: qsTr("Explain this request"); color: AiLook.ink; font.family: win.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+                                Image { anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; source: "file:///usr/share/ferrix/professor/face-" + (AiLook.mono ? "pen" : "ink") + ".webp"; sourceSize: Qt.size(18 * Screen.devicePixelRatio, 18 * Screen.devicePixelRatio); smooth: true; mipmap: true }
+                                Text { text: qsTr("Ask the professor what this is"); color: AiLook.ink; font.family: win.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
                                        font.underline: explainMouse.containsMouse }
                             }
                             MouseArea {
@@ -317,7 +317,7 @@ Window {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 Accessible.role: Accessible.Link
-                                Accessible.name: qsTr("Explain this request")
+                                Accessible.name: qsTr("Ask the professor what this is")
                                 onClicked: SecurityExplain.explain(card.q)
                             }
                         }
@@ -337,8 +337,8 @@ Window {
                                 spacing: 8
                                 Row {
                                     spacing: 7
-                                    PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 14; lineWidth: 2; color: AiLook.ink; path: AiLook.sparkle }
-                                    Text { text: qsTr("What this probably is"); color: AiLook.ink; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Bold }
+                                    Image { anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; source: "file:///usr/share/ferrix/professor/face-" + (AiLook.mono ? "pen" : "ink") + ".webp"; sourceSize: Qt.size(18 * Screen.devicePixelRatio, 18 * Screen.devicePixelRatio); smooth: true; mipmap: true }
+                                    Text { text: qsTr("What the professor thinks it is"); color: AiLook.ink; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.Bold }
                                 }
                                 Text {
                                     visible: text !== ""

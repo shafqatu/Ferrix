@@ -105,12 +105,12 @@ var pages = [
       note: "The computer’s name and what’s inside it are on the same page.",
       say: "Open Control Panel, then About. The version is at the top.", label: "Open About", open: { page: "about" },
       about: ["page:about"], also: ["update", "hardware"] },
-    { id: "ask", q: "Ask the professor something",
-      words: "question help assistant ai chat answer explain how face picture man talk chatgpt copilot siri stuck", sure: "professor assistant siri copilot",
+    { id: "ask", q: "Ask the professor something, or tell him what to do",
+      words: "question help assistant ai chat answer explain how face picture man talk chatgpt copilot siri stuck do for me order tell undo", sure: "professor assistant siri copilot",
       steps: [{ t: "Click my face in the top bar, or press Super and F1.", at: { bar: "face" } },
-              { t: "Type your question in your own words and press Enter." },
+              { t: "Type your question, or what to do (“dock on the left”, “a 10-minute timer”), and press Enter. What I do gets a tick and an Undo." },
               { t: "For a longer talk, open the start menu, type “ask” and pick Ask Professor.", at: { start: "ask", hit: "Ask Professor", icon: "org.ferrix.Ask" } }],
-      note: "I answer on this computer, so nothing you ask leaves it. I can be wrong: check what matters.",
+      note: "I answer on this computer, so nothing you ask leaves it. I never type passwords, turn protections off or run commands. I can be wrong: check what matters.",
       say: "Click my face in the top bar and type your question.", label: "Open Ask Professor", open: { app: "org.ferrix.Ask" },
       about: ["org.ferrix.Ask", "page:ai"], also: ["ai-see", "report"] }
 ]

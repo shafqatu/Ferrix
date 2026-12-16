@@ -24,7 +24,7 @@ QtObject {
 
     // Shown only while the assistant can answer and the person lets it explain
     readonly property bool available: Ai.present && Ai.on && ((Ai.status.sees || {}).explain === true)
-                                      && ["asleep", "ready", "working", "starting"].includes(Ai.status.state || "")
+                                      && ["asleep", "ready", "working", "starting", "broken"].includes(Ai.status.state || "")
 
     function site(q) { return q.host || q.ip || "" }
     function explain(q) {
@@ -63,7 +63,7 @@ QtObject {
         }
         function onFailed(id, why) {
             if (id !== ex.aiId) return
-            ex.error = /org\.freedesktop|DBus|not provided/i.test(why) ? qsTr("The assistant didn’t answer. Allow and Block work as always.") : why
+            ex.error = /org\.freedesktop|DBus|not provided/i.test(why) ? qsTr("The professor didn’t answer. Allow and Block work as always.") : why
         }
     }
 

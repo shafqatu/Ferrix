@@ -70,20 +70,22 @@ int main(int argc, char *argv[])
     ferrix::useActivationTokens();
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QObject::tr("Ask Professor: the assistant on this computer"));
+    parser.setApplicationDescription(QObject::tr("Ask Professor: the professor and the AI on this computer"));
     parser.addHelpOption();
     const QCommandLineOption selectionOpt(QStringLiteral("selection"), QObject::tr("Hand it the selected text (or what was copied)"));
     const QCommandLineOption historyOpt(QStringLiteral("history"), QObject::tr("Show past answers"));
     const QCommandLineOption stopOpt(QStringLiteral("stop"), QObject::tr("Stop the answer it’s waiting for"));
     const QCommandLineOption fromOpt(QStringLiteral("from"), QObject::tr("The app the selected text comes from"), QStringLiteral("name"));
     const QCommandLineOption demoOpt(QStringLiteral("demo"), QObject::tr("With FERRIX_AI_SAMPLE: a step of the design, for pictures"), QStringLiteral("step"));
-    parser.addOptions({selectionOpt, historyOpt, stopOpt, fromOpt, demoOpt});
+    const QCommandLineOption carryOpt(QStringLiteral("carry-on"), QObject::tr("Carry on the professor’s conversation from his card in the top bar"));
+    parser.addOptions({selectionOpt, historyOpt, stopOpt, fromOpt, demoOpt, carryOpt});
     parser.addPositionalArgument(QStringLiteral("question"), QObject::tr("What to ask"));
     parser.process(app);
 
     QStringList request;
     if (parser.isSet(stopOpt)) request << QStringLiteral("--stop");
     if (parser.isSet(historyOpt)) request << QStringLiteral("--history");
+    if (parser.isSet(carryOpt)) request << QStringLiteral("--carry-on");
     if (parser.isSet(selectionOpt)) {
         request << QStringLiteral("--selection");
         const QString from = parser.isSet(fromOpt) ? parser.value(fromOpt) : focusedApp();

@@ -10,7 +10,7 @@
       <node oor:name="org.ferrix.ai.notebookbar" oor:op="replace">
         <node oor:name="m001" oor:op="replace">
           <prop oor:name="URL" oor:type="xs:string"><value>vnd.ferrix.ai:open</value></prop>
-          <prop oor:name="Title" oor:type="xs:string"><value xml:lang="en-US">Ferrix AI</value></prop>
+          <prop oor:name="Title" oor:type="xs:string"><value xml:lang="en-US">Professor</value></prop>
           <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
           <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.text.TextDocument,com.sun.star.sheet.SpreadsheetDocument,com.sun.star.presentation.PresentationDocument</value></prop>
         </node>

@@ -9,7 +9,7 @@
   <node oor:name="Content">
     <node oor:name="DeckList">
       <node oor:name="FerrixAIDeck" oor:op="replace">
-        <prop oor:name="Title"><value xml:lang="en-US">Ferrix AI</value></prop>
+        <prop oor:name="Title"><value xml:lang="en-US">Professor</value></prop>
         <prop oor:name="Id"><value>FerrixAIDeck</value></prop>
         <prop oor:name="IconURL"><value>vnd.sun.star.extension://org.ferrix.ai/icons/sparkle.png</value></prop>
         <prop oor:name="HighContrastIconURL"><value>vnd.sun.star.extension://org.ferrix.ai/icons/sparkle-dark.png</value></prop>

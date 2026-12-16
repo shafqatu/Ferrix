@@ -4,7 +4,7 @@ import Ferrix.App
 
 // When the assistant can't answer at all: not installed, off, no model yet,
 // or broken. The assistant's drawing, what's going on in plain words, and the
-// way to Control Panel › AI Assistant.
+// way to Control Panel › Professor.
 Item {
     id: card
     // absent | off | nomodel | broken
@@ -14,14 +14,14 @@ Item {
     implicitHeight: col.implicitHeight
 
     readonly property var words: ({
-        absent: [qsTr("The assistant isn’t installed on this computer"),
+        absent: [qsTr("The professor’s AI isn’t installed on this computer"),
                  qsTr("This copy of Ferrix came without the AI service, so there’s nothing to ask. Past answers stay readable in History.")],
-        off: [qsTr("The assistant is off"),
-              qsTr("It answers questions here on this computer, with no internet. Turn it on and choose a model in Control Panel › AI Assistant.")],
+        off: [qsTr("The professor’s AI is off"),
+              qsTr("It answers questions here on this computer, with no internet. Turn it on and choose a model in Control Panel › Professor.")],
         nomodel: [qsTr("No model on this computer yet"),
-                  qsTr("The assistant is on, but it needs a model to answer with. Choose one that fits this computer in Control Panel › AI Assistant.")],
-        broken: [qsTr("The assistant can’t start"),
-                 qsTr("Something stops it from starting. Control Panel › AI Assistant says more.")]
+                  qsTr("The professor’s AI is on, but it needs a model to answer with. Choose one that fits this computer in Control Panel › Professor.")],
+        broken: [qsTr("The professor’s AI can’t start"),
+                 qsTr("Something stops it from starting. Control Panel › Professor says more.")]
     })
 
     Column {
@@ -77,7 +77,7 @@ Item {
             visible: card.kind !== "absent"
             anchors.horizontalCenter: parent.horizontalCenter
             primary: true
-            text: qsTr("Open Control Panel › AI Assistant")
+            text: qsTr("Open Control Panel › Professor")
             onClicked: card.openSettings()
         }
     }

@@ -2,13 +2,18 @@ import QtQuick
 import QtQuick.Shapes
 import Ferrix.Ui
 import Ferrix.App
+import "ProfessorFacts.js" as Facts
 
 // The conversation (board AIDesktop "An answer" and "Handing it things"): the
 // questions and answers, what's being handed, the warning about text that
 // gives orders, the field to ask in, and the drop target for text files.
 // Each question goes to the assistant with the conversation so far (as much
-// of it as the model can read at once) and the catalogue of suggestions it
-// may make; each finished answer is kept in the person's history.
+// of it as the model can read at once), what Ferrix looked up for it (Ferrix
+// Help's pages: ProfessorFacts.js) and the list of what Ferrix can do; what the
+// person asked to have done is done at once by the desktop, each with an Undo
+// (16 Dec 2026, one professor); each finished answer is kept in the person's
+// history. The conversation is the one his card in the top bar shows too
+// (professorchat.h): "Open in a window" there carries on here, and back.
 Item {
     id: chat
     property var host: null                 // Main.qml: toast(), confirm, openPage()
@@ -17,7 +22,8 @@ Item {
     readonly property var st: Ai.status
     // checking (before the first answer), absent, off, nomodel, asleep, starting, ready, working, paused, broken
     readonly property string aiState: !Ai.checked ? "checking" : !Ai.present ? "absent" : !Ai.on ? "off" : (st.state || "off")
-    readonly property bool blocked: ["absent", "off", "nomodel", "broken"].includes(aiState)
+    // "broken": the last start failed; asking again makes the service try afresh
+    readonly property bool blocked: ["absent", "off", "nomodel"].includes(aiState)
     readonly property bool paused: aiState === "paused"
     readonly property bool canAsk: !blocked && !paused && aiState !== "checking"
     readonly property string modelName: {
@@ -28,7 +34,8 @@ Item {
     readonly property var sees: st.sees || ({})
 
     // ---- the conversation ----
-    // Finished: {question, handed, answer, status, why, stopped, suggestions: [{s, d, used}], meta, ref, histId, source, kind}
+    // Finished: {question, handed, answer, status, why, stopped, suggestions: [{s, d, used}], meta, ref, histId, source, kind,
+    //            did: [{a, said, sub, state, why, undo, ticket}], help, src}
     property var turns: []
     // Handed, waiting for the next question: {kind, label, size, bytes, text, cut, from}
     property var handed: []
@@ -52,8 +59,8 @@ Item {
     // ---- handing things over ----
     function hand(item) {
         if (!item.ok) { toast(item.why); return false }
-        if (item.kind === "file" && sees.files === false) { toast(qsTr("Handing it files is off. Control Panel › AI Assistant can turn it on.")); return false }
-        if (item.kind === "text" && sees.selection === false) { toast(qsTr("Handing it selected text is off. Control Panel › AI Assistant can turn it on.")); return false }
+        if (item.kind === "file" && sees.files === false) { toast(qsTr("Handing it files is off. Control Panel › Professor can turn it on.")); return false }
+        if (item.kind === "text" && sees.selection === false) { toast(qsTr("Handing it selected text is off. Control Panel › Professor can turn it on.")); return false }
         handed = handed.concat([item])
         if (item.cut) toast(qsTr("Only the first %1 went to it: the assistant can read about %2 characters at once.").arg(Ask.chars(item.size)).arg(Ask.handLimit.toLocaleString(Qt.locale(), "f", 0)))
         input.forceActiveFocus()
@@ -96,12 +103,14 @@ Item {
     function send(text) {
         const question = String(text || "").trim()
         if (question === "" || answering) return
-        if (!canAsk) { toast(paused ? qsTr("The assistant is paused. Resume it to ask.") : qsTr("The assistant can’t answer now.")); return }
+        if (!canAsk) { toast(paused ? qsTr("The professor’s AI is paused. Resume it to ask.") : qsTr("The professor’s AI can’t answer now.")); return }
         const items = handed
         const fromSelection = items.some(h => h.kind === "text" && h.from === "selection")
-        const source = fromSelection && Ask.fromApp !== "" ? Ask.fromApp : "Ask Professor"
+        const source = fromSelection && Ask.fromApp !== "" ? Ask.fromApp : "Professor"
         const kind = items.some(h => h.kind === "file") ? "file" : (items.length ? "text" : "typed")
-        live = { question: question, handed: items, source: source, kind: kind }
+        const looked = Facts.forQuestion(question)
+        live = { question: question, handed: items, source: source, kind: kind, did: [], help: looked.help,
+                 src: looked.help !== "" ? Facts.page(looked.help).q : "" }
         liveText = ""
         liveStart = Date.now()
         liveWaking = aiState === "asleep" || aiState === "starting"
@@ -112,6 +121,7 @@ Item {
             source: source, kind: kind, purpose: "chat",
             handed: items.map(h => ({ kind: h.kind, label: h.label, size: h.size })),
             messages: messages(question, items),
+            facts: looked.facts,
             suggest: Ai.suggestCatalog()
         })
     }
@@ -121,6 +131,87 @@ Item {
         turns = []; handed = []; live = null; liveId = ""; liveText = ""
         input.text = ""
         input.forceActiveFocus()
+        convId = Date.now().toString(36)
+        share()
+    }
+
+    // ---- one conversation with his card (professorchat.h) ----
+    property string convId: ""
+    property double sharedAt: 0
+    // His card's turns, carried on here ("Open in a window")
+    function carryOn() {
+        const c = Ask.conversation()
+        if (!c.at || answering) return
+        convId = c.id || ""
+        sharedAt = c.at
+        turns = (c.turns || []).map(x => ({
+            question: x.q || "", handed: [], answer: x.a || "", status: "", why: "", stopped: false,
+            suggestions: (x.place && (x.place.page || x.place.app) ? [x.place.page ? { do: "page", id: x.place.page } : { do: "app", id: x.place.app }] : [])
+                         .map(a => ({ s: a, d: Ai.describe(a), used: false }))
+                         .concat((x.buttons || []).map(b => ({ s: b.s, d: b.d, used: false })))
+                         .concat(x.a ? [{ s: { do: "copy" }, d: Ai.describe({ do: "copy" }), used: false }] : []),
+            meta: x.fromAi ? (x.model ? qsTr("Answered on this computer by %1").arg(x.model) : qsTr("Answered on this computer")) : qsTr("From Ferrix Help"),
+            ref: "", histId: "", source: "Professor", kind: "typed", did: x.did || [], help: x.help || "", src: x.src || "",
+            fromAi: !!x.fromAi, place: x.place || null, placeLabel: x.placeLabel || "" }))
+        stick = true
+    }
+    // What his card reads when it opens next
+    function share() {
+        if (convId === "") convId = Date.now().toString(36)
+        sharedAt = Date.now()
+        Ask.saveConversation({ id: convId, at: sharedAt, from: "window",
+                               turns: turns.filter(t => t.handed.length === 0 && t.status !== "failed").map(t => ({
+                                   q: t.question, a: t.answer, help: t.help || "", src: t.src || "", fromAi: t.fromAi !== false, at: Date.now(),
+                                   place: t.place || null, placeLabel: t.placeLabel || "",
+                                   model: modelName, did: (t.did || []).filter(d => d.state === "done" || d.state === "undone"),
+                                   buttons: (t.suggestions || []).filter(x => x.s.do !== "copy" && !(t.place && ((x.s.do === "page" && x.s.id === t.place.page)
+                                                                                                   || (x.s.do === "app" && x.s.id === t.place.app))))
+                                                                 .map(x => ({ s: x.s, d: x.d })) })) })
+    }
+
+    // ---- doing things: the desktop does them (Ask.professorDo), each with an Undo ----
+    // The turn: -1 the live one
+    function doIt(turnIndex, action) {
+        const d = Ai.describe(action)
+        const row = { a: action, ticket: Ask.professorDo(action), state: "pend", said: d.done || d.label || qsTr("Doing it…"), sub: d.sub || "", undo: null, why: "" }
+        if (turnIndex < 0) { if (live) live = Object.assign({}, live, { did: live.did.concat([row]) }); return }
+        setDid(turnIndex, (turns[turnIndex].did || []).concat([row]))
+    }
+    function setDid(turnIndex, did) {
+        const list = turns.slice()
+        list[turnIndex] = Object.assign({}, list[turnIndex], { did: did })
+        turns = list
+    }
+    function patchRow(turnIndex, j, patch) {
+        const src = turnIndex < 0 ? live.did : turns[turnIndex].did
+        const did = src.slice()
+        did[j] = Object.assign({}, did[j], patch)
+        if (turnIndex < 0) live = Object.assign({}, live, { did: did })
+        else setDid(turnIndex, did)
+    }
+    function undoRow(turnIndex, j) {
+        const row = turns[turnIndex].did[j]
+        if (row.undo) patchRow(turnIndex, j, { ticket: Ask.professorDo(row.undo), state: "undoing" })
+    }
+    function redoRow(turnIndex, j) { patchRow(turnIndex, j, { ticket: Ask.professorDo(turns[turnIndex].did[j].a), state: "pend" }) }
+    Connections {
+        target: Ask
+        function onProfessorDone(ticket, r) {
+            const places = [-1].concat(chat.turns.map((t, i) => i))
+            for (const i of places) {
+                const did = i < 0 ? (chat.live ? chat.live.did : []) : (chat.turns[i].did || [])
+                for (let j = 0; j < did.length; ++j) {
+                    if (did[j].ticket !== ticket) continue
+                    const was = did[j].state
+                    if (!r.ok) chat.patchRow(i, j, { state: was === "undoing" ? "done" : "failed", why: r.why || qsTr("That didn’t work.") })
+                    else if (was === "undoing") chat.patchRow(i, j, { state: "undone", why: "" })
+                    else chat.patchRow(i, j, { state: "done", said: r.said || did[j].said, sub: r.sub || did[j].sub,
+                                               undo: Object.keys(r.undo || {}).length ? r.undo : null, why: "" })
+                    if (i >= 0) chat.share()
+                    return
+                }
+            }
+        }
     }
     function keepWords(days) {
         return days === 1 ? qsTr("kept in your history for a day") : days === 7 ? qsTr("kept in your history for a week")
@@ -137,8 +228,10 @@ Item {
         const sugg = []
         for (const s of (r.suggestions || [])) {
             const d = Ai.describe(s)
-            if (d && d.label && sugg.length < 3) sugg.push({ s: s, d: d, used: false })
+            if (d && d.label && s.do !== "copy" && sugg.length < 3) sugg.push({ s: s, d: d, used: false })
         }
+        // Copy is always there, last, not a guess of the model's
+        if (answer !== "") sugg.push({ s: { do: "copy" }, d: Ai.describe({ do: "copy" }), used: false })
         let histId = ""
         let meta = ""
         const who = r.modelName || modelName
@@ -153,19 +246,21 @@ Item {
                        : histId !== "" ? keepWords(AiHistory.keepDays) : qsTr("not kept: your keyring is locked")
             meta = qsTr("Answered on this computer by %1 in %2 s").arg(who).arg(seconds(ms)) + " · " + kept
         }
-        turns = turns.concat([{ question: l.question, handed: l.handed, answer: answer, status: answer === "" && !stopped ? "failed" : "",
+        turns = turns.concat([{ question: l.question, handed: l.handed, answer: answer, status: answer === "" && !stopped && !l.did.length ? "failed" : "",
                                 why: qsTr("It finished without saying anything. Try asking another way."), stopped: stopped,
-                                suggestions: stopped ? [] : sugg, meta: meta, ref: r.ref || "", histId: histId, source: l.source, kind: l.kind }])
+                                suggestions: stopped ? [] : sugg, meta: meta, ref: r.ref || "", histId: histId, source: l.source, kind: l.kind,
+                                did: l.did, help: answer !== "" ? l.help : "", src: answer !== "" ? l.src : "" }])
         live = null; liveId = ""; liveText = ""
+        share()
         input.forceActiveFocus()
     }
     function fail(why) {
         const l = live
         let words = why
-        if (!Ai.present) words = qsTr("The assistant isn’t installed on this computer.")
-        else if (/org\.freedesktop|DBus|not provided/i.test(why)) words = qsTr("The assistant didn’t answer. Try again in a moment.")
+        if (!Ai.present) words = qsTr("The professor’s AI isn’t installed on this computer.")
+        else if (/org\.freedesktop|DBus|not provided/i.test(why)) words = qsTr("The professor’s AI didn’t answer. Try again in a moment.")
         turns = turns.concat([{ question: l.question, handed: l.handed, answer: liveText, status: "failed", why: words, stopped: false,
-                                suggestions: [], meta: "", ref: "", histId: "", source: l.source, kind: l.kind }])
+                                suggestions: [], meta: "", ref: "", histId: "", source: l.source, kind: l.kind, did: l.did, help: "", src: "" }])
         // What was handed stays handed, for asking again
         if (liveText === "") handed = l.handed.concat(handed)
         live = null; liveId = ""; liveText = ""
@@ -174,21 +269,20 @@ Item {
         target: Ai
         function onToken(id, text) { if (id === chat.liveId) chat.liveText += text }
         function onDone(id, result) { if (id === chat.liveId) chat.finish(result) }
+        // Asked to do something: done at once, before the answer
+        function onChose(id, picks) { if (id === chat.liveId) for (const a of (picks.do || [])) chat.doIt(-1, a) }
         function onFailed(id, why) { if (id === chat.liveId) chat.fail(why) }
     }
 
-    // ---- using a suggestion (only on a click; a setting asks first) ----
+    // ---- using a suggestion (only on a click) ----
+    // A setting is done at once, with an Undo under the answer: pressing it is asking
     function use(turnIndex, i) {
         const t = turns[turnIndex]
         const item = t.suggestions[i]
         const s = item.s, d = item.d
         if (s.do === "set") {
-            host.confirm.ask(d.confirm, settingBody(s.key), d.label, () => {
-                const why = Ask.applySetting(s.key, s.value)
-                if (why !== "") { toast(why); return }
-                used(turnIndex, i)
-                toast(qsTr("Done. Control Panel can change it back."))
-            }, { danger: false })
+            doIt(turnIndex, s)
+            used(turnIndex, i)
             return
         }
         let ok = true
@@ -197,12 +291,6 @@ Item {
         else if (s.do === "copy") { Clipboard.copy(t.answer); toast(qsTr("Copied to the clipboard.")) }
         if (!ok) { toast(qsTr("That couldn’t be opened.")); return }
         used(turnIndex, i)
-    }
-    function settingBody(key) {
-        const where = ({ theme: qsTr("Appearance"), dark: qsTr("Appearance"), topBarSize: qsTr("Appearance › Top bar"),
-                         nightLight: qsTr("Displays"), reduceMotion: qsTr("Accessibility"), reduceTransparency: qsTr("Accessibility"),
-                         doNotDisturb: qsTr("Notifications"), dockPosition: qsTr("Desktop & Dock") })[key] || qsTr("Control Panel")
-        return qsTr("Only this setting changes. You can change it back any time in Control Panel › %1.").arg(where)
     }
     // Every used suggestion goes in the AI log (the service) and the history
     function used(turnIndex, i) {
@@ -270,7 +358,12 @@ Item {
                         stopped: modelData.stopped
                         suggestions: modelData.suggestions
                         meta: modelData.meta
+                        did: modelData.did || []
+                        help: modelData.help || ""
+                        src: modelData.src || ""
                         onPickedSuggestion: (i) => chat.use(index, i)
+                        onUndoPressed: (j) => chat.undoRow(index, j)
+                        onRedoPressed: (j) => chat.redoRow(index, j)
                     }
                 }
                 Turn {
@@ -279,6 +372,7 @@ Item {
                     live: true
                     question: chat.live ? chat.live.question : ""
                     handed: chat.live ? chat.live.handed : []
+                    did: chat.live ? chat.live.did : []
                     answer: chat.liveText.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").replace(/^\s+/, "")
                     status: answer !== "" ? "" : (chat.liveWaking || chat.aiState === "starting" ? "waking" : "thinking")
                 }
@@ -396,7 +490,7 @@ Item {
                         elide: Text.ElideRight
                         text: chat.paused ? qsTr("Paused. Resume it to ask.")
                             : chat.handed.length > 0 ? qsTr("Ask about what you handed it…")
-                            : chat.turns.length > 0 ? qsTr("Ask a follow-up…") : qsTr("Ask anything…")
+                            : chat.turns.length > 0 ? qsTr("Ask a follow-up, or tell me to do something…") : qsTr("Ask, or tell me to do something…")
                         color: Theme.c.muted
                         font: input.font
                     }
@@ -456,12 +550,12 @@ Item {
         onEntered: (drag) => {
             if (drag.hasUrls && drag.urls.length > 0) {
                 const p = Ask.peekFile(String(drag.urls[0]))
-                if (chat.sees.files === false) p.why = qsTr("Handing it files is off. Control Panel › AI Assistant can turn it on.")
+                if (chat.sees.files === false) p.why = qsTr("Handing it files is off. Control Panel › Professor can turn it on.")
                 if (drag.urls.length > 1 && p.why === "") p.extra = drag.urls.length - 1
                 chat.dragInfo = p
                 drag.accept(Qt.CopyAction)
             } else if (drag.hasText) {
-                chat.dragInfo = { name: "", text: true, why: chat.sees.selection === false ? qsTr("Handing it text is off. Control Panel › AI Assistant can turn it on.") : "" }
+                chat.dragInfo = { name: "", text: true, why: chat.sees.selection === false ? qsTr("Handing it text is off. Control Panel › Professor can turn it on.") : "" }
                 drag.accept(Qt.CopyAction)
             }
         }
@@ -492,12 +586,12 @@ Item {
     function openPicker() { if (canAsk) picker.open() }
     // Pictures only (--demo): a question still loading the model, and one that failed
     function demoWaking(question) {
-        live = { question: question, handed: [], source: "Ask Professor", kind: "typed" }
+        live = { question: question, handed: [], source: "Professor", kind: "typed", did: [], help: "", src: "" }
         liveText = ""; liveWaking = true; liveId = "demo"
     }
     function demoFailed(question, why) {
         turns = turns.concat([{ question: question, handed: [], answer: "", status: "failed", why: why, stopped: false,
-                                suggestions: [], meta: "", ref: "", histId: "", source: "Ask Professor", kind: "typed" }])
+                                suggestions: [], meta: "", ref: "", histId: "", source: "Professor", kind: "typed", did: [], help: "", src: "" }])
     }
 
     // ---- what to ask, before the first question ----
@@ -533,15 +627,15 @@ Item {
             Text {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: qsTr("What would you like to know?")
+                text: qsTr("Ask me, or tell me what to do")
                 color: Look.ink; font.family: Theme.t.font; font.pixelSize: Theme.fs(18); font.weight: Font.DemiBold
             }
             Text {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                text: chat.modelName !== "" ? qsTr("%1 answers here on this computer. Nothing you ask leaves it.").arg(chat.modelName)
-                                            : qsTr("The assistant answers here on this computer. Nothing you ask leaves it.")
+                text: chat.modelName !== "" ? qsTr("I answer with %1 here on this computer, and do what you ask with an Undo for each thing. Nothing you ask leaves it.").arg(chat.modelName)
+                                            : qsTr("I answer here on this computer, and do what you ask with an Undo for each thing. Nothing you ask leaves it.")
                 color: Look.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5)
             }
             // The three promises, as on the setup boards
@@ -552,7 +646,7 @@ Item {
                     model: [
                         { d: Look.icons.lock, title: qsTr("Only on this computer"), text: qsTr("No way to the internet. The system cuts it off.") },
                         { d: Look.icons.hand, title: qsTr("Sees what you give it"), text: qsTr("What you type, select or drop here. Nothing else.") },
-                        { d: Look.icons.click, title: qsTr("You do the clicking"), text: qsTr("It answers and suggests. Nothing changes by itself.") }
+                        { d: Look.icons.click, title: qsTr("An Undo for each thing"), text: qsTr("What you ask him to do is done at once. Passwords and protections he never touches.") }
                     ]
                     delegate: Rectangle {
                         required property var modelData
@@ -587,8 +681,8 @@ Item {
                 width: parent.width
                 spacing: 7
                 Repeater {
-                    model: [qsTr("Explain this error message"), qsTr("Make this email shorter and kinder"), qsTr("What does “metered network” mean?"),
-                            qsTr("Turn these notes into a to-do list"), qsTr("Why would an app want the microphone?")]
+                    model: [qsTr("Turn on the night light"), qsTr("Set a timer for 10 minutes"), qsTr("Explain this error message"),
+                            qsTr("Make this email shorter and kinder"), qsTr("What does “metered network” mean?")]
                     delegate: Rectangle {
                         required property var modelData
                         width: exRow.implicitWidth + 20; height: 30

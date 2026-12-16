@@ -136,7 +136,7 @@ Item {
                 border.width: 1
                 border.color: mono ? home.t.text : dark ? Qt.rgba(192 / 255, 132 / 255, 252 / 255, 0.45) : Qt.rgba(147 / 255, 51 / 255, 234 / 255, 0.30)
                 Accessible.role: Accessible.Grouping
-                Accessible.name: qsTr("Ferrix AI can write with you")
+                Accessible.name: qsTr("The professor can write with you")
                 PathIcon {
                     id: aiSpark
                     x: 16; y: 16; size: 20; lineWidth: 1.9
@@ -148,7 +148,7 @@ Item {
                     x: 48; y: 14
                     width: parent.width - 64
                     spacing: 6
-                    Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Ferrix AI can write with you"); color: home.t.text; font.family: home.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                    Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("The professor can write with you"); color: home.t.text; font.family: home.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
                     Text {
                         width: parent.width; wrapMode: Text.Wrap
                         text: qsTr("In any document, pick the sparkle in LibreOffice’s sidebar: write at the cursor, rewrite a selection, a formula in Calc, slides in Impress. It sees only what you hand it, and nothing leaves this computer.")

@@ -134,7 +134,7 @@ public:
         m_state.build(u);
         m_strict = u.cardBegin(Ui::Ai);
         u.label(S("Strict level: a draft first, always"), Ui::CardTitle);
-        u.label(S("At Strict, Ferrix AI never writes into a document by itself; it shows a draft here and you insert it."),
+        u.label(S("At Strict, the professor never writes into a document by itself; it shows a draft here and you insert it."),
                 Ui::CardBody);
         u.cardEnd();
         m_strictEnd = u.count() - 1;
@@ -147,7 +147,7 @@ public:
         u.sameRow();
         m_tone = u.list({S("As it is"), S("Friendly"), S("Plain"), S("Formal"), S("Warm"), S("Persuasive")}, 1);
         m_write = u.button(S("✦ Write at the cursor"), S("write"), true);
-        m_hint = u.label(S("It writes where the cursor is. What it writes shows as a change by “Ferrix AI” until you keep it."), Ui::Muted);
+        m_hint = u.label(S("It writes where the cursor is. What it writes shows as a change by “Professor (Ferrix AI)” until you keep it."), Ui::Muted);
         // The small-model note
         m_small = u.cardBegin(Ui::Warn);
         m_smallTitle = u.label(S("This model is small for writing"), Ui::CardTitle);
@@ -182,7 +182,7 @@ public:
         u.sameRow(0);
         m_formal = u.button(S("More formal"), S("change:formal"));
         m_friendly = u.button(S("Friendlier"), S("change:friendly"));
-        m_saved = u.label(S("Saved before you keep it? The file keeps it as a suggestion by “Ferrix AI”, which Word shows the same way."),
+        m_saved = u.label(S("Saved before you keep it? The file keeps it as a suggestion by “Professor (Ferrix AI)”, which Word shows the same way."),
                           Ui::Small);
         m_draftFirst = u.check(S("Always show me a draft here first"), false);
         m_footer = u.label(S("🔒 Sees only what you hand it · stays on this computer"), Ui::Small);
@@ -315,7 +315,7 @@ public:
                 }
             }
             Reference<document::XUndoManager> undoMgr = undoManager(model);
-            undoMgr->enterUndoContext(S("Ferrix AI: write"));
+            undoMgr->enterUndoContext(S("Professor: write"));
             {
                 RecordOff rec(model);
                 Reference<text::XTextCursor> w = writeMarked(text, m_end, m_lead + cleaned + m_trail);
@@ -329,7 +329,7 @@ public:
         }
         const int words = countWords(cleaned);
         P.ui().setText(m_cardTitle, S("✦ Written: ") + N(words) + S(" words · ") + N(secs) + S(" s"));
-        P.ui().setText(m_cardBody, S("Underlined in the document as a change by “Ferrix AI”. Keep makes it yours; Undo takes "
+        P.ui().setText(m_cardBody, S("Underlined in the document as a change by “Professor (Ferrix AI)”. Keep makes it yours; Undo takes "
                                      "all of it out in one step."));
         show(Written);
     }
@@ -422,7 +422,7 @@ private:
                                         : fits ? better["name"].str() + S(" or bigger writes much better, and this computer can run ") +
                                                      better["name"].str() + S(" (") + kb(sal_Int64(better["bytes"].num())) + S(").")
                                                : better["name"].str() + S(" or bigger writes much better, but it needs more memory than this computer has.")));
-            u.setText(m_getBetter, better["name"].s.empty() || !fits ? S("Open AI Assistant settings") : S("Get ") + better["name"].str());
+            u.setText(m_getBetter, better["name"].s.empty() || !fits ? S("Open the professor’s settings") : S("Get ") + better["name"].str());
             show(Small);
             return;
         }
@@ -547,7 +547,7 @@ private:
             Reference<text::XTextViewCursor> vc = viewCursor(P);
             Reference<text::XText> text = vc->getText();
             Reference<document::XUndoManager> u = undoManager(model);
-            u->enterUndoContext(S("Ferrix AI: write"));
+            u->enterUndoContext(S("Professor: write"));
             {
                 RecordOff rec(model);
                 Reference<text::XTextCursor> at = text->createTextCursorByRange(vc->getEnd());
@@ -563,7 +563,7 @@ private:
         if (m_answer) m_answer->used("inserted");
         m_answer.reset();
         P.ui().setText(m_cardTitle, S("✦ Inserted at the cursor"));
-        P.ui().setText(m_cardBody, S("Underlined in the document as a change by “Ferrix AI”. Keep makes it yours; Undo takes it out."));
+        P.ui().setText(m_cardBody, S("Underlined in the document as a change by “Professor (Ferrix AI)”. Keep makes it yours; Undo takes it out."));
         show(Written);
     }
 
@@ -793,7 +793,7 @@ public:
             Reference<frame::XModel> model = P.model();
             Reference<text::XText> text = m_orig->getText();
             Reference<document::XUndoManager> u = undoManager(model);
-            u->enterUndoContext(S("Ferrix AI: rewrite"));
+            u->enterUndoContext(S("Professor: rewrite"));
             {
                 RecordOff rec(model);
                 Reference<text::XTextCursor> at = text->createTextCursorByRange(m_orig->getEnd());
@@ -825,8 +825,8 @@ public:
             u.setText(m_facts, m_style == "translate" ? S("Numbers checked: ") + (f.missing.empty() && f.added.empty() ? S("all kept") : f.summary())
                                                       : f.summary());
         u.setTone(m_card, f.clean() && problem.isEmpty() ? Ui::Ai : Ui::Warn);
-        u.setText(m_cardNote, m_below ? S("Added below the original, as a change by “Ferrix AI”. The original stays as it was.")
-                                      : S("In the document as a change by “Ferrix AI”: the old words struck through, the new ones underlined."));
+        u.setText(m_cardNote, m_below ? S("Added below the original, as a change by “Professor (Ferrix AI)”. The original stays as it was.")
+                                      : S("In the document as a change by “Professor (Ferrix AI)”: the old words struck through, the new ones underlined."));
         show(Written);
     }
 
@@ -988,7 +988,7 @@ public:
         m_state.build(u);
         // What would be handed
         m_offer = u.cardBegin(Ui::Ai);
-        u.label(S("Hand Ferrix AI this whole document?"), Ui::CardTitle);
+        u.label(S("Hand the professor this whole document?"), Ui::CardTitle);
         u.label(S("Only its words go, tables included: not the pictures, comments, hidden text or the file's details."), Ui::CardBody);
         u.cardEnd();
         m_facts = u.label(OUString(), Ui::Body);
@@ -1473,7 +1473,7 @@ private:
             Reference<text::XTextViewCursor> vc = viewCursor(P);
             Reference<text::XText> text = vc->getText();
             Reference<document::XUndoManager> u = undoManager(model);
-            u->enterUndoContext(S("Ferrix AI: insert"));
+            u->enterUndoContext(S("Professor: insert"));
             {
                 RecordOff rec(model);
                 OUString lead, trail;

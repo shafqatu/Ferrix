@@ -288,10 +288,10 @@ int finish()
     // for a network that isn't metered, and goes on after a restart) ----
     if (ai) {
         r = run({"/usr/bin/busctl", "call", "--timeout=20", "org.ferrix.AI", "/org/ferrix/AI", "org.ferrix.AI1", "SetOn", "b", "true"});
-        if (r.status != 0) note("The AI assistant stays off for now; turn it on in Control Panel › AI Assistant", r);
+        if (r.status != 0) note("The AI assistant stays off for now; turn it on in Control Panel › Professor", r);
         else if (!aiModel.empty()) {
             r = run({"/usr/bin/busctl", "call", "--timeout=20", "org.ferrix.AI", "/org/ferrix/AI", "org.ferrix.AI1", "Download", "s", aiModel});
-            if (r.status != 0) note("The AI model didn’t start downloading; choose it in Control Panel › AI Assistant", r);
+            if (r.status != 0) note("The AI model didn’t start downloading; choose it in Control Panel › Professor", r);
         }
     }
 
