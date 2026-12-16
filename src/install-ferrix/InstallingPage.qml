@@ -293,7 +293,11 @@ Item {
         anchors.bottom: parent.bottom
         width: parent.width
         icon: page.failed ? "" : "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 11v5 M12 7.5h.01"
-        text: page.failed ? (page.repairing ? qsTr("Your files weren’t touched.") : qsTr("Nothing on the disk will start from a half-finished copy."))
+        // Until 4% (making Windows smaller, or erasing at 8%) the helper has only
+        // looked: say so plainly, the disk is as it was
+        text: page.failed ? (page.repairing ? qsTr("Your files weren’t touched.")
+                             : Setup.stage === "prepare" && Setup.pct < 4 ? (page.model ? qsTr("Nothing on %1 was changed.").arg(page.model) : qsTr("Nothing on the disk was changed."))
+                             : qsTr("Nothing on the disk will start from a half-finished copy."))
                           : qsTr("You can keep using Ferrix from the stick meanwhile. The window can be closed; installing goes on.")
         Btn {
             visible: page.failed

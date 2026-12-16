@@ -140,11 +140,13 @@ void Setup::refresh()
         const QJsonDocument doc = QJsonDocument::fromJson(lines.isEmpty() ? QByteArray() : lines.last());
         if (doc.isArray()) {
             m_disks = doc.array().toVariantList();
-            // The stick: the disk Ferrix runs from
+            // The stick: the disk Ferrix runs from. A development image's stick
+            // has no sealed Ferrix on it (found is false) but is still the stick
+            // (removable or hot-plugged): "Running from the stick", not "this computer"
             for (const QVariant &d : std::as_const(m_disks)) {
                 const QVariantMap m = d.toMap();
                 const QVariantMap fx = m.value("ferrix").toMap();
-                if (m.value("isBootDisk").toBool() && fx.value("found").toBool()) {
+                if (m.value("isBootDisk").toBool() && (fx.value("found").toBool() || m.value("removable").toBool())) {
                     m_facts["stick"] = m.value("model").toString();
                     const QVariantList versions = fx.value("versions").toList();
                     if (!versions.isEmpty()) m_facts["version"] = versions.first().toString();

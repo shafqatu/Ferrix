@@ -79,7 +79,7 @@ Window {
     }
     function go(s) { if (canGoTo(s) || s === step) step = s }
     function startInstall() {
-        if (!disk) return
+        if (!disk || Setup.facts.sealed === false) return
         step = "installing"
         // Beside Windows, Ferrix's own 1 GB start-up part comes on top when Windows' is too small
         const bootPart = disk.windows && disk.windows.espFree < 300e6 ? 1e9 : 0

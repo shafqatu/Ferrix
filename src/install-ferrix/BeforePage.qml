@@ -62,9 +62,18 @@ Item {
         // Internet
         out.push(["#64748B", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M3 12h18 M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z",
                   qsTr("Internet"), qsTr("Everything is on the stick. Updates come once you’re online."), "none", qsTr("Not needed"), -1, "", "", ""])
+        // The stick itself: a development image runs from its stick but has no
+        // sealed system to copy (the helper refuses it), so it says so here,
+        // first, in the last tile's place (Acer, 16 Dec 2026)
+        if (page.notInstallable) out.push(["#DC2626", "M8 2h8v6H8z M6 8h12v13H6z M10 4v2 M14 4v2 M9.5 12.5l5 5 M14.5 12.5l-5 5",
+                                         qsTr("This stick can’t install"),
+                                         qsTr("It holds a development Ferrix, for trying it out. Installing needs a stick made from Ferrix’s install image."),
+                                         "bad", qsTr("Can’t install"), -1, "", "", qsTr("You can keep using Ferrix from this stick as it is.")])
         return out
     }
-    readonly property bool ready: !!page.disk && f.uefi === true
+    // Facts say "sealed" only when /usr is dm-verity's (an install image); unknown counts as fine
+    readonly property bool notInstallable: f.sealed === false
+    readonly property bool ready: !!page.disk && f.uefi === true && !page.notInstallable
 
     Column {
         width: parent.width
@@ -167,7 +176,8 @@ Item {
             delegate: Row {
                 id: tileRow
                 required property int index
-                readonly property var items: index === 0 ? page.checks.slice(0, 3) : page.checks.slice(3, 5).concat([null])
+                readonly property var items: index === 0 ? page.checks.slice(0, 3)
+                                             : page.checks.length > 5 ? page.checks.slice(3, 6) : page.checks.slice(3, 5).concat([null])
                 readonly property real cell: (page.width - 20) / 3
                 readonly property real tall: {
                     let h = 138
@@ -279,7 +289,8 @@ Item {
     Footer {
         anchors.bottom: parent.bottom
         width: parent.width
-        text: Setup.disksError !== "" && !page.disk ? Setup.disksError
+        text: page.notInstallable ? qsTr("Ferrix can’t be installed from this stick: see the last tile.")
+              : Setup.disksError !== "" && !page.disk ? Setup.disksError
               : !page.ready && !Setup.loading ? qsTr("Ferrix can’t be installed here yet: see the tiles above.")
               : qsTr("Nothing changes on this computer until you choose where Ferrix goes, next.")
         Btn {
