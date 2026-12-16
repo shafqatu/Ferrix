@@ -263,14 +263,21 @@ QString ClipboardHistory::state() const
 
 // ---- Copies coming in ------------------------------------------------------------
 
+void ClipboardHistory::addFromMac(const QHash<QString, QByteArray> &data)
+{
+    m_fromMac = true;
+    onCopied(data, false);
+    m_fromMac = false;
+}
+
 void ClipboardHistory::onCopied(const QHash<QString, QByteArray> &data, bool secret)
 {
     if (state() != QLatin1String("on") || screenLocked()) return;
     ShellController *c = ShellController::instance();
     const QVariantMap focused = c ? c->focused() : QVariantMap();
     Item item;
-    item.app = focused.value(QStringLiteral("name")).toString();
-    item.appId = focused.value(QStringLiteral("appId")).toString();
+    item.app = m_fromMac ? tr("Your Mac") : focused.value(QStringLiteral("name")).toString();
+    item.appId = m_fromMac ? QStringLiteral("mac") : focused.value(QStringLiteral("appId")).toString();
     item.time = QDateTime::currentDateTime();
     // Apps the person named, and Passwords: never kept, never said
     const QStringList excluded = pref("clip.exclude", QString()).split(QLatin1Char(','), Qt::SkipEmptyParts);

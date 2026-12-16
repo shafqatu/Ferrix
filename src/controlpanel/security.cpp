@@ -13,6 +13,7 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QSet>
 #include <QLocale>
 #include <QRegularExpression>
@@ -159,7 +160,7 @@ void SecurityStatus::refresh()
     QVariantList items;
     int later = 0, warns = 0;
     // key: which guard it is, for the page's picture (service, firewall, appfirewall, usb, remote, apparmor,
-    // dns, lock, windows, encryption, secureboot, verified, dev)
+    // dns, lock, windows, encryption, secureboot, mac, verified, dev)
     QString key;
     auto add = [&](const QString &title, const QString &detail, const QString &value, const QString &kind) {
         items << QVariantMap{{"key", key}, {"title", title}, {"detail", detail}, {"value", value}, {"kind", kind}};
@@ -286,18 +287,35 @@ void SecurityStatus::refresh()
         if (kind == QLatin1String("warn")) ++warns;
     } else if (encrypted) {
         add(tr("Disk encryption"), tr("Your files can’t be read if the disk is taken out."), tr("On"), "ok");
+    } else if (QFile host(QStringLiteral("/run/ferrix-mac/host.json")); host.open(QIODevice::ReadOnly)) {
+        // Ferrix for Mac: Ferrix's disk is a file on the Mac, so the Mac's FileVault is its lock
+        // (src/mac/macd.h; the Mac app says whether it's on)
+        if (QJsonDocument::fromJson(host.read(1 << 16)).object().value(QLatin1String("fileVault")).toBool())
+            add(tr("Disk encryption"), tr("Ferrix’s disk is a file on your Mac, and FileVault keeps the Mac’s disk locked."), tr("FileVault"), "ok");
+        else
+            add(tr("Disk encryption"), tr("Ferrix’s disk is a file on your Mac. Turn on FileVault in the Mac’s System Settings › Privacy & Security to lock it."), tr("Off"), "warn");
     } else {
         add(tr("Disk encryption"), tr("Set up when Ferrix is installed on a disk."), tr("Later"), "none");
     }
     key = "secureboot";
     const int sbKey = sb >= 0 ? ferrixKeyEnrolled() : -1;
-    if (sb == 1)
+    const bool onMac = QFileInfo::exists(QStringLiteral("/run/ferrix-mac"));
+    if (onMac && sb != 1)
+        // Ferrix for Mac: Apple's machines start without Secure Boot, and nothing in them can turn it on
+        add(tr("Secure Boot"), tr("Apple’s virtual machines have none. Ferrix for Mac checked both of Ferrix’s signatures when it downloaded it, and updates are checked the same way."),
+            tr("Not on a Mac"), "none");
+    else if (sb == 1)
         add(tr("Secure Boot"), sbKey == 1 ? tr("Only signed start-up files can start this computer. Ferrix’s key is enrolled.")
                                           : tr("Only signed start-up files can start this computer."), tr("On"), "ok");
     else if (sb == 0)
         add(tr("Secure Boot"), sbKey == 1 ? tr("Off in the firmware settings. Ferrix’s key is enrolled, so you can turn it on there.")
                                : sbKey == 0 ? tr("Off in the firmware settings. Ferrix’s key isn’t enrolled yet, so Ferrix wouldn’t start with it on.")
                                             : tr("Off in the firmware settings."), tr("Off"), "warn");
+    // Ferrix for Mac: its own machine on the Mac, which sees only the folders shared with it
+    key = "mac";
+    if (onMac)
+        add(tr("Running on a Mac"), tr("Ferrix runs in a machine of its own on your Mac. It sees only the Mac folders you share with it, and the Mac’s apps can’t see into it."),
+            tr("Walled"), "ok");
     key = "verified";
     if (usrVerified())
         add(tr("Verified system"), sb == 1 ? tr("Ferrix’s system is checked block by block against its signed fingerprint, and Secure Boot checks the signature at every start.")

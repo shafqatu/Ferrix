@@ -60,6 +60,7 @@ FONT_LICENCES = [f"{FONTS}/Inter-copyright.txt", f"{FONTS}/PixelifySans-OFL.txt"
                  f"{FONTS}/JetBrainsMono-copyright.txt", f"{HERE}/fonts/Sora-OFL.txt"]
 
 USB_MAKER = re.compile(r"^Ferrix-USB-Maker-([0-9][0-9.]*)-(macos-universal|windows-x64|windows-arm64|linux-x86_64|linux-aarch64)(-setup)?\.(dmg|app\.zip|exe|AppImage|deb)$")
+MAC = re.compile(r"^Ferrix-for-Mac-([0-9][0-9.]*)\.zip$")
 IMAGE_JSON = re.compile(r"^ferrix_([0-9][0-9.]*)_(x86-64|arm64)\.json$")
 
 
@@ -189,10 +190,17 @@ def release(repo, listing, token):
             um_version = um_version or m.group(1)
             um.append({"system": m.group(2), "kind": "setup" if m.group(3) else m.group(4),
                        "name": n, "size": assets[n]["size"], "url": url(n)})
+    # Ferrix for Mac (mac/scripts/build.sh --zip), when the release has it
+    mac = None
+    for n in sorted(assets):
+        m = MAC.match(n)
+        if m:
+            mac = {"version": m.group(1), "name": n, "size": assets[n]["size"], "url": url(n)}
     return {
         "tag": best["tag_name"], "name": name or best.get("name") or best["tag_name"], "stage": stage,
         "published": best["published_at"], "url": best["html_url"], "images": images,
         "usbMaker": {"version": um_version, "files": um},
+        "mac": mac,
         "files": [{"name": n, "size": a["size"], "url": a["browser_download_url"]} for n, a in sorted(assets.items())],
     }
 

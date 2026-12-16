@@ -190,6 +190,10 @@ systemctl --global enable ferrix-clouds.socket ferrix-clouds.service || true
 systemctl --global enable ferrix-clocks-agent.service || true
 systemctl enable ferrix-wake.socket ferrix-wake.timer ferrix-wake-apply.service || true
 
+# Ferrix for Mac (src/mac): the link to the Mac app. Starts only in Apple's
+# virtual machines (ConditionVirtualization=apple); elsewhere it stays off
+systemctl enable ferrix-mac.service || true
+
 # Papirus, trimmed to the sizes Ferrix draws: 16 and 24 px for small symbols,
 # 48 and 64 for apps, files and places (it's all SVG, so those scale to the
 # dock's sizes). The other sizes and the Dark and Light variants nothing

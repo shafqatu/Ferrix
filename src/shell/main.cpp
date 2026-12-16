@@ -28,6 +28,7 @@
 #include "btagent.h"
 #include "uninstall.h"
 #include <LayerShellQt/Shell>
+#include "maclink.h"
 #include <LayerShellQt/Window>
 #include <QCommandLineParser>
 #include <QtConcurrent/QtConcurrentRun>
@@ -451,6 +452,8 @@ int main(int argc, char *argv[])
     DriveMounter drives;
     // Chromium-based and Electron apps already installed get Wayland's and the
     // input method's switches, a little after login (chromiumflags.h)
+    // Ferrix for Mac: the clipboard, Finder drops and the window's sharpness (maclink.h; nothing elsewhere)
+    MacLink::create(nullptr, nullptr);
     QTimer::singleShot(20000, [] { (void)QtConcurrent::run([] { ferrix::chromium::sweep(); }); });
 
     return app.exec();

@@ -120,7 +120,10 @@ set(FERRIX_PROGRAMS
                     office
                     # Windows apps: ferrix-windows (install, keep, open, run, remove) and each
                     # app's walls (ferrix-windows-wall); the runtime is its own package (mkosi/wine)
-                    windows)
+                    windows
+                    # Ferrix for Mac: ferrix-mac, the link to the Mac app (mac/) in Apple's
+                    # virtual machines; the shell's side is src/shell/maclink.cpp
+                    mac)
 add_subdirectory(ui)
 # The language each of them speaks, and windows read from the right
 add_subdirectory(language)

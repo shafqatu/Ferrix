@@ -19,7 +19,11 @@ Item {
           hint: s.appFirewall ? (s.level === "strict" ? qsTr("Every app asks before going online") : qsTr("Apps you install ask before going online")) : qsTr("Not running") },
         { label: qsTr("USB devices"), ok: s.usbGuard === true,
           hint: s.usbGuard ? (s.level === "strict" ? qsTr("Every new device asks first") : qsTr("New keyboards and network adapters ask first")) : qsTr("Not running") },
-        { label: qsTr("Disk encryption"), ok: s.diskEncrypted === true, hint: s.diskEncrypted ? qsTr("Your files are encrypted on the disk") : qsTr("Set up when Ferrix is installed on a disk") },
+        { label: qsTr("Disk encryption"), ok: s.diskEncrypted === true || s.fileVault === true,
+          hint: s.diskEncrypted ? qsTr("Your files are encrypted on the disk")
+              : s.fileVault ? qsTr("Locked by FileVault on your Mac")
+              : s.onMac ? qsTr("Turn on FileVault on your Mac")
+              : qsTr("Set up when Ferrix is installed on a disk") },
         { label: qsTr("Verified system"), ok: s.verifiedBoot === true, hint: s.verifiedBoot ? qsTr("Every file checked at start") : qsTr("Arrives with automatic updates") },
         { label: qsTr("No X11"), ok: s.x11 === false, hint: qsTr("Apps can't read each other's windows or keystrokes") }
     ]

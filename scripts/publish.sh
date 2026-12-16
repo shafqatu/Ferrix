@@ -32,7 +32,9 @@
 #       Puts Ferrix USB Maker's builds from FOLDER (and folders in it, as
 #       gh run download leaves them) into out/publish/usb-maker/ for the next
 #       image release: Ferrix-USB-Maker-<version>-<system>.<dmg|app.zip|exe|AppImage|deb>,
-#       one version. Run image again to add them to a release already made.
+#       one version, and Ferrix for Mac's Ferrix-for-Mac-<version>.zip if
+#       FOLDER has one (.github/workflows/mac.yml). Run image again to add
+#       them to a release already made.
 #   scripts/publish.sh check
 #       Checks everything in out/publish/ again (no keys needed).
 #   scripts/publish.sh serve [PORT]
@@ -442,7 +444,7 @@ EOF
 case "$CMD" in
 add|withdraw)
     T="${2:-}"; V="${3:-}"; CH="${4:-stable}"
-    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,51p' "$0" >&2; exit 1; }
+    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,53p' "$0" >&2; exit 1; }
     [[ "$V" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fx_die "Version: digits and dots, like 1.0.0"
     case "$CH" in stable|beta) ;; *) fx_die "Channel: stable or beta" ;; esac
     if [ "$CMD" = add ]; then
@@ -525,7 +527,7 @@ add|withdraw)
     ;;
 image)
     T="${2:-}"; V="${3:-}"
-    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,51p' "$0" >&2; exit 1; }
+    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,53p' "$0" >&2; exit 1; }
     [[ "$V" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fx_die "Version: digits and dots, like 1.0.0"
     case "$T" in arm64|x86-64) T="$T-sealed" ;; esac
     S="$ROOT/out/$T$SUFFIX"
@@ -588,6 +590,11 @@ image)
     done
     built=$(date -j -u -f '%Y-%m-%dT%H:%MZ' "$(fx_fpr "$INFO" BUILT)" +%s 2> /dev/null || stat -f %m "$RAW")
     trap 'rm -rf "$NEW"' EXIT
+    # Ferrix for Mac, the same way
+    if ls "$UM"/Ferrix-for-Mac-*.zip > /dev/null 2>&1; then src="$UM"; else src="$D"; fi
+    for f in "$src"/Ferrix-for-Mac-*.zip; do
+        [ -f "$f" ] && { cp -c "$f" "$NEW/" 2> /dev/null || cp "$f" "$NEW/"; }
+    done
     python3 -I "$ROOT/scripts/image-pack.py" pack "$RAW" "$NEW" "$V" "$ARCH" "$built" "$NAME" "$STAGE" || fx_die "Couldn't pack $RAW"
     VMKEYS=$(fx_vm_load "$KEYDIR")
     trap 'fx_vm_unload "$VMKEYS"; rm -rf "$NEW"' EXIT
@@ -608,11 +615,13 @@ image)
     echo "USB Maker: ${um:-none (scripts/publish.sh usb-maker FOLDER, then image again)}"
     manifest
     echo
+    mac=$(cd "$D" && ls Ferrix-for-Mac-*.zip 2> /dev/null | paste -sd' ' -)
+    echo "Ferrix for Mac: ${mac:-none}"
     echo "The gh commands: scripts/publish.sh$([ "$MODE" = test ] && echo " --test") how github"
     ;;
 usb-maker)
     F="${2:-}"
-    [ -d "$F" ] || { sed -n '2,51p' "$0" >&2; exit 1; }
+    [ -d "$F" ] || { sed -n '2,53p' "$0" >&2; exit 1; }
     re='^Ferrix-USB-Maker-([0-9][0-9.]*)-(macos-universal|windows-x64|windows-arm64|linux-x86_64|linux-aarch64)(-setup)?\.(dmg|app\.zip|exe|AppImage|deb)$'
     files=(); ver=""
     while IFS= read -r f; do
@@ -625,6 +634,13 @@ usb-maker)
     [ ${#files[@]} -gt 0 ] || fx_die "No Ferrix-USB-Maker-<version>-<system>.<dmg|app.zip|exe|AppImage|deb> in $F"
     UM="$PUBROOT/usb-maker"
     rm -rf "$UM.new"; mkdir -p "$UM.new"
+    # Ferrix for Mac's zip, if FOLDER has one (at most one version)
+    macs=()
+    while IFS= read -r f; do
+        [[ "$(basename "$f")" =~ ^Ferrix-for-Mac-[0-9][0-9.]*\.zip$ ]] && macs+=("$f")
+    done < <(find "$F" -type f -name 'Ferrix-for-Mac-*.zip' | sort)
+    [ ${#macs[@]} -le 1 ] || fx_die "$F holds ${#macs[@]} Ferrix for Mac zips: one at a time"
+    [ ${#macs[@]} -eq 0 ] || files+=("${macs[@]}")
     for f in "${files[@]}"; do
         [ -e "$UM.new/$(basename "$f")" ] && { rm -rf "$UM.new"; fx_die "$(basename "$f") is in $F twice"; }
         cp -c "$f" "$UM.new/" 2> /dev/null || cp "$f" "$UM.new/"
@@ -637,6 +653,7 @@ usb-maker)
     done
     echo "Then scripts/publish.sh$([ "$MODE" = test ] && echo " --test") image TARGET VERSION (again, for a release already made)."
     ;;
+    [ ${#macs[@]} -eq 1 ] || echo "  (no Ferrix for Mac)"
 check)
     [ -d "$PUBROOT" ] || fx_die "Nothing in ${PUBROOT#"$ROOT"/} yet"
     rc=0
@@ -666,5 +683,5 @@ serve)
     exec python3 -I "$ROOT/scripts/range-server.py" --port "$PORT" --directory "$PUBROOT"
     ;;
 how) if [ "${2:-}" = github ]; then how_github; else how; fi ;;
-*) sed -n '2,51p' "$0" >&2; exit 1 ;;
+*) sed -n '2,53p' "$0" >&2; exit 1 ;;
 esac

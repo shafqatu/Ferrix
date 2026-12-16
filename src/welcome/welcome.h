@@ -54,6 +54,10 @@ class Welcome : public QObject
     Q_PROPERTY(QVariantMap keyboardNow READ keyboardNow CONSTANT)
     // {computer, version}
     Q_PROPERTY(QVariantMap facts READ facts CONSTANT)
+    // Ferrix for Mac: what the Mac said (/run/ferrix-mac/host.json, src/mac/macd.h):
+    // {connected, language, region, keyboard {layout, variant}, timeZone, dark}; {} elsewhere.
+    // It may come a moment after Welcome starts (the Mac app connects then)
+    Q_PROPERTY(QVariantMap mac READ mac NOTIFY macChanged)
 
   public:
     explicit Welcome(QObject *parent = nullptr);
@@ -104,8 +108,15 @@ class Welcome : public QObject
     void keyChanged();
     void sticksChanged();
     void stateChanged();
+    void macChanged();
+
+  public:
+    QVariantMap mac() const { return m_mac; }
 
   private:
+    void readMac();
+    QVariantMap m_mac;
+    class QFileSystemWatcher *m_macWatch = nullptr;
     QProcess *helper(const QStringList &args);
     void setState(const QString &state, const QString &error = {});
     void finishAccount(const QVariantMap &choices, const QString &password);

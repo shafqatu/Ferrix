@@ -346,6 +346,9 @@ Item {
             Repeater { model: FileOps.pins; delegate: PlaceRow {} }
             Item { width: 1; height: FileOps.pins.length ? 4 : 0 }
             PinTarget {}
+            // Ferrix for Mac: folders the Mac shares (Shared folders in the Mac app)
+            SectionLabel { visible: FileOps.macFolders.length > 0; text: qsTr("Mac") }
+            Repeater { model: FileOps.macFolders; delegate: PlaceRow {} }
             SectionLabel { visible: FileOps.drives.length > 0; text: qsTr("Drives") }
             Repeater { model: FileOps.drives; delegate: DriveRow {} }
             // Cloud drives (src/clouds): Google Drive, OneDrive, Nextcloud…, how full, what they're doing
@@ -383,7 +386,7 @@ Item {
         visible: FileOps.disk.total !== undefined
         Accessible.role: Accessible.StaticText
         Accessible.name: qsTr("%1 free of %2. %3").arg(FileOps.disk.freeText || "").arg(FileOps.disk.totalText || "")
-                         .arg(FileOps.diskEncrypted ? qsTr("Disk encrypted") : qsTr("Disk not encrypted"))
+                         .arg(FileOps.diskEncrypted ? qsTr("Disk encrypted") : FileOps.macFileVault ? qsTr("Locked by FileVault on your Mac") : qsTr("Disk not encrypted"))
         Column {
             id: diskColumn
             x: 12; y: 11
@@ -413,14 +416,18 @@ Item {
                 PathIcon {
                     anchors.verticalCenter: parent.verticalCenter
                     size: 13; lineWidth: 2
-                    color: FileOps.diskEncrypted ? (side.mono ? side.t.sideText : side.t.okDot) : side.t.warnDot
-                    path: FileOps.diskEncrypted ? "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3" : "M6 11h12v9H6z M8 11V8a4 4 0 0 1 7.5-2"
+                    // In Ferrix for Mac, FileVault on the Mac keeps Ferrix's disk (a file there) locked
+                    readonly property bool locked: FileOps.diskEncrypted || FileOps.macFileVault
+                    color: locked ? (side.mono ? side.t.sideText : side.t.okDot) : side.t.warnDot
+                    path: locked ? "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3" : "M6 11h12v9H6z M8 11V8a4 4 0 0 1 7.5-2"
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     width: diskColumn.width - 18
                     elide: Text.ElideRight
-                    text: FileOps.diskEncrypted ? qsTr("Disk encrypted") : qsTr("Disk not encrypted")
+                    text: FileOps.diskEncrypted ? qsTr("Disk encrypted")
+                        : FileOps.macFileVault ? qsTr("Locked by FileVault on your Mac")
+                        : FileOps.onMac ? qsTr("Turn on FileVault on your Mac") : qsTr("Disk not encrypted")
                     color: side.t.sideMuted
                     font.family: side.t.font; font.pixelSize: Theme.fs(11)
                 }

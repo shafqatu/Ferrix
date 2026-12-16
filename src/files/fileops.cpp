@@ -16,6 +16,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMimeData>
 #include <QMimeDatabase>
 #include <QSettings>
@@ -86,6 +89,13 @@ bool removeAny(const QString &path)
 FileOps::FileOps(QObject *parent) : QObject(parent)
 {
     m_encrypted = rootIsEncrypted();
+    // Ferrix for Mac: the Mac's shared folders, which the Mac app can change any time
+    if (QFileInfo::exists(QStringLiteral("/run/ferrix-mac"))) {
+        m_onMac = true;
+        m_macWatch.addPath(QStringLiteral("/run/ferrix-mac"));
+        connect(&m_macWatch, &QFileSystemWatcher::directoryChanged, this, &FileOps::readMac);
+        readMac();
+    }
     // The Trash folders, so the Trash place always opens (freedesktop.org spec)
     QDir().mkpath(trashRoot() + "/files");
     QDir().mkpath(trashRoot() + "/info");
@@ -410,6 +420,28 @@ QVariantList FileOps::places() const
     out.append(QVariantMap{{"label", tr("Computer")}, {"path", "/"}, {"fx", ""}, {"icon", "M3 5h18v11H3z M8 20h8 M12 16v4"},
                            {"fg", "#475569"}, {"bg", "#E2E8F0"}, {"section", "other"}});
     return out;
+}
+
+// /run/ferrix-mac/host.json, kept by ferrix-mac (src/mac/macd.h)
+void FileOps::readMac()
+{
+    QFile f(QStringLiteral("/run/ferrix-mac/host.json"));
+    const QJsonObject o = f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.read(1 << 20)).object() : QJsonObject();
+    QVariantList folders;
+    for (const QJsonValue &v : o.value(QLatin1String("folders")).toArray()) {
+        const QJsonObject d = v.toObject();
+        const QString path = d.value(QLatin1String("path")).toString();
+        if (!path.startsWith(QLatin1String("/run/ferrix-mac/folders/")) || !QFileInfo(path).isDir()) continue;
+        folders.append(QVariantMap{{"label", d.value(QLatin1String("name")).toString()}, {"path", path}, {"fx", ""},
+                                   {"icon", "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M12 11v5 M9.5 13.5h5"},
+                                   {"fg", "#475569"}, {"bg", "#E2E8F0"}, {"section", "mac"},
+                                   {"readOnly", d.value(QLatin1String("readOnly")).toBool(true)}});
+    }
+    const bool vault = o.value(QLatin1String("fileVault")).toBool();
+    if (folders == m_macFolders && vault == m_macFileVault) return;
+    m_macFolders = folders;
+    m_macFileVault = vault;
+    emit macChanged();
 }
 
 bool FileOps::trashEmpty() const

@@ -1419,6 +1419,10 @@ void ShellController::refreshFacts()
     static const bool developmentBuild = QFileInfo::exists("/home/dev");
     sec["verifiedBoot"] = verifiedBoot;
     sec["diskEncrypted"] = diskEncrypted;
+    // Ferrix for Mac: the disk is a file on the Mac, which FileVault locks (src/mac/macd.h)
+    const QJsonObject mac = QJsonDocument::fromJson(readFile("/run/ferrix-mac/host.json").toUtf8()).object();
+    sec["onMac"] = !mac.isEmpty();
+    sec["fileVault"] = mac.value(QLatin1String("fileVault")).toBool();
     // The firewall, the app firewall and USB control, as Ferrix's security service sees them
     const QVariantMap guard = SecurityAgent::instance() ? SecurityAgent::instance()->status() : QVariantMap();
     if (SecurityAgent::instance() && !m_securityHooked) {
@@ -1435,7 +1439,8 @@ void ShellController::refreshFacts()
     sec["developmentBuild"] = developmentBuild;
     // How many of the Security panel's rows are not yet in place
     int checks = sec.value("x11").toBool() ? 1 : 0;
-    for (const char *k : {"verifiedBoot", "diskEncrypted", "firewall", "appFirewall", "usbGuard"}) if (!sec.value(k).toBool()) ++checks;
+    for (const char *k : {"verifiedBoot", "firewall", "appFirewall", "usbGuard"}) if (!sec.value(k).toBool()) ++checks;
+    if (!diskEncrypted && !sec.value("fileVault").toBool()) ++checks;
     sec["checks"] = checks;
 
     if (net != m_network || bat != m_battery || bl != m_brightness || sec != m_security) {

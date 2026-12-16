@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QFont>
 #include <QImage>
 #include <QJsonDocument>
@@ -99,6 +100,12 @@ Welcome::Welcome(QObject *parent) : QObject(parent)
     qDBusRegisterMetaType<Interfaces>();
     qDBusRegisterMetaType<ManagedObjects>();
     readFacts();
+    // Ferrix for Mac: the Mac's language, keyboard and time zone, to start from
+    if (QFileInfo::exists(QStringLiteral("/run/ferrix-mac"))) {
+        m_macWatch = new QFileSystemWatcher({QStringLiteral("/run/ferrix-mac")}, this);
+        connect(m_macWatch, &QFileSystemWatcher::directoryChanged, this, &Welcome::readMac);
+        readMac();
+    }
     // Where Welcome was before it started again with a new keyboard (once)
     QFile saved(stateDir() + QStringLiteral("/state.json"));
     if (session() && saved.open(QIODevice::ReadOnly)) {
@@ -117,6 +124,14 @@ QVariantMap Welcome::keyboardNow() const
 {
     const QString layout = qEnvironmentVariable("XKB_DEFAULT_LAYOUT");
     return {{"layout", layout.isEmpty() ? QStringLiteral("us") : layout}, {"variant", qEnvironmentVariable("XKB_DEFAULT_VARIANT")}};
+}
+
+void Welcome::readMac()
+{
+    const QVariantMap m = QJsonDocument::fromJson(readFile(QStringLiteral("/run/ferrix-mac/host.json")).toUtf8()).object().toVariantMap();
+    if (m == m_mac) return;
+    m_mac = m;
+    emit macChanged();
 }
 
 void Welcome::readFacts()

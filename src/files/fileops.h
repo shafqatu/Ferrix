@@ -32,6 +32,11 @@ class FileOps : public QObject
     Q_PROPERTY(QString homePath READ homePath CONSTANT)
     Q_PROPERTY(QString trashPath READ trashPath CONSTANT)
     Q_PROPERTY(bool diskEncrypted READ diskEncrypted CONSTANT)
+    // Ferrix for Mac (src/mac): the folders the Mac shares, [{ label, path, readOnly, … }] as
+    // places are, and whether FileVault protects the Mac's disk (Ferrix's disk is a file on it)
+    Q_PROPERTY(bool onMac READ onMac CONSTANT)
+    Q_PROPERTY(QVariantList macFolders READ macFolders NOTIFY macChanged)
+    Q_PROPERTY(bool macFileVault READ macFileVault NOTIFY macChanged)
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY clipboardChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString busyText READ busyText NOTIFY jobChanged)
@@ -62,6 +67,9 @@ class FileOps : public QObject
     explicit FileOps(QObject *parent = nullptr);
 
     QVariantList places() const;
+    bool onMac() const { return m_onMac; }
+    QVariantList macFolders() const { return m_macFolders; }
+    bool macFileVault() const { return m_macFileVault; }
     QVariantList pins() const;
     QVariantList tagColors() const;
 
@@ -193,6 +201,7 @@ class FileOps : public QObject
     void done(const QString &message);
     void jobChanged();
     void pinsChanged();
+    void macChanged();
     void undoChanged();
     /** Something that can be undone just happened (the panel offers Undo) */
     void undoable(const QString &message);
@@ -247,6 +256,10 @@ class FileOps : public QObject
     QString moveToTrashQuiet(const QStringList &paths);   // (not itself undoable)
     void watchPins();
     QFileSystemWatcher m_pinWatch;
+    QFileSystemWatcher m_macWatch;   // /run/ferrix-mac, where host.json is replaced
+    void readMac();
+    bool m_onMac = false, m_macFileVault = false;
+    QVariantList m_macFolders;
     bool m_pinsWired = false;   // its signals are connected (once)
     QList<UndoStep> m_undo;
     /** Run a long job (one at a time) with its panel */

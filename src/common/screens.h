@@ -58,6 +58,25 @@ struct Output {
     double inches() const { return std::hypot(widthMm, heightMm) / 25.4; }
 };
 
+// Ferrix for Mac (mac/, src/mac): Apple's virtual screen tells nothing of
+// its size, and its window has two pixels to the point on a Retina screen,
+// one on others. The Mac app says which (host.json, kept by ferrix-mac);
+// until it has, a window 2400 pixels or wider is taken for a Retina one.
+// 0 when this isn't Apple's virtual machine.
+inline double appleVmScale(int pxW)
+{
+    QFile host(QStringLiteral("/run/ferrix-mac/host.json"));
+    if (host.open(QIODevice::ReadOnly)) {
+        const double s = QJsonDocument::fromJson(host.read(1 << 16)).object().value(QLatin1String("scale")).toDouble();
+        if (s >= 1 && s <= 3) return s;
+    }
+    static const bool apple = [] {
+        QFile f(QStringLiteral("/sys/class/dmi/id/product_name"));
+        return f.open(QIODevice::ReadOnly) && f.readAll().startsWith("Apple Virtualization");
+    }();
+    return apple ? (pxW >= 2400 ? 2 : 1) : 0;
+}
+
 // The Default size for a screen: about 110 dots per inch for what you see
 // on a monitor, 120 on a laptop (it's closer to the eyes), in quarter steps
 // from 100% to 300%, leaving at least 1024 points across.
@@ -69,6 +88,7 @@ inline double defaultScale(int pxW, int pxH, int mmW, int mmH, bool builtIn)
     if (mmW <= 0 || mmH <= 0 || inches < 7 || inches > 90) {
         // No believable size (projectors, TVs, some virtual screens)
         s = pxW >= 3400 ? 2 : 1;
+        if (const double mac = appleVmScale(pxW); mac > 0) return mac;   // as the Mac says, whole
     } else {
         const double ppi = std::hypot(pxW, pxH) / inches;
         s = std::round(ppi / (builtIn ? 120.0 : 110.0) * 4) / 4;
@@ -106,6 +126,28 @@ inline Mode fittedMode(const Output &o, const Mode &asked)
     return m;
 }
 
+// The size the kernel offers a virtual screen first (its sysfs "modes" list).
+// A VM window that changes size (Ferrix for Mac's window going full screen or
+// being resized: Apple's framework tells the guest at once) changes the
+// kernel's list, but wlroots 0.18 reads a connected screen's modes only when
+// it first lights it, so Wayfire keeps offering the old size (16 Dec 2026).
+// The kernel's first mode is the window's size now; empty if unreadable.
+inline Mode kernelPreferred(const QString &output)
+{
+    const QDir drm(QStringLiteral("/sys/class/drm"));
+    for (const QString &card : drm.entryList({QStringLiteral("card*-") + output}, QDir::AllEntries | QDir::System)) {
+        QFile f(drm.filePath(card + QStringLiteral("/modes")));
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const QByteArray first = f.readAll().split('\n').value(0).trimmed();   // "3416x2066"
+        const QList<QByteArray> wh = first.split('x');
+        if (wh.size() != 2) continue;
+        bool okW = false, okH = false;
+        const int w = wh[0].toInt(&okW), h = wh[1].toInt(&okH);
+        if (okW && okH && w > 0 && h > 0) return Mode{w, h, 60.0, true, false};
+    }
+    return {};
+}
+
 // wlr-randr's words for putting a screen in a mode: the fitted size goes as
 // a custom mode (wlroots lists it only while it's in use)
 inline QStringList modeArgs(const Output &o, const Mode &m)
@@ -141,9 +183,19 @@ inline QList<Output> parse(const QByteArray &json)
             if (mode.current) o.current = mode;
             if (mode.preferred && !o.preferred.width) o.preferred = mode;
         }
+        // A VM window that changed size: the kernel's first mode is its size
+        // now, while wlroots still lists the old one first (kernelPreferred);
+        // it goes as a custom mode, like the fitted size below
+        Mode asked = o.preferred;
+        if (o.isVirtual() && o.preferred.width) {
+            const Mode k = kernelPreferred(o.name);
+            if (k.width && (k.width != asked.width || k.height != asked.height)) asked = k;
+        }
+        Mode fit = fittedMode(o, asked);
+        if (!fit.width && (asked.width != o.preferred.width || asked.height != o.preferred.height)) fit = asked;
         // A VM window on a Retina screen: the fitted size takes the odd one's
         // place as the screen's own; the odd one stays listed only while in use
-        if (const Mode fit = fittedMode(o, o.preferred); fit.width) {
+        if (fit.width) {
             const Mode odd = o.preferred;
             QList<Mode> modes;
             for (Mode m : std::as_const(o.modes)) {

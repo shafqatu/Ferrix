@@ -80,6 +80,8 @@ qt_add_executable(ferrix-shell
     # Ferrix Phone (src/phone): the top bar's phone, its panel, the phone's cards, the shared clipboard
     phone.cpp phone.h ${CMAKE_SOURCE_DIR}/phone/client/phonebus.h
     # Cloud drives (src/clouds): the top bar's capsule and its panel ask ferrix-clouds
+    # Ferrix for Mac (src/mac): the clipboard, Finder drops and the window's sharpness, in Apple's virtual machines
+    maclink.cpp maclink.h
     ${CMAKE_SOURCE_DIR}/clouds/client/cloudsclient.cpp ${CMAKE_SOURCE_DIR}/clouds/client/cloudsclient.h ${CMAKE_SOURCE_DIR}/clouds/common/cloudswire.h
     # Ferrix Weather (src/weather): the top bar's weather, the clock panel's block, warnings as notifications
     weather.cpp weather.h

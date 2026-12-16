@@ -183,8 +183,26 @@ Window {
         if (Welcome.session) Greeter.login(userName, password)
     }
     property string greetdState: ""
+    // Ferrix for Mac: start from the Mac's language, keyboard, time zone and
+    // light or dark (host.json, src/mac/macd.h). Once, and not over what the
+    // person chose: not after the first steps, nor when Welcome started again
+    property bool macTaken: false
+    function fromMac() {
+        const m = Welcome.mac
+        if (macTaken || !m || !m.connected || Welcome.demo || (Welcome.resumed && Welcome.resumed.choices) || reached > 2) return
+        macTaken = true
+        if (m.language && languageList.some(o => o.value === m.language)) language = m.language
+        const kb = m.keyboard || {}
+        if (kb.layout && layoutList.some(o => o.value === kb.layout)) { keyboard = kb.layout; variant = kb.variant || "" }
+        if (m.timeZone) {
+            const hits = Region.findZones(m.timeZone.split("/").pop().replace(/_/g, " ")).filter(z => z.zone === m.timeZone)
+            if (hits.length) zone = hits[0]
+        }
+        if (typeof m.dark === "boolean") dark = m.dark
+    }
     Connections {
         target: Welcome
+        function onMacChanged() { win.fromMac() }
         function onDiskChanged() { win.makeKeyIfDue() }
         function onStateChanged() { if (Welcome.state === "ready") win.logIn() }
     }
@@ -192,6 +210,7 @@ Window {
     Component.onCompleted: {
         // greetd's client (src/greeter), connected now so it's ready at Done
         if (Welcome.session) greetdState = Greeter.state
+        fromMac()
         const r = Welcome.resumed
         if (r && r.choices) restore(r.choices)
         let s = r && r.step ? r.step : Welcome.startStep

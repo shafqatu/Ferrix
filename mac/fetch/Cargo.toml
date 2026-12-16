@@ -1,0 +1,26 @@
+# Ferrix for Mac's helper: downloads Ferrix for Apple silicon, checks it
+# against Ferrix's two signatures and unpacks it into the machine's disk,
+# with USB Maker's engine (usb-maker/core). The Mac app (../Ferrix) runs it
+# and reads its JSON lines.
+[package]
+name = "ferrix-mac-fetch"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+ferrix-usb-core = { path = "../../usb-maker/core" }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "unwind"
+strip = true
+[profile.release.package.ferrix-usb-core]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3

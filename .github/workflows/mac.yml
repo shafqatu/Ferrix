@@ -1,0 +1,91 @@
+# Ferrix for Mac: builds the app (mac/scripts/build.sh --zip) on an Apple
+# silicon runner and uploads Ferrix-for-Mac-<version>.zip as an artifact of
+# the run; pushing a tag mac-v<version> also makes a draft GitHub release
+# with it. For an image release, scripts/publish.sh usb-maker FOLDER takes
+# the zip along with USB Maker's builds.
+name: Ferrix for Mac
+
+on:
+  push:
+    branches: [main]
+    paths: ['mac/**', 'usb-maker/core/**', 'usb-maker/ui/**', 'keys/release/**', '.github/workflows/mac.yml']
+    tags: ['mac-v*']
+  pull_request:
+    paths: ['mac/**', 'usb-maker/core/**', 'usb-maker/ui/**', 'keys/release/**', '.github/workflows/mac.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Apple silicon: the helper is built for it, and the app for both halves
+    runs-on: macos-15
+    env:
+      # owner/repo whose releases the app downloads Ferrix from, when not
+      # Ferrix's own (shafqatu/Ferrix): a repository variable, for forks.
+      FERRIX_RELEASES_REPO: ${{ vars.FERRIX_RELEASES_REPO }}
+    steps:
+      # Only what the app is made of. The whole history (without file
+      # contents) because the build number is the count of commits.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            mac
+            usb-maker/core
+            usb-maker/ui
+            usb-maker/src-tauri/icons
+            keys/release
+          sparse-checkout-cone-mode: true
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mac/fetch
+
+      - name: Version
+        id: v
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/mac-v*) echo "version=${GITHUB_REF#refs/tags/mac-v}" >> "$GITHUB_OUTPUT" ;;
+            *) echo "version=0.9.0" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Build
+        env:
+          FERRIX_MAC_VERSION: ${{ steps.v.outputs.version }}
+          FERRIX_RELEASES_REPO: ${{ vars.FERRIX_RELEASES_REPO || 'shafqatu/Ferrix' }}
+        run: bash mac/scripts/build.sh --zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ferrix-for-mac
+          path: mac/dist/Ferrix-for-Mac-*.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/mac-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS
+      - uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          # Never "latest": that is always the Ferrix image release, whose
+          # SHA256SUMS USB Maker and Ferrix for Mac read.
+          make_latest: false
+          name: Ferrix for Mac ${{ github.ref_name }}
+          files: dist/*

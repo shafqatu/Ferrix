@@ -162,13 +162,30 @@
         <div class="note"><span>On Windows, if it offers to format the stick, choose <b>Cancel</b>: Windows can’t read Ferrix’s partitions. To install, open <b>Install Ferrix</b> on Ferrix’s desktop.</span></div>
       </div></div>`;
 
+    // Ferrix for Mac: Ferrix in a window on Apple silicon. Signed ad hoc, as
+    // USB Maker is, so the first open needs Open Anyway.
+    const mac = rel.mac;
+    const onMac = here.os === 'macos';
+    const laptop = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2.5 19h19M4 19l1.2-4h13.6l1.2 4"/></svg>';
+    const macStep = mac ? `<div class="step" id="mac"><span class="n">${laptop}</span><h2>${onMac ? 'Run Ferrix as an app on this Mac' : 'Or run Ferrix as an app on a Mac'}</h2><div class="body">
+        <p class="muted">Ferrix for Mac runs Ferrix in a window: no USB stick, and nothing on your Mac is changed. It downloads Ferrix the first time it opens, checks both signatures, and is ready in about a minute. For Macs with Apple silicon (M1 or newer) and macOS 14 or newer.</p>
+        <div class="choices"><a class="choice${onMac ? ' best' : ''}" href="${esc(mac.url)}">${arrow}<b>Ferrix for Mac</b><span>Apple silicon · App in a zip · ${mb(mac.size)}</span>${onMac ? '<em>This Mac</em>' : ''}</a></div>
+        <ol class="steps plain">
+          <li><h3>Move it to Applications</h3><p>Open the zip, then drag <b>Ferrix</b> into your Applications folder.</p></li>
+          <li><h3>Open it, then choose Done</h3><p>The first time, macOS says it can’t check Ferrix, because Ferrix isn’t notarised by Apple. Choose <b>Done</b>.</p></li>
+          <li><h3>Open Anyway</h3><p>In <b>System Settings › Privacy &amp; Security</b>, scroll down to the line about Ferrix and choose <b>Open Anyway</b>, then enter your Mac’s password. macOS asks only this once.</p></li>
+        </ol>
+        <div class="note"><span>On a Mac with an Intel processor, Ferrix for Mac can’t run: use USB Maker to make a stick for a PC instead.</span></div>
+      </div></div>` : '';
+    $$('[data-mac-faq]').forEach(el => { el.hidden = !mac; });
+
     const rows = (rel.files || []).map(f => `<tr><td><a href="${esc(f.url)}"><code>${esc(f.name)}</code></a></td><td class="n">${mb(f.size)}</td></tr>`).join('');
     const files = `<details id="files"><summary>Every file in ${esc(rel.name)}</summary><div style="max-width:none">
         <div class="files"><table><thead><tr><th scope="col">File</th><th scope="col" class="n">Size</th></tr></thead><tbody>${rows}</tbody></table></div>
         <p class="small"><a href="${esc(rel.url)}">The release on GitHub</a>, with its notes · <a href="#check">checking the files</a></p>
       </div></details>`;
 
-    dl.innerHTML = umStep + imgStep + startStep + files;
+    dl.innerHTML = onMac ? macStep + umStep + imgStep + startStep + files : umStep + imgStep + startStep + macStep + files;
   };
   render();
   // A closer look at the processor, where the browser offers one.

@@ -57,6 +57,8 @@ public:
     bool isOpen() const { return m_open; }
     QVariantList today() const;
     QImage picture(const QString &id) const;
+    /** A copy made on the Mac (Ferrix for Mac, maclink.h): kept like any copy, from "Your Mac" */
+    void addFromMac(const QHash<QString, QByteArray> &data);
 
     /** Super+V: the panel, or (off) paste the last copy as Ctrl+V would */
     Q_INVOKABLE void toggle();
@@ -100,6 +102,7 @@ private:
     QList<QPair<int, bool>> m_today;        // minute of the day, forgotten
     bool m_open = false;
     bool m_pinsLoaded = false;
+    bool m_fromMac = false;
     QTimer m_hourly;
     int m_next = 1;
 };
