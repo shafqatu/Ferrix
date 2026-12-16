@@ -6,7 +6,9 @@ import Ferrix.ControlPanel
 import "Items.js" as Items
 
 // Control Panel: a home grid of everything, grouped and searchable; a page
-// opens with the groups in a sidebar. Task Manager, Console and Disk Usage
+// opens with the groups in a sidebar. The title bar has Back on a page, and
+// a switch between the grid and the list (the sidebar), which is remembered
+// for next time. Task Manager, Console and Disk Usage
 // open in their own windows. Wayfire adds the theme's outline, shadow and
 // resize margin around the window.
 Window {
@@ -48,26 +50,53 @@ Window {
     readonly property var current: page ? Items.byId(page) : null
 
     property string subPage: ""                  // a tab inside the page ("env/path")
+    // Where we are as open() takes it: "" (the grid), "fonts", "env/path"
+    readonly property string place: page === "" ? "" : subPage !== "" ? page + "/" + subPage : page
+    // The places before this one, newest last, for Back (Alt+Left, the
+    // mouse's back button, Esc). Back from the first page goes to the grid.
+    property var trail: []
     // Scroll the page so a part of it (a card) is at the top, for links like "appearance/topbar"
     function scrollToItem(item) {
         const p = item.mapToItem(pageColumn, 0, 0)
         scroller.contentY = Math.max(0, Math.min(scroller.contentHeight - scroller.height, pageColumn.y + p.y - 12))
     }
-    function open(id) {
+    // Go to an item ("fonts", "env/path"), or the grid (""). Tools with their
+    // own window (Task Manager…) just open. goingBack: don't add this place
+    // to the trail.
+    function open(id, goingBack) {
+        let sub = ""
         const slash = id.indexOf("/")
-        subPage = slash > 0 ? id.slice(slash + 1) : ""
-        if (slash > 0) id = id.slice(0, slash)
-        if (id === "path") { id = "env"; subPage = "path" }
-        const it = Items.byId(id)
-        if (!it) { page = ""; return }
-        if (it.app) {
+        if (slash > 0) { sub = id.slice(slash + 1); id = id.slice(0, slash) }
+        if (id === "path") { id = "env"; sub = "path" }
+        const it = id ? Items.byId(id) : null
+        if (it && it.app) {
             const why = ControlPanel.openApp(it.app)
             if (why) toast(why)
             return
         }
-        page = id
+        const there = !it ? "" : sub !== "" ? id + "/" + sub : id
+        if (there === place) return
+        if (!goingBack) trail = trail.slice(-49).concat([place])
+        subPage = it ? sub : ""
+        page = it ? id : ""
+        if (page !== "") ControlPanel.lastPage = place
     }
-    function goHome() { page = "" }
+    function goHome() { open("") }
+    function back() {
+        if (trail.length === 0) { open("", true); return }
+        const to = trail[trail.length - 1]
+        trail = trail.slice(0, -1)
+        open(to, true)
+    }
+    // The two views: the grid of everything, or a page beside a list of
+    // everything. The one picked is where the Control Panel opens next time.
+    function showGrid() { ControlPanel.view = "grid"; open("") }
+    function showList() {
+        ControlPanel.view = "list"
+        if (page !== "") return
+        const last = Items.byId(ControlPanel.lastPage.split("/")[0])
+        open(last && !last.app ? ControlPanel.lastPage : Items.items.find(it => !it.app).id)
+    }
 
     Connections {
         target: ControlPanel
@@ -77,7 +106,11 @@ Window {
             win.requestActivate()
         }
     }
-    Component.onCompleted: if (ControlPanel.startPage) open(ControlPanel.startPage)
+    Component.onCompleted: {
+        if (ControlPanel.startPage) open(ControlPanel.startPage)
+        else if (ControlPanel.view === "list") showList()
+        trail = []
+    }
 
     property string message: ""
     function toast(text) { message = text; toastTimer.restart() }
@@ -86,7 +119,8 @@ Window {
     Shortcut { sequence: "Ctrl+F"; onActivated: { win.goHome(); home.focusSearch() } }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     Shortcut { sequence: "Alt+Home"; onActivated: win.goHome() }
-    Shortcut { sequence: "Esc"; enabled: win.page !== "" && !menuPopup.visible && !confirmDialog.visible && !pickerPopup.visible; onActivated: win.goHome() }
+    Shortcut { sequences: ["Alt+Left", "Back"]; enabled: win.page !== "" || win.trail.length > 0; onActivated: win.back() }
+    Shortcut { sequence: "Esc"; enabled: win.page !== "" && !menuPopup.visible && !confirmDialog.visible && !pickerPopup.visible; onActivated: win.back() }
 
     // ---- window ----------------------------------------------------------------
     Item {
@@ -111,6 +145,45 @@ Window {
             onMinimizeClicked: WindowControl.minimize(win)
             onMaximizeClicked: WindowControl.toggleMaximize(win)
             onDragStarted: WindowControl.startMove(win)
+            // Back, beside the window buttons, on a page
+            readonly property color ink: clear && win.t.titleClear ? win.t.winText : win.t.toolText
+            leading: TitlePill {
+                visible: win.page !== ""
+                ink: titleBar.ink
+                TitleTool {
+                    ink: titleBar.ink
+                    icon: "M15 6l-6 6l6 6"; lineWidth: 2.2
+                    label: qsTr("Back (Alt+Left)")
+                    onClicked: win.back()
+                }
+            }
+            // The grid or the list, at the right
+            TitlePill {
+                ink: titleBar.ink
+                Accessible.role: Accessible.PageTabList
+                Accessible.name: qsTr("View")
+                TitleTool {
+                    ink: titleBar.ink
+                    icon: "M4.5 4.5h6v6h-6z M13.5 4.5h6v6h-6z M4.5 13.5h6v6h-6z M13.5 13.5h6v6h-6z"
+                    lineWidth: 1.9
+                    label: qsTr("Grid")
+                    checkable: true; checked: win.page === ""
+                    onClicked: win.showGrid()
+                }
+                TitleTool {
+                    ink: titleBar.ink
+                    icon: "M9 6h11 M9 12h11 M9 18h11 M4.5 6h.01 M4.5 12h.01 M4.5 18h.01"
+                    lineWidth: 2.1
+                    label: qsTr("List")
+                    checkable: true; checked: win.page !== ""
+                    onClicked: win.showList()
+                }
+            }
+        }
+        // The mouse's back button, anywhere in the window
+        TapHandler {
+            acceptedButtons: Qt.BackButton
+            onTapped: win.back()
         }
 
         Panel {
@@ -143,7 +216,6 @@ Window {
                     floating: true
                     anchors.fill: parent
                     current: win.page
-                    onHomeClicked: win.goHome()
                     onOpened: (id) => win.open(id)
                 }
             }

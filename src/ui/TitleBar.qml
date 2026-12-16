@@ -16,6 +16,9 @@ Item {
     property real radius: 0                 // top corners, 0 when maximized
     property bool windowButtons: true       // false: the window has its system's own (the Mac Whiteboard)
     default property alias trailing: trailingSlot.data
+    // Beside the window buttons: an app's back button (Control Panel). A Row,
+    // so a hidden one takes no room.
+    property alias leading: leadingSlot.data
     signal closeClicked()
     signal minimizeClicked()
     signal maximizeClicked()
@@ -76,7 +79,16 @@ Item {
         onMaximizeClicked: bar.maximizeClicked()
     }
 
-    readonly property real sideWidth: Math.max(buttons.width, trailingSlot.childrenRect.width)
+    Row {
+        id: leadingSlot
+        x: bar.buttonsRight ? bar.width - 24 - buttons.width - width : 24 + buttons.width
+        anchors.verticalCenter: parent.verticalCenter
+        layoutDirection: bar.buttonsRight ? Qt.RightToLeft : Qt.LeftToRight
+        spacing: 6
+    }
+
+    readonly property real sideWidth: Math.max(buttons.width + (leadingSlot.width > 0 ? leadingSlot.width + 12 : 0),
+                                               trailingSlot.childrenRect.width)
 
     Stripes {
         anchors.left: parent.left; anchors.leftMargin: 12 + bar.sideWidth + 16

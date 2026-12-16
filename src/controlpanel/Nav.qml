@@ -2,14 +2,14 @@ import QtQuick
 import Ferrix.Ui
 import "Items.js" as Items
 
-// The sidebar beside a page: back to everything, then every item in its
-// group, the current one selected. Tools that open their own window say so.
+// The sidebar beside a page: every item in its group, the current one
+// selected. Tools that open their own window say so. (The grid and Back are
+// on the title bar: Main.qml.)
 Item {
     id: nav
     property string current: ""
     property real radius: 0
     property bool floating: false        // inside a Panel, which paints the sidebar
-    signal homeClicked()
     signal opened(string id)
     readonly property var t: Theme.t
     readonly property bool solid: Theme.level === "Basic"
@@ -115,26 +115,16 @@ Item {
             x: 8; y: 10
             width: parent.width - 16
             spacing: 1
-            NavRow {
-                label: qsTr("All settings")
-                bold: true
-                onActivated: nav.homeClicked()
-                PathIcon {
-                    anchors.centerIn: parent
-                    size: 16
-                    path: "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z"
-                    color: nav.t.sideText
-                }
-            }
             Repeater {
                 model: Items.groups
                 delegate: Column {
                     id: group
                     required property string modelData
+                    required property int index
                     width: column.width
                     spacing: 1
                     Text {
-                        leftPadding: 8; topPadding: 12; bottomPadding: 4
+                        leftPadding: 8; topPadding: group.index === 0 ? 4 : 12; bottomPadding: 4
                         text: Items.groupName(group.modelData)
                         color: nav.t.sideMuted
                         font.family: nav.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold

@@ -18,6 +18,10 @@ class ControlPanelApp : public QObject
     Q_PROPERTY(bool offerNonFree READ offerNonFree WRITE setOfferNonFree NOTIFY settingsChanged)
     Q_PROPERTY(QVariantMap about READ about CONSTANT)
     Q_PROPERTY(bool nightLightAvailable READ nightLightAvailable CONSTANT)
+    // How the window was last left: "grid" (everything on one page) or "list"
+    // (a page with every item in a sidebar), and the page it showed last
+    Q_PROPERTY(QString view READ view WRITE setView NOTIFY viewChanged)
+    Q_PROPERTY(QString lastPage READ lastPage WRITE setLastPage NOTIFY viewChanged)
 
   public:
     static ControlPanelApp *instance();
@@ -28,6 +32,10 @@ class ControlPanelApp : public QObject
     bool offerNonFree() const { return m_offerNonFree; }
     void setOfferNonFree(bool on);
     QVariantMap about() const;
+    QString view() const { return m_view; }
+    void setView(const QString &view);
+    QString lastPage() const { return m_lastPage; }
+    void setLastPage(const QString &page);
     bool nightLightAvailable() const;
 
     // The shell's settings
@@ -81,10 +89,13 @@ class ControlPanelApp : public QObject
     void settingsChanged();
     void pageRequested(const QString &page);
     void wallpapersChanged();
+    void viewChanged();
 
   private:
     explicit ControlPanelApp(QObject *parent = nullptr);
     void shell(const QString &method, const QVariantList &args, const QString &key, const QJsonValue &value);
     bool m_offerNonFree = true;
+    QString m_view = "grid";
+    QString m_lastPage;
     int m_wallpapersRevision = 0;
 };

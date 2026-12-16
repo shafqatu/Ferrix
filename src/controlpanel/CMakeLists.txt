@@ -20,6 +20,8 @@ qt_add_qml_module(ferrix-control-panel
         TopBarCard.qml
         Home.qml
         Nav.qml
+        TitleTool.qml
+        TitlePill.qml
         PageHeader.qml
         PickerPopup.qml
         AppearancePage.qml

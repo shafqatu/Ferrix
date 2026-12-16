@@ -32,6 +32,8 @@ ControlPanelApp::ControlPanelApp(QObject *parent) : QObject(parent)
 {
     QSettings s(configDir() + "/controlpanel.conf", QSettings::IniFormat);
     m_offerNonFree = s.value("offerNonFree", true).toBool();
+    m_view = s.value("view").toString() == "list" ? "list" : "grid";
+    m_lastPage = s.value("lastPage").toString();
 }
 
 ControlPanelApp *ControlPanelApp::instance()
@@ -56,6 +58,25 @@ void ControlPanelApp::setOfferNonFree(bool on)
     QSettings s(configDir() + "/controlpanel.conf", QSettings::IniFormat);
     s.setValue("offerNonFree", on);
     emit settingsChanged();
+}
+
+void ControlPanelApp::setView(const QString &view)
+{
+    const QString v = view == "list" ? "list" : "grid";
+    if (v == m_view) return;
+    m_view = v;
+    QSettings s(configDir() + "/controlpanel.conf", QSettings::IniFormat);
+    s.setValue("view", v);
+    emit viewChanged();
+}
+
+void ControlPanelApp::setLastPage(const QString &page)
+{
+    if (page == m_lastPage) return;
+    m_lastPage = page;
+    QSettings s(configDir() + "/controlpanel.conf", QSettings::IniFormat);
+    s.setValue("lastPage", page);
+    emit viewChanged();
 }
 
 QVariantMap ControlPanelApp::about() const
