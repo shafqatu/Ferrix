@@ -3,13 +3,14 @@
 GitHub's release downloads do (docs/design.md, "Smaller updates"):
 one range per request (206), several in one request refused (501), and,
 with --redirect, every download sent on to a signed address that stops
-working after --redirect-ttl seconds (403), as GitHub's does after 5 minutes.
+working after --redirect-ttl seconds (403), as GitHub's does after 5 minutes,
+or, with --redirect-uses N, after N requests (for tests: the same every run).
 
 It listens on 127.0.0.1 only (a QEMU machine reaches it as 10.0.2.2) and
 serves one folder read-only, never above it.
 
     range-server.py [--port 8000] [--directory DIR] [--redirect] [--redirect-ttl 300]
-                    [--rate KBPS] [--control FILE] [--log FILE]
+                    [--redirect-uses N] [--rate KBPS] [--control FILE] [--log FILE]
 
 For tests, --control names a JSON file read before each request, to change
 what the server does while a computer downloads:
@@ -38,7 +39,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ARGS = None
-TOKENS = {}            # token -> expiry
+TOKENS = {}            # token -> [expiry, requests left (None: any)]
 LOCK = threading.Lock()
 
 
@@ -106,8 +107,11 @@ class Handler(BaseHTTPRequestHandler):
             m = re.match(r"^/_signed/([0-9a-f]{32})(/.*)$", path)
             if m:
                 with LOCK:
-                    exp = TOKENS.get(m.group(1), 0)
-                if time.time() > exp:
+                    t = TOKENS.get(m.group(1), [0, None])
+                    spent = t[1] is not None and t[1] <= 0
+                    if t[1] is not None:
+                        t[1] -= 1
+                if time.time() > t[0] or spent:
                     return self.deny(403, b"Request has expired")
                 path = m.group(2)
             else:
@@ -116,7 +120,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.deny(404)
                 tok = secrets.token_hex(16)
                 with LOCK:
-                    TOKENS[tok] = time.time() + ARGS.redirect_ttl
+                    TOKENS[tok] = [time.time() + ARGS.redirect_ttl, ARGS.redirect_uses or None]
                 self.send_response(302)
                 self.send_header("Location", f"/_signed/{tok}{path}")
                 self.send_header("Content-Length", "0")
@@ -207,6 +211,7 @@ def main():
     p.add_argument("--directory", default=".")
     p.add_argument("--redirect", action="store_true")
     p.add_argument("--redirect-ttl", type=float, default=300)
+    p.add_argument("--redirect-uses", type=int, default=0, help="requests a signed address answers (0: any)")
     p.add_argument("--rate", type=float, default=0, help="KB/s per response")
     p.add_argument("--control")
     p.add_argument("--log")

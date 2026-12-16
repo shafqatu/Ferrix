@@ -93,6 +93,7 @@ private:
         QByteArray buf;
         bool bad = false;
         bool progressed = false;
+        QUrl asked;            // where it was sent: the download's address or a signed one
     };
 
     qint64 pieceLen(qint64 i) const;

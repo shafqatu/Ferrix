@@ -254,12 +254,17 @@ int main(int argc, char **argv)
         server.set(QJsonObject{});
     }
 
-    // 5. A signed address that runs out after a second (GitHub's lasts 5 minutes)
+    // 5. A signed address that runs out on the way (GitHub's lasts 5 minutes).
+    // Here each one answers 3 requests, then 403: the same every run, where a
+    // second's lifetime wasn't (the 16 KiB grouping left few enough requests
+    // to start them all within it). Slow answers keep 4 requests going, so
+    // several are already on their way to an address that ran out: each gets
+    // 403, none counts as a failure, and the address is found again.
     {
         Server gh;
-        check(gh.start(srv, tmp.filePath(QStringLiteral("gh.json")), {QStringLiteral("--redirect"), QStringLiteral("--redirect-ttl"), QStringLiteral("1")}),
+        check(gh.start(srv, tmp.filePath(QStringLiteral("gh.json")), {QStringLiteral("--redirect"), QStringLiteral("--redirect-uses"), QStringLiteral("3")}),
               QStringLiteral("a server like GitHub's listens"));
-        gh.set(QJsonObject{{"rate", 60}});   // (a few seconds: the address runs out on the way)
+        gh.set(QJsonObject{{"rate", 60}});
         const QString d = stage(QStringLiteral("five"));
         PieceJob job(&net, d, QStringLiteral("new.raw"), QStringLiteral("http://127.0.0.1:%1/new.raw").arg(gh.port));
         job.load(sha(neu));
@@ -268,7 +273,9 @@ int main(int argc, char **argv)
         check(r.isEmpty(), QStringLiteral("through redirects that run out (%1)").arg(r.isEmpty() ? QStringLiteral("ok") : r));
         check(read(d + QStringLiteral("/new.raw")) == neu, QStringLiteral("byte for byte the new file through redirects"));
         const QByteArray log = read(tmp.filePath(QStringLiteral("server.log")));
-        check(log.contains(" 302 ") && log.contains(" 403 "), QStringLiteral("it was sent on, and asked again after the address ran out"));
+        check(log.count(" 302 ") >= 2 && log.contains(" 403 "),
+              QStringLiteral("it was sent on, and asked again after the address ran out (%1 times sent on, %2 refused)")
+                  .arg(log.count(" 302 ")).arg(log.count(" 403 ")));
     }
 
     // 6. The server is away

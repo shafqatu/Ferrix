@@ -316,7 +316,8 @@ void PieceJob::pump()
 
 void PieceJob::startRequest(Run run)
 {
-    QNetworkRequest req(target());
+    const QUrl asked = target();
+    QNetworkRequest req(asked);
     const qint64 from = run.first * kPiece, to = std::min(m_size, (run.first + run.count) * kPiece) - 1;
     req.setRawHeader("Range", QStringLiteral("bytes=%1-%2").arg(from).arg(to).toLatin1());
     req.setRawHeader("User-Agent", "Ferrix-updates");
@@ -327,6 +328,7 @@ void PieceJob::startRequest(Run run)
     auto *r = new Request;
     r->run = run;
     r->next = run.first;
+    r->asked = asked;
     r->reply = m_net->get(req);
     m_active.append(r);
     QNetworkReply *reply = r->reply;
@@ -399,6 +401,7 @@ void PieceJob::replyDone(QNetworkReply *reply)
     const qint64 next = r->next;
     const qint64 buffered = r->buf.size();
     const auto error = reply->error();
+    const QUrl asked = r->asked;
     delete r;
     if (!m_running || status == 200) return;
 
@@ -421,10 +424,15 @@ void PieceJob::replyDone(QNetworkReply *reply)
         rest.count = end - next;
         m_remaining += buffered;
         m_queue.push_front(rest);
-        if ((status == 401 || status == 403 || status == 404 || status == 410) && m_resolved.isValid()) {
-            // The signed address ran out: find it again
-            qInfo("ferrix-updated: %s: the download address answered %d; asking for it again", qPrintable(m_name), status);
-            m_resolved.clear();
+        if ((status == 401 || status == 403 || status == 404 || status == 410) && asked != m_url) {
+            // The signed address ran out: find it again. Every request
+            // already sent there gets the same answer; none of them is a
+            // failure, and only the first asks again (one sent to an older
+            // address leaves the newer one alone).
+            if (m_resolved == asked) {
+                qInfo("ferrix-updated: %s: the download address answered %d; asking for it again", qPrintable(m_name), status);
+                m_resolved.clear();
+            }
         } else {
             m_failures = progressed ? 0 : m_failures + 1;
             qWarning("ferrix-updated: %s: a request broke off (%s, %d)", qPrintable(m_name), qPrintable(reply->errorString()), status);
