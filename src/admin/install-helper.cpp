@@ -1255,8 +1255,17 @@ void setUpStart(const Disk &disk, const Source &src, const Part &esp, const Part
     std::vector<std::string> args{need("bootctl", "systemd-boot"), "install", "--esp-path=" + espDir, "--no-variables",
                                   "--make-entry-directory=no", "--graceful"};
     if (xbootldr) args.push_back("--boot-path=" + bootDir);
-    const Result bc = run(args, {}, g_test ? std::vector<std::string>{"SYSTEMD_RELAX_ESP_CHECKS=1", "SYSTEMD_RELAX_XBOOTLDR_CHECKS=1"}
-                                             : std::vector<std::string>{});
+    std::vector<std::string> bcEnv;
+    if (g_test) bcEnv = {"SYSTEMD_RELAX_ESP_CHECKS=1", "SYSTEMD_RELAX_XBOOTLDR_CHECKS=1"};
+    // With no start-up partition of its own, the new disk's ESP is its $BOOT
+    // too. Left to itself bootctl would look for one at /boot, which on the
+    // stick is the stick's own ESP, mounted on demand
+    // (systemd-gpt-auto-generator): when that mount fails or races its
+    // 2-minute unmount, bootctl stops ("Failed to determine block device node
+    // of /boot", 16 Dec, the x86-64 install test) and the install fails at
+    // 93%. A path given this way is taken as it is, without bootctl's checks.
+    if (!xbootldr) bcEnv.push_back("SYSTEMD_XBOOTLDR_PATH=" + espDir);
+    const Result bc = run(args, {}, bcEnv);
     if (bc.status != 0) fail("The start menu (systemd-boot) couldn’t be installed: " + lastWords(bc));
     // The chain Secure Boot starts through: Debian's shim, which starts
     // MokManager when a key waits to be enrolled and otherwise Debian's
