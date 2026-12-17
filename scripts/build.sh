@@ -457,6 +457,9 @@ limactl shell "$VM" -- sudo bash -euo pipefail -c "
   done
   (cd \"\$REPO\" && apt-ftparchive packages . > Packages && apt-ftparchive release . > Release)
   printf 'Types: deb\nURIs: file:///etc/apt/ferrix-repo\nSuites: ./\nTrusted: yes\n' > \"\$SANDBOX/etc/apt/sources.list.d/ferrix.sources\"
+  # Every UKI carries the door in the dark (Splash=, the BMP from branding/
+  # boot-splash.py in the mkosi.sandbox tree): systemd-stub draws it the
+  # moment the computer hands over (docs/design.md, \"Start-up pictures\").
   # Sealed builds: ukify signs only the initrd's PCR 11 phase, with the
   # initrd key (above), and embeds that key's public part (.pcrpkey). mkosi
   # 25.3 would sign every phase with its one key (SignExpectedPcr=, off in
@@ -473,16 +476,18 @@ limactl shell "$VM" -- sudo bash -euo pipefail -c "
     install -d -m 755 \"\$SANDBOX/etc/ferrix-pcr\"
     install -m 644 '$REL_PUB/tpm2-pcr-public-key.pem' \"\$SANDBOX/etc/ferrix-pcr/initrd.pem\"
     mkdir -p \"\$SANDBOX/etc/systemd\"
-    printf '[UKI]\nPCRBanks=sha256\nPCRPKey=/etc/ferrix-pcr/initrd.pem\n\n[PCRSignature:initrd]\nPCRPrivateKey=$REL_VMDIR/pcr-initrd.key\nPCRPublicKey=/etc/ferrix-pcr/initrd.pem\nPhases=enter-initrd\n' > \"\$SANDBOX/etc/systemd/ukify.conf\"
+    printf '[UKI]\nSplash=/etc/ferrix/boot-splash.bmp\nPCRBanks=sha256\nPCRPKey=/etc/ferrix-pcr/initrd.pem\n\n[PCRSignature:initrd]\nPCRPrivateKey=$REL_VMDIR/pcr-initrd.key\nPCRPublicKey=/etc/ferrix-pcr/initrd.pem\nPhases=enter-initrd\n' > \"\$SANDBOX/etc/systemd/ukify.conf\"
     # --- end release ---
   elif [ '$SEALED' = yes ]; then
     install -d -m 700 \"\$SANDBOX/etc/ferrix-pcr\"
     install -m 600 '$PCRKEY.key' \"\$SANDBOX/etc/ferrix-pcr/initrd.key\"
     install -m 644 '$PCRPUB' \"\$SANDBOX/etc/ferrix-pcr/initrd.pem\"
     mkdir -p \"\$SANDBOX/etc/systemd\"
-    printf '[UKI]\nPCRBanks=sha256\nPCRPKey=/etc/ferrix-pcr/initrd.pem\n\n[PCRSignature:initrd]\nPCRPrivateKey=/etc/ferrix-pcr/initrd.key\nPCRPublicKey=/etc/ferrix-pcr/initrd.pem\nPhases=enter-initrd\n' > \"\$SANDBOX/etc/systemd/ukify.conf\"
+    printf '[UKI]\nSplash=/etc/ferrix/boot-splash.bmp\nPCRBanks=sha256\nPCRPKey=/etc/ferrix-pcr/initrd.pem\n\n[PCRSignature:initrd]\nPCRPrivateKey=/etc/ferrix-pcr/initrd.key\nPCRPublicKey=/etc/ferrix-pcr/initrd.pem\nPhases=enter-initrd\n' > \"\$SANDBOX/etc/systemd/ukify.conf\"
   else
-    rm -rf \"\$SANDBOX/etc/ferrix-pcr\" \"\$SANDBOX/etc/systemd/ukify.conf\"
+    rm -rf \"\$SANDBOX/etc/ferrix-pcr\"
+    mkdir -p \"\$SANDBOX/etc/systemd\"
+    printf '[UKI]\nSplash=/etc/ferrix/boot-splash.bmp\n' > \"\$SANDBOX/etc/systemd/ukify.conf\"
   fi
   cd '$WORK'
   # Sealed builds: mkosi only replaces this version's files, so the output

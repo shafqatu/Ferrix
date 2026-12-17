@@ -14,7 +14,8 @@
 #   (ferrix-wait-screen-up in its runtime folder; also written when it gives
 #   up), or after 90 s whatever happened: Plymouth ends (writing how long this
 #   start took, for next time's progress bar) and the text console comes back,
-#   for Ctrl+Alt+F2 to F6.
+#   for Ctrl+Alt+F2 to F6 (put on the screen for the first time here when the
+#   start kept it off for the boot file's picture: ferrix-console-on).
 HELD=/run/ferrix-console-held
 
 text_console() {
@@ -35,6 +36,9 @@ fi
 give_back() {
     [ -s "$HELD" ] && echo 1 >"$(cat "$HELD")/bind"
     rm -f "$HELD"
+    # Started with fbcon=map:9, the console was never on the screen (it would
+    # have cleared the boot file's picture): map it now (ferrix-console-on)
+    /usr/libexec/ferrix/ferrix-console-on
 }
 trap give_back EXIT
 trap 'exit 0' TERM INT

@@ -6,9 +6,17 @@
 # before). When the disk is encrypted, its PIN, start-up password or recovery
 # key is asked for on the same screen. Images come from branding/*.svg via
 # scripts/branding.sh.
+#
+# Since 17 Dec 2026 it starts where the boot file's picture leaves off (board
+# "Start-up pictures", A "the door in the dark"): the door with its gold glow
+# on black, at the very same pixels as the UKI's splash (branding/
+# boot-splash.py makes both), and then the light comes up from the door into
+# Morning steel, in 0.8 s, while the name and the bar fade in.
 
-Window.SetBackgroundTopColor(0.965, 0.973, 0.984);
-Window.SetBackgroundBottomColor(0.875, 0.906, 0.945);
+# Black until the light is up, as around the boot file's picture; the pale
+# steel afterwards, for screens the background doesn't cover
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
 
 screen_w = Window.GetWidth();
 screen_h = Window.GetHeight();
@@ -19,6 +27,7 @@ screen_y = Window.GetY();
 bg.image = Image("background.png");
 bg.sprite = Sprite(bg.image.Scale(screen_w, screen_h));
 bg.sprite.SetPosition(screen_x, screen_y, -10);
+bg.sprite.SetOpacity(0);
 
 mark.image = Image("splash.png");
 
@@ -28,9 +37,45 @@ centre_x = screen_x + screen_w / 2;
 top = screen_y + screen_h / 2 - column / 2;
 status_y = top + mark.image.GetHeight() + 40;
 
+# The mark with its name fades in over the door alone (the same door, so only
+# the name seems to appear)
 mark.sprite = Sprite(mark.image);
-mark.sprite.SetPosition(centre_x - mark.image.GetWidth() / 2, top, 1);
+mark.sprite.SetPosition(centre_x - mark.image.GetWidth() / 2, top, 2);
 mark.sprite.SetOpacity(0);
+door.sprite = Sprite(Image("splash-door.png"));
+door.sprite.SetPosition(centre_x - mark.image.GetWidth() / 2, top, 1);
+
+# The boot file's gold glow, placed as systemd-stub places its picture: in
+# the middle of the screen, rounded down
+glow.image = Image("boot-glow.png");
+glow.sprite = Sprite(glow.image);
+glow_x = screen_x + Math.Int((screen_w - glow.image.GetWidth()) / 2);
+glow_y = screen_y + Math.Int((screen_h - glow.image.GetHeight()) / 2);
+glow.sprite.SetPosition(glow_x, glow_y, 0);
+
+# The light that spreads out from the door: a small and a large soft disc of
+# the steel's palest colour, under the steel, coming up one after the other
+door_cy = top + 100;
+light.image = Image("boot-light.png");
+light_small = Math.Int(screen_h * 0.8);
+light_big = Math.Int(screen_h * 1.8);
+if (light_big > 2400) light_big = 2400;
+light1.sprite = Sprite(light.image.Scale(light_small, light_small));
+light1.sprite.SetPosition(centre_x - light_small / 2, door_cy - light_small / 2, -12);
+light1.sprite.SetOpacity(0);
+light2.sprite = Sprite(light.image.Scale(light_big, light_big));
+light2.sprite.SetPosition(centre_x - light_big / 2, door_cy - light_big / 2, -11);
+light2.sprite.SetOpacity(0);
+
+# 0 before a, 1 after b, smoothly in between
+fun ease (f, a, b) {
+  if (f <= a) return 0;
+  if (f >= b) return 1;
+  t = (f - a) / (b - a);
+  return t * t * (3 - 2 * t);
+}
+lit = 0;
+t0 = -1;
 
 # ---- the progress bar (board "Start-up screens", style B "blocks") ------------
 # A trough of 24 blocks with the percentage beside it, the two centred
@@ -126,8 +171,12 @@ fun bar_show (o) {
 }
 
 progress_now = 0;
+clock = -1;
 fun boot_progress_callback (duration, progress) {
   global.progress_now = progress;
+  # Seconds since Plymouth started, 30 times a second: the light-up goes by
+  # it, so it takes the same time however slowly frames are drawn
+  global.clock = duration;
 }
 Plymouth.SetBootProgressFunction(boot_progress_callback);
 
@@ -136,10 +185,32 @@ frame = 0;
 fun refresh_callback () {
   # Plymouth calls this about 50 times a second.
   global.frame = global.frame + 1;
-  # Fade in over the first 0.45 s.
-  opacity = global.frame / 22;
-  if (opacity > 1) opacity = 1;
-  mark.sprite.SetOpacity(opacity);
+  # The light comes up in 0.8 s: the small light from the door, then the
+  # large one, then the steel itself; the glow goes, the name and the bar
+  # fade in. Then the lights and the door alone are put away. It goes by the
+  # clock (the whole screen changes every frame, and a frame took 0.25 s in a
+  # VM), or by frames of 1/50 s while the clock stands still (Plymouth stops
+  # it while it asks for the disk's PIN).
+  if (global.clock >= 0 && global.t0 < 0) global.t0 = global.clock - global.frame / 50;
+  t = global.frame / 50;
+  if (global.t0 >= 0 && global.clock - global.t0 > t) t = global.clock - global.t0;
+  opacity = ease(t, 0.38, 0.8);
+  if (global.lit == 0) {
+    light1.sprite.SetOpacity(ease(t, 0.04, 0.32));
+    light2.sprite.SetOpacity(ease(t, 0.16, 0.52));
+    bg.sprite.SetOpacity(ease(t, 0.3, 0.8));
+    glow.sprite.SetOpacity(1 - ease(t, 0.04, 0.42));
+    mark.sprite.SetOpacity(opacity);
+    if (t >= 0.8) {
+      global.lit = 1;
+      light1.sprite.SetOpacity(0);
+      light2.sprite.SetOpacity(0);
+      glow.sprite.SetOpacity(0);
+      door.sprite.SetOpacity(0);
+      Window.SetBackgroundTopColor(0.965, 0.973, 0.984);
+      Window.SetBackgroundBottomColor(0.875, 0.906, 0.945);
+    }
+  }
   # The line for the stage, one step at a time
   if (global.stage_shown < global.stage_want && global.frame - global.stage_since >= 30) {
     global.stage_shown = global.stage_shown + 1;

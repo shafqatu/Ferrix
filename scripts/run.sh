@@ -65,7 +65,7 @@ fi
 # QEMU's SMBIOS table (only while Secure Boot is off), so the image itself
 # keeps the serial console that headless runs need. Plymouth shows only text
 # while a serial console is active, unless told to ignore serial consoles.
-GUI_ARGS=(-smbios "type=11,value=io.systemd.stub.kernel-cmdline-extra=console=tty0 quiet splash plymouth.ignore-serial-consoles" -serial mon:stdio)
+GUI_ARGS=(-smbios "type=11,value=io.systemd.stub.kernel-cmdline-extra=console=tty0 quiet splash plymouth.ignore-serial-consoles fbcon=map:9" -serial mon:stdio)
 
 COMMON=(-smp 4 -m 8G
   -device qemu-xhci,id=xhci

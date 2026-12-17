@@ -57,9 +57,13 @@ else
     exit 1
 fi
 
-# The install stick's start menu: shown for 5 seconds, so "Repair Ferrix" can
-# be picked (a profile's own loader.conf with a timeout, the hardware one,
-# stays as it is); Ferrix itself is the default. "Repair Ferrix" starts the
+# The install stick's start menu: hidden, as on an installed disk (since
+# 17 Dec 2026; it showed for 5 seconds before, a black text list): Ferrix
+# starts at once, behind the boot file's picture, and holding Space while the
+# computer starts shows the menu with "Repair Ferrix". The stick's first
+# screen has "Repair it…" too. Any profile's own timeout gives way to this
+# (the hardware one's 4 seconds are for its safe-graphics entry, which sealed
+# builds leave out). Ferrix itself is the default. "Repair Ferrix" starts the
 # same signed UKI through an entry of its own, so Secure Boot accepts it as
 # it is (systemd-boot 257 has no "uki" key; "efi" starts it as an EFI
 # program, checked by shim like any other); the started system knows it by
@@ -68,15 +72,14 @@ fi
 # has it: Install Ferrix writes an installed disk's start menu itself.
 LOADER=/efi/loader/loader.conf
 mkdir -p /efi/loader/entries
-if ! grep -q '^timeout' "$LOADER" 2>/dev/null; then
-    {
-        echo "# The install stick's start menu (mkosi.profiles/sealed/mkosi.finalize.chroot):"
-        echo "# Ferrix starts after 5 seconds; \"Repair Ferrix\" opens Install Ferrix's Repair page."
-        echo "timeout 5"
-    } > "$LOADER.new"
-    grep -v '^#' "$LOADER" 2>/dev/null | grep -v '^[[:space:]]*$' >> "$LOADER.new" || true
-    mv "$LOADER.new" "$LOADER"
-fi
+{
+    echo "# The install stick's start menu (mkosi.profiles/sealed/mkosi.finalize.chroot):"
+    echo "# Ferrix starts at once; hold Space while the computer starts for the menu"
+    echo "# (\"Repair Ferrix\" opens Install Ferrix's Repair page)."
+    echo "timeout 0"
+} > "$LOADER.new"
+grep -v '^#' "$LOADER" 2>/dev/null | grep -v '^[[:space:]]*$' | grep -v '^timeout' >> "$LOADER.new" || true
+mv "$LOADER.new" "$LOADER"
 grep -q '^default' "$LOADER" || echo "default ferrix_*" >> "$LOADER"
 if [ -n "${IMAGE_VERSION:-}" ]; then
     cat > /efi/loader/entries/ferrix-repair.conf <<EOF
