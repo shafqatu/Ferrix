@@ -20,6 +20,8 @@ disable ssh.socket
 enable ferrix-power.service
 # Places for files made in Disks, opened and mounted at every start
 enable ferrix-places.service
+# What the install stick carried to this computer (once, at its first start)
+enable ferrix-carried.service
 # Wi-Fi and Bluetooth (Control Panel > Network, Bluetooth)
 enable iwd.service
 enable bluetooth.service

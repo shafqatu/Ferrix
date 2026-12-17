@@ -432,7 +432,10 @@ Window {
                 }
                 Text {
                     width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.15
-                    text: qsTr("Open apps are asked to close first, so they can save your work.")
+                    // Trying Ferrix from the install stick: nothing the guest made is kept
+                    text: (Shell.userName === "ferrix-guest"
+                           ? qsTr("You’re trying Ferrix: nothing you made is kept. Save what you want onto a stick or a cloud drive first.")
+                           : qsTr("Open apps are asked to close first, so they can save your work."))
                           + (pCard.openApps.length ? " " + qsTr("Open now: %1.").arg(pCard.openApps.join(", ")) : "")
                     color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13)
                 }

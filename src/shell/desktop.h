@@ -5,6 +5,8 @@
 // ShellController. A workflow's icon (Ferrix Workflows' "Dropped on its icon")
 // shows its name, takes dropped files and opens in Ferrix Workflows; its
 // file's Exec= is never run (only the checked id goes to ferrix-workflows).
+// Trying Ferrix from the install stick (the guest), Install Ferrix waits
+// there first of all.
 #include <QAbstractListModel>
 #include <QFileSystemWatcher>
 #include <QQmlEngine>
@@ -21,12 +23,14 @@ class DesktopModel : public QAbstractListModel
     Q_PROPERTY(bool showTrash MEMBER m_showTrash WRITE setShowTrash NOTIFY shownChanged)
     Q_PROPERTY(bool showDrives MEMBER m_showDrives WRITE setShowDrives NOTIFY shownChanged)
     Q_PROPERTY(bool showFiles MEMBER m_showFiles WRITE setShowFiles NOTIFY shownChanged)
+    // Try Ferrix's guest, on the install stick (ferrix-welcome-helper guest)
+    Q_PROPERTY(bool trying READ trying CONSTANT)
 
   public:
     enum Roles { NameRole = Qt::UserRole + 1, PathRole, KindRole, SpecialRole, WorkflowRole, TakesRole };
     struct Entry
     {
-        QString name, path, kind, special;   // special: "home", "trash", "drive" or ""
+        QString name, path, kind, special;   // special: "home", "trash", "drive", "install" (Try Ferrix) or ""
         QString device;                       // a drive's block device (/dev/sdb1)
         // A workflow's icon (ferrix-workflow-<id>.desktop, written by Ferrix
         // Workflows): its checked id and what it takes (pictures, pdf, text, files)
@@ -40,6 +44,7 @@ class DesktopModel : public QAbstractListModel
     QHash<int, QByteArray> roleNames() const override;
     int count() const { return m_entries.size(); }
     QString folder() const;
+    bool trying() const;
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE int indexOfPath(const QString &path) const;

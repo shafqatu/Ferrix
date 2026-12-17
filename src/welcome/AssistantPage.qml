@@ -33,7 +33,7 @@ Item {
     StepHeader {
         id: header
         width: parent.width
-        eyebrow: qsTr("STEP 8 OF 9")
+        eyebrow: page.host ? page.host.stepText("ai") : ""
         title: qsTr("The professor’s AI, on this computer")
         sub: qsTr("Optional, and off unless you turn it on. You can change this any time in Control Panel.")
     }

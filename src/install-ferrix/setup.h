@@ -4,7 +4,8 @@
 // helper sees them, and the install or repair itself.
 //
 //   pkexec /usr/libexec/ferrix/ferrix-install-helper list-disks
-//   pkexec … install DISK erase|beside BYTES CODE      (CODE: the one-time code for MokManager)
+//   pkexec … install DISK erase|beside BYTES CODE [carry]   (CODE: the one-time code for MokManager;
+//                                                            carry: what goes to the computer, on standard input)
 //   pkexec … repair DISK [CODE]
 //   pkexec … copy-files DISK PARTITION   (standard input: the recovery key or start-up password)
 //
@@ -14,6 +15,16 @@
 // design board's Samsung SSD beside Windows 11 and the SanDisk stick. For
 // development, FERRIX_INSTALL_HELPER names a program run in place of pkexec
 // and the helper (a wrapper around a test build, say).
+//
+// From the stick's first-start screen (Welcome's "Starting from the USB
+// stick") it runs embedded: --stick, full screen in the same frame as
+// Welcome, with Welcome's four stick steps down the side, and --carry FILE
+// (JSON: language, languageLabel, keyboard, variant, keyboardLabel, timezone,
+// zoneLabel) for what goes to the computer. Run from Try Ferrix's guest
+// desktop, the same choices come from /run/ferrix/stick-choices. Either way
+// the Wi-Fi the stick is on (iwd) is offered too, and the helper reads its
+// password itself. --stick exits with 10 for "Back to the language", 11 for
+// "Back to the start".
 #include <QElapsedTimer>
 #include <QObject>
 #include <QTimer>
@@ -62,12 +73,24 @@ class Setup : public QObject
     // what was done {size, freed, name}
     Q_PROPERTY(QVariantMap room READ room NOTIFY runChanged)
     Q_PROPERTY(QVariantMap shrunk READ shrunk NOTIFY runChanged)
+    // Embedded in the stick's first-start screen (--stick)
+    Q_PROPERTY(bool stickMode READ stickMode CONSTANT)
+    // What goes to the computer: {language, languageLabel, keyboard, variant, keyboardLabel,
+    // timezone, zoneLabel}; {} when nothing does (Install Ferrix from a desktop)
+    Q_PROPERTY(QVariantMap carry READ carry CONSTANT)
+    // The Wi-Fi network the stick is on now (iwd), and whether it goes too
+    Q_PROPERTY(QString wifiName READ wifiName NOTIFY wifiChanged)
+    Q_PROPERTY(bool bringWifi READ bringWifi WRITE setBringWifi NOTIFY wifiChanged)
+    // After the install: what went, {items: [language, keyboard, timezone, wifi], wifi: NAME}
+    Q_PROPERTY(QVariantMap carried READ carried NOTIFY runChanged)
 
   public:
     explicit Setup(QObject *parent = nullptr);
 
     /** Before the window: --demo (the board's computer) and --step (a step, for pictures). */
     static void configure(bool demo, const QString &step);
+    /** --stick and --carry FILE (see above) */
+    static void configureStick(bool stick, const QString &carryFile);
 
     QVariantList disks() const { return m_disks; }
     bool loading() const { return m_loading; }
@@ -92,6 +115,12 @@ class Setup : public QObject
     QVariantMap copied() const { return m_copied; }
     QVariantMap room() const { return m_room; }
     QVariantMap shrunk() const { return m_shrunk; }
+    bool stickMode() const;
+    QVariantMap carry() const { return m_carry; }
+    QString wifiName() const { return m_wifiName; }
+    bool bringWifi() const { return m_bringWifi; }
+    void setBringWifi(bool on);
+    QVariantMap carried() const { return m_carried; }
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void install(const QString &disk, const QString &mode, double bytesForFerrix);
@@ -107,6 +136,9 @@ class Setup : public QObject
     /** Back to choosing, after an error */
     Q_INVOKABLE void reset();
     Q_INVOKABLE void restart();
+    Q_INVOKABLE void powerOff();
+    /** Embedded (--stick): back to Welcome, which goes on from where CODE says (10, 11) */
+    Q_INVOKABLE void leave(int code);
     /** "512 GB", "8.6 GB": sizes as disks are sold */
     Q_INVOKABLE QString gb(double bytes) const;
 
@@ -114,9 +146,12 @@ class Setup : public QObject
     void disksChanged();
     void factsChanged();
     void runChanged();
+    void wifiChanged();
 
   private:
     void readFacts();
+    void readCarry();
+    void findWifi();
     void loadDemo();
     void startHelper(const QString &kind, const QStringList &args, const QByteArray &input = {});
     void readHelper();
@@ -128,6 +163,9 @@ class Setup : public QObject
     QString m_code;
     QString m_runKind, m_stage, m_message, m_error, m_version, m_mok, m_errorKind;
     QVariantMap m_copied, m_room, m_shrunk;
+    QVariantMap m_carry, m_carried;
+    QString m_wifiName;
+    bool m_bringWifi = true;
     bool m_running = false, m_finished = false;
     int m_pct = 0, m_stagePct = 0, m_demoElapsed = -1;
     QElapsedTimer m_clock;

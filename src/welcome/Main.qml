@@ -10,6 +10,12 @@ import Ferrix.Welcome
 // runs it full screen: the theme's wallpaper, and the window on it, as the
 // design board's Welcome sits over the desktop. Nothing is kept until Done,
 // but the recovery key, which is made on its own step.
+//
+// Started from the install stick, it asks first what to do (ChoicePage):
+// install (the language, then Install Ferrix inside this screen), try (the
+// language, then a guest desktop) or keep Ferrix on the stick (the usual
+// steps). On a computer installed from the stick, the language, keyboard and
+// time zone the stick carried are picked already (Welcome.carried).
 Window {
     id: win
     property string startLevel: ""          // --level, for pictures
@@ -21,7 +27,7 @@ Window {
     visible: true
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
-    title: qsTr("Welcome")
+    title: mode === "stick" ? qsTr("Ferrix") : qsTr("Welcome")
 
     // The look being chosen, at once (Look): the whole screen follows it
     Binding { target: Theme; property: "name"; value: win.theme }
@@ -38,9 +44,19 @@ Window {
     readonly property var t: Theme.t
 
     // ---- where we are --------------------------------------------------------------
-    readonly property var steps: ["welcome", "region", "account", "security", "key", "look", "privacy", "ai", "done"]
-    property string step: "welcome"
+    // On the install stick: what to do first (install, try or keep: then the
+    // usual steps, "full"); elsewhere the usual steps
+    property string mode: Welcome.stick ? "stick" : "full"
+    property string intent: "install"      // on the stick: install or try
+    readonly property var fullSteps: ["welcome", "region", "account", "security", "key", "look", "browser", "privacy", "ai", "done"]
+    readonly property var stickSteps: ["choice", "stickregion", "install", "restart"]
+    readonly property var steps: mode === "stick" ? stickSteps : fullSteps
+    property string step: mode === "stick" ? "choice" : "welcome"
     readonly property int stepNumber: steps.indexOf(step) + 1
+    // "STEP 3 OF 10", for each page's eyebrow
+    function stepText(name) { return qsTr("STEP %1 OF %2").arg(steps.indexOf(name) + 1).arg(steps.length) }
+    // The computer's first start after installing from the stick: what it carried
+    readonly property bool fromStick: Object.keys(Welcome.carried).length > 0
     property int reached: 1                 // the furthest step so far: the sidebar opens those
     property bool attempted: false          // Continue was pressed with something missing: say what
     onStepChanged: { attempted = false; Welcome.clearError(); makeKeyIfDue() }
@@ -56,7 +72,33 @@ Window {
     property string keyboard: Welcome.keyboardNow.layout || "us"
     property string variant: Welcome.keyboardNow.variant || ""
     property var zone: Region.clock         // {zone, city, country, abbreviation, time, x, y}
-    onLanguageChanged: if (formatsFollow) formats = language
+    property bool zonePicked: false         // chosen by the person: no longer guessed from the language
+    property bool zoneGuessed: false        // guessed from the language (guessZone)
+    onLanguageChanged: { if (formatsFollow) formats = language; if (mode === "stick") guessZone() }
+    // On the stick: the time zone the language's country most likely has, while
+    // this computer's clock says nothing better (UTC) and none was picked
+    function guessZone() {
+        const sys = Region.clock
+        if (zonePicked || (sys && sys.zone && sys.zone !== "UTC" && sys.zone !== "Etc/UTC")) return
+        const z = Welcome.zoneForLanguage(language)
+        if (!z) return
+        const hits = Region.findZones(z.split("/").pop().replace(/_/g, " ")).filter(h => h.zone === z)
+        if (hits.length) { zone = hits[0]; zoneGuessed = true }
+    }
+    // On the stick, a language picked (the list, or the first screen's chip):
+    // when Welcome speaks it differently, it starts again in it at once, with
+    // every choice kept, so this screen, Install Ferrix and the guest's desktop
+    // speak it (ferrix-welcome-session; the keyboard picked goes with it)
+    function pickLanguage(v) {
+        language = v
+        if (mode !== "stick" || !Welcome.session || Welcome.state !== "" || Welcome.installerRunning) return
+        if (Welcome.speaksFor(language) === Welcome.speaksFor(Welcome.languageNow)) return
+        Welcome.restartWith(keyboard, variant, language, step, choices())
+    }
+    function zoneOf(name) {
+        const hits = Region.findZones(name.split("/").pop().replace(/_/g, " ")).filter(h => h.zone === name)
+        return hits.length ? hits[0] : null
+    }
     // Your account
     property string fullName: ""
     property string userName: ""
@@ -89,6 +131,9 @@ Window {
     property bool aiOn: false
     property string aiModel: ""
     property string aiModelName: ""
+    // Your web browser: Firefox is built in; the others come from Flathub after setup
+    property string browser: "firefox"
+    property bool webApps: true
 
     // ---- what the choices say --------------------------------------------------------
     function labelOf(list, value, fallback) {
@@ -99,6 +144,18 @@ Window {
     readonly property string formatsName: labelOf(regionList, formats)
     readonly property string keyboardName: labelOf(layoutList, keyboard, keyboard.toUpperCase())
     readonly property string zoneName: zone && zone.city ? zone.city : qsTr("UTC")
+    // Your web browser's choices (the made-up letter tiles' colours, Flathub's sizes)
+    readonly property var browserList: [
+        { value: "firefox", label: "Firefox", letter: "F", color: "#EA580C", mb: 0, line: qsTr("Ready now · Passwords fill in"), tag: qsTr("Built in") },
+        { value: "chrome", label: "Chrome", letter: "C", color: "#2563EB", mb: 162, line: qsTr("%1 MB · from Google").arg(162) },
+        { value: "edge", label: "Edge", letter: "E", color: "#0D9488", mb: 217, line: qsTr("%1 MB · Microsoft").arg(217) },
+        { value: "brave", label: "Brave", letter: "B", color: "#DC2626", mb: 237, line: qsTr("%1 MB · verified").arg(237) },
+        { value: "chromium", label: "Chromium", letter: "C", color: "#475569", mb: 187, line: qsTr("%1 MB · open source").arg(187) }
+    ]
+    readonly property string browserName: labelOf(browserList, browser)
+    // Edge isn't made for ARM computers
+    readonly property bool arm: /^(arm|aarch)/.test(Welcome.facts.arch || "")
+    onArmChanged: if (arm && browser === "edge") browser = "firefox"
     function initials(n) {
         let out = ""
         for (const part of n.trim().split(/\s+/).filter(p => p.length)) { out += part[0].toUpperCase(); if (out.length === 2) break }
@@ -134,7 +191,8 @@ Window {
                  language: language, formats: formats, formatsFollow: formatsFollow, keyboard: keyboard, variant: variant,
                  timeZone: zone && zone.zone ? zone.zone : "", zoneMap: zone,
                  level: level, theme: theme, dark: dark, accent: accent, camera: camera, mic: mic, firmware: firmware,
-                 ai: aiOn && aiModel !== "", aiModel: aiModel, aiModelName: aiModelName, reached: reached }
+                 ai: aiOn && aiModel !== "", aiModel: aiModel, aiModelName: aiModelName, reached: reached,
+                 browser: browser, webApps: webApps, mode: mode, intent: intent, zonePicked: zonePicked, zoneGuessed: zoneGuessed }
     }
     function restore(c) {
         if (!c) return
@@ -149,6 +207,12 @@ Window {
         camera = c.camera !== false; mic = c.mic !== false
         firmware = ["daily", "manual", "never"].indexOf(c.firmware) >= 0 ? c.firmware : "daily"
         aiOn = c.ai === true; aiModel = c.aiModel || ""; aiModelName = c.aiModelName || ""
+        browser = ["firefox", "chrome", "edge", "brave", "chromium"].indexOf(c.browser) >= 0 ? c.browser : "firefox"
+        webApps = c.webApps !== false
+        if (c.mode === "stick" || c.mode === "full") mode = c.mode
+        intent = c.intent === "try" ? "try" : "install"
+        zonePicked = c.zonePicked === true
+        zoneGuessed = c.zoneGuessed === true
         reached = Math.max(reached, c.reached || 1)
     }
 
@@ -158,20 +222,55 @@ Window {
         return steps.indexOf(s) + 1 <= reached
     }
     function go(s) { if (canGoTo(s)) step = s }
-    function back() { if (stepNumber > 1 && Welcome.state === "") step = steps[stepNumber - 2] }
+    function back() {
+        if (Welcome.state !== "") return
+        // "Keep Ferrix on this stick": back from the first usual step to the stick's choice
+        if (step === "welcome" && Welcome.stick) { mode = "stick"; step = "choice"; reached = 1; return }
+        if (stepNumber > 1) step = steps[stepNumber - 2]
+    }
     function next() {
         if (problemOf(step) !== "") { attempted = true; return }
         const i = steps.indexOf(step)
+        // Installed from the stick: the language and region came with it
+        if (step === "welcome" && fromStick) { reached = Math.max(reached, 3); step = "account"; return }
         reached = Math.max(reached, i + 2)
         // A new keyboard: Welcome starts again with it, so the password is
-        // typed on the keyboard it will be typed on at the login screen
+        // typed on the keyboard it will be typed on at the login screen (and
+        // on the stick, so Install Ferrix and the guest type with it)
         const now = Welcome.keyboardNow
-        if (step === "region" && Welcome.session && (keyboard !== now.layout || variant !== (now.variant || ""))) {
-            Welcome.restartWithKeyboard(keyboard, variant, steps[i + 1], choices())
+        if ((step === "region" || step === "stickregion") && Welcome.session && (keyboard !== now.layout || variant !== (now.variant || ""))) {
+            Welcome.restartWith(keyboard, variant, step === "stickregion" ? language : "", step === "stickregion" ? "stickregion" : steps[i + 1], choices())
             return
         }
+        if (step === "stickregion") { stickGo(); return }
         step = steps[i + 1]
     }
+
+    // ---- on the install stick --------------------------------------------------------------
+    // The first screen's choice: install or try (the language first), keep
+    // Ferrix on the stick (the usual steps), or repair the Ferrix found here
+    function stickChoose(what) {
+        if (Welcome.state !== "" || Welcome.installerRunning) return
+        if (what === "keep") { mode = "full"; step = "welcome"; reached = 1; return }
+        if (what === "repair") { Welcome.runInstaller({}, true); return }
+        intent = what === "try" ? "try" : "install"
+        reached = Math.max(reached, 2)
+        step = "stickregion"
+    }
+    // What goes to the computer (Install Ferrix --carry)
+    function carry() {
+        return { language: language, languageLabel: languageName, keyboard: keyboard, variant: variant,
+                 keyboardLabel: keyboardName, timezone: zone && zone.zone ? zone.zone : "", zoneLabel: zone && zone.zone ? zone.zone : "" }
+    }
+    function stickGo() {
+        reached = Math.max(reached, 3)
+        if (intent === "try") { Welcome.tryFerrix(choices()); return }
+        step = "install"
+        Welcome.runInstaller(carry(), false)
+    }
+    // Try Ferrix: greetd logs the guest in with no password (an empty answer to its prompt)
+    property bool guestLogin: false
+    property int guestAnswers: 0
     function makeKeyIfDue() {
         if (step === "key" && encrypted && Welcome.recoveryKey === "" && !Welcome.keyBusy && Welcome.keyError === "") Welcome.makeRecoveryKey()
     }
@@ -205,19 +304,59 @@ Window {
         function onMacChanged() { win.fromMac() }
         function onDiskChanged() { win.makeKeyIfDue() }
         function onStateChanged() { if (Welcome.state === "ready") win.logIn() }
+        function onInstallerEnded(code) {
+            // 10: Back to the language; 11 (or anything else): to the start
+            win.step = code === 10 ? "stickregion" : "choice"
+        }
+        function onGuestReady() {
+            if (!Welcome.session) return
+            win.guestLogin = true
+            win.guestAnswers = 0
+            Greeter.login("ferrix-guest", "")
+        }
+    }
+    Connections {
+        target: Welcome.session ? Greeter : null
+        ignoreUnknownSignals: true
+        function onStateChanged() {
+            // The password prompt waits ("ready"): the guest's answer is no password
+            if (win.guestLogin && Greeter.state === "ready" && win.guestAnswers < 2) {
+                win.guestAnswers += 1
+                Greeter.login("ferrix-guest", "")
+            }
+        }
     }
 
     Component.onCompleted: {
         // greetd's client (src/greeter), connected now so it's ready at Done
         if (Welcome.session) greetdState = Greeter.state
+        // Try Ferrix's guest, logged out: gone (its home was in memory)
+        Welcome.endGuest()
+        if (Welcome.stick) Welcome.findFerrix()
         fromMac()
         const r = Welcome.resumed
+        // Installed from the stick: what it carried, picked already
+        if (fromStick && !(r && r.choices)) {
+            const c = Welcome.carried
+            if (c.language && languageList.some(o => o.value === c.language)) language = c.language
+            if (c.keyboard && layoutList.some(o => o.value === c.keyboard)) { keyboard = c.keyboard; variant = c.variant || "" }
+            const z = c.timezone ? zoneOf(c.timezone) : null
+            if (z) zone = z
+        }
+        // The computer's own language (a stick can have one set), else US English
+        const own = Welcome.languageNow
+        if (!fromStick && !(r && r.choices) && own && languageList.some(o => o.value === own)) language = own
+        if (mode === "stick" && !(r && r.choices)) guessZone()
         if (r && r.choices) restore(r.choices)
         let s = r && r.step ? r.step : Welcome.startStep
         if (s && steps.indexOf(s) >= 0) {
             // Pictures of a later step: as if the steps before were done (Alex, in London)
             const at = steps.indexOf(s)
-            if (Welcome.demo && !(r && r.choices) && at >= steps.indexOf("region")) {
+            if (Welcome.demo && !(r && r.choices) && mode === "stick") {
+                // The stick's pictures: in the United States' English, the clock in Berlin, as the board has it
+                const berlin = zoneOf("Europe/Berlin")
+                if (berlin) zone = berlin
+            } else if (Welcome.demo && !(r && r.choices) && !fromStick && at >= steps.indexOf("region")) {
                 language = "en_GB"; keyboard = "gb"
                 const london = Region.findZones("London")
                 if (london.length) zone = london[0]
@@ -233,165 +372,39 @@ Window {
 
     Shortcut { sequence: "Ctrl+W"; enabled: !Welcome.session; onActivated: win.close() }
 
-    // ---- the screen: the wallpaper, and the window on it ---------------------------------
-    Wallpaper { anchors.fill: parent; visible: win.fullScreen }
-
-    Item {
-        id: frame
-        // Full screen: the window floats in the middle when there's room, else fills it
-        readonly property bool floating: win.fullScreen && win.width >= 1068 + 48 && win.height >= 742 + 48
-        width: floating ? 1068 : parent.width
-        height: floating ? 742 : parent.height
-        anchors.centerIn: parent
-        readonly property real radius: win.fullScreen && !floating ? 0 : win.t.appRadius
-        readonly property real gap: win.t.panelGap
-
-        // Its shadow on the wallpaper (nothing else draws one in cage)
-        Repeater {
-            model: frame.floating && !win.t.hardShadow ? [[28, 0.035], [18, 0.05], [10, 0.07], [4, 0.09]] : []
-            delegate: Rectangle {
-                required property var modelData
-                x: -modelData[0]; y: -modelData[0] + 10
-                width: frame.width + 2 * modelData[0]; height: frame.height + 2 * modelData[0]
-                radius: frame.radius + modelData[0]
-                color: Qt.rgba(0, 0, 0, modelData[1] * (win.t.dark ? 2 : 1))
-            }
+    // ---- the screen: the wallpaper, and the window on it (FirstStartFrame) ------------------
+    FirstStartFrame {
+        fullScreen: win.fullScreen
+        title: win.title
+        onRestartAsked: Welcome.restart()
+        onPowerOffAsked: Welcome.powerOff()
+        sideBar: win.mode === "stick" ? stickSide : fullSide
+        Loader {
+            id: page
+            x: 24; y: 20
+            width: parent.width - 48; height: parent.height - 36
+            source: ({ welcome: "WelcomePage.qml", region: "RegionPage.qml", account: "AccountPage.qml", security: "SecurityPage.qml",
+                       key: "KeyPage.qml", look: "LookPage.qml", browser: "BrowserPage.qml", privacy: "PrivacyPage.qml", ai: "AssistantPage.qml",
+                       done: "DonePage.qml", choice: "ChoicePage.qml", stickregion: "StickLanguagePage.qml", install: "StickLanguagePage.qml",
+                       restart: "StickLanguagePage.qml" })[win.step] ?? "WelcomePage.qml"
+            onLoaded: item.host = win
         }
-        Rectangle {
-            visible: frame.floating && win.t.hardShadow === true
-            x: 6; y: 6; width: frame.width; height: frame.height
-            color: win.t.style === "mono" ? "#000000" : Qt.rgba(0, 0, 0, 0.45)
-        }
-
-        WindowBackdrop { anchors.fill: parent; radius: frame.radius }
-
-        // The title: "Welcome" (between pinstripes in the classic themes), and
-        // the power menu: there are no window buttons, Welcome is the screen
-        Item {
-            id: titleBar
-            width: parent.width; height: 40
-            readonly property bool clear: win.t.titleClear
-            Item {
-                anchors.fill: parent
-                clip: true
-                visible: !titleBar.clear
-                Rectangle {
-                    width: parent.width; height: parent.height + frame.radius
-                    radius: frame.radius
-                    gradient: Gradient {
-                        GradientStop { position: 0; color: win.t.toolGrad.length === 2 ? win.t.toolGrad[0] : win.t.toolBg }
-                        GradientStop { position: 1; color: win.t.toolGrad.length === 2 ? win.t.toolGrad[1] : win.t.toolBg }
-                    }
-                }
-            }
-            Rectangle { visible: !titleBar.clear; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: win.t.toolBorder }
-            Stripes {
-                anchors.left: parent.left; anchors.leftMargin: 16
-                anchors.right: titleText.left; anchors.rightMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                height: 11
-            }
-            Stripes {
-                anchors.left: titleText.right; anchors.leftMargin: 10
-                anchors.right: powerButton.left; anchors.rightMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                height: 11
-            }
-            Text {
-                id: titleText
-                anchors.centerIn: parent
-                text: win.title
-                color: titleBar.clear ? win.t.winText : win.t.toolText
-                font.family: win.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
-            }
-            Rectangle {
-                id: powerButton
-                anchors.right: parent.right; anchors.rightMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                width: 28; height: 26
-                radius: win.t.appRadius === 0 ? 0 : 6
-                color: powerMouse.containsMouse || powerMenu.visible ? win.t.hover : "transparent"
-                PathIcon {
-                    anchors.centerIn: parent
-                    size: 15; lineWidth: 2.2
-                    path: "M12 3v8 M6.4 6.6a8 8 0 1 0 11.2 0"
-                    color: titleBar.clear ? win.t.winText : win.t.toolText
-                }
-                MouseArea { id: powerMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: powerMenu.visible = !powerMenu.visible }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Turn off or restart")
-            }
-        }
-        readonly property real topY: titleBar.height + (win.t.titleClear ? 0 : gap)
-
-        Panel {
-            id: sidePanel
-            kind: "side"
-            x: frame.gap; y: frame.topY
-            width: 236; height: parent.height - frame.topY - frame.gap
-            Sidebar { anchors.fill: parent; host: win }
-        }
-
-        Panel {
-            id: pagePanel
-            x: sidePanel.x + sidePanel.width + frame.gap; y: frame.topY
-            width: parent.width - x - frame.gap; height: parent.height - frame.topY - frame.gap
-            Loader {
-                id: page
-                x: 24; y: 20
-                width: parent.width - 48; height: parent.height - 36
-                source: ({ welcome: "WelcomePage.qml", region: "RegionPage.qml", account: "AccountPage.qml", security: "SecurityPage.qml",
-                           key: "KeyPage.qml", look: "LookPage.qml", privacy: "PrivacyPage.qml", ai: "AssistantPage.qml",
-                           done: "DonePage.qml" })[win.step] ?? "WelcomePage.qml"
-                onLoaded: item.host = win
-            }
-            // Long lists (languages, keyboards) over the page
-            PickerPopup { id: pickerPopup }
-        }
-
-        // Outline: the rounded themes draw their own; nothing else draws one in cage
-        Rectangle {
-            anchors.fill: parent
-            visible: !(win.fullScreen && !frame.floating) && (win.t.appDrawsOutline || frame.floating)
-            radius: frame.radius
-            color: "transparent"
-            border.width: 1
-            border.color: win.t.winOutline
-        }
-
-        // The power menu
-        MouseArea { anchors.fill: parent; visible: powerMenu.visible; onClicked: powerMenu.visible = false }
-        Rectangle {
-            id: powerMenu
-            visible: false
-            anchors.right: parent.right; anchors.rightMargin: 10
-            y: titleBar.height - 2
-            width: 168; height: powerColumn.height + 10
-            radius: win.t.appRadius === 0 ? 0 : 8
-            color: win.t.popSolid
-            border.width: 1; border.color: win.t.popBorder
-            Column {
-                id: powerColumn
-                x: 5; y: 5; width: parent.width - 10
-                Repeater {
-                    model: [{ label: qsTr("Restart"), d: "M20 12a8 8 0 1 1-2.3-5.6 M20 4v5h-5", act: () => Welcome.restart() },
-                            { label: qsTr("Turn off"), d: "M12 3v8 M6.4 6.6a8 8 0 1 0 11.2 0", act: () => Welcome.powerOff() }]
-                    delegate: Rectangle {
-                        required property var modelData
-                        width: parent.width; height: 32
-                        radius: win.t.appRadius === 0 ? 0 : 5
-                        color: rowMouse.containsMouse ? win.t.hover : "transparent"
-                        Row {
-                            x: 10; anchors.verticalCenter: parent.verticalCenter
-                            spacing: 10
-                            PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 15; lineWidth: 2; path: modelData.d; color: win.t.text }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: win.t.text; font.family: win.t.font; font.pixelSize: Theme.fs(13) }
-                        }
-                        MouseArea { id: rowMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                    onClicked: { powerMenu.visible = false; modelData.act() } }
-                    }
-                }
-            }
+        // Long lists (languages, keyboards) over the page
+        PickerPopup { id: pickerPopup }
+    }
+    Component { id: fullSide; Sidebar { host: win } }
+    Component {
+        id: stickSide
+        StickSteps {
+            at: win.stepNumber
+            reached: win.reached
+            subs: [win.reached > 1 && win.step !== "choice" ? (win.intent === "try" ? qsTr("Try it first") : qsTr("Install on this computer")) : "",
+                   win.reached > 2 && win.step !== "stickregion" ? [win.languageName.replace(/ \(.*\)$/, ""), win.keyboard.toUpperCase()].join(" · ") : "",
+                   win.intent === "try" ? qsTr("Or from the desktop, later") : "",
+                   ""]
+            canOpen: (n) => n <= 2 && n <= win.reached && Welcome.state === "" && !Welcome.installerRunning
+            onOpened: (n) => win.step = n === 1 ? "choice" : "stickregion"
+            footSub: [Welcome.facts.version ? qsTr("Ferrix %1").arg(Welcome.facts.version) : "", qsTr("nothing changed yet")].filter(s => s !== "").join(" · ")
         }
     }
     property alias picker: pickerPopup

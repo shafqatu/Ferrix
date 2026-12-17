@@ -26,7 +26,7 @@ Item {
     StepHeader {
         id: header
         width: parent.width
-        eyebrow: qsTr("STEP 7 OF 9")
+        eyebrow: page.host ? page.host.stepText("privacy") : ""
         title: qsTr("Your privacy")
         sub: qsTr("What leaves this computer, and what apps may know.")
     }

@@ -17,6 +17,14 @@
 // development image), --disk nochip an encrypted one without a security
 // chip. FERRIX_WELCOME_HELPER names a program run in place of pkexec and the
 // helper (a wrapper around a test build, say).
+//
+// On the install stick (/run/ferrix/install-stick) the first screen asks what
+// to do: install (Install Ferrix runs inside this screen, --stick, with what
+// was picked here to carry to the computer), try (a guest desktop: the
+// helper's "guest", then greetd logs it in with no password) or keep Ferrix
+// on the stick (the usual steps). On the computer Ferrix was installed on
+// from the stick, what it carried (/run/ferrix/carried, ferrix-carried.service)
+// is picked already. For pictures: --stick, --carried, --arch arm64.
 #include <QObject>
 #include <QSize>
 #include <QVariantList>
@@ -52,12 +60,23 @@ class Welcome : public QObject
     Q_PROPERTY(QVariantMap resumed READ resumed CONSTANT)
     // The keyboard this session types with: {layout, variant}
     Q_PROPERTY(QVariantMap keyboardNow READ keyboardNow CONSTANT)
+    // The language Welcome was started in ("de_DE"; "" for none, as in C.UTF-8):
+    // the computer's, or the one picked on the stick (ferrix-welcome-session)
+    Q_PROPERTY(QString languageNow READ languageNow CONSTANT)
     // {computer, version}
     Q_PROPERTY(QVariantMap facts READ facts CONSTANT)
     // Ferrix for Mac: what the Mac said (/run/ferrix-mac/host.json, src/mac/macd.h):
     // {connected, language, region, keyboard {layout, variant}, timeZone, dark}; {} elsewhere.
     // It may come a moment after Welcome starts (the Mac app connects then)
     Q_PROPERTY(QVariantMap mac READ mac NOTIFY macChanged)
+    // Started from the install stick (not yet asked what to do)
+    Q_PROPERTY(bool stick READ stick CONSTANT)
+    // What the stick carried to this computer: {language, keyboard, variant, timezone, wifi (its name)}
+    Q_PROPERTY(QVariantMap carried READ carried CONSTANT)
+    // A Ferrix already on a disk here (the stick's "Repair it…"): {found, disk, model, version, beside}
+    Q_PROPERTY(QVariantMap ferrixFound READ ferrixFound NOTIFY ferrixFoundChanged)
+    // Install Ferrix runs inside this screen now
+    Q_PROPERTY(bool installerRunning READ installerRunning NOTIFY installerChanged)
 
   public:
     explicit Welcome(QObject *parent = nullptr);
@@ -81,7 +100,14 @@ class Welcome : public QObject
     QStringList notes() const { return m_notes; }
     QVariantMap resumed() const { return m_resumed; }
     QVariantMap keyboardNow() const;
+    QString languageNow() const;
     QVariantMap facts() const { return m_facts; }
+    bool stick() const;
+    QVariantMap carried() const { return m_carried; }
+    QVariantMap ferrixFound() const { return m_ferrixFound; }
+    bool installerRunning() const { return m_installer != nullptr; }
+    /** Before the window: --stick, --carried, --arch (pictures) */
+    static void configureStick(bool stick, bool carried, const QString &arch);
 
     /** "Alex Lee" → "alex" */
     Q_INVOKABLE QString userNameFor(const QString &fullName) const;
@@ -95,13 +121,30 @@ class Welcome : public QObject
     Q_INVOKABLE void makeRecoveryKey();
     Q_INVOKABLE void refreshSticks();
     Q_INVOKABLE void saveKeyToStick(const QString &id);
-    /** Saves where Welcome is (no password or PIN) and starts it again with this keyboard */
-    Q_INVOKABLE void restartWithKeyboard(const QString &layout, const QString &variant, const QString &step, const QVariantMap &choices);
+    /** Saves where Welcome is (no password or PIN) and starts it again with this
+        keyboard, and in LANGUAGE ("de_DE") unless that's "" */
+    Q_INVOKABLE void restartWith(const QString &layout, const QString &variant, const QString &language,
+                                 const QString &step, const QVariantMap &choices);
+    /** Which of its translations Welcome (and Install Ferrix) speaks for LOCALE:
+        "de", "pt_BR"; "en" when none (programs.txt, src/language) */
+    Q_INVOKABLE QString speaksFor(const QString &locale) const;
     /** The PIN (Strict on an encrypted disk), then the account and every choice */
     Q_INVOKABLE void finish(const QVariantMap &choices, const QString &password, const QString &pin);
     Q_INVOKABLE void clearError();
     Q_INVOKABLE void restart();
     Q_INVOKABLE void powerOff();
+    /** The stick: is Ferrix on a disk here already? (ferrixFound) */
+    Q_INVOKABLE void findFerrix();
+    /** The stick: Install Ferrix inside this screen, carrying CARRY to the computer
+        ({language, languageLabel, keyboard, variant, keyboardLabel, timezone, zoneLabel});
+        or its Repair. installerEnded(code) when it's gone: 10 back to the language, 11 to the start */
+    Q_INVOKABLE void runInstaller(const QVariantMap &carry, bool repair);
+    /** The stick: Try Ferrix. The guest is made (state "guest" while it is), then guestReady() */
+    Q_INVOKABLE void tryFerrix(const QVariantMap &choices);
+    /** A guest from before (Try Ferrix, logged out): gone */
+    Q_INVOKABLE void endGuest();
+    /** The time zone a language's country most likely has ("de_DE" → "Europe/Berlin"), or "" */
+    Q_INVOKABLE QString zoneForLanguage(const QString &language) const;
 
   signals:
     void diskChanged();
@@ -109,6 +152,10 @@ class Welcome : public QObject
     void sticksChanged();
     void stateChanged();
     void macChanged();
+    void ferrixFoundChanged();
+    void installerChanged();
+    void installerEnded(int code);
+    void guestReady();
 
   public:
     QVariantMap mac() const { return m_mac; }
@@ -131,4 +178,6 @@ class Welcome : public QObject
     QString m_state, m_error;
     QStringList m_notes;
     QVariantMap m_resumed, m_facts;
+    QVariantMap m_carried, m_ferrixFound;
+    QProcess *m_installer = nullptr;
 };

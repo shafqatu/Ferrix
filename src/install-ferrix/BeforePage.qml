@@ -286,12 +286,19 @@ Item {
         }
     }
 
+    // The Wi-Fi the stick is on goes to the computer too, unless unticked
+    // (from Welcome on the stick, or Try Ferrix's desktop: a network iwd knows)
+    readonly property bool offerWifi: Setup.wifiName !== "" && (Setup.stickMode || Object.keys(Setup.carry || {}).length > 0)
+
     Footer {
+        id: foot
         anchors.bottom: parent.bottom
         width: parent.width
-        text: page.notInstallable ? qsTr("Ferrix can’t be installed from this stick: see the last tile.")
+        text: page.offerWifi && page.ready ? ""
+              : page.notInstallable ? qsTr("Ferrix can’t be installed from this stick: see the last tile.")
               : Setup.disksError !== "" && !page.disk ? Setup.disksError
               : !page.ready && !Setup.loading ? qsTr("Ferrix can’t be installed here yet: see the tiles above.")
+              : page.host && page.host.stickMode ? qsTr("Nothing is changed until you press Install on the next page.")
               : qsTr("Nothing changes on this computer until you choose where Ferrix goes, next.")
         Btn {
             visible: Setup.disksError !== "" && !Setup.loading
@@ -299,11 +306,46 @@ Item {
             onClicked: Setup.refresh()
         }
         Btn {
-            text: qsTr("Start")
+            visible: !!page.host && page.host.stickMode
+            text: qsTr("Back")
+            onClicked: page.host.backward("before")
+        }
+        Btn {
+            text: page.host && page.host.stickMode ? qsTr("Continue") : qsTr("Start")
             kind: "primary"
             pad: 26
             enabled: page.ready
-            onClicked: page.host.step = "where"
+            onClicked: page.host.forward("before")
         }
+    }
+    // Bring the Wi-Fi “Home” with you: a tick box where the foot's words go
+    Item {
+        visible: page.offerWifi && page.ready
+        x: 0; y: foot.y + 15
+        width: wifiRow.implicitWidth; height: 32
+        Row {
+            id: wifiRow
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 9
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 18; height: 18
+                radius: Look.square ? 0 : 5
+                color: Setup.bringWifi ? (Look.mono ? Look.ink : page.k.accFill) : "transparent"
+                border.width: Setup.bringWifi && !Look.mono ? 0 : 1.5
+                border.color: Look.mono ? Look.ink : page.k.muted
+                PathIcon { visible: Setup.bringWifi; anchors.centerIn: parent; size: 12; lineWidth: 3; path: "M5 12.5l4.5 4.5L19 7.5"; color: Look.mono ? Look.paper : "#FFFFFF" }
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Bring the Wi-Fi “%1” with you").arg(Setup.wifiName)
+                color: page.k.text
+                font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.Medium
+            }
+        }
+        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Setup.bringWifi = !Setup.bringWifi }
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: qsTr("Bring the Wi-Fi “%1” with you").arg(Setup.wifiName)
+        Accessible.checked: Setup.bringWifi
     }
 }

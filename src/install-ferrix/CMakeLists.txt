@@ -43,6 +43,9 @@ qt_add_qml_module(ferrix-install-system
         RepairPage.qml
         CopyPage.qml
         ShrinkPage.qml
+        FirstStartFrame.qml
+        StickSteps.qml
+        RestartPage.qml
     RESOURCES
         ${INSTALL_FERRIX_MARK}
     SOURCES

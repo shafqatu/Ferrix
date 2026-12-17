@@ -41,7 +41,7 @@ Item {
     StepHeader {
         id: header
         width: parent.width
-        eyebrow: qsTr("STEP 4 OF 9")
+        eyebrow: page.host ? page.host.stepText("security") : ""
         title: qsTr("How careful should your computer be?")
         sub: qsTr("You can change this anytime in Security Center.")
     }

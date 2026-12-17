@@ -1,7 +1,9 @@
 # Welcome: the first start. greetd runs it instead of the login screen while
 # nobody has an account on this computer yet (system/): Welcome, Language &
-# region, Your account, Security level, Recovery key, Look, Privacy, AI
-# assistant, Done.
+# region, Your account, Security level, Recovery key, Look, Your web browser,
+# Privacy, AI assistant, Done. On the install stick it asks first: install
+# (Install Ferrix runs inside it, --stick), try (a guest desktop) or keep
+# Ferrix on the stick (the steps above).
 # Its root side is admin's ferrix-welcome-helper (and ferrix-disk-helper).
 #   ferrix-welcome [--demo] [--step NAME] [--disk encrypted|plain] [--size WxH]
 qt_add_executable(ferrix-welcome
@@ -16,7 +18,9 @@ qt_add_executable(ferrix-welcome
 set(WELCOME_INSTALLER ${CMAKE_SOURCE_DIR}/install-ferrix)
 set(WELCOME_CP ${CMAKE_SOURCE_DIR}/controlpanel)
 set(WELCOME_SHARED)
-foreach(name Look Btn Footer Pill Radio IconBox Tile Hero Deep StepHeader MarkPic TopRounded)
+foreach(name Look Btn Footer Pill Radio IconBox Tile Hero Deep StepHeader MarkPic TopRounded
+             # The first-start screen's frame and the stick's steps, shared with Install Ferrix --stick
+             FirstStartFrame StickSteps)
     set_source_files_properties(${WELCOME_INSTALLER}/${name}.qml PROPERTIES QT_RESOURCE_ALIAS ${name}.qml)
     list(APPEND WELCOME_SHARED ${WELCOME_INSTALLER}/${name}.qml)
 endforeach()
@@ -46,6 +50,10 @@ qt_add_qml_module(ferrix-welcome
         KeyPage.qml
         LookPage.qml
         PrivacyPage.qml
+        BrowserPage.qml
+        BrowserTile.qml
+        ChoicePage.qml
+        StickLanguagePage.qml
         AssistantPage.qml
         DonePage.qml
         ${WELCOME_SHARED}
@@ -72,6 +80,7 @@ install(TARGETS ferrix-welcome RUNTIME DESTINATION bin)
 # while nobody has an account; Welcome runs in cage as ferrix-welcome
 install(PROGRAMS system/ferrix-welcome-session DESTINATION bin)
 install(PROGRAMS system/ferrix-greetd-start DESTINATION libexec/ferrix)
+install(FILES system/ferrix-carried.service DESTINATION lib/systemd/system)
 install(FILES system/greetd.toml DESTINATION share/ferrix/welcome)
 install(FILES system/greetd-ferrix-welcome.conf DESTINATION lib/systemd/system/greetd.service.d RENAME ferrix-welcome.conf)
 install(FILES system/ferrix-welcome.sysusers DESTINATION lib/sysusers.d RENAME ferrix-welcome.conf)

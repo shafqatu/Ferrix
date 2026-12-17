@@ -3,13 +3,16 @@ import Ferrix.Ui
 import Ferrix.Welcome
 
 // Step 1, Welcome: the mark, "Welcome to Ferrix" in the board's words, hello
-// in a few languages, and what the next steps set up
+// in a few languages, and what the next steps set up. Installed from the USB
+// stick: "Ferrix is installed", and the language, keyboard, time zone and
+// Wi-Fi that came with it (Welcome.carried); what's left is the rest.
 Item {
     id: page
     property var host
     readonly property var k: Look.k
     readonly property color hueColor: Look.installHue
     readonly property var h: Look.hero(hueColor)
+    readonly property bool fromStick: !!host && host.fromStick
 
     Column {
         width: parent.width
@@ -55,7 +58,7 @@ Item {
                     font.family: Theme.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Bold; font.letterSpacing: 0.8
                 }
                 Text {
-                    text: qsTr("Welcome to Ferrix")
+                    text: page.fromStick ? qsTr("Ferrix is installed") : qsTr("Welcome to Ferrix")
                     color: page.k.text
                     font.family: Theme.t.font; font.pixelSize: Theme.fs(29); font.weight: Font.DemiBold; font.letterSpacing: -0.3
                 }
@@ -63,12 +66,16 @@ Item {
                     width: parent.width
                     wrapMode: Text.Wrap
                     lineHeight: 1.3
-                    text: qsTr("Let’s set up a few things. It takes about a minute, and you can change all of it later.")
+                    text: !page.fromStick ? qsTr("Let’s set up a few things. It takes about a minute, and you can change all of it later.")
+                        : Welcome.carried.wifi ? qsTr("A few things to finish, about a minute. The language, keyboard, time zone and Wi-Fi came with you from the stick.")
+                        : qsTr("A few things to finish, about a minute. The language, keyboard and time zone came with you from the stick.")
                     color: page.k.muted
                     font.family: Theme.t.font; font.pixelSize: Theme.fs(13)
                 }
                 Item { width: 1; height: 4 }
                 // The language and keyboard now: a way straight to them
+                Row {
+                spacing: 10
                 Rectangle {
                     width: langRow.implicitWidth + 26; height: 30
                     radius: Look.square ? 0 : 15
@@ -101,12 +108,22 @@ Item {
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Change the language and keyboard")
                 }
+                Text {
+                    visible: page.fromStick
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Change")
+                    color: page.k.acc
+                    font.family: Theme.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+                    MouseArea { anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor
+                                onClicked: { page.host.reached = Math.max(page.host.reached, 2); page.host.step = "region" } }
+                }
+                }
             }
         }
 
         Row {
             spacing: 10
-            Text { id: nextTitle; text: qsTr("What you’ll set up"); color: page.k.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+            Text { id: nextTitle; text: page.fromStick ? qsTr("What’s left") : qsTr("What you’ll set up"); color: page.k.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
             Text {
                 anchors.baseline: nextTitle.baseline
                 text: qsTr("All of it can be changed later, in Control Panel.")
@@ -121,18 +138,21 @@ Item {
             spacing: 10
             readonly property real cell: (width - 30) / 4
             Repeater {
-                model: [
+                model: (page.fromStick ? [] : [
                     { icon: "language", hue: "#22C55E", d: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M3 12h18 M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9",
-                      title: qsTr("Language & region"), text: qsTr("The language, keyboard and clock this computer uses.") },
+                      title: qsTr("Language & region"), text: qsTr("The language, keyboard and clock this computer uses.") }]).concat([
                     { icon: "users", hue: "#6366F1", d: "M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8z M4 21c1-4 4.5-6 8-6s7 2 8 6",
                       title: qsTr("Your account"), text: qsTr("Your name, picture and password. You look after this computer.") },
                     { icon: "security", hue: "#16A34A", d: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z",
-                      title: qsTr("Security"), text: page.host && page.host.needsPassword ? qsTr("How careful it is, your start-up password and its recovery key.")
+                      title: qsTr("Security"), text: page.fromStick ? qsTr("How careful it is: Standard, or Strict.") : page.host && page.host.needsPassword ? qsTr("How careful it is, your start-up password and its recovery key.")
                           : page.host && page.host.encrypted ? qsTr("How careful it is, and the key that opens the disk if the chip can’t.")
                                                                                     : qsTr("How careful it is: Standard, or Strict.") },
+                    ].concat(page.fromStick ? [
+                    { icon: "passwords", hue: "#3B82F6", d: "M15 7a4 4 0 1 0-3.7 5.5L4 19.8V21h3v-2h2v-2h2l1.5-1.5A4 4 0 0 0 15 7z",
+                      title: qsTr("Recovery key"), text: qsTr("Kept by you, for the disk.") }] : []).concat([
                     { icon: "appearance", hue: "#EC4899", d: "M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A4.6 4.6 0 0 0 22 9.8C22 6 17.5 3 12 3z",
                       title: qsTr("Your look"), text: qsTr("Six looks, light or dark. The screen changes as you choose.") }
-                ]
+                ]))
                 delegate: Tile {
                     id: tile
                     required property var modelData
@@ -155,9 +175,13 @@ Item {
                             }
                         }
                         Text {
+                            // one long word in some languages ("Wiederherstellungsschlüssel"): smaller, not cut
+                            width: parent.width
                             text: tile.modelData.title
                             color: page.k.text
                             font.family: Theme.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.fs(10)
+                            elide: Text.ElideRight
                         }
                         Text {
                             width: parent.width

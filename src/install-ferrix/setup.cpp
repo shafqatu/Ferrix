@@ -1,18 +1,34 @@
 #include "setup.h"
 
+#include <QCoreApplication>
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusMetaType>
+#include <QDBusObjectPath>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QProcess>
 #include <QRandomGenerator>
+
+using IwdInterfaces = QMap<QString, QVariantMap>;
+using IwdObjects = QMap<QDBusObjectPath, IwdInterfaces>;
+Q_DECLARE_METATYPE(IwdInterfaces)
+Q_DECLARE_METATYPE(IwdObjects)
 
 namespace
 {
 const QString kHelper = QStringLiteral("/usr/libexec/ferrix/ferrix-install-helper");
 bool s_demo = false;
 QString s_step;
+bool s_stick = false;
+QString s_carryFile;
 
 // Development: FERRIX_INSTALL_HELPER names a program run directly, without
 // pkexec (a wrapper around a test build of the helper, for example)
@@ -51,8 +67,14 @@ void Setup::configure(bool demo, const QString &step)
     s_demo = demo;
     s_step = step;
 }
+void Setup::configureStick(bool stick, const QString &carryFile)
+{
+    s_stick = stick;
+    s_carryFile = carryFile;
+}
 QString Setup::startStep() const { return s_step; }
 bool Setup::demo() const { return s_demo; }
+bool Setup::stickMode() const { return s_stick; }
 
 Setup::Setup(QObject *parent) : QObject(parent)
 {
@@ -60,12 +82,77 @@ Setup::Setup(QObject *parent) : QObject(parent)
     m_code = QStringLiteral("%1").arg(100000 + QRandomGenerator::system()->bounded(900000));
     m_tick.setInterval(1000);
     connect(&m_tick, &QTimer::timeout, this, &Setup::runChanged);
+    readCarry();
     if (s_demo) {
         loadDemo();
         return;
     }
     readFacts();
     refresh();
+    findWifi();
+}
+
+// What goes to the computer: Welcome's --carry file, or what Try Ferrix's
+// guest picked on the stick (ferrix-welcome-helper guest)
+void Setup::readCarry()
+{
+    if (!s_carryFile.isEmpty()) {
+        QFile f(s_carryFile);
+        if (f.open(QIODevice::ReadOnly)) m_carry = QJsonDocument::fromJson(f.read(65536)).object().toVariantMap();
+    } else if (QFile::exists(QStringLiteral("/run/ferrix/guest"))) {
+        for (const QString &line : readText(QStringLiteral("/run/ferrix/stick-choices")).split('\n')) {
+            const int eq = line.indexOf('=');
+            if (eq > 0) m_carry.insert(line.left(eq) == QLatin1String("timezone") ? QStringLiteral("timezone") : line.left(eq), line.mid(eq + 1));
+        }
+    }
+    if (s_demo && s_stick && m_carry.isEmpty())
+        m_carry = {{"language", "en_US"}, {"languageLabel", "English (United States)"}, {"keyboard", "us"}, {"keyboardLabel", tr("US keyboard")},
+                   {"timezone", "Europe/Berlin"}, {"zoneLabel", "Europe/Berlin"}};
+    // Labels, when only the codes came (Try Ferrix)
+    if (!m_carry.isEmpty() && m_carry.value("languageLabel").toString().isEmpty() && !m_carry.value("language").toString().isEmpty()) {
+        const QLocale loc(m_carry.value("language").toString());
+        m_carry["languageLabel"] = loc.nativeLanguageName().isEmpty() ? m_carry.value("language").toString()
+                                                                       : loc.nativeLanguageName() + QStringLiteral(" (") + loc.nativeTerritoryName() + u')';
+    }
+    if (!m_carry.isEmpty() && m_carry.value("keyboardLabel").toString().isEmpty() && !m_carry.value("keyboard").toString().isEmpty())
+        m_carry["keyboardLabel"] = tr("%1 keyboard").arg(m_carry.value("keyboard").toString().toUpper());
+    if (!m_carry.isEmpty() && m_carry.value("zoneLabel").toString().isEmpty()) m_carry["zoneLabel"] = m_carry.value("timezone");
+}
+
+// The Wi-Fi network the stick is on now, from iwd: its name, when it's one the
+// helper can carry (a password, or open)
+void Setup::findWifi()
+{
+    qDBusRegisterMetaType<IwdInterfaces>();
+    qDBusRegisterMetaType<IwdObjects>();
+    const QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("net.connman.iwd"), QStringLiteral("/"),
+                                                             QStringLiteral("org.freedesktop.DBus.ObjectManager"), QStringLiteral("GetManagedObjects"));
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(call, 5000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        const QDBusPendingReply<IwdObjects> reply = *w;
+        if (reply.isError()) return;
+        const IwdObjects objects = reply.value();
+        QString name;
+        for (auto it = objects.cbegin(); it != objects.cend() && name.isEmpty(); ++it) {
+            const QVariantMap station = it.value().value(QStringLiteral("net.connman.iwd.Station"));
+            if (station.value("State").toString() != QLatin1String("connected")) continue;
+            const QDBusObjectPath net = station.value("ConnectedNetwork").value<QDBusObjectPath>();
+            const QVariantMap network = objects.value(net).value(QStringLiteral("net.connman.iwd.Network"));
+            const QString type = network.value("Type").toString();
+            if (type == QLatin1String("psk") || type == QLatin1String("open")) name = network.value("Name").toString();
+        }
+        if (name == m_wifiName) return;
+        m_wifiName = name;
+        emit wifiChanged();
+    });
+}
+
+void Setup::setBringWifi(bool on)
+{
+    if (on == m_bringWifi) return;
+    m_bringWifi = on;
+    emit wifiChanged();
 }
 
 void Setup::readFacts()
@@ -174,7 +261,17 @@ void Setup::refresh()
 void Setup::install(const QString &disk, const QString &mode, double bytesForFerrix)
 {
     if (m_running) return;
-    startHelper(QStringLiteral("install"), {disk, mode, QString::number(qint64(bytesForFerrix)), m_code});
+    QStringList args{disk, mode, QString::number(qint64(bytesForFerrix)), m_code};
+    // What goes to the computer: the helper checks each of these again
+    QByteArray input;
+    for (const char *key : {"language", "keyboard", "variant", "timezone"}) {
+        const QString v = m_carry.value(QLatin1String(key)).toString().remove('\n').remove('\r');
+        if (!v.isEmpty()) input += QByteArray(key) + '=' + v.toUtf8() + '\n';
+    }
+    if (m_bringWifi && !m_wifiName.isEmpty()) input += "wifi=" + m_wifiName.toUtf8().replace('\n', "") + '\n';
+    if (!input.isEmpty()) args << QStringLiteral("carry");
+    m_carried.clear();
+    startHelper(QStringLiteral("install"), args, input);
 }
 
 void Setup::repair(const QString &disk)
@@ -298,6 +395,7 @@ void Setup::readHelper()
             m_finished = true;
             m_version = o.value("version").toString();
             m_mok = o.value("mok").toString();
+            if (o.contains("carried")) m_carried = {{"items", o.value("carried").toVariant()}, {"wifi", o.value("wifi").toString()}};
             if (m_runKind == QLatin1String("copy")) m_copied = o.toVariantMap();
             if (m_runKind == QLatin1String("room")) m_room = o.toVariantMap();
             if (m_runKind == QLatin1String("shrink")) m_shrunk = o.toVariantMap();
@@ -353,6 +451,18 @@ void Setup::restart()
 {
     if (s_demo) return;
     QProcess::startDetached(QStringLiteral("systemctl"), {QStringLiteral("reboot")});
+}
+
+void Setup::powerOff()
+{
+    if (s_demo) return;
+    QProcess::startDetached(QStringLiteral("systemctl"), {QStringLiteral("poweroff")});
+}
+
+void Setup::leave(int code)
+{
+    if (m_running) return;
+    QCoreApplication::exit(code);
 }
 
 QString Setup::gb(double bytes) const
@@ -434,12 +544,14 @@ void Setup::loadDemo()
         m_stagePct = 62;
         m_message = QStringLiteral("Copying Ferrix 1.5");
         m_demoElapsed = 170;
-    } else if (s_step.startsWith(QLatin1String("done"))) {
+    } else if (s_step.startsWith(QLatin1String("done")) || s_step.startsWith(QLatin1String("restart"))) {
         m_runKind = QStringLiteral("install");
         m_finished = true;
         m_stage = QStringLiteral("done");
         m_pct = m_stagePct = 100;
         m_version = QStringLiteral("1.5");
         m_demoElapsed = 348;
+        if (s_stick) m_carried = {{"items", QStringList{"language", "keyboard", "timezone", "wifi"}}, {"wifi", "Home"}};
     }
+    if (s_stick) m_wifiName = QStringLiteral("Home");
 }

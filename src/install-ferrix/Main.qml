@@ -9,14 +9,18 @@ import Ferrix.InstallFerrix
 // design board "Installer" draws it. The window as USB Maker draws it: the
 // theme's backdrop with the sidebar and the page floating on it as panels.
 // Wayfire adds the theme's outline, shadow and resize margin around it.
+// Run by Welcome on the install stick (--stick), it is that first-start
+// screen's step 3: full screen, Welcome's frame (FirstStartFrame) and its four
+// stick steps (StickSteps), Where first, and step 4 (RestartPage) in place of Done.
 Window {
     id: win
     width: 1068; height: 742
     minimumWidth: 960; minimumHeight: 680
     visible: true
+    visibility: Setup.stickMode && !Setup.demo ? Window.FullScreen : Window.AutomaticVisibility
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
-    title: qsTr("Install Ferrix")
+    title: Setup.stickMode ? qsTr("Ferrix") : qsTr("Install Ferrix")
 
     Binding { target: Theme; property: "name"; value: Appearance.theme }
     Binding { target: Theme; property: "night"; value: Appearance.dark }
@@ -40,11 +44,27 @@ Window {
     readonly property real radius: maximized ? 0 : t.appRadius
 
     // ---- where we are ----------------------------------------------------------
-    property string step: "before"         // before, where, secureboot, installing, done, repair, copy, smaller
+    property string step: Setup.stickMode ? "where" : "before"   // before, where, secureboot, installing, done, restart, repair, copy, smaller
     property string mode: "erase"          // erase: the whole disk; beside: beside Windows
     property string diskPath: ""
     property real ferrixBytes: 0
-    readonly property int stepNumber: ({ before: 1, where: 2, secureboot: 3, installing: 4, done: 5, repair: 0, copy: 0, smaller: 0 })[step] ?? 1
+    readonly property int stepNumber: ({ before: 1, where: 2, secureboot: 3, installing: 4, done: 5, restart: 5, repair: 0, copy: 0, smaller: 0 })[step] ?? 1
+    // From the stick's first-start screen: Where first, then Before you start
+    readonly property bool stickMode: Setup.stickMode
+    readonly property bool stickInstall: stickMode && ["repair", "copy", "smaller"].indexOf(step) < 0
+    function forward(from) {
+        if (stickMode) step = ({ where: "before", before: "secureboot" })[from] ?? step
+        else step = ({ before: "where", where: "secureboot" })[from] ?? step
+    }
+    function backward(from) {
+        if (stickMode && from === "where") { Setup.leave(10); return }   // Welcome's language step
+        if (stickMode) step = ({ before: "where", secureboot: "before" })[from] ?? step
+        else step = ({ where: "before", secureboot: "where" })[from] ?? step
+    }
+    // A step's eyebrow: "STEP 2 OF 5", or on the stick "INSTALL FERRIX · WHERE"
+    function eyebrow(n, name) {
+        return stickMode ? qsTr("INSTALL FERRIX · %1").arg(name.toUpperCase()) : qsTr("STEP %1 OF %2").arg(n).arg(5)
+    }
     // The disks Ferrix could go on (not the stick, big enough), the chosen one, the stick
     readonly property var candidates: (Setup.disks || []).filter(d => !d.isBootDisk && d.canInstall)
     readonly property var disk: {
@@ -71,11 +91,11 @@ Window {
 
     function canGoTo(s) {
         if (Setup.running || Setup.finished) return s === step
-        const order = { before: 1, where: 2, secureboot: 3 }
-        if (s === "repair") return true
+        const order = stickMode ? { where: 1, before: 2, secureboot: 3 } : { before: 1, where: 2, secureboot: 3 }
+        if (s === "repair") return !stickMode || step === "repair"
         if (s === "copy" || s === "smaller") return step === "repair" || step === s
         if (step === "repair" || step === "copy" || step === "smaller") return s === "before"
-        return order[s] !== undefined && order[s] <= stepNumber
+        return order[s] !== undefined && order[s] <= (order[step] ?? 4)
     }
     function go(s) { if (canGoTo(s) || s === step) step = s }
     function startInstall() {
@@ -99,29 +119,76 @@ Window {
         else if (s === "copy" || s === "copying" || s === "copied") step = "copy"
         else if (s === "smaller") { step = "smaller"; if (Setup.demo) Setup.filesRoom("", "") }
         else if (["before", "secureboot", "installing", "done", "repair"].indexOf(s) >= 0) step = s
+        else if (s === "restart") step = stickMode ? "restart" : "done"
     }
     Connections {
         target: Setup
         function onRunChanged() {
-            if (Setup.finished && !Setup.running && win.step === "installing" && !Setup.demo) win.step = "done"
+            if (Setup.finished && !Setup.running && win.step === "installing" && !Setup.demo)
+                win.step = win.stickMode && Setup.runKind === "install" ? "restart" : "done"
             // Closed while installing: back once it's done
             if (!Setup.running && !win.visible && Setup.runKind !== "") win.show()
         }
     }
     // Installing goes on when the window closes: it hides until the end
     onClosing: (close) => {
+        if (stickMode) { close.accepted = false; return }   // it's the screen: Back, or the power menu
         if (Setup.running) {
             close.accepted = false
             win.hide()
         }
     }
 
-    Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
+    Shortcut { sequence: "Ctrl+W"; enabled: !win.stickMode; onActivated: win.close() }
+
+    readonly property var pages: ({ before: "BeforePage.qml", where: "WherePage.qml", secureboot: "SecureBootPage.qml",
+                                    installing: "InstallingPage.qml", done: "DonePage.qml", restart: "RestartPage.qml",
+                                    repair: "RepairPage.qml", copy: "CopyPage.qml", smaller: "ShrinkPage.qml" })
+
+    // ---- on the stick's first-start screen (--stick) ----------------------------
+    FirstStartFrame {
+        visible: win.stickMode
+        fullScreen: !Setup.demo || win.width > 1068
+        title: win.title
+        powerEnabled: !Setup.running
+        onRestartAsked: Setup.restart()
+        onPowerOffAsked: Setup.powerOff()
+        sideBar: win.stickInstall ? stickSide : plainSide
+        Loader {
+            active: win.stickMode
+            x: 24; y: 20
+            width: parent.width - 48; height: parent.height - 36
+            source: win.pages[win.step] ?? "WherePage.qml"
+            onLoaded: item.host = win
+        }
+    }
+    Component { id: plainSide; Sidebar { host: win } }
+    Component {
+        id: stickSide
+        StickSteps {
+            readonly property var c: Setup.carry || ({})
+            readonly property bool done: win.step === "restart"
+            at: done ? 4 : 3
+            reached: done ? 5 : 3
+            subs: [qsTr("Install on this computer"),
+                   c.languageLabel ? [c.languageLabel.replace(/ \(.*\)$/, ""), (c.keyboard || "us").toUpperCase()].join(" · ") : "",
+                   done && win.disk ? (win.mode === "beside" ? qsTr("Beside Windows · %1").arg(Setup.gb(win.ferrixBytes)) : qsTr("The whole disk · %1").arg(Setup.gb(win.disk.size)))
+                        : qsTr("Where · Before you start · Copying"),
+                   ""]
+            canOpen: (n) => n <= 2 && !Setup.running && !Setup.finished
+            onOpened: (n) => Setup.leave(n === 2 ? 10 : 11)
+            footDone: done
+            footTitle: done && win.disk ? qsTr("Ferrix is on %1").arg(win.disk.model) : qsTr("From the USB stick")
+            footSub: done ? [qsTr("Ferrix %1").arg(Setup.version || Setup.facts.version || ""), win.mode === "beside" ? qsTr("beside Windows") : qsTr("the whole disk")].join(" · ")
+                          : [Setup.facts.version ? qsTr("Ferrix %1").arg(Setup.facts.version) : "", Setup.running ? qsTr("installing") : qsTr("nothing changed yet")].filter(s => s !== "").join(" · ")
+        }
+    }
 
     // ---- window ----------------------------------------------------------------
     Item {
         id: frame
         anchors.fill: parent
+        visible: !win.stickMode
 
         WindowBackdrop { anchors.fill: parent; radius: win.radius }
         readonly property real gap: win.t.panelGap
@@ -155,11 +222,10 @@ Window {
             width: parent.width - x - frame.gap; height: parent.height - frame.topY - frame.gap
             Loader {
                 id: page
+                active: !win.stickMode
                 x: 24; y: 20
                 width: parent.width - 48; height: parent.height - 36
-                source: ({ before: "BeforePage.qml", where: "WherePage.qml", secureboot: "SecureBootPage.qml",
-                           installing: "InstallingPage.qml", done: "DonePage.qml", repair: "RepairPage.qml",
-                           copy: "CopyPage.qml", smaller: "ShrinkPage.qml" })[win.step] ?? "BeforePage.qml"
+                source: win.pages[win.step] ?? "BeforePage.qml"
                 onLoaded: item.host = win
             }
         }

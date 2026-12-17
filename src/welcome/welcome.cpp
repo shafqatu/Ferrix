@@ -14,6 +14,7 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QFont>
+#include <QHash>
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -22,7 +23,9 @@
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QJsonArray>
 #include <QSaveFile>
+#include <QSysInfo>
 #include <QTimeZone>
 #include <QTimer>
 
@@ -43,6 +46,11 @@ const QString kKeyLetters = QStringLiteral("cbdefghijklnrtuv");
 bool s_demo = false;
 QString s_step, s_disk;
 QSize s_size;
+bool s_stick = false, s_carriedDemo = false;
+QString s_arch;
+const QString kStickMark = QStringLiteral("/run/ferrix/install-stick");
+const QString kGuestMark = QStringLiteral("/run/ferrix/guest");
+const QString kCarried = QStringLiteral("/run/ferrix/carried");
 
 QString stateDir()
 {
@@ -95,11 +103,30 @@ void Welcome::configure(bool demo, const QString &step, const QString &disk, con
     s_size = size;
 }
 
+void Welcome::configureStick(bool stick, bool carried, const QString &arch)
+{
+    s_stick = stick;
+    s_carriedDemo = carried;
+    s_arch = arch;
+}
+
 Welcome::Welcome(QObject *parent) : QObject(parent)
 {
     qDBusRegisterMetaType<Interfaces>();
     qDBusRegisterMetaType<ManagedObjects>();
     readFacts();
+    // What the install stick carried to this computer (ferrix-carried.service)
+    if (s_carriedDemo) {
+        m_carried = {{"language", "en_US"}, {"keyboard", "us"}, {"variant", ""}, {"timezone", "Europe/Berlin"}, {"wifi", "Home"}};
+    } else if (!s_demo) {
+        for (const QString &line : readFile(kCarried).split('\n')) {
+            const int eq = line.indexOf('=');
+            if (eq <= 0) continue;
+            const QString key = line.left(eq), value = line.mid(eq + 1);
+            if (key == QLatin1String("wifi")) m_carried.insert(key, QString::fromUtf8(QByteArray::fromHex(value.toLatin1())));
+            else if (QStringList{"language", "keyboard", "variant", "timezone"}.contains(key)) m_carried.insert(key, value);
+        }
+    }
     // Ferrix for Mac: the Mac's language, keyboard and time zone, to start from
     if (QFileInfo::exists(QStringLiteral("/run/ferrix-mac"))) {
         m_macWatch = new QFileSystemWatcher({QStringLiteral("/run/ferrix-mac")}, this);
@@ -119,6 +146,11 @@ bool Welcome::demo() const { return s_demo; }
 QString Welcome::startStep() const { return s_step; }
 QSize Welcome::size() const { return s_size; }
 bool Welcome::session() const { return !s_demo && qEnvironmentVariableIsSet("GREETD_SOCK"); }
+bool Welcome::stick() const
+{
+    if (s_demo) return s_stick;
+    return session() && QFileInfo::exists(kStickMark) && m_carried.isEmpty();
+}
 
 QVariantMap Welcome::keyboardNow() const
 {
@@ -151,7 +183,9 @@ void Welcome::readFacts()
     // A development build (its "dev" test account); a release has none, and
     // its unencrypted disk is the USB stick's
     const bool development = !s_demo && QFileInfo::exists(QStringLiteral("/home/dev"));
-    m_facts = {{"computer", computer}, {"version", version}, {"development", development}};
+    // The processor's kind: Edge isn't made for ARM computers (the browser step)
+    const QString arch = !s_arch.isEmpty() ? s_arch : QSysInfo::currentCpuArchitecture();
+    m_facts = {{"computer", computer}, {"version", version}, {"development", development}, {"arch", arch}};
 }
 
 QProcess *Welcome::helper(const QStringList &args)
@@ -381,10 +415,13 @@ QVariantMap Welcome::samplesFor(const QString &locale, const QString &zone) cons
 
 // ---- a new keyboard: Welcome starts again with it ----------------------------------
 
-void Welcome::restartWithKeyboard(const QString &layout, const QString &variant, const QString &step, const QVariantMap &choices)
+void Welcome::restartWith(const QString &layout, const QString &variant, const QString &language,
+                          const QString &step, const QVariantMap &choices)
 {
     static const QRegularExpression ok(QStringLiteral("^[A-Za-z0-9_-]{0,32}$"));
+    static const QRegularExpression locale(QStringLiteral("^[a-z]{2,3}_[A-Z]{2}$"));
     if (!session() || layout.isEmpty() || !ok.match(layout).hasMatch() || !ok.match(variant).hasMatch()) return;
+    if (!language.isEmpty() && !locale.match(language).hasMatch()) return;
     QDir().mkpath(stateDir());
     QFile::setPermissions(stateDir(), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
     QSaveFile state(stateDir() + QStringLiteral("/state.json"));
@@ -394,11 +431,46 @@ void Welcome::restartWithKeyboard(const QString &layout, const QString &variant,
     }
     QSaveFile kb(stateDir() + QStringLiteral("/keyboard"));
     if (kb.open(QIODevice::WriteOnly)) { kb.write((layout + ' ' + variant).trimmed().toUtf8() + '\n'); kb.commit(); }
+    // The stick's language: Welcome, Install Ferrix and the rest speak it from now on
+    if (!language.isEmpty()) {
+        QSaveFile lang(stateDir() + QStringLiteral("/language"));
+        if (lang.open(QIODevice::WriteOnly)) { lang.write(language.toUtf8() + '\n'); lang.commit(); }
+    }
     QFile restart(stateDir() + QStringLiteral("/restart"));
     restart.open(QIODevice::WriteOnly);
     restart.close();
     // ferrix-welcome-session sees "restart" and starts cage and Welcome again
     QCoreApplication::exit(0);
+}
+
+QString Welcome::languageNow() const
+{
+    // As src/language reads it: LANGUAGE's first when it names a country
+    // ("de_DE", not just "de"), else LC_ALL or LANG; none in the C locale
+    const QString l = qEnvironmentVariable("LC_ALL", qEnvironmentVariable("LANG"));
+    if (l.isEmpty() || l == u"C" || l == u"POSIX" || l.startsWith(u"C.")) return {};
+    static const QRegularExpression locale(QStringLiteral("^[a-z]{2,3}_[A-Z]{2}$"));
+    const QString first = qEnvironmentVariable("LANGUAGE").section(u':', 0, 0).section(u'.', 0, 0).section(u'@', 0, 0);
+    if (locale.match(first).hasMatch()) return first;
+    const QString own = l.section(u'.', 0, 0).section(u'@', 0, 0);
+    return locale.match(own).hasMatch() ? own : QString();
+}
+
+QString Welcome::speaksFor(const QString &locale) const
+{
+    const QString full = locale.section(u'.', 0, 0).section(u'@', 0, 0);
+    const QString code = full.section(u'_', 0, 0);
+    if (code.isEmpty() || code == u"en") return QStringLiteral("en");
+    // The languages Welcome speaks (all its words there): src/language/translations/programs.txt
+    static const QStringList spoken = [] {
+        const QStringList lines = readFile(QStringLiteral("/usr/share/ferrix/translations/programs.txt")).split(u'\n');
+        for (const QString &line : lines)
+            if (const QStringList w = line.simplified().split(u' '); w.first() == u"ferrix-welcome") return w.mid(1);
+        return QStringList();
+    }();
+    for (const QString &c : {full, code})
+        if (spoken.contains(c)) return c;
+    return QStringLiteral("en");
 }
 
 // ---- finishing --------------------------------------------------------------------
@@ -483,6 +555,9 @@ void Welcome::finishAccount(const QVariantMap &choices, const QString &password)
     input += line("ai", choices.value("ai").toBool() ? "on" : "off");
     if (choices.value("ai").toBool()) input += line("aimodel", choices.value("aiModel"));
     input += line("picture", picture);
+    // The web browser: Firefox, or one downloaded from Flathub after setup
+    input += line("browser", choices.value("browser").toString().isEmpty() ? QStringLiteral("firefox") : choices.value("browser").toString());
+    input += line("webapps", choices.value("webApps", true).toBool() ? "yes" : "no");
     input += QStringLiteral("password=") + password + '\n';
 
     QProcess *p = helper({QStringLiteral("finish")});
@@ -539,4 +614,133 @@ void Welcome::restart()
 void Welcome::powerOff()
 {
     if (!s_demo) QProcess::startDetached(QStringLiteral("systemctl"), {QStringLiteral("poweroff")});
+}
+
+// ---- starting from the install stick ------------------------------------------------
+
+void Welcome::findFerrix()
+{
+    if (s_demo) {
+        if (s_stick) {
+            m_ferrixFound = {{"found", true}, {"disk", 1}, {"model", "Samsung SSD 980"}, {"version", "0.9.0"}, {"beside", true}};
+            emit ferrixFoundChanged();
+        }
+        return;
+    }
+    if (!stick()) return;
+    // Install Ferrix's helper says what each disk has (its polkit rule lets the stick's person ask)
+    auto *p = new QProcess(this);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("SHELL"));
+    p->setProcessEnvironment(env);
+    connect(p, &QProcess::finished, this, [this, p](int code) {
+        p->deleteLater();
+        if (code != 0) return;
+        const QJsonArray disks = QJsonDocument::fromJson(p->readAllStandardOutput().trimmed()).array();
+        int n = 0;
+        for (const QJsonValue &v : disks) {
+            const QJsonObject d = v.toObject();
+            if (d.value("isBootDisk").toBool()) continue;
+            ++n;
+            const QJsonObject f = d.value("ferrix").toObject();
+            if (!f.value("found").toBool()) continue;
+            const QJsonArray versions = f.value("versions").toArray();
+            m_ferrixFound = {{"found", true}, {"disk", n}, {"model", d.value("model").toString()},
+                             {"version", versions.isEmpty() ? QString() : versions.first().toString()},
+                             {"beside", d.value("windows").toObject().value("found").toBool()}};
+            emit ferrixFoundChanged();
+            return;
+        }
+    });
+    const QString custom = qEnvironmentVariable("FERRIX_INSTALL_HELPER");
+    if (!custom.isEmpty()) p->start(custom, {QStringLiteral("list-disks")});
+    else p->start(QStringLiteral("pkexec"), {QStringLiteral("/usr/libexec/ferrix/ferrix-install-helper"), QStringLiteral("list-disks")});
+}
+
+void Welcome::runInstaller(const QVariantMap &carry, bool repair)
+{
+    if (m_installer) return;
+    QDir().mkpath(stateDir());
+    QFile::setPermissions(stateDir(), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    const QString file = stateDir() + QStringLiteral("/carry.json");
+    QSaveFile out(file);
+    if (out.open(QIODevice::WriteOnly)) {
+        out.write(QJsonDocument(QJsonObject::fromVariantMap(carry)).toJson());
+        out.commit();
+    }
+    QStringList args{QStringLiteral("--stick"), QStringLiteral("--carry"), file};
+    if (repair) args << QStringLiteral("--repair");
+    if (s_demo) args << QStringLiteral("--demo");
+    m_installer = new QProcess(this);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("SHELL"));   // pkexec, in the installer, refuses nologin
+    m_installer->setProcessEnvironment(env);
+    m_installer->setProcessChannelMode(QProcess::ForwardedChannels);
+    connect(m_installer, &QProcess::finished, this, [this](int code, QProcess::ExitStatus st) {
+        m_installer->deleteLater();
+        m_installer = nullptr;
+        emit installerChanged();
+        emit installerEnded(st == QProcess::NormalExit ? code : 11);
+    });
+    connect(m_installer, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart || !m_installer) return;
+        m_installer->deleteLater();
+        m_installer = nullptr;
+        emit installerChanged();
+        setState({}, tr("Install Ferrix couldn’t start."));
+        emit installerEnded(11);
+    });
+    m_installer->start(QStringLiteral("ferrix-install-system"), args);
+    emit installerChanged();
+}
+
+void Welcome::tryFerrix(const QVariantMap &choices)
+{
+    if (!m_state.isEmpty()) return;
+    if (s_demo) { setState(QStringLiteral("guest")); QTimer::singleShot(800, this, [this] { setState({}); emit guestReady(); }); return; }
+    setState(QStringLiteral("guest"));
+    auto line = [](const QString &key, const QVariant &v) { return key + '=' + v.toString().remove('\n').remove('\r') + '\n'; };
+    const QByteArray input = (line("language", choices.value("language")) + line("formats", choices.value("formats"))
+                              + line("keyboard", choices.value("keyboard")) + line("variant", choices.value("variant"))
+                              + line("timezone", choices.value("timeZone"))).toUtf8();
+    QProcess *p = helper({QStringLiteral("guest")});
+    connect(p, &QProcess::started, p, [p, input] { p->write(input); p->closeWriteChannel(); });
+    connect(p, &QProcess::finished, this, [this, p](int code, QProcess::ExitStatus st) {
+        const QString reason = why(p, st == QProcess::NormalExit ? code : -1);
+        p->deleteLater();
+        if (st != QProcess::NormalExit || code != 0) { setState({}, tr("Try Ferrix couldn’t start: %1").arg(reason)); return; }
+        setState({});
+        emit guestReady();
+    });
+    p->start();
+}
+
+void Welcome::endGuest()
+{
+    if (s_demo || !session() || !QFileInfo::exists(kGuestMark)) return;
+    QProcess *p = helper({QStringLiteral("end-guest")});
+    connect(p, &QProcess::finished, p, &QObject::deleteLater);
+    p->start();
+}
+
+QString Welcome::zoneForLanguage(const QString &language) const
+{
+    const QString country = language.section('_', 1, 1).left(2).toUpper();
+    if (country.size() != 2) return {};
+    // Countries with more than one zone: the one most people there live in
+    static const QHash<QString, QString> most{
+        {"US", "America/New_York"}, {"CA", "America/Toronto"}, {"AU", "Australia/Sydney"}, {"BR", "America/Sao_Paulo"},
+        {"RU", "Europe/Moscow"}, {"CN", "Asia/Shanghai"}, {"MX", "America/Mexico_City"}, {"IN", "Asia/Kolkata"},
+        {"ID", "Asia/Jakarta"}, {"KZ", "Asia/Almaty"}, {"AR", "America/Argentina/Buenos_Aires"}, {"ES", "Europe/Madrid"},
+        {"PT", "Europe/Lisbon"}, {"DE", "Europe/Berlin"}, {"UA", "Europe/Kyiv"}, {"CL", "America/Santiago"},
+        {"NZ", "Pacific/Auckland"}, {"MN", "Asia/Ulaanbaatar"}, {"CD", "Africa/Kinshasa"}, {"EC", "America/Guayaquil"},
+        {"MY", "Asia/Kuala_Lumpur"}, {"UZ", "Asia/Tashkent"}, {"GB", "Europe/London"}, {"PK", "Asia/Karachi"},
+        {"AF", "Asia/Kabul"}, {"CY", "Asia/Nicosia"}, {"PS", "Asia/Gaza"}, {"GL", "America/Nuuk"}};
+    if (const QString z = most.value(country); !z.isEmpty() && QFileInfo::exists(QStringLiteral("/usr/share/zoneinfo/") + z)) return z;
+    // Else the first zone tzdata lists for the country
+    for (const QString &line : readFile(QStringLiteral("/usr/share/zoneinfo/zone.tab")).split('\n')) {
+        const QStringList f = line.split('\t');
+        if (f.size() >= 3 && f[0] == country) return f[2];
+    }
+    return {};
 }

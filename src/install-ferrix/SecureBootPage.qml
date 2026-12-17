@@ -30,7 +30,7 @@ Item {
 
         StepHeader {
             width: parent.width
-            eyebrow: qsTr("STEP 3 OF 5")
+            eyebrow: page.host ? page.host.eyebrow(3, qsTr("Secure Boot")) : ""
             title: page.asks ? qsTr("One question at the next start") : qsTr("No questions at the next start")
             sub: !page.capable ? qsTr("This computer has no Secure Boot, so it starts Ferrix without asking.")
                  : page.trusted ? qsTr("This computer trusts Ferrix’s key already (you said yes to it when the stick first started), so it starts Ferrix without asking.")
@@ -256,7 +256,7 @@ Item {
         width: parent.width
         text: page.beside ? qsTr("Next: Ferrix makes Windows smaller and installs beside it. About 6 minutes.")
                           : qsTr("Next: Ferrix erases %1 and installs. About 6 minutes.").arg(page.model)
-        Btn { text: qsTr("Back"); onClicked: page.host.step = "where" }
+        Btn { text: qsTr("Back"); onClicked: page.host.backward("secureboot") }
         Btn {
             text: page.beside ? qsTr("Install beside Windows") : qsTr("Erase and install")
             kind: page.beside ? "primary" : "danger"

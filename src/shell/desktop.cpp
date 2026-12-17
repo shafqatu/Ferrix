@@ -5,6 +5,7 @@
 
 #include <QCollator>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QMimeDatabase>
 #include <QProcess>
@@ -46,6 +47,15 @@ QString trashFiles()
 // ---- workflows' icons (src/workflows/core/starters.cpp writes them) ----
 
 /** A workflow's id as Ferrix Workflows makes them; nothing else reaches its command line. */
+// Try Ferrix's guest (ferrix-welcome-helper guest), on the install stick:
+// Install Ferrix waits on its desktop, first of all
+const QString kInstallIcon = QStringLiteral("ferrix:install-ferrix");
+bool tryingFromStick()
+{
+    return qEnvironmentVariable("USER") == QLatin1String("ferrix-guest") && QFile::exists(QStringLiteral("/run/ferrix/guest"))
+        && QFile::exists(QStringLiteral("/run/ferrix/install-stick"));
+}
+
 bool validWorkflowId(const QString &id)
 {
     static const QRegularExpression re(QStringLiteral("^[a-z0-9][a-z0-9-]{0,47}$"));
@@ -211,6 +221,7 @@ void DesktopModel::watch()
 void DesktopModel::refresh()
 {
     QList<Entry> list;
+    if (tryingFromStick()) list << Entry{tr("Install Ferrix"), kInstallIcon, "install", "install", {}};
     if (m_showHome) list << Entry{tr("Home"), QDir::homePath(), "home", "home", {}};
     if (m_showTrash) list << Entry{tr("Trash"), trashFiles(), "trash", "trash", {}};
     // Drives that are plugged in: what udisks2 mounted for this person
@@ -255,6 +266,11 @@ void DesktopModel::refresh()
     emit countChanged();
 }
 
+bool DesktopModel::trying() const
+{
+    return tryingFromStick();
+}
+
 int DesktopModel::indexOfPath(const QString &path) const
 {
     for (int i = 0; i < m_entries.size(); ++i)
@@ -272,6 +288,7 @@ QString DesktopModel::open(const QString &path) const
     }
     ShellController *shell = ShellController::instance();
     if (!shell) return {};
+    if (path == kInstallIcon) return shell->launch(QStringLiteral("org.ferrix.InstallFerrix")) ? QString() : tr("Install Ferrix couldn’t start.");
     if (path == trashFiles()) { shell->openTrash(); return {}; }
     if (QFileInfo(path).isDir()) { shell->openFolder(path); return {}; }
     return shell->openFile(path);

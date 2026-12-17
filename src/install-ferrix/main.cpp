@@ -3,6 +3,9 @@
 // Ferrix that won't start.
 //   ferrix-install-system             from the start: Before you start
 //   ferrix-install-system --repair    straight to Repair (the stick's "Repair Ferrix" start entry)
+//   ferrix-install-system --stick [--carry FILE]
+//                                     embedded in the stick's first-start screen (Welcome runs it:
+//                                     full screen, Welcome's frame and stick steps; see setup.h)
 // For pictures: --demo (the design board's computer) and --step before|whole|beside|secureboot|installing|done|repair
 #include "ferrixapp.h"
 #include "fullframes.h"
@@ -31,10 +34,15 @@ int main(int argc, char *argv[])
     const QCommandLineOption repair("repair", "Open Repair, for a Ferrix that won't start");
     QCommandLineOption demo("demo", "For pictures: the design board's computer, nothing real");
     QCommandLineOption step("step", "For pictures: open this step", "step");
+    QCommandLineOption stick("stick", "Inside the stick's first-start screen (Welcome runs it so)");
+    QCommandLineOption carry("carry", "What goes to the computer (Welcome's JSON file)", "file");
     demo.setFlags(QCommandLineOption::HiddenFromHelp);
     step.setFlags(QCommandLineOption::HiddenFromHelp);
-    parser.addOptions({repair, demo, step});
+    stick.setFlags(QCommandLineOption::HiddenFromHelp);
+    carry.setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOptions({repair, demo, step, stick, carry});
     parser.process(app);
+    Setup::configureStick(parser.isSet(stick), parser.value(carry));
     QString start = parser.value(step);
     if (start.isEmpty() && parser.isSet(repair)) start = QStringLiteral("repair");
     Setup::configure(parser.isSet(demo) || qEnvironmentVariableIsSet("FERRIX_INSTALL_DEMO"), start);

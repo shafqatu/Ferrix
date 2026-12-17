@@ -27,14 +27,31 @@
 //       ai=off                     on|off: the AI assistant (Welcome's step 8), and aimodel=qwen3-8b,
 //                                  the listed model to download after setup
 //       picture=/run/user/…/ferrix-welcome/picture.png   (a round PNG Welcome drew; may be empty)
+//       browser=firefox            firefox|chrome|edge|brave|chromium (Welcome's "Your web browser"),
+//       webapps=yes                and whether web apps open in it too
 //       password=…                 everything after "=" up to the end of the line
+//   ferrix-welcome-helper guest                Try Ferrix from the install stick: a guest account
+//                                              (ferrix-guest, no password, its home in memory) for
+//                                              greetd to log in. Standard input: language=, formats=,
+//                                              keyboard=, variant=, timezone= as for finish
+//   ferrix-welcome-helper end-guest            the guest gone again: logged out, its home and
+//                                              account removed (Welcome at its start, and the
+//                                              stick's ferrix-install-stick at every start)
+//   ferrix-welcome-helper carried              root only, not through pkexec (ferrix-carried.service,
+//                                              before the login screen): what the install stick
+//                                              carried to this computer (/run/ferrix-start/carry,
+//                                              from the start-up partition's /loader/ferrix/carry)
+//                                              checked and applied: the Wi-Fi as iwd's network
+//                                              file, the keyboard, language and time zone; what
+//                                              Welcome should know in /run/ferrix/carried (no
+//                                              password); then the file wiped (zeros) and removed
 //
 // "finish" makes the account (ferrix-users-helper add NAME FULLNAME admin:
 // the first account is an administrator), lets it read the whole system log
 // (systemd-journal, as Console expects of the first person), gives it the
 // picture, and writes the person's own settings as them, in a new home only
 // (look, languages, formats and privacy in ~/.config/ferrix/shell.json, the
-// keyboard in session.json). Then the computer's side: the language made and
+// keyboard in session.json, the web browser in browser.conf). Then the computer's side: the language made and
 // set (ferrix-settings-helper locale and system-locale), the keyboard for
 // the login screen and the start-up screen (ferrix-settings-helper keyboard:
 // /etc/default/keyboard, and the credential on the start-up partition
@@ -49,6 +66,7 @@
 #include "helperutil.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <map>
 #include <regex>
@@ -62,15 +80,23 @@ const char *kDiskHelper = "/usr/libexec/ferrix/ferrix-disk-helper";
 const char *kUsersHelper = "/usr/libexec/ferrix/ferrix-users-helper";
 const char *kSettingsHelper = "/usr/libexec/ferrix/ferrix-settings-helper";
 const char *kPictures = "/var/lib/ferrix/users";
+// Try Ferrix (install stick only): the guest, its home a tmpfs that goes with
+// it, and the marks Welcome, the shell and Install Ferrix read
+const char *kGuest = "ferrix-guest";
+const char *kGuestHome = "/home/ferrix-guest";
+const char *kGuestMark = "/run/ferrix/guest";
+const char *kStickChoices = "/run/ferrix/stick-choices";
+const char *kStickMark = "/run/ferrix/install-stick";
 
 // Anyone with an account here: a user number from 1000 to 59999 (the same
-// test ferrix-greetd-start makes before it runs Welcome)
+// test ferrix-greetd-start makes before it runs Welcome). The guest of Try
+// Ferrix doesn't count: it has no password and goes at the next start.
 bool anyPerson()
 {
     bool found = false;
     setpwent();
     while (const passwd *pw = getpwent())
-        if (pw->pw_uid >= 1000 && pw->pw_uid < 60000) { found = true; break; }
+        if (pw->pw_uid >= 1000 && pw->pw_uid < 60000 && std::string(pw->pw_name) != kGuest) { found = true; break; }
     endpwent();
     return found;
 }
@@ -110,6 +136,36 @@ int disk(const std::string &command, const std::string &input = {})
 }
 
 bool match(const std::string &v, const char *re) { return std::regex_match(v, std::regex(re)); }
+
+// A zone tzdata knows: a file in /usr/share/zoneinfo, or a link to one there
+// (UTC is a link to Etc/UTC)
+bool zoneKnown(const std::string &z)
+{
+    if (!match(z, "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$")) return false;
+    char *real = realpath(("/usr/share/zoneinfo/" + z).c_str(), nullptr);
+    if (!real) return false;
+    const std::string r = real;
+    std::free(real);
+    struct stat zs{};
+    return r.rfind("/usr/share/zoneinfo/", 0) == 0 && stat(r.c_str(), &zs) == 0 && S_ISREG(zs.st_mode);
+}
+
+// "key=value" lines, at most LIMIT bytes of them
+std::map<std::string, std::string> readChoices(size_t limit)
+{
+    const std::string in = readInput(limit);
+    std::map<std::string, std::string> v;
+    size_t pos = 0;
+    while (pos < in.size()) {
+        size_t nl = in.find('\n', pos);
+        if (nl == std::string::npos) nl = in.size();
+        const std::string line = in.substr(pos, nl - pos);
+        pos = nl + 1;
+        const size_t eq = line.find('=');
+        if (eq != std::string::npos) v[line.substr(0, eq)] = line.substr(eq + 1);
+    }
+    return v;
+}
 
 // Writes FILE (under the person's home) as that person, so a link in their
 // home can't make root write somewhere else; only when it isn't there yet
@@ -163,24 +219,26 @@ int finish()
     const std::string firmware = v["firmware"].empty() ? "daily" : v["firmware"];
     if (firmware != "daily" && firmware != "manual" && firmware != "never") return refuse("That firmware choice isn’t known.", 2);
     const std::string aiModel = v["aimodel"];
+    // The web browser (Welcome's "Your web browser"): Firefox is built in; the
+    // others come from Flathub after setup (Pending), which another part of
+    // Ferrix reads from browser.conf. Edge isn't made for ARM computers.
+    const std::string browser = v["browser"].empty() ? "firefox" : v["browser"];
+    static const std::set<std::string> browsers{"firefox", "chrome", "edge", "brave", "chromium"};
+    if (!browsers.count(browser)) return refuse("That browser isn’t known.", 2);
+#if defined(__aarch64__)
+    if (browser == "edge") return refuse("Edge isn’t made for ARM computers.", 2);
+#endif
+    const bool webApps = v["webapps"] != "no";
     static const std::set<std::string> themes{"Frosted", "Glass", "Gel", "Unix Classic", "Gray Classic", "Mono"};
     if (!match(user, "^[a-z][a-z0-9_-]{0,30}$")) return refuse("That account name can’t be used.", 2);
+    // Ferrix's own names (the guest of Try Ferrix, the first start's user)
+    if (user.rfind("ferrix-", 0) == 0) return refuse("That account name is Ferrix’s own; choose another.", 2);
     if (password.empty()) return refuse("A password is needed.", 2);
     if (!language.empty() && !match(language, "^[a-z]{2,3}_[A-Z]{2}$")) return refuse("That language isn’t known.", 2);
     if (!formats.empty() && !match(formats, "^[a-z]{2,3}_[A-Z]{2}$")) return refuse("Those formats aren’t known.", 2);
     if (!keyboard.empty() && !match(keyboard, "^[a-z]{2,8}$")) return refuse("That keyboard isn’t known.", 2);
     if (!variant.empty() && !match(variant, "^[A-Za-z0-9_-]{1,32}$")) return refuse("That keyboard isn’t known.", 2);
-    // A zone tzdata knows: a file in /usr/share/zoneinfo, or a link to one
-    // there (UTC is a link to Etc/UTC)
-    auto zoneKnown = [](const std::string &z) {
-        char *real = realpath(("/usr/share/zoneinfo/" + z).c_str(), nullptr);
-        if (!real) return false;
-        const std::string r = real;
-        std::free(real);
-        struct stat zs{};
-        return r.rfind("/usr/share/zoneinfo/", 0) == 0 && stat(r.c_str(), &zs) == 0 && S_ISREG(zs.st_mode);
-    };
-    if (!zone.empty() && (!match(zone, "^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$") || !zoneKnown(zone)))
+    if (!zone.empty() && !zoneKnown(zone))
         return refuse("That time zone isn’t known.", 2);
     if (level != "standard" && level != "strict") return refuse("The level is standard or strict.", 2);
     if (!themes.count(theme)) return refuse("That look isn’t known.", 2);
@@ -252,6 +310,13 @@ int finish()
         if (!writeAsPerson(uid, gid, user, config, "session.json", "{\n    \"options\": { " + opts + " }\n}\n"))
             notes.push_back("Your keyboard wasn’t saved; choose it again in Control Panel");
     }
+    // The web browser, as QSettings reads it (Pending: one to download after setup)
+    {
+        std::string conf = "[Browser]\nChoice=" + browser + "\nWebApps=" + (webApps ? "true" : "false") + "\n";
+        if (browser != "firefox") conf += "Pending=true\n";
+        if (!writeAsPerson(uid, gid, user, config, "browser.conf", conf))
+            notes.push_back("Your browser choice wasn’t saved; choose it in Control Panel");
+    }
 
     // ---- the computer: language, keyboard at the login screen, time zone ----
     std::vector<std::string> made;
@@ -298,6 +363,262 @@ int finish()
     for (const std::string &n : notes) std::printf("note: %s\n", n.c_str());
     return 0;
 }
+
+// ---- what the install stick carried ----------------------------------------------------------
+
+bool isHex(const std::string &s, size_t minBytes, size_t maxBytes)
+{
+    return s.size() % 2 == 0 && s.size() >= 2 * minBytes && s.size() <= 2 * maxBytes
+        && s.find_first_not_of("0123456789abcdef") == std::string::npos;
+}
+
+std::string fromHex(const std::string &h)
+{
+    std::string out;
+    for (size_t i = 0; i + 1 < h.size(); i += 2) out += char(std::stoi(h.substr(i, 2), nullptr, 16));
+    return out;
+}
+
+std::string hexOf(const std::string &s)
+{
+    static const char *d = "0123456789abcdef";
+    std::string out;
+    for (unsigned char c : s) { out += d[c >> 4]; out += d[c & 15]; }
+    return out;
+}
+
+// The file written over with zeros, to the disk, then removed
+void wipe(const std::string &path)
+{
+    const int fd = open(path.c_str(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd >= 0) {
+        struct stat st{};
+        if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= 65536) {
+            const std::string zeros(size_t(st.st_size), '\0');
+            ssize_t w = write(fd, zeros.data(), zeros.size());
+            (void)w;
+            fsync(fd);
+        }
+        close(fd);
+    }
+    unlink(path.c_str());
+    const std::string dir = path.substr(0, path.rfind('/'));
+    const int d = open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (d >= 0) { fsync(d); close(d); }
+}
+
+// ferrix-carried.service: the stick's choices, checked as strictly as the
+// install helper checked them before writing (nothing signs the file), applied
+// before the login screen, then gone from the start-up partition
+int carried()
+{
+    if (std::getenv("PKEXEC_UID") || getuid() != 0) return refuse("Only the start-up service does this.", 3);
+    const char *kIn = "/run/ferrix-start/carry";
+    std::string in = readFile(kIn, 512);
+    // Where it came from, to wipe: beside the install mark on the start files' partition
+    const Result where = run({"/usr/bin/bootctl", "--print-boot-path"});
+    const std::string boot = trim(where.out);
+    std::map<std::string, std::string> v;
+    size_t pos = 0;
+    while (pos < in.size()) {
+        size_t nl = in.find('\n', pos);
+        if (nl == std::string::npos) nl = in.size();
+        const std::string line = in.substr(pos, nl - pos);
+        pos = nl + 1;
+        const size_t eq = line.find('=');
+        if (eq != std::string::npos && !v.count(line.substr(0, eq))) v[line.substr(0, eq)] = line.substr(eq + 1);
+    }
+    std::fill(in.begin(), in.end(), '\0');
+    std::string language = v["language"], keyboard = v["keyboard"], variant = v["variant"], zone = v["timezone"];
+    auto localeOk = [](const std::string &l) {
+        if (!match(l, "^[a-z]{2,3}_[A-Z]{2}$")) return false;
+        for (const char *f : {"/usr/share/i18n/SUPPORTED", "/usr/share/ferrix/SUPPORTED"})
+            if (("\n" + readFile(f, 1 << 20)).find("\n" + l + ".UTF-8 UTF-8") != std::string::npos) return true;
+        return false;
+    };
+    if (!localeOk(language)) language.clear();
+    if (!match(keyboard, "^[a-z]{2,8}$") || readFile("/usr/share/X11/xkb/symbols/" + keyboard, 4 << 20).empty()) { keyboard.clear(); variant.clear(); }
+    if (!variant.empty() && (!match(variant, "^[A-Za-z0-9_-]{1,32}$")
+                             || readFile("/usr/share/X11/xkb/symbols/" + keyboard, 4 << 20).find("xkb_symbols \"" + variant + "\"") == std::string::npos))
+        variant.clear();
+    if (!zone.empty() && !zoneKnown(zone)) zone.clear();
+    std::string ssid, pass, psk;
+    bool open = false;
+    if (isHex(v["wifi-ssid"], 1, 32)) {
+        ssid = fromHex(v["wifi-ssid"]);
+        if (ssid.find('\0') != std::string::npos) ssid.clear();
+    }
+    if (!ssid.empty()) {
+        if (isHex(v["wifi-passphrase"], 8, 63)) {
+            pass = fromHex(v["wifi-passphrase"]);
+            if (!std::all_of(pass.begin(), pass.end(), [](unsigned char c) { return c >= 0x20 && c < 0x7f; })) pass.clear();
+        } else if (match(v["wifi-key"], "^[0-9a-fA-F]{64}$")) psk = v["wifi-key"];
+        else open = v["wifi-open"] == "yes";
+        if (pass.empty() && psk.empty() && !open) ssid.clear();
+    }
+    for (auto &[k, val] : v) std::fill(val.begin(), val.end(), '\0');
+
+    std::string told;   // for Welcome (/run/ferrix/carried): no password
+    // ---- the Wi-Fi: iwd's own file for the network (it joins by itself) ----
+    if (!ssid.empty()) {
+        bool plain = true;
+        for (unsigned char c : ssid) if (!std::isalnum(c) && c != ' ' && c != '_' && c != '-') plain = false;
+        mkdir("/var/lib/iwd", 0700);
+        const std::string file = std::string("/var/lib/iwd/") + (plain ? ssid : "=" + hexOf(ssid)) + (open ? ".open" : ".psk");
+        std::string body = open ? std::string("[Settings]\nAutoConnect=true\n")
+                                : "[Security]\n" + (pass.empty() ? "PreSharedKey=" + psk : "Passphrase=" + pass) + "\n";
+        struct stat st{};
+        if (lstat(file.c_str(), &st) != 0 && writeFile(file, body, 0600)) told += "wifi=" + hexOf(ssid) + "\n";
+        else if (S_ISREG(st.st_mode)) told += "wifi=" + hexOf(ssid) + "\n";   // known here already
+        std::fill(body.begin(), body.end(), '\0');
+        std::fill(pass.begin(), pass.end(), '\0');
+    }
+    // ---- the keyboard: the login screen's and Welcome's (/etc/default/keyboard) ----
+    if (!keyboard.empty()) {
+        const Result r = variant.empty() ? run({kSettingsHelper, "keyboard", keyboard}) : run({kSettingsHelper, "keyboard", keyboard, variant});
+        if (r.status == 0) told += "keyboard=" + keyboard + "\nvariant=" + variant + "\n";
+    }
+    // ---- the language: made, and the computer's (Welcome and the login screen speak it) ----
+    if (!language.empty() && run({kSettingsHelper, "locale", language + ".UTF-8"}).status == 0) {
+        run({kSettingsHelper, "system-locale", language});
+        told += "language=" + language + "\n";
+    }
+    // ---- the time zone (as timedatectl would, without waiting for D-Bus) ----
+    if (!zone.empty()) {
+        const std::string tmp = "/etc/localtime.ferrix-new";
+        unlink(tmp.c_str());
+        if (symlink(("../usr/share/zoneinfo/" + zone).c_str(), tmp.c_str()) == 0 && rename(tmp.c_str(), "/etc/localtime") == 0) {
+            writeFile("/etc/timezone", zone + "\n", 0644);
+            told += "timezone=" + zone + "\n";
+        } else unlink(tmp.c_str());
+    }
+    mkdir("/run/ferrix", 0755);
+    if (!told.empty()) writeFile("/run/ferrix/carried", told, 0644);
+
+    // ---- gone from the start-up partition (zeros first: a Wi-Fi password was there) ----
+    if (where.status == 0 && !boot.empty() && boot[0] == '/' && boot.find('\n') == std::string::npos)
+        wipe(boot + "/loader/ferrix/carry");
+    wipe(kIn);
+    std::printf("carried:%s\n", told.empty() ? " nothing" : "");
+    return 0;
+}
+
+// ---- Try Ferrix: the guest ------------------------------------------------------------------
+
+// The guest gone: its session ended, what it left in the shared temporary
+// folders deleted, its home (a tmpfs) unmounted and the account removed.
+// Only an account called ferrix-guest whose home is /home/ferrix-guest and
+// that isn't an administrator: anything else by that name is left alone.
+int endGuest()
+{
+    if (const passwd *pw = getpwnam(kGuest)) {
+        const uid_t uid = pw->pw_uid;
+        const std::string home = pw->pw_dir;
+        if (home != kGuestHome || uid < 1000 || uid >= 60000) return refuse("ferrix-guest isn’t Try Ferrix’s guest, so it was left alone.", 3);
+        if (const group *g = getgrnam("sudo"))
+            for (char **m = g->gr_mem; m && *m; ++m)
+                if (std::string(*m) == kGuest) return refuse("ferrix-guest is an administrator, so it was left alone.", 3);
+        const std::string id = std::to_string(uid);
+        run({"/usr/bin/loginctl", "terminate-user", kGuest});
+        run({"/usr/bin/pkill", "-KILL", "-U", id});
+        for (int i = 0; i < 30 && run({"/usr/bin/pgrep", "-U", id}).status == 0; ++i) usleep(100 * 1000);
+        run({"/usr/bin/find", "/tmp", "/var/tmp", "/dev/shm", "-xdev", "-depth", "-user", id, "-delete"});
+        const Result r = run({"/usr/sbin/userdel", "--force", kGuest});
+        if (r.status != 0 && r.status != 6) return refuse(lastWords(r.out), 4);
+    }
+    // Its home: the tmpfs (everything in it goes with it), then the empty folder
+    for (int i = 0; i < 3 && run({"/usr/bin/mountpoint", "-q", kGuestHome}).status == 0; ++i) run({"/usr/bin/umount", "--lazy", kGuestHome});
+    struct stat st{};
+    if (lstat(kGuestHome, &st) == 0) {
+        if (S_ISDIR(st.st_mode)) run({"/usr/bin/rm", "-rf", "--one-file-system", kGuestHome});
+        else unlink(kGuestHome);
+    }
+    unlink(kGuestMark);
+    unlink(kStickChoices);
+    return 0;
+}
+
+// Try Ferrix: the guest made, for greetd to log in with no password (its PAM
+// stack's pam_unix has nullok). Its home is a tmpfs, so nothing it does is
+// written to the stick; the language and keyboard picked on the stick come
+// with it, and are kept in /run/ferrix/stick-choices for Install Ferrix to
+// carry to the computer.
+int guest()
+{
+    if (access(kStickMark, F_OK) != 0) return refuse("Try Ferrix is only for the install stick.", 3);
+    std::map<std::string, std::string> v = readChoices(4096);
+    const std::string language = v["language"], formats = v["formats"], keyboard = v["keyboard"], variant = v["variant"];
+    const std::string zone = v["timezone"];
+    if (!language.empty() && !match(language, "^[a-z]{2,3}_[A-Z]{2}$")) return refuse("That language isn’t known.", 2);
+    if (!formats.empty() && !match(formats, "^[a-z]{2,3}_[A-Z]{2}$")) return refuse("Those formats aren’t known.", 2);
+    if (!keyboard.empty() && !match(keyboard, "^[a-z]{2,8}$")) return refuse("That keyboard isn’t known.", 2);
+    if (!variant.empty() && !match(variant, "^[A-Za-z0-9_-]{1,32}$")) return refuse("That keyboard isn’t known.", 2);
+    if (!zone.empty() && !zoneKnown(zone)) return refuse("That time zone isn’t known.", 2);
+
+    // A guest from before goes first
+    if (const int r = endGuest(); r != 0) return r;
+
+    // The groups every account gets (as ferrix-users-helper add), never sudo
+    std::string groups;
+    for (const char *g : {"audio", "video", "render", "netdev", "bluetooth"})
+        if (getgrnam(g)) groups += std::string(groups.empty() ? "" : ",") + g;
+    std::vector<std::string> args{"/usr/sbin/useradd", "--no-create-home", "--home-dir", kGuestHome, "--shell", "/bin/zsh",
+                                  "--comment", "Guest"};
+    if (!groups.empty()) { args.push_back("--groups"); args.push_back(groups); }
+    args.push_back(kGuest);
+    Result r = run(args);
+    if (r.status != 0) return refuse("The guest wasn’t made: " + lastWords(r.out), 4);
+    auto undo = [](const std::string &why) { endGuest(); return refuse(why, 4); };
+    // No password at all (not a locked one): greetd lets the guest in with none
+    r = run({"/usr/bin/passwd", "--delete", kGuest});
+    if (r.status != 0) return undo("The guest’s empty password wasn’t set: " + lastWords(r.out));
+    const passwd *pw = getpwnam(kGuest);
+    if (!pw) return undo("The guest wasn’t made.");
+    const uid_t uid = pw->pw_uid;
+    const gid_t gid = pw->pw_gid;
+
+    // Its home, in memory: gone when it logs out, or at the next start
+    if (mkdir(kGuestHome, 0700) != 0 && errno != EEXIST) return undo("The guest’s home couldn’t be made.");
+    struct stat st{};
+    if (lstat(kGuestHome, &st) != 0 || !S_ISDIR(st.st_mode)) return undo("The guest’s home couldn’t be made.");
+    r = run({"/usr/bin/mount", "-t", "tmpfs", "-o",
+             "mode=0700,uid=" + std::to_string(uid) + ",gid=" + std::to_string(gid) + ",nosuid,nodev,size=40%", "ferrix-guest", kGuestHome});
+    if (r.status != 0) return undo("The guest’s home couldn’t be made in memory: " + lastWords(r.out));
+    run({"/usr/bin/cp", "-rT", "--no-preserve=ownership", "/etc/skel", kGuestHome});
+    run({"/usr/bin/chown", "-R", "--no-dereference", std::to_string(uid) + ":" + std::to_string(gid), kGuestHome});
+
+    // Its settings: the language and keyboard picked on the stick, no tour
+    // (the guest card says what this is), and the language for the session
+    const std::string config = std::string(kGuestHome) + "/.config/ferrix";
+    std::string prefs;
+    if (!language.empty()) prefs += "\"region.languages\": \"" + language + "\", ";
+    if (!formats.empty()) prefs += "\"region.formats\": \"" + formats + ".UTF-8\", ";
+    prefs += "\"tour\": \"done\"";
+    writeAsPerson(uid, gid, kGuest, config, "shell.json", "{\n    \"prefs\": { " + prefs + " }\n}\n");
+    if (!keyboard.empty() && (keyboard != "us" || !variant.empty())) {
+        std::string opts = "\"input/xkb_layout\": \"" + keyboard + "\"";
+        if (!variant.empty()) opts += ", \"input/xkb_variant\": \"" + variant + "\"";
+        writeAsPerson(uid, gid, kGuest, config, "session.json", "{\n    \"options\": { " + opts + " }\n}\n");
+    }
+    if (!language.empty() && run({kSettingsHelper, "locale", language + ".UTF-8"}).status == 0) {
+        std::string env = "LANG=" + language + ".UTF-8\nLANGUAGE=" + language + ":" + language.substr(0, language.find('_')) + "\n";
+        if (!formats.empty() && formats != language && run({kSettingsHelper, "locale", formats + ".UTF-8"}).status == 0)
+            for (const char *k : {"LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_PAPER", "LC_MEASUREMENT"}) env += std::string(k) + "=" + formats + ".UTF-8\n";
+        writeAsPerson(uid, gid, kGuest, config, "session.env", env);
+    }
+
+    // What was picked, for Install Ferrix to carry to the computer (no secrets)
+    mkdir("/run/ferrix", 0755);
+    std::string picked;
+    const std::vector<std::pair<std::string, std::string>> pairs{{"language", language}, {"formats", formats}, {"keyboard", keyboard},
+                                                                 {"variant", variant}, {"timezone", zone}};
+    for (const auto &[k, val] : pairs)
+        if (!val.empty()) picked += k + "=" + val + "\n";
+    writeFile(kStickChoices, picked, 0644);
+    writeFile(kGuestMark, std::string(kGuest) + "\n", 0644);
+    std::printf("%s\n", kGuest);
+    return 0;
+}
 }   // namespace
 
 int main(int argc, char **argv)
@@ -305,12 +626,16 @@ int main(int argc, char **argv)
     const std::vector<std::string> a(argv + 1, argv + argc);
     if (geteuid() != 0) return refuse("This helper runs only through pkexec.", 2);
     if (!callerAllowed()) return refuse("Only Welcome, at the first start, does this.", 3);
+    // The guest goes whoever has an account (it only removes Try Ferrix's guest)
+    if (a.size() == 1 && a[0] == "end-guest") return endGuest();
+    if (a.size() == 1 && a[0] == "carried") return carried();
     if (anyPerson()) return refuse("This computer is set up already: someone has an account.", 3);
+    if (a.size() == 1 && a[0] == "guest") return guest();
     if (a.size() == 1 && a[0] == "disk-status") return disk("status");
     if (a.size() == 1 && a[0] == "make-recovery-key") return disk("make-recovery-key");
     // Only the new PIN or password: nothing is set yet that it would replace
     if (a.size() == 1 && a[0] == "set-pin") return disk("set-pin", readInput(64));
     if (a.size() == 1 && a[0] == "set-password") return disk("set-password", readInput(1024));
     if (a.size() == 1 && a[0] == "finish") return finish();
-    return refuse("usage: ferrix-welcome-helper disk-status | set-pin | set-password | make-recovery-key | finish", 2);
+    return refuse("usage: ferrix-welcome-helper disk-status | set-pin | set-password | make-recovery-key | finish | guest | end-guest", 2);
 }

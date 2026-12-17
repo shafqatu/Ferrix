@@ -33,6 +33,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
+#include <pwd.h>
 #include <sys/file.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -126,6 +127,14 @@ int main(int argc, char *argv[])
         if (!std::strcmp(argv[i], "-f") || !std::strcmp(argv[i], "--daemonize")) daemonize = true;
     const QString demo = qEnvironmentVariable("FERRIX_LOCK_DEMO");
     const bool picture = !demo.isEmpty() || qEnvironmentVariableIsSet("FERRIX_SNAPSHOT");
+
+    // Trying Ferrix from the install stick (ferrix-welcome-helper guest): the
+    // guest has no password, so a lock screen could never be opened again.
+    // Nothing to lock: what the guest makes is gone at power-off anyway.
+    if (!picture && ::access("/run/ferrix/guest", F_OK) == 0) {
+        const passwd *pw = ::getpwuid(::getuid());
+        if (pw && !std::strcmp(pw->pw_name, "ferrix-guest")) return 0;
+    }
 
     if (!picture) {
         // One lock at a time: if another ferrix-lock holds the screen, it's locked already

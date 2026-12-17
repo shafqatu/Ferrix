@@ -9,9 +9,17 @@
 //       [{ path, model, size, removable, isBootDisk, partitions:[{ path, fs, label, size, used }],
 //          windows:{ found, version, bitlocker, hibernated, fastStartup, … }, freeBytes,
 //          canInstall, canInstallBeside, minBytes, … }]
-//   install DISK erase|beside BYTES_FOR_FERRIX MOKCODE
+//   install DISK erase|beside BYTES_FOR_FERRIX MOKCODE [carry]
 //       {"stage":"prepare|copy|check|bootsetup|done","pct":N,"stagePct":N,"message":"…"} lines,
 //       then {"ok":true} or {"error":"…"}
+//       "carry": what was picked on the stick goes to the computer, so its
+//       first start doesn't ask again (Welcome's "Starting from the USB
+//       stick", Try Ferrix). Standard input, "key=value" lines: language=de_DE,
+//       keyboard=de, variant=nodeadkeys, timezone=Europe/Berlin and wifi=NAME
+//       (a network the stick knows; its password is read here, as root, from
+//       the stick's /var/lib/iwd). Each is checked; one that isn't known is
+//       left out, the rest go. See writeCarry() for the file it becomes; the
+//       final line then says "carried":[…] and, for the network, "wifi":NAME.
 //   repair DISK [MOKCODE]
 //       the same lines: Ferrix's system written again from the stick, files kept
 //   copy-files DISK PARTITION
@@ -89,6 +97,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -127,6 +136,10 @@ constexpr const char *kMokKey = "/usr/share/ferrix/secureboot/ferrix-mok.der";
 constexpr const char *kInstalledMark = "loader/ferrix/installed";
 // Where Ferrix kept it before (a systemd credential, which systemd-stub measures into PCR 12)
 constexpr const char *kOldMark = "loader/credentials/ferrix.installed.cred";
+// What the stick carries to the computer, beside the mark (see writeCarry), and the
+// start-up screen's keyboard (the same file ferrix-settings-helper keyboard writes)
+constexpr const char *kCarryFile = "loader/ferrix/carry";
+constexpr const char *kKeyboardFile = "loader/ferrix/keyboard";
 
 // GPT partition types (the Discoverable Partitions Specification)
 constexpr const char *kEsp = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b";
@@ -1029,6 +1042,144 @@ bool writeText(const std::string &path, const std::string &text)
     return true;
 }
 
+// ---- carried to the computer ----------------------------------------------------------------
+//
+// What was picked on the stick (Welcome's language step, or Try Ferrix) goes
+// in a small data file beside the install mark, /loader/ferrix/carry, which
+// the installed computer's initrd copies into /run/ferrix-start (as it does
+// the mark and the keyboard: ferrix-start-files) and a root service before
+// the login screen applies, then wipes (ferrix-carried, src/welcome/system).
+// Like the mark it is plain data the initrd reads, never a systemd
+// credential, so it stays out of PCR 12; and nothing signs it, so the reader
+// checks every value as strictly as this writer does. At most 512 bytes:
+//   language=de_DE  keyboard=de  variant=nodeadkeys  timezone=Europe/Berlin
+//   wifi-ssid=HEX   (the network's name, hex: any bytes, 1 to 32)
+//   wifi-passphrase=HEX (8 to 63 printable ASCII) | wifi-key=64 hex digits | wifi-open=yes
+// The Wi-Fi password sits on the FAT start-up partition in the clear until
+// the computer's first start removes it (zeros written over it first).
+std::string g_carry;           // the file, checked, or "" (nothing carried)
+std::string g_carryKeyboard;   // /loader/ferrix/keyboard, or "" (US, or nothing carried)
+std::string g_carriedWifi;     // the network's name, when it goes too
+std::vector<std::string> g_carried;   // what goes: language, keyboard, timezone, wifi
+
+std::string hexOf(const std::string &s)
+{
+    static const char *d = "0123456789abcdef";
+    std::string out;
+    for (unsigned char c : s) { out += d[c >> 4]; out += d[c & 15]; }
+    return out;
+}
+
+bool carryLocale(const std::string &l)
+{
+    if (!std::regex_match(l, std::regex("^[a-z]{2,3}_[A-Z]{2}$"))) return false;
+    for (const char *f : {"/usr/share/i18n/SUPPORTED", "/usr/share/ferrix/SUPPORTED"})
+        if (("\n" + readFile(f, 1 << 20)).find("\n" + l + ".UTF-8 UTF-8") != std::string::npos) return true;
+    return false;
+}
+
+bool carryKeyboard(const std::string &layout, const std::string &variant)
+{
+    if (!std::regex_match(layout, std::regex("^[a-z]{2,8}$"))) return false;
+    if (!variant.empty() && !std::regex_match(variant, std::regex("^[A-Za-z0-9_-]{1,32}$"))) return false;
+    const std::string symbols = readFile("/usr/share/X11/xkb/symbols/" + layout, 4 << 20);
+    if (symbols.empty()) return false;
+    return variant.empty() || symbols.find("xkb_symbols \"" + variant + "\"") != std::string::npos;
+}
+
+bool carryZone(const std::string &z)
+{
+    if (!std::regex_match(z, std::regex("^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$"))) return false;
+    char *real = realpath(("/usr/share/zoneinfo/" + z).c_str(), nullptr);
+    if (!real) return false;
+    const std::string r = real;
+    std::free(real);
+    struct stat st{};
+    return r.rfind("/usr/share/zoneinfo/", 0) == 0 && stat(r.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+
+// A network the stick knows (iwd's file for it), as carry lines: "" when it
+// isn't known, or is one this can't carry (802.1X, a hidden password)
+std::string carryWifi(const std::string &ssid)
+{
+    if (ssid.empty() || ssid.size() > 32 || ssid.find('\0') != std::string::npos) return {};
+    // iwd's file names: the name itself when it's only letters, digits, space, _ and -; else "=" and hex
+    bool plain = true;
+    for (unsigned char c : ssid) if (!std::isalnum(c) && c != ' ' && c != '_' && c != '-') plain = false;
+    const std::string base = "/var/lib/iwd/" + (plain ? ssid : "=" + hexOf(ssid));
+    struct stat st{};
+    if (lstat((base + ".open").c_str(), &st) == 0 && S_ISREG(st.st_mode)) return "wifi-ssid=" + hexOf(ssid) + "\nwifi-open=yes\n";
+    if (lstat((base + ".psk").c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return {};
+    const std::string ini = readFile(base + ".psk", 16384);
+    auto value = [&ini](const std::string &key) {
+        size_t at = 0;
+        while ((at = ini.find(key + "=", at)) != std::string::npos) {
+            if (at == 0 || ini[at - 1] == '\n') {
+                const size_t end = ini.find('\n', at);
+                return ini.substr(at + key.size() + 1, end == std::string::npos ? std::string::npos : end - at - key.size() - 1);
+            }
+            at += key.size();
+        }
+        return std::string();
+    };
+    const std::string pass = value("Passphrase"), key = value("PreSharedKey");
+    if (pass.size() >= 8 && pass.size() <= 63 && std::all_of(pass.begin(), pass.end(), [](unsigned char c) { return c >= 0x20 && c < 0x7f; }))
+        return "wifi-ssid=" + hexOf(ssid) + "\nwifi-passphrase=" + hexOf(pass) + "\n";
+    if (std::regex_match(key, std::regex("^[0-9a-fA-F]{64}$"))) return "wifi-ssid=" + hexOf(ssid) + "\nwifi-key=" + key + "\n";
+    return {};
+}
+
+// Standard input's choices, checked, into g_carry (install's "carry")
+void readCarry()
+{
+    std::string in;
+    char buf[1024];
+    ssize_t n;
+    while (in.size() < 4096 && (n = read(STDIN_FILENO, buf, sizeof buf)) > 0) in.append(buf, size_t(n));
+    std::map<std::string, std::string> v;
+    size_t pos = 0;
+    while (pos < in.size()) {
+        size_t nl = in.find('\n', pos);
+        if (nl == std::string::npos) nl = in.size();
+        const std::string line = in.substr(pos, nl - pos);
+        pos = nl + 1;
+        const size_t eq = line.find('=');
+        if (eq != std::string::npos) v[line.substr(0, eq)] = line.substr(eq + 1);
+    }
+    std::string out;
+    if (carryLocale(v["language"])) { out += "language=" + v["language"] + "\n"; g_carried.push_back("language"); }
+    if (carryKeyboard(v["keyboard"], v["variant"])) {
+        out += "keyboard=" + v["keyboard"] + "\n";
+        if (!v["variant"].empty()) out += "variant=" + v["variant"] + "\n";
+        if (v["keyboard"] != "us" || !v["variant"].empty()) g_carryKeyboard = "layout=" + v["keyboard"] + "\nvariant=" + v["variant"] + "\n";
+        g_carried.push_back("keyboard");
+    }
+    if (carryZone(v["timezone"])) { out += "timezone=" + v["timezone"] + "\n"; g_carried.push_back("timezone"); }
+    const std::string wifi = carryWifi(v["wifi"]);
+    if (!wifi.empty() && out.size() + wifi.size() <= 512) { out += wifi; g_carriedWifi = v["wifi"]; g_carried.push_back("wifi"); }
+    std::fill(in.begin(), in.end(), '\0');
+    if (out.size() <= 512) g_carry = out;
+}
+
+// The carried file and the start-up screen's keyboard, beside the mark in DIR/loader/ferrix
+void writeCarry(const std::string &dir)
+{
+    if (g_carry.empty()) return;
+    if (!writeText(dir + "/" + kCarryFile, g_carry)) { g_carried.clear(); g_carriedWifi.clear(); }
+    if (!g_carryKeyboard.empty()) writeText(dir + "/" + kKeyboardFile, g_carryKeyboard);
+    std::fill(g_carry.begin(), g_carry.end(), '\0');
+}
+
+std::string carriedJson()
+{
+    if (g_carried.empty()) return {};
+    std::string out = ",\"carried\":[";
+    for (size_t i = 0; i < g_carried.size(); ++i) out += std::string(i ? "," : "") + "\"" + g_carried[i] + "\"";
+    out += "]";
+    if (!g_carriedWifi.empty()) out += ",\"wifi\":" + q(g_carriedWifi);
+    return out;
+}
+
 // Byte for byte, with progress (Repair writes a copy into an existing slot)
 void copyBlocks(const std::string &from, const std::string &to, u64 bytes, const std::function<void(u64)> &done)
 {
@@ -1240,6 +1391,8 @@ void setUpStart(const Disk &disk, const Source &src, const Part &esp, const Part
                    "Ferrix was installed on this disk by Install Ferrix: its data partition is encrypted.\n"))
         fail("The start-up partition couldn’t be written to. Is it full?");
     unlink((ukiHome + "/" + kOldMark).c_str());
+    // What the stick carries to the computer (install's "carry"), beside the mark
+    writeCarry(ukiHome);
     progress("bootsetup", from + (to - from) / 4, 25, "Installing the start menu");
 
     // systemd-boot's own files (\EFI\systemd) and the menu's folders. It
@@ -1585,7 +1738,7 @@ int install(const std::string &diskPath, const std::string &mode, const std::str
     if (!esp) fail("There’s no start-up partition on the disk.");
     setUpStart(d, src, *esp, xb, beside, code, 92, 99);
     progress("done", 100, 100, "Ferrix " + src.version + " is on " + (d.model.empty() ? d.path : d.model));
-    emit("{\"ok\":true,\"version\":" + q(src.version) + ",\"disk\":" + q(d.path) + ",\"mok\":" + q(g_mok) + "}");
+    emit("{\"ok\":true,\"version\":" + q(src.version) + ",\"disk\":" + q(d.path) + ",\"mok\":" + q(g_mok) + carriedJson() + "}");
     return 0;
 }
 
@@ -2293,12 +2446,13 @@ int main(int argc, char **argv)
         privateMounts();
         if (a.size() == 1 && a[0] == "list-disks") { emit(disksJson()); code = 0; }
         else if (a.size() == 5 && a[0] == "install") code = install(a[1], a[2], a[3], a[4]);
+        else if (a.size() == 6 && a[0] == "install" && a[5] == "carry") { readCarry(); code = install(a[1], a[2], a[3], a[4]); }
         else if ((a.size() == 2 || a.size() == 3) && a[0] == "repair") code = repair(a[1], a.size() == 3 ? a[2] : "");
         else if (a.size() == 3 && a[0] == "copy-files") code = copyFiles(a[1], a[2]);
         else if (a.size() == 2 && a[0] == "files-room") code = filesRoom(a[1]);
         else if (a.size() == 5 && a[0] == "shrink-files") code = shrinkFiles(a[1], a[2], a[3], a[4]);
         else {
-            emit("{\"error\":" + q("usage: ferrix-install-helper list-disks | install DISK erase|beside BYTES MOKCODE | repair DISK [MOKCODE] | copy-files DISK PARTITION | files-room DISK | shrink-files DISK BYTES ferrix|shared NAME") + "}");
+            emit("{\"error\":" + q("usage: ferrix-install-helper list-disks | install DISK erase|beside BYTES MOKCODE [carry] | repair DISK [MOKCODE] | copy-files DISK PARTITION | files-room DISK | shrink-files DISK BYTES ferrix|shared NAME") + "}");
             code = 2;
         }
     } catch (const Failure &f) {

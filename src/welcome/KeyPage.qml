@@ -22,7 +22,7 @@ Item {
     StepHeader {
         id: header
         width: parent.width
-        eyebrow: qsTr("STEP 5 OF 9")
+        eyebrow: page.host ? page.host.stepText("key") : ""
         title: page.encrypted ? qsTr("Save your recovery key") : qsTr("Recovery key")
         sub: !page.encrypted ? qsTr("The key that opens an encrypted disk when the security chip can’t.")
            : page.chip ? qsTr("Your disk is encrypted. If this computer’s security chip ever can’t unlock it, after a repair for example, you’ll need this key. We don’t keep a copy, so store it somewhere other than this computer.")

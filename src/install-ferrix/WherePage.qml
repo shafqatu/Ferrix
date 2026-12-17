@@ -48,7 +48,7 @@ Item {
 
         StepHeader {
             width: parent.width
-            eyebrow: qsTr("STEP 2 OF 5")
+            eyebrow: page.host ? page.host.eyebrow(2, qsTr("Where")) : ""
             title: qsTr("Where should Ferrix go?")
             sub: qsTr("Pick the disk, then how Ferrix shares it. Nothing changes until you press Install.")
         }
@@ -147,7 +147,40 @@ Item {
             }
         }
 
+        // No disk here can take Ferrix (on the stick, Where comes before the
+        // computer's checks): say so, instead of the choices for none
+        Tile {
+            visible: !page.disk
+            big: true
+            width: parent.width
+            height: noDiskText.implicitHeight + 36
+            IconBox { x: 16; y: 18; width: 40; height: 40; iconSize: 20; color: Look.mono ? Look.paper : Look.tone.bad.soft; ink: Look.tone.bad.ink; path: "M3 7h18v10H3z M7 12h.01 M17 12h2" }
+            Column {
+                id: noDiskText
+                x: 70; y: 18
+                width: parent.width - x - 20
+                spacing: 4
+                Text {
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    text: qsTr("No disk here has room for Ferrix")
+                    color: page.k.text
+                    font.family: Theme.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold
+                }
+                Text {
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    lineHeight: 1.2
+                    text: qsTr("Ferrix needs a disk of %1 or more, besides the USB stick. Plug one in, and it shows here; or try Ferrix from the stick instead.")
+                          .arg(Setup.gb(((Setup.disks || []).find(d => d.minBytes) || {}).minBytes || 40e9))
+                    color: page.k.muted
+                    font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5)
+                }
+            }
+        }
+
         Text {
+            visible: !!page.disk
             text: qsTr("How should Ferrix use %1?").arg(page.model)
             color: page.k.text
             font.family: Theme.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold
@@ -156,6 +189,7 @@ Item {
         // Erase it, or go beside Windows
         Row {
             id: choices
+            visible: !!page.disk
             width: parent.width
             spacing: 12
             readonly property real cell: (width - spacing) / 2
@@ -242,6 +276,7 @@ Item {
 
         // What the colours are
         Row {
+            visible: !!page.disk
             spacing: 16
             Repeater {
                 model: [[qsTr("Windows"), Look.dsk.winUsed], [qsTr("Free"), Look.dsk.winFree], [qsTr("Ferrix"), Look.dsk.ferrix], [qsTr("Ferrix’s start-up, 1 GB"), Look.dsk.gold]]
@@ -262,6 +297,7 @@ Item {
 
         // Plainly: what goes
         Rectangle {
+            visible: !!page.disk
             width: parent.width
             height: 42
             radius: page.k.ir
@@ -295,7 +331,7 @@ Item {
 
         StepHeader {
             width: parent.width
-            eyebrow: qsTr("STEP 2 OF 5")
+            eyebrow: page.host ? page.host.eyebrow(2, qsTr("Where")) : ""
             title: qsTr("Where should Ferrix go?")
             sub: qsTr("Pick the disk, then how Ferrix shares it. Nothing changes until you press Install.")
         }
@@ -559,12 +595,12 @@ Item {
         width: parent.width
         text: page.beside ? qsTr("Windows is shrunk when you press Install, after the next step.")
                           : qsTr("Nothing is erased yet: that happens when you press Install, after the next step.")
-        Btn { text: qsTr("Back"); onClicked: page.host.step = "before" }
+        Btn { text: qsTr("Back"); onClicked: page.host.backward("where") }
         Btn {
             text: qsTr("Next")
             kind: "primary"
             enabled: !!page.disk && (page.beside ? page.canBeside : page.disk.canInstall)
-            onClicked: page.host.step = "secureboot"
+            onClicked: page.host.forward("where")
         }
     }
 }

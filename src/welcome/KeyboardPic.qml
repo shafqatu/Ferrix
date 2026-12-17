@@ -6,6 +6,8 @@ import Ferrix.Ui
 // layout's name on the space bar for the rest
 Item {
     id: kb
+    // A keyboard looks the same in every language: never mirrored for Urdu or Pashto
+    property bool upright: true
     property string layout: "us"
     property color hue: "#0EA5E9"
     readonly property var h: Look.hue(hue)

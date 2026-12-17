@@ -3,9 +3,11 @@ import Ferrix.Ui
 import Ferrix.Welcome
 import "AiPaint.js" as AiPaint
 
-// The steps down the side, as Install Ferrix draws them: the mark, the nine
-// steps numbered (a tick once done, what was chosen under each; the AI
-// assistant's tagged NEW), and this computer's disk at the foot
+// The steps down the side, as Install Ferrix draws them: the mark, the ten
+// steps numbered (a tick once done, what was chosen under each; the web
+// browser's and the AI assistant's tagged NEW), and this computer's disk at
+// the foot. Installed from the USB stick, Language & region is ticked: it
+// came with Ferrix (Welcome.carried).
 Item {
     id: side
     property var host
@@ -24,9 +26,10 @@ Item {
         const done = (n) => side.reached > n && side.at !== n
         const enc = h.encrypted
         return [
-            { n: 1, step: "welcome", label: qsTr("Welcome"), sub: qsTr("About two minutes") },
-            { n: 2, step: "region", label: qsTr("Language & region"),
-              sub: done(2) ? [h.languageName.replace(/ \(.*\)$/, ""), h.keyboard.toUpperCase(), h.zoneName].join(" · ") : qsTr("Language, keyboard, time zone") },
+            { n: 1, step: "welcome", label: qsTr("Welcome"), sub: h.fromStick ? qsTr("About a minute") : qsTr("About two minutes") },
+            { n: 2, step: "region", label: qsTr("Language & region"), carried: h.fromStick,
+              sub: h.fromStick && side.at !== 2 ? qsTr("From the USB stick")
+                 : done(2) ? [h.languageName.replace(/ \(.*\)$/, ""), h.keyboard.toUpperCase(), h.zoneName].join(" · ") : qsTr("Language, keyboard, time zone") },
             { n: 3, step: "account", label: qsTr("Your account"),
               sub: done(3) && h.fullName.trim() !== "" ? qsTr("%1, administrator").arg(h.fullName.trim()) : qsTr("Your name and password") },
             { n: 4, step: "security", label: qsTr("Security level"),
@@ -35,11 +38,13 @@ Item {
               sub: !enc ? qsTr("Not needed: disk not encrypted") : h.keyKept ? qsTr("Kept safe")
                  : h.needsPassword ? qsTr("If the password is forgotten") : qsTr("For when the chip can’t unlock") },
             { n: 6, step: "look", label: qsTr("Look"), sub: done(6) ? Theme.displayName(h.theme, h.dark) : qsTr("Theme, light or dark") },
-            { n: 7, step: "privacy", label: qsTr("Privacy"),
-              sub: done(7) ? (h.camera === false || h.mic === false ? qsTr("Nothing sent · camera or mic off") : qsTr("Nothing sent")) : qsTr("What leaves this computer") },
-            { n: 8, step: "ai", label: qsTr("Professor"), isNew: true,
-              sub: done(8) ? (h.aiOn && h.aiModelName ? qsTr("On · %1").arg(h.aiModelName) : qsTr("Off")) : qsTr("Off unless you turn it on") },
-            { n: 9, step: "done", label: qsTr("Done"), sub: qsTr("Start using Ferrix") }
+            { n: 7, step: "browser", label: qsTr("Web browser"), isNew: true,
+              sub: done(7) ? h.browserName + (h.browser !== "firefox" ? qsTr(" · after setup") : "") : qsTr("Firefox, or another") },
+            { n: 8, step: "privacy", label: qsTr("Privacy"),
+              sub: done(8) ? (h.camera === false || h.mic === false ? qsTr("Nothing sent · camera or mic off") : qsTr("Nothing sent")) : qsTr("What leaves this computer") },
+            { n: 9, step: "ai", label: qsTr("Professor"), isNew: true,
+              sub: done(9) ? (h.aiOn && h.aiModelName ? qsTr("On · %1").arg(h.aiModelName) : qsTr("Off")) : qsTr("Off unless you turn it on") },
+            { n: 10, step: "done", label: qsTr("Done"), sub: qsTr("Start using Ferrix") }
         ]
     }
 
@@ -108,6 +113,10 @@ Item {
             Row {
                 spacing: 7
                 Text {
+                    // long one-word names in some languages: shrink a little to fit
+                    width: Math.min(implicitWidth, row.width - 50 - (row.isNew ? 50 : 0))
+                    elide: Text.ElideRight
+                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.fs(11)
                     text: row.label
                     color: row.now ? side.selFg : side.sideText
                     font.family: side.t.font; font.pixelSize: Theme.fs(13); font.weight: row.now ? Font.DemiBold : Font.Medium
@@ -158,7 +167,7 @@ Item {
                 sub: modelData.sub
                 isNew: modelData.isNew === true
                 now: side.at === modelData.n
-                done: side.reached > modelData.n && side.at !== modelData.n
+                done: (side.reached > modelData.n || modelData.carried === true) && side.at !== modelData.n
                 canOpen: side.host && side.host.canGoTo(modelData.step)
                 onOpened: side.host.go(modelData.step)
             }
@@ -194,6 +203,8 @@ Item {
             width: parent.width - 60
             spacing: 1
             Text {
+                width: parent.width
+                elide: Text.ElideRight
                 text: !diskCard.disk.known ? qsTr("Disk not checked") : diskCard.disk.encrypted ? qsTr("Disk encrypted") : qsTr("Disk not encrypted")
                 color: side.sideText
                 font.family: side.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold

@@ -9,7 +9,8 @@ import Ferrix.Shell
 // "Restart to update" (with the power button's dot) comes before Restart: the
 // update service restarts the computer into it (updates.cpp). In Ferrix for
 // Mac, "Leave full screen" and "Pause Ferrix" come after Log out. Arrow keys
-// move, Enter picks.
+// move, Enter picks. Trying Ferrix from the install stick (the guest, no
+// password): no Lock, and a reminder that nothing is kept.
 Item {
     id: menu
     readonly property var t: Theme.t
@@ -18,12 +19,13 @@ Item {
     height: col.implicitHeight + 16
     focus: true
     property int current: -1
+    readonly property bool guest: Shell.userName === "ferrix-guest"
 
-    readonly property var rows: [
-        { label: qsTr("Lock"), hint: "Super+L", d: "M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3", act: () => Shell.lock() },
+    readonly property var rows: (guest ? [] : [
+        { label: qsTr("Lock"), hint: "Super+L", d: "M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3", act: () => Shell.lock() }]).concat([
         { label: qsTr("Sleep"), hint: "", d: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z", act: () => Shell.suspend() },
         { label: qsTr("Log out…"), hint: "", d: "M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10", act: () => Shell.askPower("logout"), gap: true }
-    ].concat(
+    ]).concat(
         // Ferrix for Mac (maclink.h): the Mac window's own two, only there.
         // "Leave full screen" while the window fills the Mac's screen
         MacLink.onMac && MacLink.connected && MacLink.fullScreen
@@ -62,7 +64,8 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
                 Text { text: Shell.fullName || Shell.userName; color: menu.t.text; font.family: menu.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
-                Text { text: Shell.userName + " · " + (Shell.isAdmin ? qsTr("administrator") : qsTr("standard account"))
+                Text { text: menu.guest ? qsTr("Trying Ferrix · nothing is kept")
+                           : Shell.userName + " · " + (Shell.isAdmin ? qsTr("administrator") : qsTr("standard account"))
                        color: menu.t.muted; font.family: menu.t.font; font.pixelSize: Theme.fs(12) }
             }
         }

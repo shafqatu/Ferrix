@@ -9,6 +9,13 @@
 # ferrix-data-partition), so Ferrix's own files stay out of it, and changing
 # the keyboard doesn't lock the disk.
 #
+# A third, /loader/ferrix/carry, is there once, after an install from the
+# stick (ferrix-install-helper install … carry): the language, keyboard, time
+# zone and Wi-Fi picked on the stick. It is copied the same way (root's only:
+# it may hold a Wi-Fi password), and the installed system's ferrix-carried
+# checks it, applies it and wipes it from the partition before the login
+# screen starts.
+#
 # Only data: the partition is mounted read-only, nosuid, nodev, noexec; the
 # two files (at most 512 bytes each) are copied to /run/ferrix-start/, and it
 # is unmounted again. ferrix-keyboard, ferrix-data-partition and
@@ -51,11 +58,12 @@ if ! mount -t vfat -o ro,nosuid,nodev,noexec,umask=0077 "$dev" "$MNT"; then
     echo "ferrix-start-files: the start-up partition couldn't be read" >&2
     exit 0
 fi
-for name in installed keyboard; do
+for name in installed keyboard carry; do
     f=$MNT/loader/ferrix/$name
-    [ -f "$f" ] && head -c 512 "$f" > "$OUT/$name"
+    [ -f "$f" ] || continue
+    if [ "$name" = carry ]; then (umask 077; head -c 512 "$f" > "$OUT/$name"); else head -c 512 "$f" > "$OUT/$name"; fi
 done
 umount "$MNT"
 rmdir "$MNT"
 : > "$OUT/read"
-echo "ferrix-start-files: read the start-up partition:$( [ -e "$OUT/installed" ] && echo " installed")$( [ -e "$OUT/keyboard" ] && echo " keyboard")"
+echo "ferrix-start-files: read the start-up partition:$( [ -e "$OUT/installed" ] && echo " installed")$( [ -e "$OUT/keyboard" ] && echo " keyboard")$( [ -e "$OUT/carry" ] && echo " carry")"

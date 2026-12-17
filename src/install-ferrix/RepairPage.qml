@@ -31,7 +31,20 @@ Item {
         return out.slice(0, 2)
     }
 
+    // Scrolls only when the cards' words run long (French, German) and
+    // everything no longer fits above the foot; else it's still
+    Flickable {
+        id: scroller
+        width: parent.width
+        height: parent.height - foot.height - 4
+        contentWidth: width
+        contentHeight: body.height
+        interactive: contentHeight > height + 1
+        clip: interactive
+        boundsBehavior: Flickable.StopAtBounds
+
     Column {
+        id: body
         width: parent.width
         spacing: 14
 
@@ -119,6 +132,14 @@ Item {
             id: ways
             width: parent.width
             spacing: 12
+            // As tall as the longest card needs (French and German run to more
+            // lines), all three the same, so the pill never sits on the text
+            property real tallest: 232
+            function fit() {
+                let m = 232
+                for (const c of children) if (c.need !== undefined) m = Math.max(m, Math.ceil(c.need))
+                tallest = m
+            }
             Repeater {
                 model: [
                     ["reinstall", qsTr("Reinstall Ferrix’s system"), qsTr("Writes Ferrix again, from this stick. Your files and settings stay."), "ok", qsTr("Keeps your files")],
@@ -131,8 +152,11 @@ Item {
                     readonly property string kind: modelData[0]
                     readonly property bool on: page.choice === kind
                     width: (ways.width - 24) / 3
-                    height: 232
+                    height: ways.tallest
                     clip: true
+                    readonly property real need: wayText.y + wayText.implicitHeight + 10 + wayPill.height + 13
+                    onNeedChanged: ways.fit()
+                    Component.onCompleted: ways.fit()
                     opacity: page.disk ? 1 : 0.55
                     color: on ? page.k.accSoft : page.k.card
                     edge: on ? page.k.acc : kind === "erase" ? Look.tone.bad.line : page.k.ringOff
@@ -233,6 +257,7 @@ Item {
                         }
                     }
                     Column {
+                        id: wayText
                         x: 15; y: 90 + 12
                         width: parent.width - 30
                         spacing: 6
@@ -257,6 +282,7 @@ Item {
                         }
                     }
                     Pill {
+                        id: wayPill
                         x: 15; anchors.bottom: parent.bottom; anchors.bottomMargin: 13
                         kind: way.modelData[3]
                         text: way.modelData[4]
@@ -280,6 +306,9 @@ Item {
             Row {
                 x: 16; anchors.verticalCenter: parent.verticalCenter
                 spacing: 12
+                // Longer words in some languages: a little smaller, still on one line
+                transformOrigin: Item.Left
+                scale: Math.min(1, (parent.width - 32) / Math.max(1, implicitWidth))
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("WHY YOU’RE HERE")
@@ -346,8 +375,10 @@ Item {
             Btn { id: smallerBtn; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Make smaller…"); onClicked: page.host.go("smaller") }
         }
     }
+    }
 
     Footer {
+        id: foot
         anchors.bottom: parent.bottom
         width: parent.width
         text: !page.disk ? qsTr("Nothing to repair here.")
@@ -355,7 +386,9 @@ Item {
               : page.choice === "erase" ? qsTr("Next, you choose how Ferrix uses the disk; nothing is erased until you press Install.")
               : page.fx.encrypted ? qsTr("Your files stay encrypted the whole time. Reinstalling takes about 4 minutes.")
               : qsTr("Your files aren’t touched. Reinstalling takes about 4 minutes.")
-        Btn { text: page.disk ? qsTr("Restart") : qsTr("Back"); onClicked: page.disk ? Setup.restart() : (page.host.step = "before") }
+        // Opened from the stick's first screen (Repair it…): back to it; restarting is on the power button
+        Btn { text: page.disk && !page.host.stickMode ? qsTr("Restart") : qsTr("Back")
+              onClicked: page.host.stickMode ? Setup.leave(11) : page.disk ? Setup.restart() : (page.host.step = "before") }
         Btn {
             text: page.choice === "copy" ? qsTr("Copy your files…") : page.choice === "erase" ? qsTr("Start over…") : qsTr("Reinstall the system")
             kind: page.choice === "erase" ? "danger" : "primary"

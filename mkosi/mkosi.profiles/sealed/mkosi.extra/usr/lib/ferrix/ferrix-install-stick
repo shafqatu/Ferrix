@@ -27,3 +27,9 @@ else
     chmod 644 "$F.new"
     mv "$F.new" "$F"
 fi
+# Try Ferrix's guest (ferrix-welcome-helper guest) lives until the stick is
+# turned off: a guest from the last start goes now, before the login screen
+# (its home was in memory; its account is still in /etc/passwd)
+if getent passwd ferrix-guest > /dev/null 2>&1; then
+    /usr/libexec/ferrix/ferrix-welcome-helper end-guest || echo "ferrix-install-stick: Try Ferrix's guest from the last start couldn't be removed" >&2
+fi

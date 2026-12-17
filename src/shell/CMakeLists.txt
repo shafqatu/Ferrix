@@ -149,6 +149,7 @@ qt_add_qml_module(ferrix-shell
         CapturePanel.qml
         NearbyCard.qml
         CameraCard.qml
+        GuestCard.qml
         PrivacyPanel.qml
         PrintCard.qml
         CastPanel.qml

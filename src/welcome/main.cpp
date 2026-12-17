@@ -5,7 +5,9 @@
 //   ferrix-welcome
 // For pictures: --demo (a made-up computer with an encrypted disk), --step
 // welcome|region|account|security|key|look|privacy|done, --disk encrypted|nochip|plain,
-// --level strict, --size WxH (the whole first-start screen around the window)
+// --level strict, --size WxH (the whole first-start screen around the window),
+// --stick (started from the install stick: install, try or keep), --carried
+// (the computer's first start after installing from the stick), --arch arm64|x86_64
 #include "ferrixapp.h"
 #include "fullframes.h"
 #include "welcome.h"
@@ -34,9 +36,13 @@ int main(int argc, char *argv[])
     QCommandLineOption disk("disk", "For pictures: the disk is encrypted, nochip (encrypted, no security chip) or plain", "kind", "encrypted");
     QCommandLineOption level("level", "For pictures: standard or strict", "level");
     QCommandLineOption size("size", "For pictures: the whole screen, WxH", "size");
-    for (QCommandLineOption *o : {&demo, &step, &disk, &level, &size}) o->setFlags(QCommandLineOption::HiddenFromHelp);
-    parser.addOptions({demo, step, disk, level, size});
+    QCommandLineOption stick("stick", "For pictures: started from the install stick");
+    QCommandLineOption carried("carried", "For pictures: the stick carried the language, keyboard, time zone and Wi-Fi");
+    QCommandLineOption arch("arch", "For pictures: the processor, arm64 or x86_64", "arch");
+    for (QCommandLineOption *o : {&demo, &step, &disk, &level, &size, &stick, &carried, &arch}) o->setFlags(QCommandLineOption::HiddenFromHelp);
+    parser.addOptions({demo, step, disk, level, size, stick, carried, arch});
     parser.process(app);
+    Welcome::configureStick(parser.isSet(stick), parser.isSet(carried), parser.value(arch));
     const QStringList wh = parser.value(size).split('x');
     Welcome::configure(parser.isSet(demo), parser.value(step), parser.value(disk),
                        wh.size() == 2 ? QSize(wh[0].toInt(), wh[1].toInt()) : QSize());

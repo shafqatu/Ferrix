@@ -33,6 +33,9 @@ Item {
               value: !enc ? qsTr("Not needed: the disk isn’t encrypted") : h.keyKept ? qsTr("Made, and kept safe") : qsTr("Not made: %1").arg(Welcome.keyError) },
             { step: "look", hue: "#EC4899", label: qsTr("Look"), d: "M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2 0-1.1.9-2 2-2h2.4A4.6 4.6 0 0 0 22 9.8C22 6 17.5 3 12 3z",
               value: Theme.displayName(h.theme, h.dark) + (h.theme === "Frosted" && h.accent ? qsTr(", own accent") : "") },
+            { step: "browser", hue: "#EA580C", label: qsTr("Web browser"), d: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M3 12h18 M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9 M12 3c-2.4 2.5-3.6 5.5-3.6 9s1.2 6.5 3.6 9",
+              value: h.browser === "firefox" || !h.browser ? qsTr("Firefox") + (h.webApps ? qsTr(" · web apps too") : "")
+                   : qsTr("%1, downloaded after setup").arg(h.browserName) + (h.webApps ? qsTr(" · web apps too") : "") },
             { step: "privacy", hue: "#D97706", label: qsTr("Privacy"), d: "M12 21s-7-6.3-7-11.5a7 7 0 0 1 14 0C19 14.7 12 21 12 21z",
               value: (h.camera !== false ? qsTr("Camera on, apps ask") : qsTr("Camera off")) + " · " + (h.mic !== false ? qsTr("microphone on, apps ask") : qsTr("microphone off")) },
             { step: "ai", hue: "#9333EA", label: qsTr("Professor"), d: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z",
@@ -82,7 +85,7 @@ Item {
             width: parent.width - x - 24
             spacing: 4
             Text {
-                text: qsTr("STEP 9 OF 9")
+                text: page.host ? page.host.stepText("done") : ""
                 color: page.d.muted
                 font.family: Theme.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Bold; font.letterSpacing: 0.8
             }
@@ -134,7 +137,7 @@ Item {
         id: summary
         y: hero.height + 12 + (problem.visible ? problem.height + 10 : 0)
         width: parent.width
-        height: page.rows.length * 48 + 4
+        height: page.rows.length * 44 + 4
         big: true
         Column {
             y: 2; width: parent.width
@@ -144,7 +147,7 @@ Item {
                     id: row
                     required property var modelData
                     required property int index
-                    width: parent.width; height: 48
+                    width: parent.width; height: 44
                     readonly property bool canOpen: page.phase === "" && !page.busy
                     Rectangle {
                         anchors.fill: parent; anchors.margins: 3
@@ -160,6 +163,9 @@ Item {
                     }
                     Text {
                         x: 54; anchors.verticalCenter: parent.verticalCenter
+                        width: 210 - x - 8   // up to the value: long names shrink a little, then end in …
+                        elide: Text.ElideRight
+                        fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.fs(10.5)
                         text: row.modelData.label
                         color: page.k.muted
                         font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5)

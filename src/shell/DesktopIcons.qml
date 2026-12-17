@@ -11,6 +11,8 @@ import Ferrix.Shell
 // A workflow's icon (Ferrix Workflows, "Dropped on its icon") takes files
 // dragged onto it, only those it takes, and runs the workflow on them
 // (canvas board WorkflowsDesktop, step "Drop on its icon").
+// Trying Ferrix from the install stick (the guest): Install Ferrix first of
+// all, and a card saying nothing here is kept (GuestCard.qml).
 Item {
     id: desk
     readonly property var t: Theme.t
@@ -260,8 +262,29 @@ Item {
                     PathSvg { path: "M1 1H65V65H1Z" }
                 }
             }
+            // Try Ferrix's Install Ferrix: a download arrow on the installer's blue
+            Rectangle {
+                id: installTile
+                visible: cell.kind === "install"
+                x: (parent.width - width) / 2; y: 5
+                width: 58; height: 58
+                radius: desk.classic ? 0 : 14
+                readonly property color hue: desk.t.dark && !desk.classic ? "#3B82F6" : desk.t.style === "gel" ? "#1E6FE0" : desk.t.accent
+                gradient: Gradient {
+                    GradientStop { position: 0; color: desk.t.style === "mono" ? "#FFFFFF" : Qt.tint(installTile.hue, Qt.rgba(1, 1, 1, 0.25)) }
+                    GradientStop { position: 1; color: desk.t.style === "mono" ? "#FFFFFF" : Qt.tint(installTile.hue, Qt.rgba(0, 0, 0, 0.25)) }
+                }
+                border.width: desk.t.style === "mono" ? 2 : 1
+                border.color: desk.t.style === "mono" ? "#000000" : Qt.rgba(1, 1, 1, 0.4)
+                PathIcon {
+                    anchors.centerIn: parent
+                    size: 30; lineWidth: 2.2
+                    path: "M12 4v11 M7.5 10.5L12 15l4.5-4.5 M5 19h14"
+                    color: desk.t.style === "mono" ? "#000000" : "#FFFFFF"
+                }
+            }
             FileIcon {
-                visible: cell.workflow === ""
+                visible: cell.workflow === "" && cell.kind !== "install"
                 x: (parent.width - width) / 2; y: 6
                 kind: cell.kind
             }
@@ -412,6 +435,18 @@ Item {
                 color: desk.t.muted
                 font.family: desk.t.font; font.pixelSize: Theme.fs(12)
             }
+        }
+    }
+
+    // Trying Ferrix from the stick: what that means, until hidden
+    property bool guestCardHidden: false
+    Loader {
+        active: icons.trying && !desk.guestCardHidden
+        x: Math.round((desk.width - 420) / 2)
+        y: Math.round(desk.height * 0.5)
+        sourceComponent: GuestCard {
+            onHide: desk.guestCardHidden = true
+            onInstall: { desk.guestCardHidden = true; desk.openPath("ferrix:install-ferrix") }
         }
     }
 
