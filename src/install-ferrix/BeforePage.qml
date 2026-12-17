@@ -219,7 +219,9 @@ Item {
                                 }
                             }
                             Text {
-                                text: tile.keepUsing ? qsTr("You can keep using it") : tile.c[2]
+                                // From the stick's first-start screen there's no desktop to use while it
+                                // copies (Install or Try, 17 Dec 2026): the stick's part afterwards instead
+                                text: tile.keepUsing ? (page.host && page.host.stickMode ? qsTr("The stick stays as it is") : qsTr("You can keep using it")) : tile.c[2]
                                 color: page.k.text
                                 font.family: Theme.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
                             }
@@ -227,7 +229,8 @@ Item {
                                 width: parent.width
                                 wrapMode: Text.Wrap
                                 lineHeight: 1.2
-                                text: tile.keepUsing ? qsTr("Ferrix on the stick keeps running while it installs. Browse, write or read while you wait.") : tile.c[3]
+                                text: tile.keepUsing ? (page.host && page.host.stickMode ? qsTr("Nothing on it changes. Keep it afterwards: it can repair Ferrix on this computer.")
+                                                                                      : qsTr("Ferrix on the stick keeps running while it installs. Browse, write or read while you wait.")) : tile.c[3]
                                 color: page.k.muted
                                 font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
                             }

@@ -35,7 +35,7 @@ Item {
             { n: 4, step: "security", label: qsTr("Security level"),
               sub: done(4) ? (h.level === "strict" ? (enc ? qsTr("Strict, with a PIN") : qsTr("Strict")) : qsTr("Standard")) : qsTr("Standard or Strict") },
             { n: 5, step: "key", label: qsTr("Recovery key"),
-              sub: !enc ? qsTr("Not needed: disk not encrypted") : h.keyKept ? qsTr("Kept safe")
+              sub: !enc ? (Welcome.facts.mac === true ? qsTr("Not needed on a Mac") : qsTr("Not needed: disk not encrypted")) : h.keyKept ? qsTr("Kept safe")
                  : h.needsPassword ? qsTr("If the password is forgotten") : qsTr("For when the chip can’t unlock") },
             { n: 6, step: "look", label: qsTr("Look"), sub: done(6) ? Theme.displayName(h.theme, h.dark) : qsTr("Theme, light or dark") },
             { n: 7, step: "browser", label: qsTr("Web browser"), isNew: true,
@@ -174,7 +174,9 @@ Item {
         }
     }
 
-    // This computer's disk: what the PIN and the recovery key are for
+    // This computer's disk: what the PIN and the recovery key are for. In
+    // Ferrix for Mac it's a file on the Mac, which FileVault locks (as the
+    // shell's security panel says), never the USB stick
     Rectangle {
         id: diskCard
         x: 10
@@ -183,6 +185,8 @@ Item {
         height: 53
         radius: Look.k.ir
         readonly property var disk: Welcome.disk
+        readonly property bool onMac: Welcome.facts.mac === true
+        readonly property bool vault: onMac && Welcome.mac.fileVault === true
         color: Look.mono ? Look.paper : Look.glassDark ? Qt.rgba(1, 1, 1, 0.06) : Look.classic ? Theme.t.cardBg : Look.dk ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(1, 1, 1, 0.7)
         border.width: 1
         border.color: Look.mono ? Look.ink : Look.classic ? Theme.t.cardBorder : Look.dk ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.08)
@@ -192,10 +196,10 @@ Item {
             x: 10; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 32
             iconSize: 17
-            readonly property var tone: diskCard.disk.encrypted ? Look.tone.ok : Look.tone.none
+            readonly property var tone: diskCard.disk.encrypted || diskCard.vault ? Look.tone.ok : Look.tone.none
             color: tone.soft
             ink: tone.ink
-            path: diskCard.disk.encrypted ? "M7 11V8a5 5 0 0 1 10 0v3 M5 11h14v10H5z M12 15v2"
+            path: diskCard.disk.encrypted || diskCard.vault ? "M7 11V8a5 5 0 0 1 10 0v3 M5 11h14v10H5z M12 15v2"
                                         : "M7 11V8a5 5 0 0 1 9.6-2 M5 11h14v10H5z M12 15v2"
         }
         Column {
@@ -205,7 +209,8 @@ Item {
             Text {
                 width: parent.width
                 elide: Text.ElideRight
-                text: !diskCard.disk.known ? qsTr("Disk not checked") : diskCard.disk.encrypted ? qsTr("Disk encrypted") : qsTr("Disk not encrypted")
+                text: !diskCard.disk.known ? qsTr("Disk not checked") : diskCard.disk.encrypted ? qsTr("Disk encrypted")
+                    : diskCard.vault ? qsTr("Locked by FileVault") : qsTr("Disk not encrypted")
                 color: side.sideText
                 font.family: side.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold
             }
@@ -216,6 +221,7 @@ Item {
                 readonly property string version: Welcome.facts.version ? qsTr("Ferrix %1").arg(Welcome.facts.version) : ""
                 text: !d.known ? (d.error || qsTr("Couldn’t ask"))
                     : [d.encrypted ? (d.tpm ? qsTr("Security chip") : qsTr("No security chip"))
+                                   : diskCard.onMac ? (Welcome.mac.fileVault === false ? qsTr("Turn on FileVault on your Mac") : qsTr("On your Mac"))
                                    : Welcome.facts.development ? qsTr("A development build") : qsTr("From the USB stick"), version].filter(s => s !== "").join(" · ")
                 color: side.sideMuted
                 font.family: side.t.font; font.pixelSize: Theme.fs(11)

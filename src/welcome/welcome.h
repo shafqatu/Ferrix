@@ -63,7 +63,7 @@ class Welcome : public QObject
     // The language Welcome was started in ("de_DE"; "" for none, as in C.UTF-8):
     // the computer's, or the one picked on the stick (ferrix-welcome-session)
     Q_PROPERTY(QString languageNow READ languageNow CONSTANT)
-    // {computer, version}
+    // {computer, version, development, arch, mac (Ferrix for Mac: Apple's Virtualization framework)}
     Q_PROPERTY(QVariantMap facts READ facts CONSTANT)
     // Ferrix for Mac: what the Mac said (/run/ferrix-mac/host.json, src/mac/macd.h):
     // {connected, language, region, keyboard {layout, variant}, timeZone, dark}; {} elsewhere.

@@ -8,9 +8,14 @@
 # (ferrix-start-files: /run/ferrix-start/installed) and which made the data
 # partition encrypted. Any of these says "installed": the mark as the initrd
 # read it, the mark on the start-up partition, or an encrypted data partition.
+# Ferrix for Mac (mac/, Apple's Virtualization framework) is installed too:
+# its disk is the very image a stick has, unpacked into a file on the Mac
+# (FileVault keeps it), so without this it took itself for the stick and
+# Welcome asked "Install or Try" in the Mac's window (17 Dec 2026).
 set -u
 F=/run/ferrix/install-stick
 installed() {
+    [ "$(systemd-detect-virt --vm 2>/dev/null)" = apple ] && return 0
     [ -e /run/ferrix-start/installed ] && return 0
     for d in $(bootctl --print-esp-path 2>/dev/null) $(bootctl --print-boot-path 2>/dev/null); do
         [ -e "$d/loader/ferrix/installed" ] && return 0

@@ -10,16 +10,39 @@
 // (the computer's first start after installing from the stick), --arch arm64|x86_64
 #include "ferrixapp.h"
 #include "fullframes.h"
+#include "screens.h"
 #include "welcome.h"
 
 #include <QCommandLineParser>
+#include <QDir>
+#include <QFile>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 
+// Ferrix for Mac: cage, which shows Welcome, has no scale of its own, and
+// the Mac's window has two pixels to the point on a Retina screen, so Welcome
+// draws itself bigger there, as the login screen does (src/greeter/main.cpp;
+// at scale 1 it was half its size in the Mac's window, 17 Dec 2026). 0 on
+// other computers, which keep Welcome as it was.
+static double macScale()
+{
+    int widest = 0;
+    const QDir drm(QStringLiteral("/sys/class/drm"));
+    for (const QString &c : drm.entryList({QStringLiteral("card*-*")}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        QFile status(drm.filePath(c + QStringLiteral("/status"))), modes(drm.filePath(c + QStringLiteral("/modes")));
+        if (!status.open(QIODevice::ReadOnly) || !status.readAll().startsWith("connected")) continue;
+        if (!modes.open(QIODevice::ReadOnly)) continue;
+        widest = std::max(widest, modes.readLine().trimmed().split('x').value(0).toInt());
+    }
+    return ferrix::screens::appleVmScale(widest);
+}
+
 int main(int argc, char *argv[])
 {
     ferrix::prepareRendering();
+    if (!qEnvironmentVariableIsSet("QT_SCALE_FACTOR"))
+        if (const double s = macScale(); s > 1.01) qputenv("QT_SCALE_FACTOR", QByteArray::number(s, 'f', 2));
     QGuiApplication app(argc, argv);
     app.setApplicationName("ferrix-welcome");
     app.setOrganizationName("Ferrix");

@@ -188,7 +188,8 @@ Item {
             Text {
                 width: parent.width
                 wrapMode: Text.Wrap
-                text: !page.encrypted ? qsTr("No PIN here: this disk isn’t encrypted")
+                // Ferrix for Mac: the disk is a file on the Mac, FileVault's to lock (17 Dec 2026)
+                text: !page.encrypted ? (Welcome.facts.mac === true ? qsTr("No PIN here: your Mac locks this disk") : qsTr("No PIN here: this disk isn’t encrypted"))
                     : page.password ? qsTr("Your start-up password")
                     : page.strict ? qsTr("Your start-up PIN") : qsTr("The security chip unlocks the disk")
                 color: page.k.text
@@ -197,7 +198,11 @@ Item {
             Text {
                 width: parent.width
                 wrapMode: Text.Wrap
-                text: !page.encrypted ? (Welcome.facts.development
+                text: !page.encrypted && Welcome.facts.mac === true
+                    ? (Welcome.mac.fileVault === false
+                          ? qsTr("Ferrix’s disk is a file on your Mac, so your Mac’s own encryption, FileVault, is what locks it. FileVault is off: turn it on in System Settings › Privacy & Security on your Mac. The rest of the level still applies.")
+                          : qsTr("Ferrix’s disk is a file on your Mac, locked by FileVault, your Mac’s own encryption, so there’s nothing for a PIN to lock. The rest of the level still applies."))
+                    : !page.encrypted ? (Welcome.facts.development
                           ? qsTr("Ferrix is running from the USB stick (or a development build), whose disk isn’t encrypted, so there’s nothing for the chip or a PIN to lock. The rest of the level still applies.")
                           : qsTr("Ferrix is running from the USB stick, whose disk isn’t encrypted, so there’s nothing for the chip or a PIN to lock. The rest of the level still applies."))
                     : page.password ? qsTr("This computer has no security chip, so Ferrix asks for this at every start, before anything else. 8 or more characters. Forget it, and the recovery key (next) opens the disk.")

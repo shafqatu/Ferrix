@@ -13,6 +13,8 @@ Item {
     readonly property var k: Look.k
     readonly property var h: host || ({})
     readonly property bool encrypted: Welcome.disk.encrypted === true
+    // Ferrix for Mac (Apple's Virtualization framework): FileVault locks the disk file (17 Dec 2026)
+    readonly property bool onMac: Welcome.facts.mac === true
     readonly property bool chip: Welcome.disk.chip === true      // else a start-up password unlocks it
     readonly property var groups: Welcome.recoveryKey !== "" ? Welcome.recoveryKey.split("-") : []
     readonly property var d: Look.deep(Look.installHue)
@@ -275,7 +277,7 @@ Item {
             width: parent.width - x - 30
             spacing: 8
             Text {
-                text: Welcome.disk.known ? qsTr("No recovery key on this computer") : qsTr("The disk couldn’t be checked")
+                text: page.onMac ? qsTr("No recovery key here") : Welcome.disk.known ? qsTr("No recovery key on this computer") : qsTr("The disk couldn’t be checked")
                 color: page.k.text
                 font.family: Theme.t.font; font.pixelSize: Theme.fs(17); font.weight: Font.DemiBold
             }
@@ -283,7 +285,9 @@ Item {
                 width: parent.width
                 wrapMode: Text.Wrap
                 lineHeight: 1.25
-                text: Welcome.disk.known
+                text: page.onMac
+                      ? qsTr("Ferrix’s disk is a file on your Mac, and FileVault locks it with your Mac’s password. If that’s ever forgotten, your Mac’s own recovery key opens it.")
+                      : Welcome.disk.known
                       ? (Welcome.facts.development
                          ? qsTr("This disk isn’t encrypted (Ferrix is running from the USB stick, or a development build), so there’s nothing to unlock and no key to keep.")
                          : qsTr("This disk isn’t encrypted (Ferrix is running from the USB stick), so there’s nothing to unlock and no key to keep."))
@@ -295,6 +299,7 @@ Item {
                 width: parent.width
                 wrapMode: Text.Wrap
                 lineHeight: 1.25
+                visible: !page.onMac
                 text: qsTr("On a computer Install Ferrix set up, the disk is encrypted at the first start, and its key shows here.")
                 color: page.k.muted
                 font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5)

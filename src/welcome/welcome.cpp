@@ -185,7 +185,10 @@ void Welcome::readFacts()
     const bool development = !s_demo && QFileInfo::exists(QStringLiteral("/home/dev"));
     // The processor's kind: Edge isn't made for ARM computers (the browser step)
     const QString arch = !s_arch.isEmpty() ? s_arch : QSysInfo::currentCpuArchitecture();
-    m_facts = {{"computer", computer}, {"version", version}, {"development", development}, {"arch", arch}};
+    // Ferrix for Mac (Apple's Virtualization framework): the disk is a file on
+    // the Mac, which FileVault keeps, not a USB stick
+    const bool mac = !s_demo && readFile(QStringLiteral("/sys/class/dmi/id/product_name")).startsWith(QLatin1String("Apple Virtualization"));
+    m_facts = {{"computer", computer}, {"version", version}, {"development", development}, {"arch", arch}, {"mac", mac}};
 }
 
 QProcess *Welcome::helper(const QStringList &args)
