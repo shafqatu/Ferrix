@@ -989,7 +989,7 @@
   "state": "on",
   "authUrl": "",
   "error": "",
-  "version": "1.106.4",
+  "version": "1.106.6",
   "user": "alex@example.com",
   "tailnet": "tail1234.ts.net",
   "controlServer": "",

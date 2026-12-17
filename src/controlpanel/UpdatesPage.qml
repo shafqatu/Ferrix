@@ -108,6 +108,12 @@ Column {
     readonly property string userWentBack: s.UserWentBack || ""
     readonly property int progress: Math.max(0, Math.min(100, Math.round(s.Progress || 0)))
     readonly property real size: s.Size || 0
+    // What the ready update really took to download (pieces it didn't have),
+    // from the last downloads; 0 when not known (the banner then says the size)
+    readonly property real readyFetched: {
+        const e = (s.Downloads || []).find(d => d.version === page.ready)
+        return e && typeof e.bytes === "number" && e.bytes > 0 ? e.bytes : 0
+    }
     readonly property var notes: s.Notes || []
     readonly property var hist: s.History || []
     readonly property var skipped: s.Skipped || []
@@ -210,7 +216,11 @@ Column {
     }
 
     // ---- words -------------------------------------------------------------------------------
-    function fx(v) { return qsTr("Ferrix %1").arg(v) }
+    // The running Ferrix's stage ("Beta" from os-release's "Ferrix 0.9.1 Beta"):
+    // versions from its channel carry it too, so a ready 0.9.2 reads "Ferrix
+    // 0.9.2 Beta" like the release (17 Dec 2026). Names already given are kept.
+    readonly property string stage: { const m = (page.about.os || "").match(/ (Beta|RC)$/); return m ? m[1] : "" }
+    function fx(v) { return qsTr("Ferrix %1").arg(page.stage !== "" && /^[0-9][0-9.]*$/.test(v) ? v + " " + page.stage : v) }
     function clock(sec) { return new Date(sec * 1000).toLocaleTimeString(Qt.locale(), "HH:mm") }
     function dayStart(ms) { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime() }
     function shortDate(sec) { return new Date(sec * 1000).toLocaleDateString(Qt.locale(), "d MMM") }        // 24 Nov
@@ -1650,7 +1660,8 @@ Column {
                 }
                 Text {
                     width: parent.width; wrapMode: Text.Wrap
-                    text: (page.size > 0 ? qsTr("%1, downloaded while you worked.").arg(UpdatesInfo.bytes(page.size)) : qsTr("Downloaded while you worked."))
+                    // (what was fetched, not the whole copy: 0.9.1 said 1.5 GB for 0.3 GB, 17 Dec 2026)
+                    text: (page.readyFetched > 0 || page.size > 0 ? qsTr("%1, downloaded while you worked.").arg(UpdatesInfo.bytes(page.readyFetched > 0 ? page.readyFetched : page.size)) : qsTr("Downloaded while you worked."))
                           + " " + qsTr("It went into the second copy of Ferrix, so nothing changes until you restart.")
                     color: readyHero.muted
                     font.family: page.t.font; font.pixelSize: Theme.fs(12)
