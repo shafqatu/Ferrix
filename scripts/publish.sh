@@ -94,7 +94,8 @@ if [ "${1:-}" = --in-vm ]; then
     fi
     # --- stick images (an images/v<version>/ folder: one GitHub release)
     imgfiles() { (cd "$DIR" && find . -maxdepth 1 -type f \( -name 'ferrix_*.raw.zst' -o -name 'ferrix_*.raw.zst.[0-9][0-9][0-9]' -o -name 'ferrix_*.json' \
-                                                          -o -regex '\./Ferrix-USB-Maker-[0-9][0-9.]*-\(macos-universal\|windows-x64\|windows-arm64\|linux-x86_64\|linux-aarch64\)\(-setup\)?\.\(dmg\|app\.zip\|exe\|AppImage\|deb\)' \) -printf '%f\n' | sort); }
+                                                          -o -regex '\./Ferrix-USB-Maker-[0-9][0-9.]*-\(macos-universal\|windows-x64\|windows-arm64\|linux-x86_64\|linux-aarch64\)\(-setup\)?\.\(dmg\|app\.zip\|exe\|AppImage\|deb\)' \
+                                                          -o -regex '\./Ferrix-for-Mac-[0-9][0-9.]*\.zip' \) -printf '%f\n' | sort); }
     if [ "$sub" = image-sign ]; then
         case "$KEYS" in /run/ferrix-release-??????) ;; *) echo "No release keys loaded" >&2; exit 1 ;; esac
         (cd "$DIR" && imgfiles | xargs -r sha256sum > SHA256SUMS)
