@@ -197,6 +197,9 @@ QString Engine::add(const NewDownload &n)
     d->name = dl::safeName(d->nameFixed ? n.name : dl::nameFromUrl(n.url));
     d->folder = n.folder.isEmpty() ? m_settings->folderPath() : n.folder;
     d->via = n.via;
+    // A Chrome-type browser that handed it over: its name, kept with the
+    // download (shown only for "browser:…"; other apps' rows are "watched")
+    if (n.via.startsWith(QLatin1String("browser:"))) d->appName = n.viaName.isEmpty() ? n.via.mid(8) : n.viaName;
     d->page = n.page;
     d->referrer = n.referrer;
     d->mime = n.mime;
@@ -781,7 +784,8 @@ void Engine::place(Download *d, const QString &result)
     setAttr(final, "user.xdg.origin.url", d->url.toString(QUrl::RemoveUserInfo));
     setAttr(final, "user.xdg.referrer.url", (d->page.isEmpty() ? d->referrer : d->page));
     setAttr(final, "user.ferrix.downloaded", QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
-    setAttr(final, "user.ferrix.via", d->via);
+    // Files says "by <this>": a Chrome-type browser by its name
+    setAttr(final, "user.ferrix.via", d->via.startsWith(QLatin1String("browser:")) ? d->appName : d->via);
     if (!result.isEmpty()) setAttr(final, "user.ferrix.checksum", d->sumAlgo + u' ' + result);
     // Not the file the site described: locked (no one may read or run it) until the person decides
     ::chmod(f.constData(), result == QLatin1String("mismatch") ? 0 : (0666 & ~kUmask));

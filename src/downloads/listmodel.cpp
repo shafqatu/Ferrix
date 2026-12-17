@@ -16,6 +16,7 @@ QString host(const Download *d)
 QString viaText(const Download *d)
 {
     if (d->via == QLatin1String("firefox")) return DownloadList::tr("from Firefox");
+    if (d->via.startsWith(QLatin1String("browser:"))) return DownloadList::tr("from %1").arg(d->appName);
     if (d->via.isEmpty() || d->via == QLatin1String("you") || d->via == QLatin1String("test")) return {};
     return DownloadList::tr("for %1").arg(d->via);
 }

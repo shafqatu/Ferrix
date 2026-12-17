@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Ferrix Passwords",
+  "version": "1.1.0",
+  "description": "Fills, saves and makes passwords and passkeys with Ferrix Passwords. Nothing leaves this computer.",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "nativeMessaging",
+    "webNavigation",
+    "scripting",
+    "privacy",
+    "alarms"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "chrome-background.js"
+  },
+  "incognito": "spanning",
+  "action": {
+    "default_title": "Ferrix Passwords",
+    "default_icon": {
+      "16": "icons/passwords-16.png",
+      "32": "icons/passwords-32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/passwords-16.png",
+    "32": "icons/passwords-32.png",
+    "48": "icons/passwords-48.png",
+    "128": "icons/passwords-128.png"
+  }
+}

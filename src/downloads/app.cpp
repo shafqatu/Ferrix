@@ -312,6 +312,8 @@ void App::refreshSelected()
     if (d->watched && site.isEmpty() && d->state == Download::Active) viaSub = tr("Browsers say so when they finish a file");
     else if (d->watched) viaSub = site.isEmpty() ? tr("%1 didn’t say where it came from").arg(d->appName) : tr("Downloaded by %1").arg(d->appName);
     else if (d->via == QLatin1String("firefox")) viaSub = tr("Handed over by Firefox: bigger than %1 MB").arg(m_settings->firefoxMinMB());
+    else if (d->via.startsWith(QLatin1String("browser:")))
+        viaSub = tr("Handed over by %1: bigger than %2 MB").arg(d->appName).arg(m_settings->firefoxMinMB());
     else if (d->via == QLatin1String("you") || d->via.isEmpty() || d->via == QLatin1String("test")) viaSub = tr("Added by you");
     else viaSub = tr("Asked for by %1, and you said yes").arg(d->via);
     info << QVariantMap{{"k", tr("From")}, {"v", !site.isEmpty() ? site : d->watched && d->state == Download::Active ? tr("Not known yet") : tr("Not recorded")},

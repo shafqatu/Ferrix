@@ -58,7 +58,8 @@ qt_add_qml_module(ferrix-downloads
         listmodel.cpp listmodel.h
         service.cpp service.h
 )
-target_include_directories(ferrix-downloads PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ferrix-downloads PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/browser-helpers)   # peer.h, browsers.h: the Chrome-type browsers it takes hand-overs from
 target_link_libraries(ferrix-downloads PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Network
     ferrix-downloads-engine ferrixuiplugin

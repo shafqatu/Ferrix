@@ -239,6 +239,18 @@ key). The stand-ins are ordinary functions a page can see and replace, which
 only spoils that page's own sign-in. Phones (hybrid/caBLE) don't work, and
 only ES256 keys are made (sites that take only RSA go to Firefox's code).
 
+## In Chrome, Edge, Brave and Chromium
+
+The same `extension/` files also make a Manifest V3 extension for the
+Chrome-type browsers from the Ferrix Store: `manifest.chrome.json` and
+`chrome-background.js` (a service worker that loads `background.js`).
+`background.js` uses `browser.*` in Firefox and `chrome.*` there; the Firefox
+add-on is unchanged. In those browsers the bridge runs with `--browser <id>
+<origin>` on a socket, started by `ferrix-browser-host`, and tells the keyring which
+browser it speaks for. See `../browser-helpers/README.md`. When the shared
+files change, raise `manifest.chrome.json`'s version (Chrome updates only to a
+higher one).
+
 ## Building and testing
 
 In the build tree, next to the keyring (it links `ferrix-keyring-client`):

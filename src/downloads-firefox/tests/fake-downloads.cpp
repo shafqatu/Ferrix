@@ -20,6 +20,7 @@
 #include <QDBusContext>
 #include <QDBusMessage>
 #include <QDBusMetaType>
+#include <QDBusUnixFileDescriptor>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -28,6 +29,8 @@
 #include <QTimer>
 
 #include <unistd.h>
+
+#include "peer.h"   // src/browser-helpers
 
 namespace
 {
@@ -125,6 +128,16 @@ class Fake : public QObject, protected QDBusContext
     {
         record("Show", {});
         later(config(), {});
+    }
+
+    // The bridge for a Chrome-type browser hands over its connection to the
+    // browser first: logged with the browser at its far end, as the real
+    // Downloads reads it (src/browser-helpers/peer.h)
+    void SpeakFor(const QDBusUnixFileDescriptor &socket)
+    {
+        const char *why = "no socket";
+        const ferrix_browser *b = socket.isValid() ? ferrix_browser_peer(socket.fileDescriptor(), &why) : nullptr;
+        record("SpeakFor", QJsonObject{{"browser", b ? QString::fromUtf8(b->id) : QString()}, {"why", b ? QString() : QString::fromUtf8(why)}});
     }
 
   private:

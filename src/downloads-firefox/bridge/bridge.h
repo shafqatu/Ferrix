@@ -16,6 +16,7 @@
 
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusUnixFileDescriptor>
 #include <QJsonObject>
 #include <QObject>
 #include <QSet>
@@ -42,6 +43,14 @@ class Bridge : public QObject
     void oversized(quint32 length);
     /** shell.json changed: tell the add-on. */
     void lookChanged();
+    /**
+     * A Chrome-type browser's extension (ferrix-browser-host started this
+     * bridge): `socketFd` is the connection to the browser's sandbox. Each
+     * call to Downloads is preceded by SpeakFor with it, so Downloads reads
+     * the browser itself (it takes hand-overs only from this program, and
+     * only for Firefox or one of those browsers). The descriptor is copied.
+     */
+    void speakFor(int socketFd);
 
   private:
     void ok(qint64 id, const QJsonObject &result = {});
@@ -70,6 +79,7 @@ class Bridge : public QObject
     int m_timeoutMs;
     int m_startWaitMs;
     QDBusConnection m_bus;
+    QDBusUnixFileDescriptor m_speaker;   // speakFor's connection
     QSet<qint64> m_open;   // requests not answered yet
 };
 }

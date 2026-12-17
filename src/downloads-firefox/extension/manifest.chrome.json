@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Ferrix Downloads",
+  "version": "1.0.0",
+  "description": "Hands big downloads over to Ferrix Downloads, which carries on after a restart. Nothing leaves this computer.",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "nativeMessaging",
+    "downloads",
+    "cookies",
+    "tabs",
+    "scripting",
+    "alarms"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "chrome-background.js"
+  },
+  "incognito": "not_allowed",
+  "action": {
+    "default_title": "Ferrix Downloads",
+    "default_icon": {
+      "16": "icons/downloads-16.png",
+      "32": "icons/downloads-32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/downloads-16.png",
+    "32": "icons/downloads-32.png",
+    "48": "icons/downloads-48.png",
+    "128": "icons/downloads-128.png"
+  }
+}

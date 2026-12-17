@@ -10,6 +10,17 @@
 // dumpable (other programs of the same user can't read /proc/PID/exe of a
 // process that isn't), and refuses to run under anything but Firefox.
 //
+// Chrome-type browsers from the Ferrix Store (Flatpak) can't start it from
+// their sandbox: ferrix-browser-shim inside it connects to Ferrix's browser
+// socket, ferrix-browser-host checks the browser and becomes this program
+// (src/browser-helpers):
+//
+//     ferrix-downloads-bridge --browser <app id> chrome-extension://<id>/
+//
+// with that connection as stdin and stdout. Its parent is then systemd, not
+// Firefox: every call hands Downloads the connection first (SpeakFor), and
+// Downloads reads the browser's sandbox itself.
+//
 // Test builds (the ferrix-downloads-bridge-test target, never installed) also
 // read FERRIX_DOWNLOADS_TEST_PARENT (the program to accept as the parent) and
 // FERRIX_DOWNLOADS_TEST_TIMEOUT_MS (one call's wait; then no waiting for a
@@ -28,6 +39,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #ifndef FERRIX_FIREFOX_EXE
@@ -85,14 +97,19 @@ int startWait()
 int main(int argc, char *argv[])
 {
     qInstallMessageHandler(quiet);
-    if (::isatty(0) || ::isatty(1)) {
+    // A Chrome-type browser's extension, through ferrix-browser-host: stdin
+    // and stdout are one socket, whose far end Downloads reads itself
+    struct stat in{};
+    const bool chromeType = argc == 4 && std::strcmp(argv[1], "--browser") == 0;
+    if (chromeType && (::fstat(0, &in) != 0 || !S_ISSOCK(in.st_mode))) return 2;
+    if (!chromeType && (::isatty(0) || ::isatty(1))) {
         std::fputs("ferrix-downloads-bridge: Firefox starts this for the Ferrix Downloads add-on; it isn't run by hand.\n", stderr);
         return 2;
     }
     // Firefox passes the host manifest's path and the id of the add-on that
     // connected. The manifest already allows only ours; check anyway.
-    if (argc < 3 || std::strcmp(argv[2], kAddonId) != 0) return 2;
-    if (!parentIsFirefox()) {
+    if (!chromeType && (argc < 3 || std::strcmp(argv[2], kAddonId) != 0)) return 2;
+    if (!chromeType && !parentIsFirefox()) {
         std::fputs("ferrix-downloads-bridge: only Firefox (" FERRIX_FIREFOX_EXE ") may start this.\n", stderr);
         return 2;
     }
@@ -111,6 +128,7 @@ int main(int argc, char *argv[])
     ferrix::downloads::Framing io(0, 1);
     ferrix::passwords::LookWatcher look;
     ferrix::downloads::Bridge bridge(io, look, callTimeout(), startWait());
+    if (chromeType) bridge.speakFor(0);
 
     io.onMessage = [&bridge](QByteArray &json) { bridge.handle(json); };
     io.onOversized = [&bridge](quint32 length) { bridge.oversized(length); };

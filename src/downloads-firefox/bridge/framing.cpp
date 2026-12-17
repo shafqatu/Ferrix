@@ -4,6 +4,7 @@
 
 #include <cerrno>
 #include <cstring>
+#include <poll.h>
 #include <string.h>   // explicit_bzero
 #include <unistd.h>
 
@@ -114,6 +115,12 @@ bool Framing::send(const QByteArray &json)
     while (left > 0) {
         const ssize_t n = ::write(m_out, p, left);
         if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            // A Chrome-type browser's socket is stdin and stdout at once, so
+            // it's non-blocking both ways: wait until it takes more
+            pollfd w{m_out, POLLOUT, 0};
+            if (::poll(&w, 1, 30000) > 0) continue;
+        }
         if (n <= 0) {
             ok = false;   // Firefox is gone (EPIPE; SIGPIPE is ignored)
             break;

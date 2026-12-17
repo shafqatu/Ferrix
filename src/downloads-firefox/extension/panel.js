@@ -97,9 +97,10 @@ var FerrixDownloadPanel = globalThis.FerrixDownloadPanel || (() => {
     return b;
   }
 
-  /** d: {token, look, name, size ("3.1 GB"), from (host), limit ("20 MB" or "")} */
+  /** d: {token, look, name, size ("3.1 GB"), from (host), limit ("20 MB" or ""), browser (a Chrome-type browser's name)} */
   function show(d) {
     if (!d || typeof d.token !== "string") return;
+    const browserName = typeof d.browser === "string" && /^[A-Za-z ]{1,40}$/.test(d.browser) ? d.browser : "Firefox";
     if (open) open.close();
     const tk = FerrixLook.tokens(d.look);
     const shownAt = performance.now();
@@ -136,7 +137,7 @@ var FerrixDownloadPanel = globalThis.FerrixDownloadPanel || (() => {
             el("span", { "font-size": px(12, tk), color: tk.muted, ...oneLine }, meta))),
       el("span", { "font-size": px(12, tk), color: tk.muted, "line-height": "1.45" }, why),
       el("div", { display: "flex", gap: "8px", "justify-content": "flex-end", "flex-wrap": "wrap" },
-         button("Keep in Firefox", false, tk, pressed(() => send({ type: "keep", token: d.token }))),
+         button("Keep in " + browserName, false, tk, pressed(() => send({ type: "keep", token: d.token }))),
          button("Open Downloads", true, tk, pressed(() => send({ type: "open" })))));
 
     let closed = false, timer = 0, left = SHOWN_MS, since = performance.now();

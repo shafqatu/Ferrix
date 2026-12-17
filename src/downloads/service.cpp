@@ -5,6 +5,7 @@
 #include "httputil.h"
 #include "opener.h"
 #include "settings.h"
+#include "peer.h"   // src/browser-helpers: which browser is at the other end of a socket
 
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -79,6 +80,12 @@ Service::Service(App *app, Engine *engine, DownloadSettings *settings, QObject *
     : QObject(parent), m_app(app), m_engine(engine), m_settings(settings)
 {
     QDBusConnection bus = QDBusConnection::sessionBus();
+    m_speakerWatch.setConnection(bus);
+    m_speakerWatch.setWatchMode(QDBusServiceWatcher::WatchForUnregistration);
+    connect(&m_speakerWatch, &QDBusServiceWatcher::serviceUnregistered, this, [this](const QString &name) {
+        m_speakerWatch.removeWatchedService(name);
+        m_speakers.remove(name);
+    });
     bus.connect(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
                 QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("ActionInvoked"), this, SLOT(onAction(uint, QString)));
     bus.connect(QStringLiteral("org.freedesktop.Notifications"), QStringLiteral("/org/freedesktop/Notifications"),
@@ -160,6 +167,29 @@ void Service::Resume(bool atLogin)
     QTimer::singleShot(*tries == 0 ? 1500 : 0, this, [say] { (*say)(); });
 }
 
+// The bridge for a Chrome-type browser's extension (ferrix-browser-host
+// started it, so its parent isn't Firefox) hands over its connection to the
+// browser before each call; Downloads reads the browser itself.
+void Service::SpeakFor(const QDBusUnixFileDescriptor &socket)
+{
+    const QString owner = calledFromDBus() ? message().service() : QString();
+    const uint pid = callerPid();
+    if (owner.isEmpty() || !pid || exeOf(pid) != kBridge || !socket.isValid()) {
+        sendErrorReply(QDBusError::AccessDenied, tr("Only Ferrix’s browser bridge may say which browser it speaks for"));
+        return;
+    }
+    const char *why = "";
+    const ferrix_browser *browser = ferrix_browser_peer(socket.fileDescriptor(), &why);
+    if (!browser) {
+        m_speakers.remove(owner);
+        qWarning("ferrix-downloads: the bridge's browser wasn't one Downloads takes hand-overs from (%s)", why);
+        sendErrorReply(QDBusError::AccessDenied, tr("Downloads takes hand-overs only from the browsers Ferrix supports"));
+        return;
+    }
+    m_speakers.insert(owner, QString::fromUtf8(browser->id));
+    m_speakerWatch.addWatchedService(owner);
+}
+
 QVariantMap Service::FirefoxSettings()
 {
     return {{QStringLiteral("enabled"), m_settings->firefox()}, {QStringLiteral("minBytes"), m_settings->firefoxMinBytes()}};
@@ -169,8 +199,10 @@ QString Service::HandOver(const QVariantMap &item, QString &id)
 {
     id.clear();
     if (!m_settings->firefox()) return QStringLiteral("declined");
-    if (!callerIsFirefoxBridge()) {
-        qWarning("ferrix-downloads: a hand-over came from something other than Firefox's bridge; refused");
+    // Firefox's bridge, or the bridge speaking for a Chrome-type browser
+    const QString browser = callerBrowser();
+    if (browser.isEmpty() && !callerIsFirefoxBridge()) {
+        qWarning("ferrix-downloads: a hand-over came from something other than a browser's bridge; refused");
         return QStringLiteral("declined");
     }
     // Sent before Downloads finished starting, and given up on by the bridge
@@ -182,7 +214,8 @@ QString Service::HandOver(const QVariantMap &item, QString &id)
     Engine::NewDownload n;
     n.url = url;
     n.name = item.value(QStringLiteral("filename")).toString();
-    n.via = QStringLiteral("firefox");
+    n.via = browser.isEmpty() ? QStringLiteral("firefox") : QStringLiteral("browser:") + browser;
+    if (!browser.isEmpty()) n.viaName = ferrix::appName(browser);
     n.page = item.value(QStringLiteral("page")).toString();
     n.referrer = item.value(QStringLiteral("referrer")).toString();
     n.mime = item.value(QStringLiteral("mime")).toString();
@@ -242,7 +275,12 @@ QVariantMap Service::About(const QString &path)
 bool Service::TakeBack(const QString &id)
 {
     const Download *d = m_engine->find(id);
-    if (!d || d->via != QLatin1String("firefox") || !callerIsFirefoxBridge()) return false;
+    if (!d) return false;
+    // Only the browser that handed it over
+    const QString browser = callerBrowser();
+    const bool same = browser.isEmpty() ? d->via == QLatin1String("firefox") && callerIsFirefoxBridge()
+                                        : d->via == QStringLiteral("browser:") + browser;
+    if (!same) return false;
     m_engine->remove(id, false);
     return true;
 }
@@ -326,6 +364,16 @@ bool Service::callerIsFirefoxBridge() const
     if (!pid || exeOf(pid) != kBridge) return false;
     const uint parent = parentOf(pid);
     return parent && kFirefox.contains(exeOf(parent));
+}
+
+QString Service::callerBrowser() const
+{
+    if (!calledFromDBus()) return {};
+    const auto it = m_speakers.constFind(message().service());
+    if (it == m_speakers.cend()) return {};
+    // A bus name is one process's for as long as it is on the bus; check its program anyway
+    const uint pid = callerPid();
+    return pid && exeOf(pid) == kBridge ? *it : QString();
 }
 
 QString Service::callerAppName() const

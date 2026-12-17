@@ -10,6 +10,13 @@
 // frame (only those can be filled), a password typed at sign-in until the
 // person answers "Save?" (the panel never gets it back), and strong
 // passwords made for a tab (to keep the one used at sign-up).
+//
+// The same file is the Chrome-type browsers' extension (Chrome, Edge, Brave,
+// Chromium from the Ferrix Store): there it runs in a service worker
+// (chrome-background.js loads it), with chrome.* and the bridge reached
+// through ferrix-browser-shim (src/browser-helpers). What differs is kept to
+// `api`, `action`, `answer` and drawing without a page; in Firefox
+// everything is as before.
 "use strict";
 
 const HOST = "org.ferrix.passwords";
@@ -22,6 +29,11 @@ const CANDIDATE_MS = 5 * 60 * 1000;  // a typed password waits this long for the
 const SAVE_MS = 3 * 60 * 1000;       // "Save this password?" is offered this long
 const GENERATED_MS = 30 * 60 * 1000;
 const KEY_PATH = "M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7z M16 9h.01";
+
+// Firefox's browser.* (promises), or chrome.* in a Chrome-type browser
+const api = globalThis.browser || globalThis.chrome;
+const action = api.action || api.browserAction;
+const RETRY_OFF_MS = 50 * 1000;      // Chrome-type browsers: after "turned off for this browser"
 
 let look = FerrixLook.clean(null);
 
@@ -36,14 +48,15 @@ class BridgeError extends Error {
 let port = null;
 let nextId = 1;
 let failedAt = 0;
+let helper = "";             // "on" (the bridge answered), "off" (the person turned it off for this browser), "lost"
 const waiting = new Map();   // id → {resolve, reject, timer}
 
 function connect() {
   if (port) return true;
-  if (Date.now() - failedAt < RETRY_MS) return false;
+  if (Date.now() - failedAt < (helper === "off" ? RETRY_OFF_MS : RETRY_MS)) return false;
   let p;
   try {
-    p = browser.runtime.connectNative(HOST);
+    p = api.runtime.connectNative(HOST);
   } catch (e) {
     failedAt = Date.now();
     return false;
@@ -52,7 +65,9 @@ function connect() {
   p.onMessage.addListener(fromBridge);
   p.onDisconnect.addListener(() => {
     if (port === p) port = null;
-    if (p.error) failedAt = Date.now();
+    // (Chrome says why in runtime.lastError, Firefox in port.error)
+    const lastError = globalThis.browser ? null : api.runtime.lastError;
+    if (p.error || lastError) failedAt = Date.now();
     for (const [id, w] of waiting) {
       clearTimeout(w.timer);
       w.reject(new BridgeError("unavailable"));
@@ -84,10 +99,23 @@ function bridge(type, params = {}, mayPrompt = false) {
   });
 }
 
+/** Whether the bridge is there; Chrome-type browsers' chrome-background.js follows it (Firefox has no hook). */
+function helperIs(state) {
+  if (state === helper) return;
+  helper = state;
+  if (typeof globalThis.ferrixHelperState === "function") globalThis.ferrixHelperState(state);
+}
+
 function fromBridge(m) {
   if (!m || typeof m !== "object") return;
   if (m.event === "theme") {
     setLook(m.look);
+    return;
+  }
+  // A Chrome-type browser's helper the person turned off (ferrix-browser-host says so and hangs up)
+  if (m.event === "off") {
+    failedAt = Date.now();
+    helperIs("off");
     return;
   }
   const w = waiting.get(m.id);
@@ -116,7 +144,7 @@ function isWeb(url) { return !!url && (url.protocol === "https:" || url.protocol
 
 /** The frame a message came from, as the browser knows it. */
 function frameOf(sender) {
-  if (!sender || sender.id !== browser.runtime.id || !sender.tab || typeof sender.tab.id !== "number" || sender.tab.id < 0) return null;
+  if (!sender || sender.id !== api.runtime.id || !sender.tab || typeof sender.tab.id !== "number" || sender.tab.id < 0) return null;
   if (typeof sender.frameId !== "number") return null;
   const url = parseUrl(sender.url);
   if (!isWeb(url) || url.origin === "null") return null;
@@ -195,7 +223,7 @@ function panelData(p) {
 
 function showSave(tabId, p) {
   p.shows++;
-  browser.tabs.sendMessage(tabId, { type: "showSave", save: panelData(p) }, { frameId: 0 }).catch(() => {});
+  call(() => api.tabs.sendMessage(tabId, { type: "showSave", save: panelData(p) }, { frameId: 0 })).catch(() => {});
 }
 
 function clearPending(tabId, only) {
@@ -456,11 +484,11 @@ const handlers = {
   }
 };
 
-browser.runtime.onMessage.addListener((m, sender) => {
+api.runtime.onMessage.addListener((m, sender, sendResponse) => {
   if (!m || typeof m !== "object" || typeof m.type !== "string" || !Object.prototype.hasOwnProperty.call(handlers, m.type)) return undefined;
   const f = frameOf(sender);
-  if (!f) return Promise.resolve({ ok: false, error: "notHere" });
-  return handlers[m.type](m, f).catch((e) => ({ ok: false, error: e && e.code ? e.code : "failed" }));
+  if (!f) return answer(Promise.resolve({ ok: false, error: "notHere" }), sendResponse);
+  return answer(handlers[m.type](m, f).catch((e) => ({ ok: false, error: e && e.code ? e.code : "failed" })), sendResponse);
 });
 
 // ---- navigation: a typed password followed by leaving the page is a sign-in ------------------------------
@@ -484,7 +512,7 @@ function navigated(d, newDocument) {
     }
   }
 }
-browser.webNavigation.onCommitted.addListener((d) => {
+api.webNavigation.onCommitted.addListener((d) => {
   if (d.transitionType === "reload") {
     const t = tabs.get(d.tabId);
     if (t) t.candidates.delete(d.frameId);
@@ -492,17 +520,39 @@ browser.webNavigation.onCommitted.addListener((d) => {
   }
   navigated(d, true);
 });
-browser.webNavigation.onHistoryStateUpdated.addListener((d) => navigated(d, false));
-browser.tabs.onRemoved.addListener((id) => {
+api.webNavigation.onHistoryStateUpdated.addListener((d) => navigated(d, false));
+api.tabs.onRemoved.addListener((id) => {
   clearPending(id);
   tabs.delete(id);
 });
 
+// ---- the browsers' differences ----------------------------------------------------------------------------
+/** A message listener's answer: Firefox takes the promise; Chrome-type browsers take it through sendResponse. */
+function answer(promise, sendResponse) {
+  if (globalThis.browser) return promise;
+  promise.then(sendResponse, () => sendResponse({ ok: false, error: "failed" }));
+  return true;
+}
+
+/** A browser call as a promise, also when it throws at once (Chrome does for arguments it won't take). */
+function call(fn) {
+  try { return Promise.resolve(fn()); } catch (e) { return Promise.reject(e); }
+}
+
+/** A canvas: a page's in Firefox's background page, an OffscreenCanvas in a service worker. */
+function canvasOf(size) {
+  if (typeof document !== "undefined") {
+    const c = document.createElement("canvas");
+    c.width = c.height = size;
+    return c;
+  }
+  return new OffscreenCanvas(size, size);
+}
+
 // ---- the toolbar button -----------------------------------------------------------------------------------
 function drawIcon(size, pending) {
   const tk = FerrixLook.tokens(look);
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
+  const canvas = canvasOf(size);
   const g = canvas.getContext("2d");
   if (pending) {
     // The key on the accent, as when the board's add-on button has a password to save.
@@ -529,18 +579,19 @@ function drawIcon(size, pending) {
 function setIcon(tabId, pending) {
   try {
     if (tabId === undefined) {
-      browser.browserAction.setIcon({ imageData: { 16: drawIcon(16, false), 32: drawIcon(32, false) } }).catch(() => {});
+      call(() => action.setIcon({ imageData: { 16: drawIcon(16, false), 32: drawIcon(32, false) } })).catch(() => {});
     } else if (pending) {
-      browser.browserAction.setIcon({ tabId, imageData: { 16: drawIcon(16, true), 32: drawIcon(32, true) } }).catch(() => {});
-      browser.browserAction.setTitle({ tabId, title: "Ferrix Passwords: save this password?" }).catch(() => {});
+      call(() => action.setIcon({ tabId, imageData: { 16: drawIcon(16, true), 32: drawIcon(32, true) } })).catch(() => {});
+      call(() => action.setTitle({ tabId, title: "Ferrix Passwords: save this password?" })).catch(() => {});
     } else {
-      // Back to the window's icon (which follows the theme); if this Firefox
+      // Back to the window's icon (which follows the theme); if this browser
       // won't clear a tab's icon, draw the plain one for the tab instead.
-      browser.browserAction.setIcon({ tabId, imageData: null }).catch(() =>
-        browser.browserAction.setIcon({ tabId, imageData: { 16: drawIcon(16, false), 32: drawIcon(32, false) } }).catch(() => {}));
-      browser.browserAction.setTitle({ tabId, title: null }).catch(() => {});
+      call(() => action.setIcon({ tabId, imageData: null })).catch(() =>
+        call(() => action.setIcon({ tabId, imageData: { 16: drawIcon(16, false), 32: drawIcon(32, false) } })).catch(() => {}));
+      call(() => action.setTitle({ tabId, title: null })).catch(() =>
+        call(() => action.setTitle({ tabId, title: "Ferrix Passwords" })).catch(() => {}));
     }
-  } catch (e) { /* the tab is gone */ }
+  } catch (e) { /* the tab is gone, or no canvas */ }
 }
 
 function setLook(l) {
@@ -549,12 +600,20 @@ function setLook(l) {
   for (const [id, t] of tabs) if (t.pending) setIcon(id, true);
 }
 
-browser.browserAction.onClicked.addListener((tab) => {
+action.onClicked.addListener((tab) => {
   const t = tabs.get(tab.id);
   if (t && t.pending) showSave(tab.id, t.pending);
   else bridge("openPasswords").catch(() => {});
 });
 
 // ---- start: the theme for the toolbar icon (this also starts the bridge) -------------------------------------
+/** Also how a Chrome-type browser's extension asks again after the person turned the helper off. */
+function hello() {
+  return bridge("hello").then((r) => {
+    helperIs("on");
+    setLook(r.look);
+  }, () => { if (helper !== "off") helperIs("lost"); });
+}
+
 setIcon(undefined, false);
-bridge("hello").then((r) => setLook(r.look)).catch(() => {});
+hello();

@@ -31,6 +31,9 @@ set(FERRIX_PROGRAMS
                     # Typing: Ferrix's add-on inside Fcitx 5, the shell's private link to it
                     typing-fcitx
                     downloads downloads-firefox
+                    # Ferrix Passwords and Downloads in Chrome-type browsers from the Ferrix Store:
+                    # the extensions (from passwords-firefox and downloads-firefox), the shim, the socket
+                    browser-helpers
                     # Backup: the hourly backups (ferrix-backup, restic) behind Control Panel › Backup
                     backup
                     # Screenshot: the capture plugin and its client library first, then the

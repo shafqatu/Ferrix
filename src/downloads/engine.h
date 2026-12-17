@@ -118,7 +118,8 @@ class Engine : public QObject
         QUrl url;
         QString name;               // "" = from the site
         QString folder;             // "" = the setting
-        QString via = QStringLiteral("you");
+        QString via = QStringLiteral("you");   // "firefox", "browser:<Flatpak id>" (a Chrome-type browser's extension), an app's name
+        QString viaName;            // for "browser:…": the browser's name ("Google Chrome")
         QString page, referrer, mime;
         QByteArray userAgent;
         QList<QNetworkCookie> cookies;

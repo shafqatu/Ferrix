@@ -9,6 +9,10 @@
 //                                declined after its "deadline" (ms since the epoch), when the bridge
 //                                had stopped waiting and Firefox kept its own copy
 //   TakeBack(s id) → b           "Keep in Firefox": drop it again
+//   SpeakFor(h socket)           ferrix-downloads-bridge only, for a Chrome-type browser's extension
+//                                (src/browser-helpers): the browser at the other end of the socket,
+//                                read here from its Flatpak sandbox, hands over and takes back what
+//                                this bridge sends next. Only the four browsers in browsers.h.
 //   Request(s url, s name) → s   any other app asking for a download: the person is asked first
 //   ShowFile(s path)             the window, with the download of that file chosen (the Installer's
 //                                "Open Downloads" for a locked package)
@@ -16,7 +20,9 @@
 //                                came from (a locked one can't say it itself)
 //
 // Downloads only fetches what the person starts, or what Firefox hands over
-// (checked by the caller's program: the bridge, started by Firefox). Anything
+// (checked by the caller's program: the bridge, started by Firefox), or a
+// Chrome-type browser from the Ferrix Store (the bridge, speaking for the
+// browser at the other end of its socket, which Downloads reads). Anything
 // another app asks for waits for the person's answer on a card, so no app can
 // use Downloads to reach a site the firewall keeps it from.
 //
@@ -24,6 +30,8 @@
 // says things in notifications: carried on after a restart, a file arrived, a
 // checksum didn't match, a download stopped.
 #include <QDBusContext>
+#include <QDBusServiceWatcher>
+#include <QDBusUnixFileDescriptor>
 #include <QHash>
 #include <QObject>
 #include <QStringList>
@@ -51,6 +59,7 @@ class Service : public QObject, protected QDBusContext
     Q_SCRIPTABLE QVariantMap FirefoxSettings();
     Q_SCRIPTABLE QString HandOver(const QVariantMap &item, QString &id);
     Q_SCRIPTABLE bool TakeBack(const QString &id);
+    Q_SCRIPTABLE void SpeakFor(const QDBusUnixFileDescriptor &socket);
     Q_SCRIPTABLE QString Request(const QString &url, const QString &name);
     Q_SCRIPTABLE void ShowFile(const QString &path);
     Q_SCRIPTABLE QVariantMap About(const QString &path);
@@ -66,6 +75,8 @@ class Service : public QObject, protected QDBusContext
     };
     uint callerPid() const;
     bool callerIsFirefoxBridge() const;
+    /** The Chrome-type browser (Flatpak id) the bridge calling now speaks for, "" if none. */
+    QString callerBrowser() const;
     QString callerAppName() const;
     uint notify(const QString &summary, const QString &body, const QStringList &actions, int urgency, uint replaces = 0);
     void updateDock();
@@ -77,6 +88,8 @@ class Service : public QObject, protected QDBusContext
     QHash<uint, QString> m_about;           // notification id → download id (finished, mismatch, stopped)
     uint m_carriedOn = 0;
     QHash<QString, int> m_askedBy;          // app → requests waiting
+    QHash<QString, QString> m_speakers;     // the bridge's bus name → the browser it speaks for (SpeakFor)
+    QDBusServiceWatcher m_speakerWatch;     // …forgotten when the bridge leaves the bus
     qint64 m_lastDock = 0;
     bool m_dockShown = false;
 };

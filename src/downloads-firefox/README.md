@@ -192,6 +192,18 @@ read, and the add-on isn't allowed in them (`private_browsing: false`).
   from handing anything over.
 * A page can cover or remove the panel (it owns the DOM around the host).
 
+## In Chrome, Edge, Brave and Chromium
+
+The same `extension/` files also make a Manifest V3 extension for the
+Chrome-type browsers from the Ferrix Store: `manifest.chrome.json` and
+`chrome-background.js` (a service worker that loads `background.js`).
+`background.js` uses `browser.*` in Firefox and `chrome.*` there; the Firefox
+add-on is unchanged. In those browsers the bridge runs with `--browser <id>
+<origin>` on a socket, started by `ferrix-browser-host`, and tells Downloads which
+browser it speaks for. See `../browser-helpers/README.md`. When the shared
+files change, raise `manifest.chrome.json`'s version (Chrome updates only to a
+higher one).
+
 ## Building and testing
 
 ```

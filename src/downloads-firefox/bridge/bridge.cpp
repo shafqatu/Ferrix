@@ -300,6 +300,13 @@ void Bridge::attempt(qint64 id, const QString &method, const std::shared_ptr<std
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     const int timeout = int(qMin<qint64>(m_timeoutMs, qMax<qint64>(1000, until - now)));
+    if (m_speaker.isValid()) {
+        // Just before the call, on the same connection (so it arrives first,
+        // also to a Downloads that started again meanwhile)
+        QDBusMessage speak = QDBusMessage::createMethodCall(kService, kPath, kInterface, QStringLiteral("SpeakFor"));
+        speak.setArguments({QVariant::fromValue(m_speaker)});
+        m_bus.asyncCall(speak, timeout);
+    }
     QDBusMessage message = QDBusMessage::createMethodCall(kService, kPath, kInterface, method);
     // Downloads must answer by then; a call it gets later is one the bridge gave up on
     message.setArguments((*args)(now + timeout - qMin(2000, timeout / 4)));
@@ -424,6 +431,11 @@ void Bridge::takeBack(qint64 id, const QString &download)
         }
         ok(id, {{"taken", reply.arguments().value(0).toBool()}});
     });
+}
+
+void Bridge::speakFor(int socketFd)
+{
+    m_speaker = QDBusUnixFileDescriptor(socketFd);
 }
 
 void Bridge::show(qint64 id)

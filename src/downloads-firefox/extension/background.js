@@ -17,6 +17,13 @@
 //    fails, nothing was stopped: Firefox just finishes its own copy.
 //  - A download this add-on started itself ("Keep in Firefox", or a restart
 //    after a failure) is never handed over.
+//
+// The same file is the Chrome-type browsers' extension (Chrome, Edge, Brave,
+// Chromium from the Ferrix Store): there it runs in a service worker
+// (chrome-background.js loads it), with chrome.* and the bridge reached
+// through ferrix-browser-shim (src/browser-helpers). What differs is kept to
+// `api`, `action`, `answer`, `inPage` and drawing without a page; in Firefox
+// everything is as before.
 "use strict";
 
 const HOST = "org.ferrix.downloads";
@@ -40,6 +47,13 @@ const ICON_PATH = "M20.88 13.49A9 9 0 0 1 19.33 17.23M17.23 19.33A9 9 0 0 1 13.4
   "M4.67 17.23A9 9 0 0 1 3.12 13.49M3.12 10.51A9 9 0 0 1 4.67 6.77M6.77 4.67A9 9 0 0 1 10.51 3.12" +
   "M13.49 3.12A9 9 0 0 1 17.23 4.67M19.33 6.77A9 9 0 0 1 20.88 10.51 M12 7v9 M8 12.5l4 4 4-4";
 
+// Firefox's browser.* (promises), or chrome.* in a Chrome-type browser
+const api = globalThis.browser || globalThis.chrome;
+const action = api.action || api.browserAction;
+const RETRY_OFF_MS = 50 * 1000;      // Chrome-type browsers: after "turned off for this browser"
+/** The browser, as the panel's "Keep in …" names it (chrome-background.js says which Chrome-type one). */
+const BROWSER_NAME = typeof globalThis.ferrixBrowserName === "string" ? globalThis.ferrixBrowserName : "Firefox";
+
 let look = FerrixLook.clean(null);
 
 // ---- the bridge -------------------------------------------------------------------------------------------
@@ -53,14 +67,15 @@ class BridgeError extends Error {
 let port = null;
 let nextId = 1;
 let failedAt = 0;
+let helper = "";             // "on" (the bridge answered), "off" (the person turned it off for this browser), "lost"
 const waiting = new Map();   // id → {resolve, reject, timer}
 
 function connect() {
   if (port) return true;
-  if (Date.now() - failedAt < RETRY_MS) return false;
+  if (Date.now() - failedAt < (helper === "off" ? RETRY_OFF_MS : RETRY_MS)) return false;
   let p;
   try {
-    p = browser.runtime.connectNative(HOST);
+    p = api.runtime.connectNative(HOST);
   } catch (e) {
     failedAt = Date.now();
     return false;
@@ -69,7 +84,9 @@ function connect() {
   p.onMessage.addListener(fromBridge);
   p.onDisconnect.addListener(() => {
     if (port === p) port = null;
-    if (p.error) failedAt = Date.now();
+    // (Chrome says why in runtime.lastError, Firefox in port.error)
+    const lastError = globalThis.browser ? null : api.runtime.lastError;
+    if (p.error || lastError) failedAt = Date.now();
     for (const [id, w] of waiting) {
       clearTimeout(w.timer);
       w.reject(new BridgeError("unavailable"));
@@ -101,10 +118,25 @@ function bridge(type, params = {}) {
   });
 }
 
+/** Whether the bridge is there; Chrome-type browsers' chrome-background.js follows it (Firefox has no hook). */
+function helperIs(state) {
+  if (state === helper) return;
+  if (helper === "off") settingsKnown = null;   // turned on again: ask Downloads' settings now
+  helper = state;
+  if (typeof globalThis.ferrixHelperState === "function") globalThis.ferrixHelperState(state);
+}
+
 function fromBridge(m) {
   if (!m || typeof m !== "object") return;
   if (m.event === "theme") {
     setLook(m.look);
+    return;
+  }
+  // A Chrome-type browser's helper the person turned off (ferrix-browser-host says so and hangs up)
+  if (m.event === "off") {
+    failedAt = Date.now();
+    settingsKnown = { enabled: false, minBytes: -1, at: Date.now() };
+    helperIs("off");
     return;
   }
   const w = waiting.get(m.id);
@@ -160,7 +192,7 @@ function skipReason(item, now) {
   if (!item || typeof item !== "object" || !Number.isInteger(item.id)) return "invalid";
   if (item.incognito !== false) return "private";
   if (!sendable(item.url)) return "address";
-  if (item.byExtensionId === browser.runtime.id || ours.has(item.id)) return "ours";
+  if (item.byExtensionId === api.runtime.id || ours.has(item.id)) return "ours";
   const restarted = restarting.get(item.url);
   if (restarted !== undefined && now - restarted < RESTART_MS) return "ours";
   if (item.state !== undefined && item.state !== "in_progress") return "state";
@@ -226,7 +258,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function current(id) {
   try {
-    const found = await browser.downloads.search({ id });
+    const found = await api.downloads.search({ id });
     return (Array.isArray(found) && found[0]) || null;
   } catch (e) {
     return null;
@@ -262,7 +294,7 @@ async function created(item) {
   }
 }
 
-browser.downloads.onCreated.addListener((item) => { created(item).catch(() => {}); });
+api.downloads.onCreated.addListener((item) => { created(item).catch(() => {}); });
 
 // ---- handing over ----------------------------------------------------------------------------------------------
 /** The tab the download was started from: the one showing the referrer (or, when only the site was sent, a tab of that site). */
@@ -271,7 +303,7 @@ async function pageOf(item) {
   if (!ref) return null;
   let tabs;
   try {
-    tabs = await browser.tabs.query({});
+    tabs = await api.tabs.query({});
   } catch (e) {
     return null;
   }
@@ -310,12 +342,12 @@ async function cookieList(url, storeId, pageUrl) {
   if (typeof storeId === "string" && storeId) base.storeId = storeId;
   let list;
   try {
-    list = await browser.cookies.getAll(base);
+    list = await api.cookies.getAll(base);
   } catch (e) {
     // First-party isolation wants a firstPartyDomain: ask across all of them
     // and keep the cookies of the page's own site.
     try {
-      const all = await browser.cookies.getAll({ ...base, firstPartyDomain: null });
+      const all = await api.cookies.getAll({ ...base, firstPartyDomain: null });
       const host = hostOf(pageUrl) || hostOf(url);
       list = (Array.isArray(all) ? all : []).filter((c) => !c.firstPartyDomain || host === c.firstPartyDomain
         || host.endsWith("." + c.firstPartyDomain));
@@ -327,7 +359,7 @@ async function cookieList(url, storeId, pageUrl) {
   // A download from a frame of another site gets that site's cookies kept for the page.
   if (!list.length && pageUrl && hostOf(pageUrl) !== hostOf(url)) {
     try {
-      const parted = await browser.cookies.getAll({ ...base, partitionKey: { topLevelSite: webUrl(pageUrl).origin } });
+      const parted = await api.cookies.getAll({ ...base, partitionKey: { topLevelSite: webUrl(pageUrl).origin } });
       if (Array.isArray(parted)) list = parted;
     } catch (e) { /* no partitioned cookies, or this Firefox can't say */ }
   }
@@ -359,11 +391,21 @@ function within(promise, ms) {
     .finally(() => clearTimeout(timer));
 }
 
+/** Code run in a page's top frame: Firefox's tabs.executeScript, or scripting.executeScript (Chrome-type
+ *  browsers, MV3: no code strings there, only a function with its arguments, or files). The results, one a frame. */
+function inPage(tabId, what) {
+  if (api.tabs.executeScript) {
+    const details = what.files ? { file: "/" + what.files[0] } : { code: `(${what.func})(${JSON.stringify(what.args[0])});` };
+    return api.tabs.executeScript(tabId, details);
+  }
+  const details = what.files ? { target: { tabId }, files: what.files } : { target: { tabId }, func: what.func, args: what.args };
+  return api.scripting.executeScript(details).then((all) => (Array.isArray(all) ? all.map((r) => r && r.result) : []));
+}
+
 /** A checksum shown for the file on its page, found by checksum.js run in that page; "" if none. */
 async function checksumIn(tabId, urls, names) {
-  const code = `(${ferrixFindChecksum})(${JSON.stringify({ urls, names })});`;
   try {
-    const results = await within(browser.tabs.executeScript(tabId, { code }), SCRIPT_MS);
+    const results = await within(inPage(tabId, { func: ferrixFindChecksum, args: [{ urls, names }] }), SCRIPT_MS);
     const r = Array.isArray(results) ? results[0] : null;
     return typeof r === "string" && CHECKSUM.test(r) ? r : "";
   } catch (e) {
@@ -399,13 +441,13 @@ async function handOver(item, size, s) {
   if (r.status !== "accepted" || typeof r.download !== "string" || !r.download) return;   // Downloads said no
   // Downloads has it: Firefox's copy stops, once, and leaves its list
   try {
-    await browser.downloads.cancel(item.id);
+    await api.downloads.cancel(item.id);
   } catch (e) {
     // It finished (or stopped) in Firefox meanwhile: Firefox has it, Downloads lets go
     bridge("takeBack", { download: r.download }).catch(() => {});
     return;
   }
-  browser.downloads.erase({ id: item.id }).catch(() => {});
+  Promise.resolve(api.downloads.erase({ id: item.id })).catch(() => {});
   announce({ download: r.download, again, name, size, from: hostOf(item.url), limit: s.minBytes, page });
 }
 
@@ -418,7 +460,7 @@ async function restart(a) {
   const tries = a.filename ? [{ ...options, filename: a.filename }, options] : [options];
   for (const t of tries) {
     try {
-      ours.add(await browser.downloads.download(t));
+      ours.add(await api.downloads.download(t));
       return true;
     } catch (e) { /* a name Firefox won't take: let it choose one */ }
   }
@@ -438,7 +480,7 @@ function token() {
 async function panelTab(page) {
   if (page) return page.tabId;
   try {
-    const [t] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
+    const [t] = await api.tabs.query({ active: true, lastFocusedWindow: true });
     if (t && Number.isInteger(t.id) && t.incognito === false && webUrl(t.url)) return t.id;
   } catch (e) { /* no window */ }
   return null;
@@ -452,10 +494,11 @@ async function announce(d) {
   offers.set(t, { download: d.download, again: d.again, tabId, at: Date.now() });
   setTimeout(() => offers.delete(t), OFFER_MS);
   const panel = { token: t, look, name: d.name, size: formatSize(d.size), from: d.from, limit: d.limit > 0 ? formatSize(d.limit) : "" };
+  if (BROWSER_NAME !== "Firefox") panel.browser = BROWSER_NAME;
   try {
-    await browser.tabs.executeScript(tabId, { file: "/look.js" });
-    await browser.tabs.executeScript(tabId, { file: "/panel.js" });
-    await browser.tabs.sendMessage(tabId, { type: "downloadsPanel", panel }, { frameId: 0 });
+    await inPage(tabId, { files: ["look.js"] });
+    await inPage(tabId, { files: ["panel.js"] });
+    await api.tabs.sendMessage(tabId, { type: "downloadsPanel", panel }, { frameId: 0 });
   } catch (e) { /* the tab went away or doesn't take scripts */ }
 }
 
@@ -469,11 +512,18 @@ async function keep(t, tabId) {
   return { ok: await restart(o.again) };
 }
 
-browser.runtime.onMessage.addListener((m, sender) => {
-  if (!m || typeof m !== "object" || !sender || sender.id !== browser.runtime.id || !sender.tab || !Number.isInteger(sender.tab.id)
+/** A message listener's answer: Firefox takes the promise; Chrome-type browsers take it through sendResponse. */
+function answer(promise, sendResponse) {
+  if (globalThis.browser) return promise;
+  promise.then(sendResponse, () => sendResponse({ ok: false, error: "failed" }));
+  return true;
+}
+
+api.runtime.onMessage.addListener((m, sender, sendResponse) => {
+  if (!m || typeof m !== "object" || !sender || sender.id !== api.runtime.id || !sender.tab || !Number.isInteger(sender.tab.id)
       || sender.frameId !== 0) return undefined;
-  if (m.type === "keep") return keep(m.token, sender.tab.id);
-  if (m.type === "open") return bridge("show").then(() => ({ ok: true }), (e) => ({ ok: false, error: e.code || "failed" }));
+  if (m.type === "keep") return answer(keep(m.token, sender.tab.id), sendResponse);
+  if (m.type === "open") return answer(bridge("show").then(() => ({ ok: true }), (e) => ({ ok: false, error: e.code || "failed" })), sendResponse);
   return undefined;
 });
 
@@ -481,10 +531,19 @@ browser.runtime.onMessage.addListener((m, sender) => {
 let litUntil = 0;
 let litTimer = null;
 
+/** A canvas: a page's in Firefox's background page, an OffscreenCanvas in a service worker. */
+function canvasOf(size) {
+  if (typeof document !== "undefined") {
+    const c = document.createElement("canvas");
+    c.width = c.height = size;
+    return c;
+  }
+  return new OffscreenCanvas(size, size);
+}
+
 function drawIcon(size, lit) {
   const tk = FerrixLook.tokens(look);
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
+  const canvas = canvasOf(size);
   const g = canvas.getContext("2d");
   if (lit) {
     // On the accent for a moment after a hand-over, like Passwords' button with a password to save.
@@ -511,7 +570,7 @@ function drawIcon(size, lit) {
 function setIcon() {
   const lit = Date.now() < litUntil;
   try {
-    browser.browserAction.setIcon({ imageData: { 16: drawIcon(16, lit), 32: drawIcon(32, lit) } }).catch(() => {});
+    Promise.resolve(action.setIcon({ imageData: { 16: drawIcon(16, lit), 32: drawIcon(32, lit) } })).catch(() => {});
   } catch (e) { /* no canvas */ }
 }
 
@@ -527,8 +586,16 @@ function setLook(l) {
   setIcon();
 }
 
-browser.browserAction.onClicked.addListener(() => { bridge("show").catch(() => {}); });
+action.onClicked.addListener(() => { bridge("show").catch(() => {}); });
 
 // ---- start: the theme for the toolbar button (this starts the bridge, not Downloads) ---------------------------
+/** Also how a Chrome-type browser's extension asks again after the person turned the helper off. */
+function hello() {
+  return bridge("hello").then((r) => {
+    helperIs("on");
+    setLook(r.look);
+  }, () => { if (helper !== "off") helperIs("lost"); });
+}
+
 setIcon();
-bridge("hello").then((r) => setLook(r.look)).catch(() => {});
+hello();

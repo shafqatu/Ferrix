@@ -91,3 +91,4 @@ target_compile_definitions(ferrix-downloads-bridge-test PRIVATE FERRIX_DOWNLOADS
 
 qt_add_executable(ferrix-downloads-fake EXCLUDE_FROM_ALL tests/fake-downloads.cpp)
 target_link_libraries(ferrix-downloads-fake PRIVATE Qt6::Core Qt6::DBus)
+target_include_directories(ferrix-downloads-fake PRIVATE ${CMAKE_SOURCE_DIR}/browser-helpers)
