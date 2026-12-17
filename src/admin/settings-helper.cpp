@@ -454,7 +454,42 @@ int report()
 
     section("Updates");
     cmd({"/usr/bin/busctl", "call", "--timeout=10", "org.ferrix.Updates", "/org/ferrix/Updates", "org.ferrix.Updates1", "Status"}, 60);
-    cmd({"/usr/lib/systemd/systemd-sysupdate", "--offline", "--no-pager", "list"}, 40);
+    // With add-ons merged, /usr is systemd-sysext's overlay, and sysupdate
+    // can't find the disk under it ("Failed to find whole disk device for
+    // partition backing file system": the Acer's report, 16 Dec 2026, though
+    // its updates were fine). As ferrix-updated does (Updates::setSysupdate):
+    // in a mount namespace of its own, with the overlay taken off /usr there
+    bool overlay = false;
+    {
+        const std::string mi = readFile("/proc/self/mountinfo", 1 << 22);
+        size_t start = 0;
+        while (start < mi.size()) {
+            size_t nl = mi.find('\n', start);
+            if (nl == std::string::npos) nl = mi.size();
+            const std::string line = mi.substr(start, nl - start);
+            start = nl + 1;
+            // ID PARENT MAJ:MIN ROOT MOUNTPOINT ... - FSTYPE SOURCE OPTIONS
+            std::vector<std::string> f;
+            for (size_t p = 0; p < line.size(); ) {
+                size_t sp = line.find(' ', p);
+                if (sp == std::string::npos) sp = line.size();
+                f.push_back(line.substr(p, sp - p));
+                p = sp + 1;
+            }
+            const auto dash = std::find(f.begin(), f.end(), "-");
+            if (f.size() > 4 && f[4] == "/usr" && dash != f.end() && dash + 1 != f.end())
+                overlay = *(dash + 1) == "overlay";   // the last /usr mount is the one on top
+        }
+    }
+    if (overlay) {
+        const Result r = run({"/usr/bin/unshare", "--mount", "--propagation", "slave", "/bin/sh", "-c",
+                              "umount -l /usr && exec /usr/lib/systemd/systemd-sysupdate --offline --no-pager list"});
+        std::string text = r.out.empty() ? std::string("(nothing)\n") : tailOf(r.out, 40);
+        if (!text.empty() && text.back() != '\n') text += '\n';
+        out += "$ systemd-sysupdate --offline --no-pager list   (/usr without its add-ons, as updates see it)\n" + redact.apply(text);
+    } else {
+        cmd({"/usr/lib/systemd/systemd-sysupdate", "--offline", "--no-pager", "list"}, 40);
+    }
     cmd({"/usr/bin/journalctl", "--boot=0", "--no-pager", "--quiet", "--output=short-monotonic", "--priority=warning",
          "--unit=ferrix-updated.service", "--unit=ferrix-boot-check.service", "--unit=systemd-bless-boot.service",
          "--unit=ferrix-boot-files.service", "--unit=systemd-sysupdate.service"}, 80);

@@ -24,6 +24,18 @@
     box-shadow: none !important;
   }
 
+  /* Where Firefox's questions hang from (ferrix.cfg, the window has no address
+     bar icons): a sliver at the top left of the page, taking no room from it */
+  #ferrix-site-anchor {
+    align-self: flex-start;
+    width: 28px;
+    height: 1px;
+    margin-inline-start: 14px;
+    margin-bottom: -1px;
+    position: relative;
+    z-index: 1;
+  }
+
   /* The sign-in bar */
   #ferrix-site-strip {
     display: none;

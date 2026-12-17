@@ -613,9 +613,9 @@ image)
     trap - EXIT
     { grep -E '^(KEYS|GPG_FPR|MLDSA_SHA256)=' "$INFO"; echo "REPO=$REPO"; echo "COMMIT=$COMMIT"; echo "NAME=$NAME"; echo "STAGE=$STAGE"; } > "$LINE"
     echo "images/v$V ($NAME) now has: $(cd "$D" && ls ferrix_*.json | sed -E 's/^ferrix_[0-9.]+_(.*)\.json$/\1/' | paste -sd' ' -)"
-    um=$(cd "$D" && ls Ferrix-USB-Maker-* 2> /dev/null | sed -E 's/^Ferrix-USB-Maker-[0-9.]+-//' | paste -sd' ' -)
+    um=$(cd "$D" && ls Ferrix-USB-Maker-* 2> /dev/null | sed -E 's/^Ferrix-USB-Maker-[0-9.]+-//' | paste -sd' ' -) || true
     echo "USB Maker: ${um:-none (scripts/publish.sh usb-maker FOLDER, then image again)}"
-    mac=$(cd "$D" && ls Ferrix-for-Mac-*.zip 2> /dev/null | paste -sd' ' -)
+    mac=$(cd "$D" && ls Ferrix-for-Mac-*.zip 2> /dev/null | paste -sd' ' -) || true   # none yet: not an error under pipefail
     echo "Ferrix for Mac: ${mac:-none}"
     manifest
     echo

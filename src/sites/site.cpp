@@ -219,6 +219,14 @@ bool writeUserJs(const Site &s, const QString &widevineDir, QString *error)
     pref("browser.toolbars.bookmarks.visibility", jsString(QStringLiteral("never")));
     pref("browser.download.useDownloadDir", QStringLiteral("true"));
     pref("browser.download.folderList", QStringLiteral("1"));   // the Downloads folder
+    // A web app is a site kept as an app on purpose, so its data stays (as
+    // other browsers do for installed web apps): its request to keep it
+    // (navigator.storage.persist(), which WhatsApp makes each time it opens)
+    // is answered yes, without Firefox's "Allow … to store data in persistent
+    // storage?" (the Acer, 16 Dec 2026). Only in web apps' own profiles;
+    // Firefox itself still asks. 1 = allow (SitePermissions' default when a
+    // site has no answer of its own)
+    pref("permissions.default.persistent-storage", QStringLiteral("1"));
     // Protected video: one copy of Google's module for all web apps, kept current by ferrix-site
     const bool drm = s.needsProtectedVideo() && !widevineDir.isEmpty();
     pref("media.eme.enabled", drm ? QStringLiteral("true") : QStringLiteral("false"));
