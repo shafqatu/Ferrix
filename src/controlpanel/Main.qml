@@ -265,7 +265,7 @@ Window {
                                             desktop: "DesktopPage.qml", notifications: "NotificationsPage.qml", language: "LanguagePage.qml",
                                             accessibility: "AccessibilityPage.qml", updates: "UpdatesPage.qml", privacy: "PrivacyPage.qml",
                                             printers: "PrintersPage.qml", backup: "BackupPage.qml",
-                                            webapps: "WebAppsPage.qml", ai: "AiPage.qml", accounts: "AccountsPage.qml",
+                                            webapps: "WebAppsPage.qml", browser: "BrowserPage.qml", ai: "AiPage.qml", accounts: "AccountsPage.qml",
                                             search: "SearchPage.qml", phones: "PhonesPage.qml" }
                             // Keyboard & Mouse › Typing: clipboard history and emoji (KeyTypingPage.qml)
                             if (win.page === "input" && win.subPage === "typing") return "KeyTypingPage.qml"

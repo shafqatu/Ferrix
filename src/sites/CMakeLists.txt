@@ -22,10 +22,33 @@ qt_add_executable(ferrix-site
     net.cpp net.h
     # Firefox's native-messaging framing, as the Downloads bridge has it
     ../downloads-firefox/bridge/framing.cpp ../downloads-firefox/bridge/framing.h
+    # Your browser: web apps open in Chrome, Edge, Brave or Chromium too
+    ${CMAKE_SOURCE_DIR}/common/browsers.cpp ${CMAKE_SOURCE_DIR}/common/browsers.h
+    ${CMAKE_SOURCE_DIR}/common/chromiumflags.cpp ${CMAKE_SOURCE_DIR}/common/chromiumflags.h
+    ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
 )
+target_include_directories(ferrix-site PRIVATE ${CMAKE_SOURCE_DIR}/common)
 target_link_libraries(ferrix-site PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::DBus PkgConfig::SITES_ARCHIVE)
 target_compile_options(ferrix-site PRIVATE -Wall -Wextra)
 install(TARGETS ferrix-site RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+# Your browser (src/common/browsers.h, Control Panel › Browser): ferrix-browser gets
+# Chrome, Edge, Brave or Chromium through Ferrix Store's helper, at sign-in for the
+# one picked in Welcome (wayfire.ini's autostart), and makes it the default
+qt_add_executable(ferrix-browser
+    browser.cpp
+    ${CMAKE_SOURCE_DIR}/common/browsers.cpp ${CMAKE_SOURCE_DIR}/common/browsers.h
+    ${CMAKE_SOURCE_DIR}/common/chromiumflags.cpp ${CMAKE_SOURCE_DIR}/common/chromiumflags.h
+    ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
+)
+target_include_directories(ferrix-browser PRIVATE ${CMAKE_SOURCE_DIR}/common)
+target_link_libraries(ferrix-browser PRIVATE Qt6::Core Qt6::DBus)
+# (no windows: the person's language through src/language's loader without its window parts)
+if(TARGET ferrixlanguagecore)
+    target_link_libraries(ferrix-browser PRIVATE ferrixlanguagecore)
+endif()
+target_compile_options(ferrix-browser PRIVATE -Wall -Wextra)
+install(TARGETS ferrix-browser RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 file(GLOB FERRIX_SITES_CATALOG ${CMAKE_CURRENT_SOURCE_DIR}/catalog/*.json)
 install(FILES ${FERRIX_SITES_CATALOG} DESTINATION ${CMAKE_INSTALL_DATADIR}/ferrix/sites)

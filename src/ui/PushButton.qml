@@ -11,10 +11,11 @@ Item {
     property bool enabled: true
     property real fontSize: 13           // real: pages ask for 12.5 (an int refused it, and the page failed to load)
     property int padding: 14
+    property string icon: ""             // a line icon before the text (PathIcon's path), or none
     signal clicked()
     readonly property var t: Theme.t
     readonly property var c: Theme.c
-    implicitWidth: label.implicitWidth + 2 * padding
+    implicitWidth: label.implicitWidth + (icon !== "" ? 21 : 0) + 2 * padding
     implicitHeight: 30
     opacity: enabled ? 1 : 0.45
     Accessible.role: Accessible.Button
@@ -46,9 +47,18 @@ Item {
             color: "transparent"; border.width: 2; border.color: button.c.accent
         }
     }
+    PathIcon {
+        visible: button.icon !== ""
+        anchors.verticalCenter: parent.verticalCenter
+        x: (button.width - label.implicitWidth - 21) / 2
+        size: 15; lineWidth: 2
+        path: button.icon
+        color: label.color
+    }
     Text {
         id: label
         anchors.centerIn: parent
+        anchors.horizontalCenterOffset: button.icon !== "" ? 10.5 : 0
         text: button.text
         // (white on red; black on Mono's white in the dark)
         color: button.danger ? (Qt.lighter(button.c.bad, 1).hslLightness > 0.9 ? "#000000" : "#FFFFFF") : (button.primary ? button.t.pText : button.c.sText)

@@ -4,10 +4,20 @@
 //   ferrix-site enable ID                 turn one on: profile, icon, video module, .desktop, dock
 //   ferrix-site disable ID [--sign-out]   turn it off; --sign-out also forgets its sign-in
 //   ferrix-site run ID [URL]              start it (the .desktop file's Exec)
-//   ferrix-site cmd ID back|forward|reload|open|home
+//   ferrix-site cmd ID back|forward|reload|open|home|quit
 //                                         the top bar's menu, passed to the running app
+//   ferrix-site move ID BROWSER|default   open it in another browser from now on (a Chrome,
+//                                         Edge, Brave or Chromium that's installed, or Firefox),
+//                                         or with the others again; a running app starts again there
 //   ferrix-site make URL NAME             an app of any https site (Make App)
 //   ferrix-site video [--check|--update]  Google's video module: ask, install or update
+//
+// Your browser (src/common/browsers.h, Control Panel › Browser): a web app opens
+// in the browser links open in, unless it was moved or web apps stay in Firefox.
+// In Firefox it is walled by AppArmor (ferrix.site.<id>); in a Chromium-type
+// browser from Flathub, Flatpak's sandbox walls the browser, and the app has a
+// profile of its own inside it (~/.var/app/<flatpak id>/data/ferrix-sites/<id>):
+// its own window (--app), its own sign-in, the system's title bar.
 //
 // Started by Firefox as /usr/libexec/ferrix/ferrix-webapps-bridge, it is the
 // native-messaging host of the Make App add-on (webapps@ferrix).
@@ -15,6 +25,8 @@
 // enable, make and video print one JSON object per line while they work
 // ({"step": ...}) and end with {"ok": true|false, ...}.
 #include "../downloads-firefox/bridge/framing.h"
+#include "browsers.h"
+#include "chromiumflags.h"
 #include "icon.h"
 #include "site.h"
 #include "widevine.h"
@@ -42,7 +54,10 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
+#include <vector>
+
 using namespace ferrix::sites;
+namespace browsers = ferrix::browsers;
 
 namespace
 {
@@ -80,6 +95,9 @@ QJsonObject toJson(const Site &s)
         {QStringLiteral("letter"), s.name.left(1).toUpper()},
     };
     o.insert(QStringLiteral("icon"), QFileInfo::exists(iconPath(s)) ? iconPath(s) : QString());
+    // Where it opens (Control Panel › Browser, the top bar's app menu)
+    o.insert(QStringLiteral("browser"), browsers::forSite(s.id, s.needsProtectedVideo()));
+    o.insert(QStringLiteral("moved"), browsers::readChoice().moved.value(s.id));
     QJsonArray needs;
     for (const QString &n : s.needs) needs << n;
     o.insert(QStringLiteral("needs"), needs);
@@ -94,7 +112,39 @@ void setPinned(const Site &s, bool on)
     QDBusConnection::sessionBus().call(m, QDBus::Block, 3000);
 }
 
-// Every process of a running web app: its systemd units, and any Firefox started with its name elsewhere
+// The browser processes of a web app in a Chromium-type browser: the ones started
+// with its profile, inside the Flatpak's sandbox (not bwrap and Flatpak's own, which
+// would end the sandbox at once, without the browser closing properly)
+QList<int> chromiumProcesses(const Site &s)
+{
+    // Chrome writes its processes' command lines again as one line, with spaces
+    QList<QByteArray> needles;
+    for (const browsers::Browser &b : browsers::all())
+        if (!b.builtIn()) needles << QByteArray("--user-data-dir=") + browsers::profileDir(b, s.id).toUtf8();
+    QList<int> pids;
+    for (const QString &pid : QDir(QStringLiteral("/proc")).entryList(QDir::Dirs)) {
+        bool num = false;
+        const int p = pid.toInt(&num);
+        if (!num || p == ::getpid()) continue;
+        if (QFileInfo(QStringLiteral("/proc/%1").arg(p)).ownerId() != ::getuid()) continue;
+        QFile cmd(QStringLiteral("/proc/%1/cmdline").arg(p));
+        if (!cmd.open(QIODevice::ReadOnly)) continue;
+        const QByteArray line = cmd.readAll() + '\0';
+        QByteArray first = line.left(line.indexOf('\0'));
+        if (first.contains(' ')) first = first.left(first.indexOf(' '));
+        const QByteArray program = QFileInfo(QString::fromLocal8Bit(first)).fileName().toLocal8Bit();
+        if (program == "bwrap" || program == "flatpak" || program == "flatpak-spawn" || program == "xdg-dbus-proxy") continue;
+        for (const QByteArray &n : needles) {
+            const qsizetype at = line.indexOf(n);
+            const char after = at >= 0 ? line.at(at + n.size()) : 'x';   // line ends in '\0', so there's one
+            if (after == '\0' || after == ' ') { pids << p; break; }
+        }
+    }
+    return pids;
+}
+
+// Every process of a running web app: its systemd units, any Firefox started with its
+// name elsewhere, and the browser it runs in from Flathub
 void stopRunning(const Site &s)
 {
     QProcess::execute(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("stop"), QStringLiteral("app-ferrix-") + s.appId() + QStringLiteral("-*")});
@@ -108,6 +158,14 @@ void stopRunning(const Site &s)
         const QByteArray line = cmd.readAll() + '\0';
         if (line.startsWith(kFirefox) && line.contains(needle) && QFileInfo(QStringLiteral("/proc/%1").arg(p)).ownerId() == ::getuid()) ::kill(p, SIGTERM);
     }
+    // Chrome and the like close their windows on SIGTERM; a few seconds, then for good
+    QList<int> left = chromiumProcesses(s);
+    for (const int p : left) ::kill(p, SIGTERM);
+    for (int i = 0; i < 50 && !left.isEmpty(); ++i) {
+        ::usleep(100 * 1000);
+        left = chromiumProcesses(s);
+    }
+    for (const int p : left) ::kill(p, SIGKILL);
 }
 
 bool anyProtectedOn()
@@ -215,7 +273,13 @@ int disable(const Site &s, bool signOut)
     QFile::remove(desktopPath(s.id));
     setPinned(s, false);
     // An own site is removed whole; a listed one keeps its sign-in unless asked
-    if (signOut || s.own) QDir(appDir(s)).removeRecursively();
+    if (signOut || s.own) {
+        QDir(appDir(s)).removeRecursively();
+        // …and its sign-ins in the browsers from Flathub, and where it was moved
+        for (const browsers::Browser &b : browsers::all())
+            if (!b.builtIn()) QDir(browsers::profileDir(b, s.id)).removeRecursively();
+        browsers::setMoved(s.id, {});
+    }
     if (!anyProtectedOn()) widevine::remove();
     return done(true, {}, QJsonObject{{QStringLiteral("id"), s.id}});
 }
@@ -253,11 +317,114 @@ QString ownConfig(const Site &s)
     return dir;
 }
 
+// Chromium's settings for the app's own profile, before it starts: the system's
+// title bar ("Use system title bar and borders"), no first-run questions. Only
+// these keys are set; the rest of what Chromium keeps there stays as it is.
+void prepareChromiumProfile(const QString &dir)
+{
+    QDir().mkpath(dir + QStringLiteral("/Default"));
+    QFile::setPermissions(dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    const QString first = dir + QStringLiteral("/First Run");
+    if (!QFileInfo::exists(first)) {
+        QFile f(first);
+        if (f.open(QIODevice::WriteOnly)) f.close();
+    }
+    const QString path = dir + QStringLiteral("/Default/Preferences");
+    QJsonObject prefs;
+    {
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly)) prefs = QJsonDocument::fromJson(f.readAll()).object();
+    }
+    QJsonObject browser = prefs.value(QStringLiteral("browser")).toObject();
+    QJsonObject before = prefs;
+    browser.insert(QStringLiteral("custom_chrome_frame"), false);
+    browser.insert(QStringLiteral("check_default_browser"), false);
+    browser.insert(QStringLiteral("has_seen_welcome_page"), true);
+    prefs.insert(QStringLiteral("browser"), browser);
+    if (prefs == before && QFileInfo::exists(path)) return;
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QJsonDocument(prefs).toJson(QJsonDocument::Compact));
+    f.commit();
+}
+
+// The shell knows a window's app by the .desktop file's StartupWMClass. Firefox names
+// the window after the app (org.ferrix.Site.<id>); a Chromium-type browser names an
+// --app window after its address (browsers::appWindowClass), so the line follows
+// where the app opens.
+void setWindowClass(const Site &s, const QString &windowClass)
+{
+    const QString path = desktopPath(s.id);
+    QFile in(path);
+    if (windowClass.isEmpty() || !in.open(QIODevice::ReadOnly)) return;
+    QStringList lines = QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'));
+    in.close();
+    const QString want = QStringLiteral("StartupWMClass=") + windowClass;
+    bool found = false, changed = false;
+    for (QString &l : lines) {
+        if (!l.startsWith(QLatin1String("StartupWMClass="))) continue;
+        found = true;
+        if (l != want) { l = want; changed = true; }
+    }
+    if (!found) {
+        // After the [Desktop Entry] group's last line
+        int at = lines.size();
+        while (at > 0 && lines.at(at - 1).isEmpty()) --at;
+        lines.insert(at, want);
+        changed = true;
+    }
+    if (!changed) return;
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(lines.join(QLatin1Char('\n')).toUtf8());
+    f.commit();
+}
+
+// In Chrome, Edge, Brave or Chromium from Flathub: its own window (--app) with its own
+// profile, under Ferrix's title bar. Flatpak puts it in a scope of its own
+// (app-flatpak-<id>-….scope), so the firewall knows it as that browser.
+int runInChromium(const Site &s, const browsers::Browser &b, const QString &start)
+{
+    const QString profile = browsers::profileDir(b, s.id);
+    prepareChromiumProfile(profile);
+    // Ferrix Passwords and Downloads: a browser reads their bridge manifests from each
+    // profile folder, and setup (src/browser-helpers) puts them in every web app's; a
+    // profile made just now hasn't had them yet
+    if (!QFileInfo::exists(profile + QStringLiteral("/NativeMessagingHosts/org.ferrix.passwords.json")))
+        browsers::setupHelpers(b);
+    // A link handed to an app that's already open makes a window of its own there: the
+    // first window keeps the name the shell knows
+    if (start == s.start || chromiumProcesses(s).isEmpty()) setWindowClass(s, browsers::appWindowClass(b, QUrl(start)));
+    ferrix::chromium::applyToFlatpak(b.flatpakId);
+    QStringList args{QStringLiteral("run"), QStringLiteral("--branch=stable"), b.flatpakId,
+                     QStringLiteral("--user-data-dir=") + profile, QStringLiteral("--class=") + s.appId(),
+                     QStringLiteral("--no-first-run"), QStringLiteral("--no-default-browser-check"), QStringLiteral("--app=") + start};
+    args << ferrix::chromium::switches();
+    QList<QByteArray> bytes;
+    for (const QString &a : args) bytes << a.toLocal8Bit();
+    std::vector<char *> argv{const_cast<char *>("/usr/bin/flatpak")};
+    for (QByteArray &a : bytes) argv.push_back(a.data());
+    argv.push_back(nullptr);
+    ::execv(argv[0], argv.data());
+    std::perror("ferrix-site: couldn't start the browser");
+    return 1;
+}
+
 int run(const Site &s, const QString &url)
 {
     if (!s.valid()) {
         std::fputs("ferrix-site: no such web app\n", stderr);
         return 2;
+    }
+    // Your browser, or the one it was moved to; Firefox when that isn't there
+    if (const browsers::Browser *b = browsers::find(browsers::forSite(s.id, s.needsProtectedVideo())); b && !b->builtIn()) {
+        if (iconDue(s)) {
+            noteIconTried(s);
+            QProcess::startDetached(QStringLiteral("/usr/bin/ferrix-site"), {QStringLiteral("icon"), s.id});
+        }
+        QString start = s.start;
+        if (!url.isEmpty() && QUrl(url).scheme() == QLatin1String("https")) start = url;
+        return runInChromium(s, *b, start);
     }
     // In a unit named after the app, as the shell starts apps, so the firewall
     // and Network Monitor know it by its own name
@@ -268,6 +435,7 @@ int run(const Site &s, const QString &url)
         QProcess::startDetached(QStringLiteral("/usr/bin/ferrix-site"), {QStringLiteral("icon"), s.id});
     }
     if (!inOwnUnit(s)) {
+        setWindowClass(s, s.appId());   // in Firefox again, after another browser
         const QString unit = QStringLiteral("app-ferrix-%1-%2").arg(s.appId()).arg(QString::number(::getpid() % 1000000).rightJustified(6, QLatin1Char('0')));
         QStringList args{QStringLiteral("--user"), QStringLiteral("--quiet"), QStringLiteral("--collect"), QStringLiteral("--unit=") + unit,
                          QStringLiteral("--slice=app.slice"), QStringLiteral("--property=ExitType=cgroup"), QStringLiteral("--"),
@@ -310,11 +478,48 @@ int run(const Site &s, const QString &url)
 int command(const Site &s, const QString &what)
 {
     static const QStringList known{QStringLiteral("back"), QStringLiteral("forward"), QStringLiteral("reload"), QStringLiteral("open"), QStringLiteral("home")};
+    if (s.valid() && what == QLatin1String("quit")) {
+        stopRunning(s);
+        return 0;
+    }
     if (!s.valid() || !known.contains(what)) return 2;
     QSaveFile f(profileDir(s) + QStringLiteral("/ferrix-site-cmd"));
     if (!f.open(QIODevice::WriteOnly)) return 1;
     f.write(what.toUtf8() + '\n');
     return f.commit() ? 0 : 1;
+}
+
+// Open it in another browser from now on; a running copy closes and opens again there.
+// Each browser keeps its own sign-in, so the person signs in once more there.
+int move(const Site &s, const QString &to)
+{
+    if (!s.valid()) return done(false, QStringLiteral("No such web app"));
+    const bool back = to == QLatin1String("default") || to.isEmpty();
+    const browsers::Browser *b = back ? nullptr : browsers::find(to);
+    if (!back && !b) return done(false, QStringLiteral("No such browser"));
+    if (b && !browsers::canHost(*b, s.needsProtectedVideo()))
+        return done(false, b->protectedVideo ? QStringLiteral("%1 isn’t installed").arg(b->name)
+                                             : QStringLiteral("%1 can’t play protected video").arg(b->name));
+    const QString before = browsers::forSite(s.id, s.needsProtectedVideo());
+    browsers::setMoved(s.id, b ? b->id : QString());
+    const QString after = browsers::forSite(s.id, s.needsProtectedVideo());
+    bool restarted = false;
+    if (before != after && isOn(s)) {
+        bool wasRunning = !chromiumProcesses(s).isEmpty();
+        if (!wasRunning) {
+            QProcess p;
+            p.start(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("--quiet"), QStringLiteral("is-active"),
+                                                  QStringLiteral("app-ferrix-") + s.appId() + QStringLiteral("-*")});
+            p.waitForFinished(5000);
+            wasRunning = p.exitCode() == 0;
+        }
+        if (wasRunning) {
+            stopRunning(s);
+            QProcess::startDetached(QStringLiteral("/usr/bin/ferrix-site"), {QStringLiteral("run"), s.id});
+            restarted = true;
+        }
+    }
+    return done(true, {}, QJsonObject{{QStringLiteral("id"), s.id}, {QStringLiteral("browser"), after}, {QStringLiteral("restarted"), restarted}});
 }
 
 int make(const QString &url, const QString &name)
@@ -418,9 +623,10 @@ int main(int argc, char *argv[])
     if (cmd == QLatin1String("icon")) return icon(find(a));
     if (cmd == QLatin1String("disable")) return disable(find(a), b == QLatin1String("--sign-out"));
     if (cmd == QLatin1String("cmd")) return command(find(a), b);
+    if (cmd == QLatin1String("move")) return move(find(a), b);
     if (cmd == QLatin1String("make")) return make(a, b);
     if (cmd == QLatin1String("video")) return video(a);
-    std::fputs("usage: ferrix-site list | enable ID | disable ID [--sign-out] | run ID [URL] | cmd ID back|forward|reload|open|home\n"
-               "                   | make URL NAME | video [--check|--update]\n", stderr);
+    std::fputs("usage: ferrix-site list | enable ID | disable ID [--sign-out] | run ID [URL] | cmd ID back|forward|reload|open|home|quit\n"
+               "                   | move ID BROWSER|default | make URL NAME | video [--check|--update]\n", stderr);
     return 2;
 }

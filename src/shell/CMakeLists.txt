@@ -61,6 +61,9 @@ qt_add_executable(ferrix-shell
     typing.cpp typing.h
     # Wayland and typing switches for Chromium-based and Electron apps, at login
     ${CMAKE_SOURCE_DIR}/common/chromiumflags.cpp ${CMAKE_SOURCE_DIR}/common/chromiumflags.h
+    # Your browser: a web app's menu opens it in another one (AppMenu.qml; Browsers)
+    ${CMAKE_SOURCE_DIR}/common/browsers.cpp ${CMAKE_SOURCE_DIR}/common/browsers.h
+    ${CMAKE_SOURCE_DIR}/common/browserlist.cpp ${CMAKE_SOURCE_DIR}/common/browserlist.h
     ${CMAKE_SOURCE_DIR}/common/cjkfonts.cpp ${CMAKE_SOURCE_DIR}/common/cjkfonts.h
     virtualkeyboard.cpp virtualkeyboard.h
     # Clipboard history (Super+V) on the shell's own data-control link, and the

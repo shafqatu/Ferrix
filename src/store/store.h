@@ -113,6 +113,9 @@ class Store : public QObject
     QVariantMap ratingOf(const QString &id) const;
     QString runtimeWords(const QString &runtime) const;
     void setStatus(const QString &s, const QString &text);
+    // Installs started outside the window (Control Panel › Browser, at login:
+    // ferrix-browser), shown as the store's own jobs: $XDG_RUNTIME_DIR/ferrix/store-jobs
+    void readOutsideJobs();
 
     bool m_sample = false;
     QString m_stateDir;
@@ -138,6 +141,7 @@ class Store : public QObject
     bool m_loading = false, m_reloadAgain = false;
     bool m_refreshedOnce = false;
     QFileSystemWatcher m_watch;
+    QFileSystemWatcher m_outside;
     QTimer m_reload;
     QNetworkAccessManager *m_net = nullptr;
 };

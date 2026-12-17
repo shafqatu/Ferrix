@@ -13,6 +13,16 @@
 //     release APPID         stop keeping APPID at a version, and update it
 //     refresh               the apps' list and AppStream data
 //     autoupdate on|off     updates by themselves (for everyone)
+//     browser APPID         one of the browsers Ferrix offers (Control Panel ›
+//                           Browser, Welcome; src/common/browsers.h): Chrome, Edge,
+//                           Brave or Chromium, and nothing else. A checked one
+//                           (Brave) comes from "flathub"; the others, packaged
+//                           by volunteers, from "flathub-community", which this
+//                           adds if needed without listing its apps in the store
+//                           (as the community switch leaves it when it's turned
+//                           off with community apps installed). A pipe on
+//                           standard input that closes (ferrix-browser's Stop)
+//                           stops the download.
 //     auto                  the timer's run (root only, never through pkexec)
 //   ferrix-store-admin (org.ferrix.store.admin: the administrator's password, every time)
 //     install REF [REMOTE]  any app from flathub or flathub-community
@@ -22,8 +32,9 @@
 //
 // Output: one JSON object per line on standard output, for the store:
 //   {"progress":N,"step":i,"steps":n,"ref":"…","status":"…"}   while working
+//   (with "total": the bytes to download, once known, and "done": the bytes so far)
 //   {"done":true}  or  {"error":"…","code":"…"}                at the end
-// Exit codes: 0 done, 1 failed, 2 refused (the rule), 3 wrong use.
+// Exit codes: 0 done, 1 failed, 2 refused (the rule), 3 wrong use, 4 stopped (browser).
 // State in /var/lib/ferrix-store (readable by all): settings.json, history.json,
 // held.json, status.json. One run at a time (/run/ferrix-store.lock).
 #include <flatpak.h>
@@ -50,6 +61,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <thread>
+#include <cerrno>
 
 namespace
 {
@@ -127,6 +140,9 @@ struct Run
     QStringList allowedRemotes;      // empty: any
     QString refusal;                 // set by "ready" when an operation breaks the rule
     QList<QJsonObject> updatedApps;  // filled at "ready": what each app goes from
+    double totalBytes = 0;           // to download, all operations (known at "ready")
+    double doneBytes = 0;            // downloaded by the operations that finished
+    double currentBytes = 0;         // the current operation's download
 };
 
 void onProgressChanged(FlatpakTransactionProgress *progress, gpointer data)
@@ -136,8 +152,13 @@ void onProgressChanged(FlatpakTransactionProgress *progress, gpointer data)
     const int overall = int((run->step * 100.0 + p) / std::max(1, run->steps));
     if (overall == run->lastSaid) return;
     run->lastSaid = overall;
+    const double transferred = double(flatpak_transaction_progress_get_bytes_transferred(progress));
     QJsonObject o{{"progress", overall}, {"step", run->step + 1}, {"steps", run->steps}, {"ref", run->current},
-                  {"bytes", double(flatpak_transaction_progress_get_bytes_transferred(progress))}};
+                  {"bytes", transferred}};
+    if (run->totalBytes > 0) {
+        o.insert(QStringLiteral("total"), run->totalBytes);
+        o.insert(QStringLiteral("done"), std::min(run->totalBytes, run->doneBytes + std::min(transferred, run->currentBytes > 0 ? run->currentBytes : transferred)));
+    }
     if (const char *s = flatpak_transaction_progress_get_status(progress)) o.insert(QStringLiteral("status"), QString::fromUtf8(s));
     say(o);
 }
@@ -146,16 +167,19 @@ void onNewOperation(FlatpakTransaction *, FlatpakTransactionOperation *op, Flatp
 {
     auto *run = static_cast<Run *>(data);
     run->current = QString::fromUtf8(flatpak_transaction_operation_get_ref(op));
+    run->currentBytes = double(flatpak_transaction_operation_get_download_size(op));
     flatpak_transaction_progress_set_update_frequency(progress, 300);
     g_signal_connect(progress, "changed", G_CALLBACK(onProgressChanged), data);
     say({{"progress", int(run->step * 100.0 / std::max(1, run->steps))}, {"step", run->step + 1}, {"steps", run->steps},
          {"ref", run->current}, {"status", QStringLiteral("starting")}});
 }
 
-void onOperationDone(FlatpakTransaction *, FlatpakTransactionOperation *, const char *, FlatpakTransactionResult, gpointer data)
+void onOperationDone(FlatpakTransaction *, FlatpakTransactionOperation *op, const char *, FlatpakTransactionResult, gpointer data)
 {
     auto *run = static_cast<Run *>(data);
     ++run->step;
+    run->doneBytes += double(flatpak_transaction_operation_get_download_size(op));
+    run->currentBytes = 0;
 }
 
 gboolean onOperationError(FlatpakTransaction *, FlatpakTransactionOperation *op, GError *error, FlatpakTransactionErrorDetails, gpointer data)
@@ -185,6 +209,7 @@ gboolean onReady(FlatpakTransaction *transaction, gpointer data)
         const FlatpakTransactionOperationType type = flatpak_transaction_operation_get_operation_type(op);
         const QString remote = QString::fromUtf8(flatpak_transaction_operation_get_remote(op));
         const QString ref = QString::fromUtf8(flatpak_transaction_operation_get_ref(op));
+        if (type != FLATPAK_TRANSACTION_OPERATION_UNINSTALL) run->totalBytes += double(flatpak_transaction_operation_get_download_size(op));
         if (type != FLATPAK_TRANSACTION_OPERATION_UNINSTALL && !run->allowedRemotes.isEmpty() && !run->allowedRemotes.contains(remote)) {
             run->refusal = QStringLiteral("%1 would come from %2, which needs the administrator").arg(ref, remote);
         }
@@ -205,7 +230,7 @@ gboolean onReady(FlatpakTransaction *transaction, gpointer data)
     }
     g_list_free_full(ops, g_object_unref);
     if (!run->refusal.isEmpty()) return FALSE;
-    say({{"progress", 0}, {"step", 1}, {"steps", run->steps}, {"status", QStringLiteral("ready")}});
+    say({{"progress", 0}, {"step", 1}, {"steps", run->steps}, {"status", QStringLiteral("ready")}, {"total", run->totalBytes}, {"done", 0}});
     return TRUE;
 }
 
@@ -223,12 +248,13 @@ FlatpakTransaction *newTransaction(FlatpakInstallation *inst, Run &run, GError *
     return t;
 }
 
-int runTransaction(FlatpakTransaction *t, Run &run)
+int runTransaction(FlatpakTransaction *t, Run &run, GCancellable *cancel = nullptr)
 {
     g_autoptr(GError) err = nullptr;
     if (flatpak_transaction_is_empty(t)) { say({{"done", true}, {"nothing", true}}); return 0; }
-    const gboolean ok = flatpak_transaction_run(t, nullptr, &err);
+    const gboolean ok = flatpak_transaction_run(t, cancel, &err);
     if (!run.refusal.isEmpty()) return fail(run.refusal, QStringLiteral("refused"), 2);
+    if (!ok && cancel && g_cancellable_is_cancelled(cancel)) return fail(QStringLiteral("Stopped"), QStringLiteral("stopped"), 4);
     if (!ok) {
         if (g_error_matches(err, FLATPAK_ERROR, FLATPAK_ERROR_ABORTED) && !run.error.isEmpty()) return fail(run.error);
         if (g_error_matches(err, FLATPAK_ERROR, FLATPAK_ERROR_ALREADY_INSTALLED)) { say({{"done", true}}); return 0; }
@@ -375,6 +401,104 @@ int cmdInstall(FlatpakInstallation *inst, const QString &ref, QString remote)
         list.append(QJsonObject{{"kind", QStringLiteral("install")}, {"when", double(QDateTime::currentSecsSinceEpoch())},
                                 {"toCommit", QString::fromUtf8(flatpak_ref_get_commit(FLATPAK_REF(now.get())))},
                                 {"toVersion", v ? QString::fromUtf8(v) : QString()}, {"remote", remote}});
+        history.insert(id, list);
+        writeJson(QStringLiteral("history.json"), history);
+    }
+    say({{"done", true}});
+    return 0;
+}
+
+// ---- a browser (Control Panel › Browser, Welcome) -----------------------------
+
+// The browsers Ferrix offers (src/common/browsers.h), and only those: the
+// person at the computer picks one of these by name, so the volunteers'
+// packages of Chrome and Edge need no administrator, as checked apps don't
+bool offeredBrowser(const QString &id)
+{
+    static const QStringList ids{QStringLiteral("com.google.Chrome"), QStringLiteral("com.microsoft.Edge"),
+                                 QStringLiteral("com.brave.Browser"), QStringLiteral("org.chromium.Chromium")};
+    return ids.contains(id);
+}
+
+// The community remote, there for installing by name but not listed in the
+// store (its switch stays off), as cmdCommunity leaves it when switched off
+// with community apps installed
+QString communityForBrowsers(FlatpakInstallation *inst)
+{
+    GPtr<FlatpakRemote> remote(flatpak_installation_get_remote_by_name(inst, kCommunity, nullptr, nullptr));
+    auto flatpak = [](const QStringList &args) {
+        QProcess p;
+        p.setProcessChannelMode(QProcess::MergedChannels);
+        p.start(QStringLiteral("/usr/bin/flatpak"), args);
+        p.waitForFinished(120000);
+        return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0 ? QString() : QString::fromUtf8(p.readAll()).trimmed();
+    };
+    if (!remote) {
+        const QString e = flatpak({QStringLiteral("remote-add"), QStringLiteral("--system"), QStringLiteral("--if-not-exists"), QStringLiteral("--prio=0"),
+                                   QStringLiteral("--no-enumerate"), QStringLiteral("--title=Flathub community apps"),
+                                   QString::fromLatin1(kCommunity), QString::fromLatin1(kRepoFile)});
+        if (!e.isEmpty()) return e;
+    } else if (flatpak_remote_get_disabled(remote.get())) {
+        const QString e = flatpak({QStringLiteral("remote-modify"), QStringLiteral("--system"), QStringLiteral("--enable"), QString::fromLatin1(kCommunity)});
+        if (!e.isEmpty()) return e;
+    }
+    flatpak_installation_drop_caches(inst, nullptr, nullptr);
+    return {};
+}
+
+int cmdBrowser(FlatpakInstallation *inst, const QString &id)
+{
+    if (!validAppId(id) || !offeredBrowser(id)) return fail(QStringLiteral("%1 isn’t one of the browsers Ferrix offers").arg(id), QStringLiteral("refused"), 2);
+    const QString ref = QStringLiteral("app/%1/%2/stable").arg(id, arch());
+    // Checked (Brave): from "flathub"; the others from the community remote
+    QString remote = QString::fromLatin1(kChecked);
+    {
+        g_autoptr(GError) err = nullptr;
+        GPtr<FlatpakRemoteRef> found(flatpak_installation_fetch_remote_ref_sync(inst, kChecked, FLATPAK_REF_KIND_APP, id.toUtf8().constData(),
+                                                                                arch().toUtf8().constData(), "stable", nullptr, &err));
+        if (!found) {
+            if (!g_error_matches(err, FLATPAK_ERROR, FLATPAK_ERROR_REF_NOT_FOUND)) return fail(errText(err), QStringLiteral("network"));
+            const QString e = communityForBrowsers(inst);
+            if (!e.isEmpty()) return fail(e);
+            remote = QString::fromLatin1(kCommunity);
+        }
+    }
+    // Stop: ferrix-browser closes the pipe on standard input
+    g_autoptr(GCancellable) cancel = g_cancellable_new();
+    struct stat st{};
+    if (::fstat(0, &st) == 0 && S_ISFIFO(st.st_mode)) {
+        GCancellable *c = G_CANCELLABLE(g_object_ref(cancel));
+        std::thread([c] {
+            char buf[64];
+            while (true) {
+                const ssize_t n = ::read(0, buf, sizeof buf);
+                if (n == 0 || (n < 0 && errno != EINTR)) break;
+            }
+            g_cancellable_cancel(c);
+            g_object_unref(c);
+        }).detach();
+    }
+    Run run;
+    run.allowedRemotes = {QString::fromLatin1(kChecked), QString::fromLatin1(kCommunity)};
+    g_autoptr(GError) err = nullptr;
+    GPtr<FlatpakTransaction> t(newTransaction(inst, run, &err));
+    if (!t) return fail(errText(err));
+    if (!flatpak_transaction_add_install(t.get(), remote.toUtf8().constData(), ref.toUtf8().constData(), nullptr, &err)) {
+        if (g_error_matches(err, FLATPAK_ERROR, FLATPAK_ERROR_ALREADY_INSTALLED)) { say({{"done", true}}); return 0; }
+        if (g_error_matches(err, FLATPAK_ERROR, FLATPAK_ERROR_REF_NOT_FOUND))
+            return fail(QStringLiteral("%1 isn’t made for this computer’s kind of chip (%2)").arg(id, arch()), QStringLiteral("notforchip"));
+        return fail(errText(err));
+    }
+    const int rc = runTransaction(t.get(), run, cancel);
+    if (rc != 0) return rc;
+    QJsonObject history = readJson(QStringLiteral("history.json"));
+    GPtr<FlatpakInstalledRef> now(installedApp(inst, id));
+    if (now) {
+        QJsonArray list = history.value(id).toArray();
+        const char *v = flatpak_installed_ref_get_appdata_version(now.get());
+        list.append(QJsonObject{{"kind", QStringLiteral("install")}, {"when", double(QDateTime::currentSecsSinceEpoch())},
+                                {"toCommit", QString::fromUtf8(flatpak_ref_get_commit(FLATPAK_REF(now.get())))},
+                                {"toVersion", v ? QString::fromUtf8(v) : QString()}, {"remote", remote}, {"by", QStringLiteral("browser")}});
         history.insert(id, list);
         writeJson(QStringLiteral("history.json"), history);
     }
@@ -632,6 +756,7 @@ int main(int argc, char *argv[])
 
     const QString a1 = args.value(1), a2 = args.value(2);
     if (cmd == QLatin1String("install") && args.size() >= 2) return cmdInstall(inst.get(), a1, kAdmin ? a2 : QString());
+    if (cmd == QLatin1String("browser") && args.size() == 2) return cmdBrowser(inst.get(), a1);
     if (cmd == QLatin1String("update")) return cmdUpdate(inst.get(), args.mid(1));
     if (cmd == QLatin1String("goback") && args.size() == 2) return cmdGoBack(inst.get(), a1);
     if (cmd == QLatin1String("release") && args.size() == 2) return cmdRelease(inst.get(), a1);

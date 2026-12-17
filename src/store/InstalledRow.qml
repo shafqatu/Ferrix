@@ -77,7 +77,7 @@ Item {
     }
     Rectangle {
         id: moreButton
-        visible: !item.shared
+        visible: !item.shared && !(item.job && item.job.outside)
         anchors.right: parent.right; anchors.rightMargin: 12
         anchors.verticalCenter: parent.verticalCenter
         width: 28; height: 24

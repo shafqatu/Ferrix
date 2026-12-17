@@ -257,7 +257,7 @@ Column {
                         ? qsTr("The first one you turn on, other than YouTube, downloads Google’s video add-on that these services need (22 MB). Each app has its own sign-in.")
                         : qsTr("Five of these need a video add-on from Google that isn’t made for this computer yet. They can be turned on as soon as it is.")
                 if (page.tab === "work") return qsTr("Each app has its own sign-in, your company’s sign-in page included. Calls use the camera and microphone only while you’re in one.")
-                if (page.tab === "talk") return qsTr("Each app has its own sign-in. Links people send you open in Firefox.")
+                if (page.tab === "talk") return qsTr("Each app has its own sign-in. Links people send you open in your browser.")
                 return qsTr("Apps you make get their own sign-in and window, and no way into your files.")
             }
         }

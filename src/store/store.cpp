@@ -107,6 +107,17 @@ Store::Store(QObject *parent) : QObject(parent)
     connect(&m_watch, &QFileSystemWatcher::directoryChanged, this, [this] {
         if (m_jobs.isEmpty()) m_reload.start();
     });
+    // A browser being installed for Control Panel or at login (ferrix-browser)
+    {
+        const QString run = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+        if (!run.isEmpty()) {
+            const QString dir = run + QStringLiteral("/ferrix/store-jobs");
+            QDir().mkpath(dir);
+            m_outside.addPath(dir);
+            connect(&m_outside, &QFileSystemWatcher::directoryChanged, this, &Store::readOutsideJobs);
+            QTimer::singleShot(0, this, &Store::readOutsideJobs);
+        }
+    }
     QTimer::singleShot(0, this, [this] { load(false); });
 }
 
@@ -114,6 +125,42 @@ void Store::setStatus(const QString &s, const QString &text)
 {
     m_status = s;
     m_statusText = text;
+}
+
+void Store::readOutsideJobs()
+{
+    const QStringList dirs = m_outside.directories();
+    if (dirs.isEmpty()) return;
+    QSet<QString> seen;
+    bool changedAny = false, gone = false;
+    for (const QFileInfo &fi : QDir(dirs.first()).entryInfoList({QStringLiteral("*.json")}, QDir::Files)) {
+        const QJsonObject o = readJsonFile(fi.filePath());
+        const QString id = o.value(QStringLiteral("id")).toString();
+        const QString state = o.value(QStringLiteral("state")).toString();
+        if (id.isEmpty() || (state != QLatin1String("starting") && state != QLatin1String("waiting") && state != QLatin1String("running"))) continue;
+        if (m_jobs.contains(id) && !m_jobs.value(id).toMap().value(QStringLiteral("outside")).toBool()) continue;   // the store's own
+        seen.insert(id);
+        const double total = o.value(QStringLiteral("total")).toDouble(), done = o.value(QStringLiteral("done")).toDouble();
+        QString status = tr("Starting");
+        if (state == QLatin1String("waiting")) status = tr("Waiting for another change to finish");
+        else if (total > 0) status = tr("%1 of %2 MB").arg(qRound(done / 1e6)).arg(qRound(total / 1e6));
+        const QVariantMap j{{"kind", QStringLiteral("install")}, {"progress", total > 0 ? qBound(0, int(done * 100 / total), 100) : o.value(QStringLiteral("progress")).toInt()}, {"status", status}, {"outside", true},
+                            {"name", o.value(QStringLiteral("name")).toString()}};
+        if (m_jobs.value(id).toMap() != j) {
+            m_jobs.insert(id, j);
+            changedAny = true;
+        }
+    }
+    for (auto it = m_jobs.begin(); it != m_jobs.end();) {
+        if (it.value().toMap().value(QStringLiteral("outside")).toBool() && !seen.contains(it.key())) {
+            it = m_jobs.erase(it);
+            changedAny = gone = true;
+        } else {
+            ++it;
+        }
+    }
+    if (changedAny) emit jobsChanged();
+    if (gone) m_reload.start();   // it's installed now (or stopped)
 }
 
 // ---- loading ---------------------------------------------------------------------

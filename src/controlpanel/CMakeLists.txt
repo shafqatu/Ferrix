@@ -44,6 +44,8 @@ qt_add_qml_module(ferrix-control-panel
         PlannedPage.qml
         SharingPage.qml
         WebAppsPage.qml
+        BrowserPage.qml
+        BrowserTile.qml
         NetworkPage.qml
         BluetoothPage.qml
         SoundPage.qml
@@ -186,6 +188,9 @@ qt_add_qml_module(ferrix-control-panel
         fingerprints.cpp fingerprints.h
         sharing.cpp sharing.h
         webapps.cpp webapps.h
+        # Your browser (Browser page): browsers.h's registry, as the QML singleton Browsers
+        ${CMAKE_SOURCE_DIR}/common/browsers.cpp ${CMAKE_SOURCE_DIR}/common/browsers.h
+        ${CMAKE_SOURCE_DIR}/common/browserlist.cpp ${CMAKE_SOURCE_DIR}/common/browserlist.h
         ${CMAKE_SOURCE_DIR}/common/netcontrol.cpp ${CMAKE_SOURCE_DIR}/common/netcontrol.h
         ${CMAKE_SOURCE_DIR}/common/netextras.cpp ${CMAKE_SOURCE_DIR}/common/netextras.h
         # The AI service (Ai) and each person's AI history (AiHistory)

@@ -11,6 +11,9 @@ Item {
     readonly property var info: Store.revision >= 0 ? Store.installedPage() : ({})
     readonly property var hero: Look.heroOf("#2563EB")
     readonly property var segHues: ["#94A3B8", "#DB2777", "#0284C7", "#E11D48", "#4F46E5", "#F59E0B"]
+    // Apps on their way from outside this window (Control Panel › Browser: ferrix-browser)
+    readonly property var arriving: Object.keys(Store.jobs || {}).filter((k) => Store.jobs[k].outside === true)
+        .map((k) => ({ id: k, name: Store.jobs[k].name || k, developer: qsTr("On its way from Flathub") }))
 
     function rowMenu(button, row) {
         const entries = [{ id: "open", label: qsTr("Open") }, { id: "page", label: qsTr("Its page") }]
@@ -154,11 +157,22 @@ Item {
                     id: list
                     width: parent.width
                     Text {
-                        visible: page.info.count === 0
+                        visible: page.info.count === 0 && page.arriving.length === 0
                         width: parent.width; height: 80
                         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                         text: qsTr("No apps from the store yet. Discover has some to start with.")
                         color: Theme.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+                    }
+                    // Being installed outside this window (a browser from Control Panel › Browser)
+                    Repeater {
+                        model: page.arriving
+                        delegate: InstalledRow {
+                            required property var modelData
+                            required property int index
+                            width: list.width
+                            row: modelData
+                            first: index === 0
+                        }
                     }
                     Repeater {
                         model: page.info.rows
@@ -167,7 +181,7 @@ Item {
                             required property int index
                             width: list.width
                             row: modelData
-                            first: index === 0
+                            first: index === 0 && page.arriving.length === 0
                             onMore: (button) => page.rowMenu(button, modelData)
                             onOpen: win.openApp(modelData.id)
                         }
