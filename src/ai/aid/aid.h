@@ -34,6 +34,7 @@
 #include <functional>
 
 class Engine;
+class Painter;
 class QCryptographicHash;
 class QNetworkReply;
 
@@ -85,6 +86,22 @@ public slots:
     // computer's events; everyone's with an administrator's password
     QString Log(bool everyone);
 
+    // The professor's pictures (docs/design.md, "The professor's pictures";
+    // the user's "Build it", 17 Dec 2026). Their files come like models, one
+    // after another (the picture model, its image decoder, and Qwen3 4B when
+    // it isn't here: it reads the words); removing them asks an administrator.
+    void GetPictures();
+    void RemovePictures();
+    // A picture (JSON: source, subject (what the person asked), answer (the
+    // professor's words about it), language); returns its id. The professor's
+    // AI writes it up as an English description first; then the painter
+    // (stable-diffusion.cpp from the "ai-pictures" add-on, walled off like the
+    // engine) paints it. Only the caller hears: PaintProgress(id, stage, done,
+    // total) with stage words|waiting|painting|finishing, then Painted(id,
+    // png, info) or PaintFailed(id, why; "" when stopped).
+    QString Paint(const QString &request);
+    void StopPaint(const QString &id);
+
 signals:
     void Changed();
 
@@ -103,12 +120,40 @@ private:
         bool chose = false;
         QJsonArray did;     // [{do, …}] the asker carries out at once (signal Chose)
         QJsonArray buttons; // [{do, …}] offered under the answer
+        // Never a dead end (17 Dec 2026): an answer the engine couldn't put in
+        // its chat format, or an engine that went away partway, goes again
+        // once by itself (before any word was shown)
+        int tries = 0;
+        int thought = 0;    // pieces of a reasoning model's thinking so far
+        bool choosing = false;
+        // Ferrix's own question: the words for a picture (the paint id); its
+        // answer goes to the painting, never to anyone on the bus
+        QString paintFor;
+    };
+    struct PaintJob {
+        QString id;
+        QString caller;
+        uint uid = 0;
+        QJsonObject req;
+        QString words;      // the English description the painter gets
+        QString job;        // the painter's job id
+        QString stage;      // words, waiting, painting, finishing
+        int done = 0, total = 0;
+        QElapsedTimer clock;
+        bool onGpu = false;
+        int tries = 0;
+        qint64 movedAt = 0; // when it last got further (ms since the epoch): a stuck painter is stopped
     };
 
     // ---- the list, the files and the state
     QJsonArray catalog() const;
     QJsonObject model(const QString &id) const;
     bool installed(const QString &id) const;
+    // The picture files (models.json "pictures"), and either kind by id
+    QJsonObject pictureList() const;
+    QJsonObject pictureFile(const QString &id) const;
+    QJsonObject anyFile(const QString &id) const;
+    bool have(const QString &id) const;
     QJsonObject hardware() const;
     bool fits(const QJsonObject &m, const QJsonObject &hw) const;
     QString recommended(const QJsonObject &hw) const;
@@ -148,6 +193,30 @@ private:
     void callerGone(const QString &caller);
     void signalTo(const QString &caller, const QString &name, const QVariantList &args);
 
+    // ---- pictures
+    bool painterHere() const;
+    QString picturesCantWhy() const;   // "" when this computer can paint
+    bool picturesReady() const;
+    QJsonObject picturesStatus() const;
+    bool paintOnGpu() const;
+    int paintEstimate(bool gpu) const;
+    bool bothFit() const;
+    bool asksForPicture(const QJsonObject &req) const;
+    void nextPictureFile();
+    void runPaint();
+    void paintWords(const QString &paintId, const QString &words);
+    void ensurePainter(const std::function<void(bool, QString)> &then);
+    void startPainter();
+    void pollPainterStart();
+    void painterStarted(bool ok, const QString &why);
+    void submitPaint();
+    void pollPaint();
+    void paintEnded(const QString &id, const QString &why, const QByteArray &png = {}, const QJsonObject &info = {});
+    void stopPainter();
+    void paintProgress(PaintJob &p, const QString &stage, int done, int total);
+    // polkit's org.ferrix.ai.use for a caller, without asking (the person at the computer has it)
+    void allowedToUse(const QDBusMessage &msg, uint uid, const std::function<void(bool)> &then);
+
     // ---- the log
     void logEntry(QJsonObject e);
     void prune();
@@ -171,6 +240,7 @@ private:
     QTimer m_startPoll;            // while the engine starts: loaded yet, or failed?
     QElapsedTimer m_startClock;
     quint64 m_startGen = 0;        // which start a health answer belongs to
+    quint64 m_chooseGen = 0;       // which choice a patience timer belongs to
     class QDBusServiceWatcher *m_callers = nullptr;   // the askers' bus names: one that goes, its questions go
     QTimer m_meteredTimer;
     QTimer m_pauseTimer;
@@ -190,4 +260,22 @@ private:
     QString m_dlState;             // "", downloading, waiting (metered), checking, failed
     QString m_dlError;
     QTimer m_changedSoon;
+
+    // pictures
+    QStringList m_pictureQueue;    // picture files still to download, after the one downloading
+    QList<PaintJob> m_paints;      // the first one is being painted
+    QString m_paintPhase;          // "", words, starting, painting
+    QString m_paintUnit;           // ferrix-ai-paint(-gpu).service, while it runs
+    bool m_painterUp = false;      // listening, its model configured
+    bool m_painterProbe = false;   // a readiness check is out
+    bool m_paintPolling = false;   // a progress check is out
+    bool m_paintGpuFailed = false; // the graphics chip failed the painter: the processor from now on
+    bool m_chatResting = false;    // the chat engine was stopped to make room: questions wait for the picture
+    Painter *m_painter = nullptr;
+    QTimer m_paintPoll;            // while painting: how far along?
+    QTimer m_painterStartPoll;
+    QTimer m_paintIdle;            // the painter goes after a few idle minutes
+    QElapsedTimer m_painterStartClock;
+    quint64 m_paintGen = 0;
+    QList<std::function<void(bool, QString)>> m_painterWaiting;
 };

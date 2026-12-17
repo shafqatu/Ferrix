@@ -10,6 +10,20 @@ constexpr int kFirstWordMs = 10 * 60 * 1000;   // an 8,192-piece question on a s
 constexpr int kNextWordMs = 2 * 60 * 1000;
 }
 
+// llama-server's own words for what went wrong, sorted for ferrix-aid
+Engine::Trouble Engine::troubleOf(const QString &why)
+{
+    const QString low = why.toLower();
+    if (low.contains(QLatin1String("context")) && (low.contains(QLatin1String("exceed")) || low.contains(QLatin1String("too long")) || low.contains(QLatin1String("n_ctx"))))
+        return Trouble::TooLong;
+    // The model wrote something its chat format can't hold (gpt-oss calling a
+    // tool it hasn't got, or its thinking cut off at the length limit): the
+    // engine itself is fine
+    if (low.contains(QLatin1String("does not match the expected")) || low.contains(QLatin1String("failed to parse")))
+        return Trouble::Garbled;
+    return Trouble::Other;
+}
+
 Engine::Engine(const QString &socketPath, QObject *parent)
     : QObject(parent), m_path(socketPath)
 {
@@ -27,7 +41,7 @@ void Engine::health(const std::function<void(bool)> &then)
 
 void Engine::chat(const QJsonObject &body, bool stream, int firstWordMs)
 {
-    if (m_sock) { emit failed(QStringLiteral("The assistant is busy.")); return; }
+    if (m_sock) { emit failed(QStringLiteral("The engine is busy.")); return; }
     m_healthThen = nullptr;
     m_firstWordMs = firstWordMs > 0 ? firstWordMs : kFirstWordMs;
     m_stream = stream;
@@ -78,8 +92,6 @@ void Engine::onRead()
 {
     if (!m_sock) return;
     m_in += m_sock->readAll();
-    // Words are coming: the next must follow within the shorter limit
-    if (!m_healthThen) { m_gotData = true; m_watch.start(kNextWordMs); }
     if (!m_headersDone) {
         const qsizetype end = m_in.indexOf("\r\n\r\n");
         if (end < 0) return;
@@ -128,8 +140,21 @@ void Engine::onRead()
 
 void Engine::feedBody(const QByteArray &bytes)
 {
-    if (m_stream && m_status == 200) feedEvents(bytes);
-    else m_body += bytes;
+    if (m_stream && m_status == 200) {
+        feedEvents(bytes);
+        return;
+    }
+    m_body += bytes;
+    if (!m_healthThen && !bytes.isEmpty()) alive();
+}
+
+// Words are coming: the next must follow within the shorter limit. Only real
+// events count: llama-server sends a keep-alive (":") every 30 s from its
+// other thread even when the model itself is stuck
+void Engine::alive()
+{
+    m_gotData = true;
+    m_watch.start(kNextWordMs);
 }
 
 void Engine::feedEvents(const QByteArray &bytes)
@@ -141,11 +166,13 @@ void Engine::feedEvents(const QByteArray &bytes)
         const QByteArray line = m_events.left(nl).trimmed();
         m_events.remove(0, nl + 1);
         if (line.startsWith("error:")) {     // another form of the same
+            alive();
             const QJsonObject e = QJsonDocument::fromJson(line.mid(6).trimmed()).object();
             m_streamError = e.value(QLatin1String("message")).toString(QString::fromUtf8(line.mid(6).trimmed()));
             continue;
         }
-        if (!line.startsWith("data:")) continue;
+        if (!line.startsWith("data:")) continue;     // ":" keep-alives and empty lines
+        alive();
         const QByteArray data = line.mid(5).trimmed();
         if (data == "[DONE]") { m_sawEnd = true; onClosed(); return; }
         const QJsonObject o = QJsonDocument::fromJson(data).object();
@@ -154,7 +181,7 @@ void Engine::feedEvents(const QByteArray &bytes)
         if (o.contains(QLatin1String("error"))) {
             const QJsonValue e = o.value(QLatin1String("error"));
             m_streamError = e.isObject() ? e.toObject().value(QLatin1String("message")).toString() : e.toString();
-            if (m_streamError.isEmpty()) m_streamError = QStringLiteral("The assistant couldn't answer.");
+            if (m_streamError.isEmpty()) m_streamError = QStringLiteral("The engine couldn't answer.");
             continue;
         }
         m_last = o;
@@ -163,6 +190,8 @@ void Engine::feedEvents(const QByteArray &bytes)
         const QJsonObject delta = choice.value(QLatin1String("delta")).toObject();
         const QString t = delta.value(QLatin1String("content")).toString();
         if (!t.isEmpty()) emit token(t);
+        // A model that reasons first (gpt-oss): its thinking isn't shown, but it's counted
+        else if (!delta.value(QLatin1String("reasoning_content")).toString().isEmpty()) emit thinking();
         if (!m_sock) return;
     }
 }
@@ -192,8 +221,8 @@ void Engine::onClosed()
     QString why;
     const QJsonObject err = QJsonDocument::fromJson(m_body).object().value(QLatin1String("error")).toObject();
     if (!m_streamError.isEmpty()) why = m_streamError;
-    else if (m_status == 0 || m_status == 200) why = QStringLiteral("The assistant stopped answering.");
-    else why = err.value(QLatin1String("message")).toString(QStringLiteral("The assistant couldn't answer (%1).").arg(m_status));
+    else if (m_status == 0 || m_status == 200) why = QStringLiteral("The engine stopped answering.");
+    else why = err.value(QLatin1String("message")).toString(QStringLiteral("The engine couldn't answer (%1).").arg(m_status));
     emit failed(why);
 }
 

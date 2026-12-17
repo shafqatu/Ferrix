@@ -97,10 +97,11 @@ Item {
         if (convId === "") convId = newId()
         savedAt = Date.now()
         Acts.saveConversation({ id: convId, at: savedAt, from: "card",
-                                turns: turns.filter(x => x.state !== "think").map(x => ({ q: x.q, a: x.a, help: x.help || "", src: x.src || "",
+                                turns: turns.filter(x => x.state !== "think" && !x.failedAi).map(x => ({ q: x.q, a: x.a, help: x.help || "", src: x.src || "",
                                                                                           model: x.model || "", at: x.at, fromAi: !!x.fromAi,
                                                                                           did: (x.did || []).filter(d => d.state === "done" || d.state === "undone"),
-                                                                                          buttons: x.buttons || [], place: x.place || null, placeLabel: x.placeLabel || "" })) })
+                                                                                          buttons: x.buttons || [], place: x.place || null, placeLabel: x.placeLabel || "",
+                                                                                          paint: !!x.paint, paintNow: !!x.paintNow })) })
     }
     // The window may have carried it on since
     function load() {
@@ -163,10 +164,11 @@ Item {
             a = qsTr("I don’t know that one by heart. The AI on this computer could answer it; it’s switched off.")
             place = { page: "ai" }; label = qsTr("Turn it on")
         } else {
-            a = qsTr("I don’t know that one. Try it in other words, or search for it.")
+            // The AI said why already ("…ask again, perhaps in other words"): no second telling
+            a = why ? "" : qsTr("I don’t know that one. Try it in other words, or search for it.")
             place = { search: true }; label = qsTr("Open the search box")
         }
-        setTurn(i, { a: (why ? why + "\n\n" : "") + a, state: "answer", fromAi: false, place: place, placeLabel: label })
+        setTurn(i, { a: (why ? why + (a ? "\n\n" : "") : "") + a, state: "answer", fromAi: false, place: place, placeLabel: label, failedAi: !!why && !p })
         save()
     }
     function go(place) {
@@ -204,6 +206,19 @@ Item {
         started = Date.now()
         aiId = Ai.ask({ source: "Professor", kind: "typed", purpose: "chat", handed: [], messages: messages,
                         facts: looked.facts, suggest: Ai.suggestCatalog() })
+    }
+    // Try again: in here, as the turn's row is made anew (and its button gone) by the first step
+    // Paint it (the professor's pictures): painted in his window, where the
+    // picture has room and Save, Open in Paint and Copy
+    function paintInWindow(i) {
+        setTurn(i, { paintNow: true })
+        save()
+        setTurn(i, { paintNow: false })
+        Acts.openWindow()
+    }
+    function askAgain(i) {
+        setTurn(i, { state: "think", a: "", why: "", help: "", src: "", place: null, placeLabel: "", retry: false, failedAi: false })
+        askAi(i)
     }
     function plain(s) { return String(s || "").replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim() }
 
@@ -264,7 +279,7 @@ Item {
                 const d = Ai.describe(sg)
                 if (d && d.label) buttons.push({ s: sg, d: d })
             }
-            panel.setTurn(i, { a: words, state: "answer", buttons: buttons })
+            panel.setTurn(i, { a: words, state: "answer", buttons: buttons, paint: !r.stopped && r.paint === true })
             if (!r.stopped && AiHistory.keepDays > 0)
                 AiHistory.add({ source: "Professor", kind: "typed", question: panel.turns[i].q, handed: [], answer: words, model: r.model || Ai.status.model || "",
                                 modelName: r.modelName || "", ms: r.ms !== undefined ? r.ms : Date.now() - panel.started, suggestions: r.suggestions || [] })
@@ -277,10 +292,14 @@ Item {
             panel.aiId = ""
             panel.asking = -1
             if (i < 0 || i >= panel.turns.length) return
-            // What he knows by heart, if anything, under why the AI couldn't
+            // What he knows by heart, if anything, under why the AI couldn't;
+            // "Try again" asks the AI once more (not when something was done: twice)
+            const retry = !(panel.turns[i].did || []).length
             const h = HowTo.answer(panel.turns[i].q)
-            if (h) { panel.tell(i, h); panel.setTurn(i, { why: why }); panel.save(); return }
+            if (h) { panel.tell(i, h); panel.setTurn(i, { why: why, retry: retry }); panel.save(); return }
             panel.fallBack(i, why)
+            panel.setTurn(i, { retry: retry })
+            panel.save()
         }
     }
 
@@ -558,6 +577,23 @@ Item {
                         width: parent.width
                         spacing: 8
                         visible: !turn.thinking
+                        // The AI couldn't answer: once more
+                        PushButton {
+                            id: tryAgain
+                            visible: turn.it.retry === true && panel.canAsk && panel.aiId === "" && turn.index === panel.turns.length - 1
+                            // Help knew it by heart: its Show me stays the blue one
+                            primary: !turn.it.help; fontSize: 13.5; padding: 14; height: 34
+                            text: qsTr("Try again")
+                            onClicked: panel.askAgain(turn.index)
+                        }
+                        PushButton {
+                            id: paintIt
+                            visible: turn.it.paint === true && !tryAgain.visible
+                            primary: true; fontSize: 13.5; padding: 14; height: 34
+                            icon: "M4 20c2 0 4-1 4-4 0-1.7 1.3-3 3-3s3 1.3 3 3M11 13l8.5-8.5a2.1 2.1 0 0 1 3 3L14 16"
+                            text: qsTr("Paint it")
+                            onClicked: panel.paintInWindow(turn.index)
+                        }
                         PushButton {
                             visible: !!turn.it.help && !turn.didSome && HowTo.canShow(HowTo.byId(turn.it.help))
                             primary: true; fontSize: 13.5; padding: 14; height: 34
@@ -566,7 +602,7 @@ Item {
                         }
                         PushButton {
                             visible: !!turn.it.place && turn.it.placeLabel !== "" && turn.it.placeLabel !== "Show me" && turn.it.placeLabel !== qsTr("Show me")
-                            primary: !(!!turn.it.help && HowTo.canShow(HowTo.byId(turn.it.help)))
+                            primary: !tryAgain.visible && !paintIt.visible && !(!!turn.it.help && HowTo.canShow(HowTo.byId(turn.it.help)))
                             fontSize: 13.5; padding: 14; height: 34
                             text: turn.it.placeLabel || ""
                             onClicked: panel.go(turn.it.place)
@@ -591,7 +627,7 @@ Item {
                             visible: !turn.it.fromAi && !!turn.it.help && panel.canAsk && turn.index === panel.turns.length - 1
                             fontSize: 13.5; padding: 14; height: 34
                             text: qsTr("Not it? Ask the AI")
-                            onClicked: { panel.setTurn(turn.index, { state: "think", a: "", help: "", src: "", place: null, placeLabel: "" }); panel.askAi(turn.index) }
+                            onClicked: panel.askAgain(turn.index)
                         }
                     }
                     Text {

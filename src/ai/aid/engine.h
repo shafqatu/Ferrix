@@ -28,9 +28,16 @@ public:
     // The last request failed because the engine went silent (no word within
     // the time limits below), not because it said no or went away
     bool timedOut() const { return m_timedOut; }
+    // What a `failed` reason is: too long for the model, the model's output
+    // unreadable in its own chat format (the engine is fine), or anything else.
+    // The reasons are llama-server's own English, for the journal only.
+    enum class Trouble { TooLong, Garbled, Other };
+    static Trouble troubleOf(const QString &why);
 
 signals:
     void token(const QString &text);
+    // a piece of a reasoning model's thinking (not shown)
+    void thinking();
     // the whole reply (non-streamed: the JSON; streamed: the last chunk's usage)
     void done(const QJsonObject &reply);
     void failed(const QString &why);
@@ -42,6 +49,7 @@ private:
     void feedBody(const QByteArray &bytes);
     void feedEvents(const QByteArray &bytes);
     void silent();
+    void alive();
 
     QString m_path;
     QLocalSocket *m_sock = nullptr;

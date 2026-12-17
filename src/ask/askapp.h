@@ -73,6 +73,15 @@ public:
     Q_INVOKABLE void openHelp(const QString &page) const;
     Q_INVOKABLE void showMe(const QString &page) const;
 
+    // The professor's pictures (kept in the runtime folder until saved):
+    // Save puts a copy in Pictures › Professor, named after what was asked,
+    // and returns its path ("" if it couldn't); Open in Paint saves first,
+    // then opens that copy in Ferrix Paint; Copy puts the picture on the clipboard
+    Q_INVOKABLE QString savePicture(const QString &url, const QString &subject) const;
+    Q_INVOKABLE bool openInPaint(const QString &path) const;
+    Q_INVOKABLE bool copyPicture(const QString &url) const;
+    Q_INVOKABLE void showInFiles(const QString &path) const;
+
     // Words for sizes: "214 characters", "3 KB"
     Q_INVOKABLE QString chars(int n) const;
     Q_INVOKABLE QString bytes(double n) const;

@@ -22,6 +22,7 @@
 // (entries as above, "ago" in seconds instead of t), those entries are shown
 // and kept in memory only; nothing is read from or written to the disk or
 // the keyring.
+#include <QDBusVariant>
 #include <QHash>
 #include <QObject>
 #include <QVariantList>
@@ -38,6 +39,10 @@ class AiHistory : public QObject
     Q_PROPERTY(double bytes READ bytes NOTIFY changed)
     Q_PROPERTY(QVariantList index READ index NOTIFY changed)       // newest first, no words
     Q_PROPERTY(bool keyReady READ keyReady NOTIFY changed)
+    // Why there's no key when there isn't: "closed" (the keyring is locked),
+    // "denied" (another Ferrix program made it and this one isn't allowed yet),
+    // "none" (no keyring answered); "" with a key
+    Q_PROPERTY(QString keyWhy READ keyWhy NOTIFY changed)
 
 public:
     explicit AiHistory(QObject *parent = nullptr);
@@ -48,6 +53,7 @@ public:
     double bytes() const;
     QVariantList index() const { return m_index; }
     bool keyReady();
+    QString keyWhy() const { return m_keyWhy; }
 
     // Keep an answer (nothing when keepDays is 0 or the keyring is closed); returns its id
     Q_INVOKABLE QString add(const QVariantMap &entry);
@@ -62,9 +68,16 @@ public:
     // Days per entry (for "deletes itself on…"), and the last 36 days' counts
     Q_INVOKABLE QVariantList perDay(int days) const;
     Q_INVOKABLE void reload();
+    // Ask the keyring for the key: its own prompt (the login password when it's
+    // closed, "Allow" for another Ferrix program's key); then `unlocked`
+    Q_INVOKABLE void unlock();
 
 signals:
     void changed();
+    void unlocked(bool ok);
+
+private slots:
+    void promptDone(bool dismissed, const QDBusVariant &result);
 
 private:
     QString dir() const;
@@ -79,5 +92,10 @@ private:
     bool m_sample = false;
     QHash<QString, QVariantMap> m_sampleEntries;   // id → entry (pictures only)
     QByteArray m_key;
-    bool m_triedKey = false;
+    // A key not got is asked for again after a while (the keyring may open
+    // later), not never again for the life of the program
+    qint64 m_triedAt = 0;
+    QString m_keyWhy;
+    QString m_lockedItem;          // the key's item, when it's another program's
+    QString m_prompt;              // the keyring's prompt being shown
 };

@@ -24,6 +24,17 @@ Column {
     // The page of Ferrix Help it came from (id, its question)
     property string help: ""
     property string src: ""
+    // Failed, the last one, and nothing done for it: "Try again" asks it once more
+    property bool canRetry: false
+    signal retryPressed()
+    // Beside the footnote: what would keep an answer that wasn't kept
+    property string metaAction: ""
+    signal metaActionPressed()
+    // The professor's pictures (PictureBox.qml): the answer offers Paint it;
+    // the picture's state, and what the person pressed
+    property bool paint: false
+    property var pic: null
+    signal picturePressed(string what)
     signal pickedSuggestion(int index)
     signal undoPressed(int index)
     signal redoPressed(int index)
@@ -137,10 +148,27 @@ Column {
                     spacing: 8
                     PathIcon { size: 14; lineWidth: 2.2; color: Look.tone("bad").ink; path: Look.icons.warn }
                     Text {
-                        width: parent.width - 22
+                        width: parent.width - 22 - (retryLink.visible ? retryLink.implicitWidth + 16 : 0)
                         text: turn.why
                         wrapMode: Text.Wrap
                         color: Look.ink; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
+                    }
+                }
+                Text {
+                    id: retryLink
+                    anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                    visible: turn.canRetry
+                    text: qsTr("Try again")
+                    color: Look.mono ? Look.ink : Theme.t.accent
+                    font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+                    font.underline: retryMouse.containsMouse || Look.mono
+                    Accessible.role: Accessible.Button
+                    Accessible.name: text
+                    MouseArea {
+                        id: retryMouse
+                        anchors.fill: parent; anchors.margins: -6
+                        hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: turn.retryPressed()
                     }
                 }
             }
@@ -216,6 +244,23 @@ Column {
         }
     }
 
+    // Paint it, the picture as it's painted, and the picture
+    PictureBox {
+        visible: !turn.live && (turn.paint || turn.pic !== null)
+        x: 42
+        width: parent.width - 42
+        paint: turn.paint
+        pic: turn.pic
+        onPaintPressed: turn.picturePressed("paint")
+        onGetPressed: turn.picturePressed("get")
+        onNotNowPressed: turn.picturePressed("notNow")
+        onStopPressed: turn.picturePressed("stop")
+        onSavePressed: turn.picturePressed("save")
+        onPaintAppPressed: turn.picturePressed("paintApp")
+        onCopyPressed: turn.picturePressed("copy")
+        onShowSavedPressed: turn.picturePressed("showSaved")
+    }
+
     // From Help › …: the page it came from; a click opens it in Ferrix Help
     Row {
         visible: turn.src !== "" && !turn.live && !turn.did.some(d => d.state === "done" || d.state === "pend" || d.state === "undoing")
@@ -261,10 +306,26 @@ Column {
         spacing: 6
         PathIcon { y: 1; size: 12; lineWidth: 2.2; color: Look.muted; path: turn.stopped ? Look.icons.stop : Look.icons.lock }
         Text {
-            width: parent.width - 18
+            width: parent.width - 18 - (keepLink.visible ? keepLink.implicitWidth + 10 : 0)
             text: turn.meta
             wrapMode: Text.Wrap
             color: Look.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11)
+        }
+        Text {
+            id: keepLink
+            visible: turn.metaAction !== ""
+            text: turn.metaAction
+            color: Look.mono ? Look.ink : Theme.t.accent
+            font.family: Theme.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold
+            font.underline: keepMouse.containsMouse || Look.mono
+            Accessible.role: Accessible.Button
+            Accessible.name: text
+            MouseArea {
+                id: keepMouse
+                anchors.fill: parent; anchors.margins: -6
+                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: turn.metaActionPressed()
+            }
         }
     }
 }

@@ -12,7 +12,11 @@
 //      models: [{id, name, by, tier, license, what, repo, revision, file, bytes, sha256, needGB, memText,
 //                speed, smart, installed, inUse, since, fits, recommended}],
 //      download: {id, state: downloading|waiting|checking|failed, done, total, rate, error},
-//      metered, disk: {modelsBytes, freeBytes, totalBytes}, today: {date, answers, ms, hours[24]}, queue}
+//      metered, disk: {modelsBytes, freeBytes, totalBytes}, today: {date, answers, ms, hours[24]}, queue,
+//      pictures: {addon, painter (the add-on is here), cant ("" or why this computer can't paint),
+//                 files: [{id, name, by, license, bytes, installed}], text, textName, textInstalled, textBytes,
+//                 ready, needBytes, allBytes, coming[] (files still to download), gpu, estimateSecs, measured,
+//                 size, steps, painting: {stage, done, total, ms}, queue, chatResting, unit}}
 //
 // Asking: ask({source, kind: typed|text|file|security, purpose: chat|explain,
 //              handed: [{kind, label, size}], messages: [{role, content}],
@@ -20,6 +24,12 @@
 // streams back through token(id, text), then done(id, {text, ms, model,
 // modelName, suggestions: [{do: page|app|copy|set, id, key, value}], stopped})
 // or failed(id, why). Only this program hears its answers.
+//
+// Painting (the professor's pictures): paint({source, subject, answer})
+// returns an id at once; paintProgress(id, stage: words|waiting|painting|
+// finishing, done, total) as it goes, then painted(id, url, {ms, width,
+// height, gpu, words}) with the PNG kept in the person's runtime folder
+// (gone at log-out; Save keeps it), or paintFailed(id, why; "" if stopped).
 //
 // FERRIX_AI_SAMPLE=file.json (ai-sample.json) shows that status instead of
 // asking the service, and answers with a made-up reply, for pictures.
@@ -29,6 +39,8 @@
 #include <QTimer>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
+
+#include <functional>
 
 class AiClient : public QObject
 {
@@ -45,6 +57,11 @@ class AiClient : public QObject
     Q_PROPERTY(QString busy READ busy NOTIFY busyChanged)        // what is being done now, "" if nothing
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)     // the last refusal or failure, plain words
     Q_PROPERTY(bool sample READ sample CONSTANT)
+    // The pictures add-on ("ai-pictures") as Ferrix's updates see it:
+    // {system (this Ferrix takes add-ons), available (offered for this
+    // version, or here), state, progress, size, error}; read by
+    // refreshPicturesAddon(), and every few seconds while it comes
+    Q_PROPERTY(QVariantMap picturesAddon READ picturesAddon NOTIFY picturesAddonChanged)
 
 public:
     explicit AiClient(QObject *parent = nullptr);
@@ -58,6 +75,7 @@ public:
     QString busy() const { return m_busy; }
     QString error() const { return m_error; }
     bool sample() const { return !m_sample.isEmpty(); }
+    QVariantMap picturesAddon() const { return m_picturesAddon; }
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void setOn(bool on);
@@ -82,6 +100,18 @@ public:
     // asks for an administrator's password); arrives through logLoaded
     Q_INVOKABLE void loadLog(bool everyone);
 
+    // The professor's pictures: fetch their files (the add-on itself comes
+    // through Ferrix's updates, Addons.install), remove them, paint, stop
+    Q_INVOKABLE void getPictures();
+    // The add-on itself (an administrator's password, as for every add-on)
+    Q_INVOKABLE void installPicturesAddon();
+    Q_INVOKABLE void refreshPicturesAddon();
+    Q_INVOKABLE void removePictures();
+    Q_INVOKABLE QString paint(const QVariantMap &request);
+    Q_INVOKABLE void stopPaint(const QString &id);
+    // "about a minute", "about 6 minutes"
+    Q_INVOKABLE QString aboutTime(int seconds) const;
+
     // What a suggestion may be: Control Panel pages, installed apps, and the
     // few settings the assistant may offer to change (each after a confirm box)
     Q_INVOKABLE QVariantMap suggestCatalog() const;
@@ -96,6 +126,7 @@ signals:
     void changed();
     void busyChanged();
     void errorChanged();
+    void picturesAddonChanged();
     void token(const QString &id, const QString &text);
     void done(const QString &id, const QVariantMap &result);
     void failed(const QString &id, const QString &why);
@@ -103,12 +134,18 @@ signals:
     // for the professor to carry out at once (src/shell/professoracts.h)
     void chose(const QString &id, const QVariantMap &picks);
     void logLoaded(const QVariantList &entries, bool everyone);
+    void paintProgress(const QString &id, const QString &stage, int done, int total);
+    void painted(const QString &id, const QString &url, const QVariantMap &info);
+    void paintFailed(const QString &id, const QString &why);
 
 private slots:
     void onToken(const QString &id, const QString &text);
     void onDone(const QString &id, const QString &result);
     void onFailed(const QString &id, const QString &why);
     void onChose(const QString &id, const QString &json);
+    void onPaintProgress(const QString &id, const QString &stage, int done, int total);
+    void onPainted(const QString &id, const QByteArray &png, const QString &info);
+    void onPaintFailed(const QString &id, const QString &why);
     void serviceRestarted();
 
 private:
@@ -126,5 +163,11 @@ private:
     QHash<QString, QStringList> m_early;  // signals for ids not yet mapped
     QSet<QString> m_asking;               // local ids asked, the service's id not back yet
     QSet<QString> m_stopEarly;            // local ids stopped before the service's id came back
+    // the same for pictures
+    QHash<QString, QString> m_paintIds;
+    QHash<QString, QList<std::function<void()>>> m_paintEarly;
+    QSet<QString> m_paintAsking, m_paintStopEarly;
+    QVariantMap m_picturesAddon;
+    QTimer m_addonPoll;
     int m_next = 1;
 };

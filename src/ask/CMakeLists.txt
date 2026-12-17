@@ -31,6 +31,7 @@ qt_add_qml_module(ferrix-ask
         Look.qml
         ChatView.qml
         Turn.qml
+        PictureBox.qml
         AnswerText.qml
         Suggestions.qml
         HandedChip.qml

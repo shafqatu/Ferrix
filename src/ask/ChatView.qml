@@ -126,8 +126,26 @@ Item {
         })
     }
     function stop() { if (answering) Ai.stop(liveId) }
+    // The last answer failed: ask it once more, as it was (what was handed is
+    // handed again). Not when something was done for it: that would do it twice.
+    function canRetry(i) {
+        const t = turns[i]
+        return !!t && i === turns.length - 1 && t.status === "failed" && !(t.did || []).length && !answering && canAsk
+    }
+    function again(i) {
+        if (!canRetry(i)) return
+        const t = turns[i]
+        const list = turns.slice()
+        list.splice(i, 1)
+        turns = list
+        // fail() handed them back already when nothing was shown
+        if (t.answer !== "") handed = t.handed.concat(handed)
+        send(t.question)
+    }
     function newConversation() {
         if (answering) stop()
+        // Pictures still being painted for this conversation stop too
+        for (const t of turns) if (t.pic && t.pic.id && ["words", "waiting", "painting", "finishing"].includes(t.pic.state)) Ai.stopPaint(t.pic.id)
         turns = []; handed = []; live = null; liveId = ""; liveText = ""
         input.text = ""
         input.forceActiveFocus()
@@ -152,8 +170,11 @@ Item {
                          .concat(x.a ? [{ s: { do: "copy" }, d: Ai.describe({ do: "copy" }), used: false }] : []),
             meta: x.fromAi ? (x.model ? qsTr("Answered on this computer by %1").arg(x.model) : qsTr("Answered on this computer")) : qsTr("From Ferrix Help"),
             ref: "", histId: "", source: "Professor", kind: "typed", did: x.did || [], help: x.help || "", src: x.src || "",
-            fromAi: !!x.fromAi, place: x.place || null, placeLabel: x.placeLabel || "" }))
+            fromAi: !!x.fromAi, place: x.place || null, placeLabel: x.placeLabel || "", paint: !!x.paint, pic: null }))
         stick = true
+        // His card's Paint it: painted here, where the picture has room
+        const p = (c.turns || []).findIndex(x => x.paintNow)
+        if (p >= 0) Qt.callLater(() => chat.paintTurn(p))
     }
     // What his card reads when it opens next
     function share() {
@@ -162,6 +183,7 @@ Item {
         Ask.saveConversation({ id: convId, at: sharedAt, from: "window",
                                turns: turns.filter(t => t.handed.length === 0 && t.status !== "failed").map(t => ({
                                    q: t.question, a: t.answer, help: t.help || "", src: t.src || "", fromAi: t.fromAi !== false, at: Date.now(),
+                                   paint: !!t.paint,
                                    place: t.place || null, placeLabel: t.placeLabel || "",
                                    model: modelName, did: (t.did || []).filter(d => d.state === "done" || d.state === "undone"),
                                    buttons: (t.suggestions || []).filter(x => x.s.do !== "copy" && !(t.place && ((x.s.do === "page" && x.s.id === t.place.page)
@@ -213,6 +235,40 @@ Item {
             }
         }
     }
+    // Why an answer wasn't kept, and what would keep it
+    function notKept(why) {
+        return why === "closed" ? qsTr("not kept: your keyring is closed")
+             : why === "denied" ? qsTr("not kept: Ask Professor may not use the history’s key yet")
+             : qsTr("not kept: the keyring didn’t answer")
+    }
+    function keepAction(why) { return why === "closed" ? qsTr("Open it and keep this") : why === "denied" ? qsTr("Allow and keep this") : "" }
+    // The keyring's own prompt; then the answers waiting are kept
+    property bool keeping: false
+    function keepNow() {
+        if (keeping) return
+        keeping = true
+        AiHistory.unlock()
+    }
+    Connections {
+        target: AiHistory
+        function onUnlocked(ok) {
+            chat.keeping = false
+            if (!ok) { chat.toast(qsTr("Not kept: the keyring stayed closed.")); return }
+            const list = chat.turns.slice()
+            let n = 0
+            for (let i = 0; i < list.length; ++i) {
+                const t = list[i]
+                if (!t.pending) continue
+                const id = AiHistory.add(t.pending)
+                if (id === "") continue
+                const meta = t.meta.slice(0, t.meta.lastIndexOf(" · ")) + " · " + chat.keepWords(AiHistory.keepDays)
+                list[i] = Object.assign({}, t, { histId: id, pending: null, metaAction: "", meta: meta })
+                ++n
+            }
+            chat.turns = list
+            if (n) chat.toast(n === 1 ? qsTr("Kept.") : qsTr("%1 answers kept.").arg(n))
+        }
+    }
     function keepWords(days) {
         return days === 1 ? qsTr("kept in your history for a day") : days === 7 ? qsTr("kept in your history for a week")
                                                                      : qsTr("kept in your history for %1 days").arg(days)
@@ -234,22 +290,30 @@ Item {
         if (answer !== "") sugg.push({ s: { do: "copy" }, d: Ai.describe({ do: "copy" }), used: false })
         let histId = ""
         let meta = ""
+        let pending = null
+        let metaAction = ""
         const who = r.modelName || modelName
         if (stopped) {
             meta = qsTr("You stopped it after %1 s · not kept").arg(seconds(ms))
         } else {
-            if (answer !== "" && AiHistory.keepDays > 0)
-                histId = AiHistory.add({ source: l.source, kind: l.kind, question: l.question,
-                                         handed: l.handed.map(h => ({ kind: h.kind, label: h.label, size: h.size, text: h.text })),
-                                         answer: answer, model: r.model || st.model || "", modelName: who, ms: ms, suggestions: r.suggestions || [] })
-            const kept = AiHistory.keepDays === 0 ? qsTr("not kept")
-                       : histId !== "" ? keepWords(AiHistory.keepDays) : qsTr("not kept: your keyring is locked")
+            const entry = { source: l.source, kind: l.kind, question: l.question,
+                            handed: l.handed.map(h => ({ kind: h.kind, label: h.label, size: h.size, text: h.text })),
+                            answer: answer, model: r.model || st.model || "", modelName: who, ms: ms, suggestions: r.suggestions || [] }
+            if (answer !== "" && AiHistory.keepDays > 0) histId = AiHistory.add(entry)
+            let kept = AiHistory.keepDays === 0 ? qsTr("not kept") : keepWords(AiHistory.keepDays)
+            // Not kept for want of its key: say why, and offer the keyring's own prompt
+            if (answer !== "" && AiHistory.keepDays > 0 && histId === "") {
+                pending = entry
+                kept = notKept(AiHistory.keyWhy)
+                metaAction = keepAction(AiHistory.keyWhy)
+            }
             meta = qsTr("Answered on this computer by %1 in %2 s").arg(who).arg(seconds(ms)) + " · " + kept
         }
         turns = turns.concat([{ question: l.question, handed: l.handed, answer: answer, status: answer === "" && !stopped && !l.did.length ? "failed" : "",
                                 why: qsTr("It finished without saying anything. Try asking another way."), stopped: stopped,
                                 suggestions: stopped ? [] : sugg, meta: meta, ref: r.ref || "", histId: histId, source: l.source, kind: l.kind,
-                                did: l.did, help: answer !== "" ? l.help : "", src: answer !== "" ? l.src : "" }])
+                                did: l.did, help: answer !== "" ? l.help : "", src: answer !== "" ? l.src : "",
+                                pending: pending, metaAction: metaAction, paint: !stopped && r.paint === true, pic: null }])
         live = null; liveId = ""; liveText = ""
         share()
         input.forceActiveFocus()
@@ -265,6 +329,75 @@ Item {
         if (liveText === "") handed = l.handed.concat(handed)
         live = null; liveId = ""; liveText = ""
     }
+    // ---- the professor's pictures (PictureBox.qml) ----
+    readonly property var pictures: st.pictures || ({})
+    function setPic(i, patch) {
+        if (i < 0 || i >= turns.length) return
+        const list = turns.slice()
+        const t = Object.assign({}, list[i])
+        t.pic = patch === null ? null : Object.assign({}, t.pic || {}, patch)
+        list[i] = t
+        turns = list
+    }
+    function picIndex(id) { return turns.findIndex(t => t.pic && t.pic.id === id) }
+    // Paint it: at once when everything's here; else what has to come first, with the person's OK
+    function paintTurn(i) {
+        const t = turns[i]
+        if (!t) return
+        if (!pictures.ready) { setPic(i, { state: "offer", id: "" }); Ai.refreshPicturesAddon(); return }
+        const id = Ai.paint({ source: "Ask Professor", subject: t.question, answer: t.answer })
+        setPic(i, { state: "words", id: id, done: 0, total: pictures.steps || 8, url: "", why: "", saved: "" })
+    }
+    // The person's OK: the add-on (through Ferrix's updates, an administrator's
+    // password) and the files (the professor's downloads); painted once both are here
+    function getPictures(i) {
+        setPic(i, { state: "getting" })
+        if (pictures.painter !== true && Ai.picturesAddon.system === true && Ai.picturesAddon.state !== "installing") Ai.installPicturesAddon()
+        if ((pictures.needBytes || 0) > 0) Ai.getPictures()
+    }
+    function pictureAction(i, what) {
+        const t = turns[i]
+        const p = t.pic || {}
+        if (what === "paint") paintTurn(i)
+        else if (what === "get") getPictures(i)
+        else if (what === "notNow") setPic(i, null)
+        else if (what === "stop") {
+            if (p.state === "getting") { Ai.cancelDownload(); setPic(i, null) }
+            else Ai.stopPaint(p.id)
+        } else if (what === "save" || what === "paintApp") {
+            let saved = p.saved || ""
+            if (saved === "") {
+                saved = Ask.savePicture(p.url, t.question)
+                if (saved === "") { toast(qsTr("The picture couldn’t be saved.")); return }
+                setPic(i, { saved: saved })
+            }
+            if (what === "paintApp" && !Ask.openInPaint(saved)) toast(qsTr("Ferrix Paint didn’t open."))
+            else if (what === "save") toast(qsTr("Saved in Pictures › Professor."))
+        } else if (what === "copy") toast(Ask.copyPicture(p.url) ? qsTr("Copied the picture.") : qsTr("The picture couldn’t be copied."))
+        else if (what === "showSaved") Ask.showInFiles(p.saved || "")
+    }
+    // Everything came: the pictures waiting for it are painted
+    onPicturesChanged: {
+        if (!pictures.ready) return
+        for (let i = 0; i < turns.length; ++i)
+            if (turns[i].pic && turns[i].pic.state === "getting") paintTurn(i)
+    }
+    Connections {
+        target: Ai
+        function onPaintProgress(id, stage, done, total) {
+            const i = chat.picIndex(id)
+            if (i >= 0) chat.setPic(i, { state: stage, done: done, total: total })
+        }
+        function onPainted(id, url, info) {
+            const i = chat.picIndex(id)
+            if (i >= 0) chat.setPic(i, { state: "done", url: url, ms: info.ms || 0 })
+        }
+        function onPaintFailed(id, why) {
+            const i = chat.picIndex(id)
+            if (i >= 0) chat.setPic(i, why === "" ? { state: "stopped" } : { state: "failed", why: why })
+        }
+    }
+
     Connections {
         target: Ai
         function onToken(id, text) { if (id === chat.liveId) chat.liveText += text }
@@ -361,6 +494,13 @@ Item {
                         did: modelData.did || []
                         help: modelData.help || ""
                         src: modelData.src || ""
+                        canRetry: chat.canRetry(index)
+                        metaAction: chat.keeping ? "" : (modelData.metaAction || "")
+                        onMetaActionPressed: chat.keepNow()
+                        onRetryPressed: chat.again(index)
+                        paint: modelData.paint === true
+                        pic: modelData.pic || null
+                        onPicturePressed: (what) => chat.pictureAction(index, what)
                         onPickedSuggestion: (i) => chat.use(index, i)
                         onUndoPressed: (j) => chat.undoRow(index, j)
                         onRedoPressed: (j) => chat.redoRow(index, j)

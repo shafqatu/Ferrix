@@ -2,6 +2,7 @@
 // ferrix-aid: Ferrix's AI service (see aid.h).
 #include "aid.h"
 #include "engine.h"
+#include "painter.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -26,6 +27,8 @@
 #include <QSaveFile>
 #include <QStorageInfo>
 #include <QThread>
+
+#include <cmath>
 
 #include <pwd.h>
 #include <sys/stat.h>
@@ -62,10 +65,26 @@ const QString kRun = QStringLiteral("/run/ferrix-ai");
 const QString kSock = QStringLiteral("/run/ferrix-ai-engine/engine.sock");
 const QString kUnitCpu = QStringLiteral("ferrix-ai-engine.service");
 const QString kUnitGpu = QStringLiteral("ferrix-ai-engine-gpu.service");
+// The professor's pictures: the painter from the "ai-pictures" add-on
+const QString kPainterExe = QStringLiteral("/usr/libexec/ferrix/ferrix-ai-paint");
+const QString kPaintSock = QStringLiteral("/run/ferrix-ai-paint/paint.sock");
+const QString kUnitPaintCpu = QStringLiteral("ferrix-ai-paint.service");
+const QString kUnitPaintGpu = QStringLiteral("ferrix-ai-paint-gpu.service");
+const QString kPaintCouldnt = QStringLiteral("The professor couldn’t paint that. Try again in a moment.");
+const QString kPaintNoMemory = QStringLiteral("Painting ran out of memory on this computer and was stopped. Close some apps and try again.");
+const QString kPaintWentAway = QStringLiteral("The professor’s painter stopped partway through. Try again.");
+const QString kPaintStuck = QStringLiteral("The professor’s painter stopped responding, so Ferrix stopped it. Try again.");
 constexpr qint64 kMaxRequest = 160 * 1024;     // characters in one question, all messages together
 const QString kOutOfMemory = QStringLiteral("The AI ran out of memory on this computer and was stopped; try a smaller model or a shorter piece.");
 const QString kTooLong = QStringLiteral("That’s more text than the model can read at once. Start a new conversation, or hand it a shorter piece.");
-const QString kNotAnswering = QStringLiteral("The assistant stopped responding, so Ferrix restarted it. Ask again.");
+const QString kNotAnswering = QStringLiteral("The professor’s AI stopped responding, so Ferrix restarted it. Ask again.");
+// Its answer came out in a form Ferrix couldn't read, twice (17 Dec 2026: gpt-oss
+// asked to "draw its picture" reached for a drawing tool it hasn't got)
+const QString kMuddled = QStringLiteral("The professor got muddled writing that answer. Ask again, perhaps in other words.");
+// The engine went away partway (not for memory), and again after a fresh start
+const QString kWentAway = QStringLiteral("The professor’s AI stopped partway through, so Ferrix restarted it. Ask again.");
+// Anything else the engine said: its own English goes to the journal only
+const QString kCouldnt = QStringLiteral("The professor’s AI couldn’t answer that. Ask again in a moment.");
 constexpr int kLoadLimitSecs = 240;     // a big model from a slow disk
 constexpr int kLogDays = 30;
 
@@ -194,6 +213,15 @@ AiService::AiService(QObject *parent)
     qDBusRegisterMetaType<UnitProperty>();
     qDBusRegisterMetaType<QList<UnitProperty>>();
     m_engine = new Engine(kSock, this);
+    m_painter = new Painter(kPaintSock, this);
+    m_paintPoll.setInterval(1000);
+    connect(&m_paintPoll, &QTimer::timeout, this, &AiService::pollPaint);
+    m_painterStartPoll.setInterval(500);
+    connect(&m_painterStartPoll, &QTimer::timeout, this, &AiService::pollPainterStart);
+    m_paintIdle.setSingleShot(true);
+    connect(&m_paintIdle, &QTimer::timeout, this, [this] {
+        if (m_paints.isEmpty()) { stopPainter(); emit Changed(); }
+    });
     m_idle.setSingleShot(true);
     // Idle long enough: give the memory back
     connect(&m_idle, &QTimer::timeout, this, [this] {
@@ -240,6 +268,8 @@ bool AiService::start()
     // An engine left running by an earlier run of this service: stop it, so
     // what's running always matches what's shown
     stopEngine();
+    stopPainter();
+    for (const QJsonValue &v : m_state.value(QLatin1String("pictureQueue")).toArray()) m_pictureQueue << v.toString();
     // A download stopped by a restart goes on
     const QString pending = m_state.value(QLatin1String("downloading")).toString();
     if (!pending.isEmpty()) QTimer::singleShot(5000, this, [this, pending] { startDownload(pending); });
@@ -290,6 +320,15 @@ void AiService::scanInstalled()
         else if (!inst.contains(id)) inst.insert(id, QJsonObject{{"since", fi.lastModified().date().toString(Qt::ISODate)}});
     }
     m_state.insert(QStringLiteral("installed"), inst);
+    QJsonObject pics = m_state.value(QLatin1String("picturesInstalled")).toObject();
+    for (const QJsonValue &v : pictureList().value(QLatin1String("files")).toArray()) {
+        const QJsonObject f = v.toObject();
+        const QString id = f.value(QLatin1String("id")).toString();
+        const QFileInfo fi(kModels + QLatin1Char('/') + f.value(QLatin1String("file")).toString());
+        if (!(fi.isFile() && fi.size() == qint64(f.value(QLatin1String("bytes")).toDouble()))) pics.remove(id);
+        else if (!pics.contains(id)) pics.insert(id, QJsonObject{{"since", fi.lastModified().date().toString(Qt::ISODate)}});
+    }
+    m_state.insert(QStringLiteral("picturesInstalled"), pics);
     if (!inst.contains(m_state.value(QLatin1String("model")).toString())) {
         m_state.remove(QStringLiteral("model"));
         for (const QJsonValue &v : catalog()) {
@@ -452,6 +491,8 @@ QString AiService::Status()
         const qulonglong mem = unitProperty(m_engineUnit, QStringLiteral("org.freedesktop.systemd1.Service"), QStringLiteral("MemoryCurrent")).toULongLong();
         if (mem > 0 && mem < (qulonglong(1) << 50)) engine.insert(QStringLiteral("memMB"), qint64(mem / 1024 / 1024));
     }
+    for (const QJsonValue &v : pictureList().value(QLatin1String("files")).toArray())
+        if (have(v.toObject().value(QLatin1String("id")).toString())) modelBytes += qint64(v.toObject().value(QLatin1String("bytes")).toDouble());
     const QStorageInfo disk(kModels);
     QJsonObject dl;
     if (!m_dlState.isEmpty())
@@ -465,7 +506,7 @@ QString AiService::Status()
         {"gpu", m_state.value(QLatin1String("gpu")).toString()}, {"engine", engine}, {"hardware", hw}, {"models", models},
         {"download", dl}, {"metered", metered()}, {"office", officeStatus()},
         {"disk", QJsonObject{{"modelsBytes", modelBytes}, {"freeBytes", disk.bytesAvailable()}, {"totalBytes", disk.bytesTotal()}}},
-        {"today", today}, {"queue", m_queue.size()}};
+        {"today", today}, {"queue", m_queue.size()}, {"pictures", picturesStatus()}};
     return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
@@ -501,8 +542,10 @@ void AiService::SetOn(bool on)
     authorize(action, [this, on] {
         m_state.insert(QStringLiteral("on"), on);
         if (!on) {
-            failAll(QStringLiteral("The assistant was turned off."));
+            failAll(QStringLiteral("The professor’s AI was turned off."));
             stopEngine();
+            while (!m_paints.isEmpty()) paintEnded(m_paints.first().id, QStringLiteral("The professor’s AI was turned off."));
+            stopPainter();
         }
         unbreak();     // off and on again is a fresh start
         logEntry({{"event", on ? QStringLiteral("on") : QStringLiteral("off")}});
@@ -604,8 +647,10 @@ void AiService::Pause(int minutes)
         const qint64 until = minutes > 0 ? now() + qint64(minutes) * 60 : -1;
         m_state.insert(QStringLiteral("pausedUntil"), until);
         if (minutes > 0) m_pauseTimer.start(minutes * 60 * 1000);
-        failAll(QStringLiteral("The assistant was paused."));
+        failAll(QStringLiteral("The professor’s AI was paused."));
         stopEngine();
+        while (!m_paints.isEmpty()) paintEnded(m_paints.first().id, QStringLiteral("The professor’s AI was paused."));
+        stopPainter();
         unbreak();
         save();
         emit Changed();
@@ -643,9 +688,9 @@ void AiService::Sleep()
 void AiService::Download(const QString &id)
 {
     authorize(QStringLiteral("org.ferrix.ai.use"), [this, id] {
-        const QJsonObject m = model(id);
+        const QJsonObject m = anyFile(id);
         if (m.isEmpty()) return QStringLiteral("Ferrix doesn’t list that model.");
-        if (installed(id)) return QString();
+        if (have(id)) return QString();
         if (!m_dlId.isEmpty() && m_dlId != id && (m_dlState == QLatin1String("downloading") || m_dlState == QLatin1String("checking")))
             return QStringLiteral("Another model is downloading. One at a time.");
         startDownload(id);
@@ -664,8 +709,11 @@ void AiService::CancelDownload()
             r->deleteLater();
         }
         m_dlFile.close();
-        const QJsonObject m = model(m_dlId);
+        const QJsonObject m = anyFile(m_dlId);
         if (!m.isEmpty()) QFile::remove(kModels + QStringLiteral("/.") + m.value(QLatin1String("file")).toString() + QStringLiteral(".part"));
+        // Stopping a picture file stops the files after it too
+        m_pictureQueue.clear();
+        m_state.remove(QStringLiteral("pictureQueue"));
         delete m_dlHash;
         m_dlHash = nullptr;
         m_dlId.clear();
@@ -680,8 +728,8 @@ void AiService::CancelDownload()
 
 void AiService::startDownload(const QString &id)
 {
-    const QJsonObject m = model(id);
-    if (m.isEmpty() || installed(id)) return;
+    const QJsonObject m = anyFile(id);
+    if (m.isEmpty() || have(id)) return;
     // Already on its way (the start-up resume and a click at once): one download only
     if (m_reply && m_dlId == id) return;
     if (m_reply) {
@@ -729,7 +777,8 @@ void AiService::startDownload(const QString &id)
     const QJsonObject mm = m;
     QNetworkRequest req(QUrl(QStringLiteral("https://huggingface.co/%1/resolve/%2/%3")
                                  .arg(mm.value(QLatin1String("repo")).toString(), mm.value(QLatin1String("revision")).toString(),
-                                      mm.value(QLatin1String("file")).toString())));
+                                      // where it is on the publisher's page, when that isn't its name here
+                                      mm.value(QLatin1String("path")).toString(mm.value(QLatin1String("file")).toString()))));
     req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Ferrix"));
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(60 * 1000);
@@ -788,7 +837,7 @@ void AiService::finishDownload()
         return;
     }
     m_dlFile.flush();
-    const QJsonObject m = model(m_dlId);
+    const QJsonObject m = anyFile(m_dlId);
     m_dlState = QStringLiteral("checking");
     emit Changed();
     if (m_dlDone != m_dlTotal) {
@@ -811,10 +860,16 @@ void AiService::finishDownload()
         return;
     }
     ::chmod(QFile::encodeName(dest).constData(), 0644);
-    QJsonObject inst = m_state.value(QLatin1String("installed")).toObject();
-    inst.insert(m_dlId, QJsonObject{{"since", ::today()}, {"sha256", sha}});
-    m_state.insert(QStringLiteral("installed"), inst);
-    if (m_state.value(QLatin1String("model")).toString().isEmpty()) m_state.insert(QStringLiteral("model"), m_dlId);
+    if (!pictureFile(m_dlId).isEmpty()) {
+        QJsonObject pics = m_state.value(QLatin1String("picturesInstalled")).toObject();
+        pics.insert(m_dlId, QJsonObject{{"since", ::today()}, {"sha256", sha}});
+        m_state.insert(QStringLiteral("picturesInstalled"), pics);
+    } else {
+        QJsonObject inst = m_state.value(QLatin1String("installed")).toObject();
+        inst.insert(m_dlId, QJsonObject{{"since", ::today()}, {"sha256", sha}});
+        m_state.insert(QStringLiteral("installed"), inst);
+        if (m_state.value(QLatin1String("model")).toString().isEmpty()) m_state.insert(QStringLiteral("model"), m_dlId);
+    }
     logEntry({{"event", QStringLiteral("installed")}, {"model", m_dlId}});
     m_state.remove(QStringLiteral("downloading"));
     delete m_dlHash;
@@ -824,6 +879,8 @@ void AiService::finishDownload()
     m_meteredTimer.stop();
     save();
     emit Changed();
+    // The next of the picture files, if they're coming
+    if (!m_pictureQueue.isEmpty()) QTimer::singleShot(0, this, &AiService::nextPictureFile);
 }
 
 void AiService::failDownload(const QString &why)
@@ -927,7 +984,7 @@ void AiService::startEngine()
     const QDBusMessage reply = mgr.call(QStringLiteral("StartUnit"), m_engineUnit, QStringLiteral("replace"));
     if (reply.type() == QDBusMessage::ErrorMessage) {
         qWarning("ferrix-aid: %s didn't start: %s", qPrintable(m_engineUnit), qPrintable(reply.errorMessage()));
-        startEnded(false, QStringLiteral("The assistant couldn’t start."));
+        startEnded(false, QStringLiteral("The professor’s AI couldn’t start."));
         return;
     }
     // Wait for the model to be loaded (/health), or for the unit to fail: its
@@ -946,7 +1003,7 @@ void AiService::pollStart()
         const QString result = unitProperty(m_engineUnit, QStringLiteral("org.freedesktop.systemd1.Service"), QStringLiteral("Result")).toString();
         startEnded(false, result == QLatin1String("oom-kill")
                               ? kOutOfMemory
-                              : QStringLiteral("The assistant didn’t start. Ferrix checks its walls at every start; the system log says more."));
+                              : QStringLiteral("The professor’s AI didn’t start. Ferrix checks its walls at every start; the system log says more."));
         return;
     }
     if (m_startClock.elapsed() > kLoadLimitSecs * 1000) {
@@ -1069,9 +1126,9 @@ QString AiService::Ask(const QString &request)
             arg >> authorized;
             arg.endStructure();
         }
-        if (!authorized) { reply(QStringLiteral("Only the person at the computer can ask the assistant."), {}); return; }
-        if (!m_state.value(QLatin1String("on")).toBool()) { reply(QStringLiteral("The assistant is off."), {}); return; }
-        if (m_state.value(QLatin1String("pausedUntil")).toDouble() != 0) { reply(QStringLiteral("The assistant is paused."), {}); return; }
+        if (!authorized) { reply(QStringLiteral("Only the person at the computer can ask the professor."), {}); return; }
+        if (!m_state.value(QLatin1String("on")).toBool()) { reply(QStringLiteral("The professor’s AI is off."), {}); return; }
+        if (m_state.value(QLatin1String("pausedUntil")).toDouble() != 0) { reply(QStringLiteral("The professor’s AI is paused."), {}); return; }
         if (m_state.value(QLatin1String("model")).toString().isEmpty()) { reply(QStringLiteral("No model is on this computer yet."), {}); return; }
         // What may be handed is the person's choice (Control Panel › Professor)
         const QJsonObject sees = m_state.value(QLatin1String("sees")).toObject();
@@ -1110,7 +1167,7 @@ QString AiService::Ask(const QString &request)
         qint64 size = 0;
         for (const QJsonValue &v : req.value(QLatin1String("messages")).toArray()) size += v.toObject().value(QLatin1String("content")).toString().size();
         if (size == 0) { reply(QStringLiteral("Nothing to ask."), {}); return; }
-        if (size > kMaxRequest) { reply(QStringLiteral("That’s too much text for the assistant at once."), {}); return; }
+        if (size > kMaxRequest) { reply(QStringLiteral("That’s too much text for the professor at once."), {}); return; }
         if (!purpose.startsWith(QLatin1String("office-"))) {
             const QJsonArray all = req.value(QLatin1String("messages")).toArray();
             const QString newest = all.isEmpty() ? QString() : all.last().toObject().value(QLatin1String("content")).toString();
@@ -1260,7 +1317,20 @@ QJsonArray AiService::buildMessages(const QJsonObject &req, const QString &purpo
         "steps when there are steps. You do things on the computer only through Ferrix: what it lists below as done was "
         "done, and nothing else, so never say anything else was done. You never type or ask for passwords, never use "
         "administrator rights, never turn a protection off (the firewall, USB devices, app walls) and never run commands: "
-        "if asked, say you won't, and where the person can do it themselves. If you don't know, say so.").arg(lang);
+        "if asked, say you won't, and where the person can do it themselves. If you don't know, say so. You have no tools "
+        "to call. %2").arg(lang, picturesCantWhy().isEmpty()
+        // Ferrix puts a Paint it button under the answer (the professor's pictures)
+        ? QStringLiteral("When asked for a picture, describe in two or three plain sentences what it would show, the way you'd "
+                         "describe a painting (\"A red fox sits in deep snow between birch trees, its fur bright against the white.\"). "
+                         "Never say you have drawn or painted it, never say you can't, and don't mention buttons: Ferrix puts a "
+                         "button under your answer that paints it on this computer.")
+        : QStringLiteral("You can't make pictures: if asked for one, say so in a few words, then describe it plainly."));
+    const QString picture = QStringLiteral(
+        "You write descriptions of pictures for a painting program that only reads English. You get what a person asked to see "
+        "and, sometimes, what was said about it. Reply with one English description of the picture, 30 to 70 words: what is in "
+        "it, where, its colours and light, and its style (a clear, detailed illustration, or a photograph when they want a real "
+        "one). Describe only what can be seen. Never put words, letters, numbers, labels or signs in the picture. Nothing violent, "
+        "gory or sexual: if asked for that, describe a calm picture on the same subject instead. Reply with the description only.");
     const QString explain = QStringLiteral(
         "You help a person decide on a firewall question from Ferrix, a Linux desktop. You get the app's name, where it came "
         "from, the address it wants to reach and the port. You can't look anything up. In two or three short sentences of "
@@ -1270,7 +1340,8 @@ QJsonArray AiService::buildMessages(const QJsonObject &req, const QString &purpo
     // The plain-words lines under a formula, and an explanation, are for the person; a document's text keeps its own language
     if ((purpose.startsWith(QLatin1String("office-formula")) || purpose == QLatin1String("office-explain")) && !office.isEmpty() && lang != u"English")
         office += QStringLiteral(" Write the plain-words lines in %1 (formulas and function names stay as they are).").arg(lang);
-    QJsonArray out{QJsonObject{{"role", "system"}, {"content", !office.isEmpty() ? office : purpose == QLatin1String("explain") ? explain : chat}}};
+    QJsonArray out{QJsonObject{{"role", "system"}, {"content", !office.isEmpty() ? office : purpose == QLatin1String("explain") ? explain
+                                                                       : purpose == QLatin1String("picture") ? picture : chat}}};
     QList<QJsonObject> turns;
     for (const QJsonValue &v : req.value(QLatin1String("messages")).toArray()) {
         const QJsonObject m = v.toObject();
@@ -1347,6 +1418,8 @@ QString actionLine(const QJsonObject &a)
 void AiService::runNext()
 {
     if (m_queue.isEmpty() || m_engine->busy() || m_phase == QLatin1String("starting") || m_checking) return;
+    // Resting to make room for a picture (a computer without memory for both): after it
+    if (m_chatResting) return;
     m_idle.stop();
     ensureEngine([this](bool ok, const QString &why) {
         if (!ok) {
@@ -1377,6 +1450,7 @@ void AiService::answer(Request &r)
     else if (purpose == QLatin1String("office-document") || purpose == QLatin1String("office-parts") || purpose == QLatin1String("office-sheet")) { temperature = 0.3; maxTokens = 700; }
     else if (purpose == QLatin1String("office-formula") || purpose == QLatin1String("office-explain")) { temperature = 0.1; maxTokens = 400; }
     else if (purpose == QLatin1String("office-slides")) { temperature = 0.5; maxTokens = 1500; }
+    else if (purpose == QLatin1String("picture")) { temperature = 0.5; maxTokens = 200; }
     // A model that reasons first (gpt-oss) spends pieces on that before the answer
     if (m.contains(QLatin1String("reasoning"))) maxTokens += 768;
     QJsonArray messages = buildMessages(r.req, purpose);
@@ -1387,7 +1461,19 @@ void AiService::answer(Request &r)
         messages[0] = sys;
         if (!r.did.isEmpty()) temperature = 0.3;
     }
-    QJsonObject body{{"messages", messages}, {"temperature", temperature}, {"max_tokens", maxTokens}, {"cache_prompt", true}};
+    // Another go after an answer Ferrix couldn't read: plainer, steadier, more room
+    if (r.tries > 0) {
+        QJsonObject sys = messages.at(0).toObject();
+        sys.insert(QStringLiteral("content"), sys.value(QLatin1String("content")).toString()
+                                                  + QStringLiteral("\n\nWrite your answer straight away as plain text. You have no tools here: never call a tool or function."));
+        messages[0] = sys;
+        temperature = qMin(temperature, 0.3);
+        maxTokens += 512;
+    }
+    r.thought = 0;
+    // return_progress: llama-server says how far it has read a long question,
+    // so a slow processor never looks stuck and a stuck engine is seen in minutes
+    QJsonObject body{{"messages", messages}, {"temperature", temperature}, {"max_tokens", maxTokens}, {"cache_prompt", true}, {"return_progress", true}};
     QJsonObject kwargs;
     if (m.value(QLatin1String("noThink")).toBool()) kwargs.insert(QStringLiteral("enable_thinking"), false);
     if (m.contains(QLatin1String("reasoning"))) kwargs.insert(QStringLiteral("reasoning_effort"), m.value(QLatin1String("reasoning")).toString());
@@ -1399,8 +1485,32 @@ void AiService::answer(Request &r)
         m_queue.first().text += t;
         signalTo(caller, QStringLiteral("Token"), {rid, t});
     });
+    connect(m_engine, &Engine::thinking, this, [this, rid] {
+        if (!m_queue.isEmpty() && m_queue.first().id == rid) ++m_queue.first().thought;
+    });
     connect(m_engine, &Engine::failed, this, [this, rid](const QString &why) {
         if (m_queue.isEmpty() || m_queue.first().id != rid) return;
+        Request &cur = m_queue.first();
+        // The model wrote something its own chat format can't hold (gpt-oss
+        // reaching for a tool it hasn't got, or its thinking cut off): the
+        // engine is fine. What was shown stays the answer; with nothing shown
+        // it goes once more, told plainly; twice is the end of it.
+        if (!m_engine->timedOut() && Engine::troubleOf(why) == Engine::Trouble::Garbled) {
+            qWarning("ferrix-aid: the model's answer didn't fit its chat format (try %d, %d pieces of thinking, %lld characters shown): %s",
+                     cur.tries + 1, cur.thought, qint64(cur.text.size()), qPrintable(why.left(200)));
+            if (!cur.text.trimmed().isEmpty()) {
+                if (!cur.stopped && chatLike(cur.req)) afterAnswer(cur);
+                else finish(rid, {});
+                return;
+            }
+            if (cur.tries < 1) {
+                ++cur.tries;
+                answer(cur);
+                return;
+            }
+            fail(rid, kMuddled);
+            return;
+        }
         engineFailed(rid, why);
     });
     connect(m_engine, &Engine::done, this, [this, rid](const QJsonObject &) {
@@ -1409,7 +1519,8 @@ void AiService::answer(Request &r)
         if (!cur.stopped && chatLike(cur.req)) afterAnswer(cur);
         else finish(rid, {});
     });
-    m_engine->chat(body, true);
+    // Its first sign of life comes as soon as it starts reading (progress)
+    m_engine->chat(body, true, 3 * 60 * 1000);
 }
 
 // What the model is told besides the conversation: what the asker looked up
@@ -1543,6 +1654,13 @@ void AiService::choose(Request &r)
     });
     if (choices.size() > 9) choices.resize(9);
     r.chose = true;
+    // Asked for a picture, and this computer can paint one: the picture is the
+    // answer (Paint it, under the words), so nothing is done or offered in its
+    // place ("Draw a lighthouse" once opened Paint). Unless they asked to open
+    // something: "open Paint so I can draw a cat"
+    static const QRegularExpression openFirst(QStringLiteral("\\b(open|launch|start|run|go to|bring up|take me)\\b"), QRegularExpression::CaseInsensitiveOption);
+    if (!handed && picturesCantWhy().isEmpty() && asksForPicture(r.req) && !openFirst.match(lastWords(r.req, false)).hasMatch())
+        choices.clear();
     if (choices.isEmpty()) { answer(r); return; }
 
     QString lines;
@@ -1610,6 +1728,13 @@ void AiService::choose(Request &r)
                      {"response_format", QJsonObject{{"type", "json_schema"}, {"json_schema", QJsonObject{{"name", "choice"}, {"schema", schema}}}}}};
     const QJsonObject m = model(m_state.value(QLatin1String("model")).toString());
     if (m.value(QLatin1String("noThink")).toBool()) body.insert(QStringLiteral("chat_template_kwargs"), QJsonObject{{"enable_thinking", false}});
+    // A model that reasons first (gpt-oss) thinks before its JSON: briefly, with room for it
+    if (m.contains(QLatin1String("reasoning"))) {
+        body.insert(QStringLiteral("chat_template_kwargs"), QJsonObject{{"reasoning_effort", QStringLiteral("low")}});
+        body.insert(QStringLiteral("max_tokens"), 90 + 512);
+    }
+    // Streamed with progress, as the answer: a slow processor shows it's reading
+    body.insert(QStringLiteral("return_progress"), true);
     QList<QJsonObject> list;
     for (const Choice &c : std::as_const(choices)) list << c.s;
     // With a follow-up, what only the earlier message was about is never done:
@@ -1627,11 +1752,14 @@ void AiService::choose(Request &r)
     }
     disconnect(m_engine, nullptr, this, nullptr);
     const QString rid = r.id, caller = r.caller;
-    connect(m_engine, &Engine::done, this, [this, rid, caller, list, kind, aboutNow](const QJsonObject &reply) {
+    r.choosing = true;
+    auto json = std::make_shared<QString>();
+    connect(m_engine, &Engine::token, this, [json](const QString &t) { if (json->size() < 4096) *json += t; });
+    connect(m_engine, &Engine::done, this, [this, rid, caller, list, kind, aboutNow, json](const QJsonObject &) {
         if (m_queue.isEmpty() || m_queue.first().id != rid) return;
         Request &cur = m_queue.first();
-        QJsonObject got = QJsonDocument::fromJson(reply.value(QLatin1String("choices")).toArray().at(0).toObject().value(QLatin1String("message")).toObject()
-                                                      .value(QLatin1String("content")).toString().toUtf8()).object();
+        cur.choosing = false;
+        QJsonObject got = QJsonDocument::fromJson(json->toUtf8()).object();
         // An order whose one thing came back as a button is done; a question's
         // "do" becomes buttons (a thing that needs a value the model filled in
         // stays done only for an order)
@@ -1749,13 +1877,29 @@ void AiService::choose(Request &r)
     });
     connect(m_engine, &Engine::failed, this, [this, rid](const QString &why) {
         if (m_queue.isEmpty() || m_queue.first().id != rid) return;
+        Request &cur = m_queue.first();
+        cur.choosing = false;
         // Silent: the answer would wait as long, so it ends here with a fresh start next time
         if (m_engine->timedOut()) { engineFailed(rid, why); return; }
+        // Anything else (its JSON unreadable, say): an answer without doing anything
         qWarning("ferrix-aid: choosing what to do failed: %s", qPrintable(why.left(200)));
-        answer(m_queue.first());
+        cur.chose = true;
+        answer(cur);
     });
-    // A minute and a half at most
-    m_engine->chat(body, false, 90 * 1000);
+    // Patience: a big model on a slow processor may still be choosing after two
+    // minutes. Then nothing is done and the answer comes (it says so); the
+    // engine isn't stuck, it goes on to the answer at once.
+    const quint64 gen = ++m_chooseGen;
+    QTimer::singleShot(2 * 60 * 1000, this, [this, rid, gen] {
+        if (gen != m_chooseGen || m_queue.isEmpty() || m_queue.first().id != rid || !m_queue.first().choosing) return;
+        qWarning("ferrix-aid: choosing what to do took over two minutes; answering without");
+        Request &cur = m_queue.first();
+        cur.choosing = false;
+        cur.chose = true;
+        m_engine->cancel();
+        answer(cur);
+    });
+    m_engine->chat(body, true, 3 * 60 * 1000);
 }
 
 // After the answer: the buttons chosen, and any place the answer itself names
@@ -1793,7 +1937,9 @@ void AiService::afterAnswer(Request &r)
     QJsonArray did;
     for (const QJsonValue &v : std::as_const(r.did)) { QJsonObject a = v.toObject(); a.remove(QStringLiteral("line")); did.append(a); }
     const QString rid = r.id;
-    finish(rid, {{"suggestions", out}, {"did", did}});
+    // Asked for a picture: Ferrix offers to paint it (the professor's pictures)
+    const bool paint = picturesCantWhy().isEmpty() && asksForPicture(r.req);
+    finish(rid, {{"suggestions", out}, {"did", did}, {"paint", paint}});
 }
 
 void AiService::Stop(const QString &id)
@@ -1826,6 +1972,13 @@ void AiService::finish(const QString &idRef, const QJsonObject &extra)
     for (int i = 0; i < m_queue.size(); ++i) {
         if (m_queue[i].id != id) continue;
         Request r = m_queue.takeAt(i);
+        if (!r.paintFor.isEmpty()) {
+            // The words for a picture: to the painting, not to anyone on the bus
+            if (i == 0) m_answering = false;
+            const QString pid = r.paintFor, words = r.stopped ? QString() : r.text;
+            QTimer::singleShot(0, this, [this, pid, words] { paintWords(pid, words); });
+            break;
+        }
         const qint64 ms = r.clock.isValid() ? r.clock.elapsed() : 0;
         const QString modelId = m_state.value(QLatin1String("model")).toString();
         QJsonObject result{{"text", r.text}, {"ms", ms}, {"model", modelId}, {"modelName", model(modelId).value(QLatin1String("name")).toString()}};
@@ -1862,31 +2015,62 @@ void AiService::finish(const QString &idRef, const QJsonObject &extra)
 // The engine stopped answering: if it's gone (the kernel stops it at its memory
 // ceiling, Result "oom-kill"), say so plainly and start it afresh next time.
 // systemd hears of the end a moment after the socket closes, so look a little later.
+// llama-server's own English goes to the journal only; the person gets plain words.
 void AiService::engineFailed(const QString &id, const QString &why)
 {
     m_checking = true;
     const bool hung = m_engine->timedOut();
     QTimer::singleShot(1500, this, [this, id, why, hung] {
         m_checking = false;
-        QString said = why;
-        // llama-server's own words for a question longer than its context
-        const QString low = why.toLower();
-        if (low.contains(QLatin1String("context")) && (low.contains(QLatin1String("exceed")) || low.contains(QLatin1String("too long")) || low.contains(QLatin1String("n_ctx"))))
-            said = kTooLong;
+        qWarning("ferrix-aid: the answer failed: %s", qPrintable(why.left(300)));
+        const Engine::Trouble trouble = Engine::troubleOf(why);
+        QString said = trouble == Engine::Trouble::TooLong ? kTooLong : trouble == Engine::Trouble::Garbled ? kMuddled : kCouldnt;
+        bool again = false;
         const QString unit = m_engineUnit;
         if (hung) {
-            // Still running but silent (a graphics driver stuck, say): a fresh start next time
+            // Still running but silent (a graphics driver stuck, say): a fresh
+            // start next time, on the processor if it was the graphics chip
             qWarning("ferrix-aid: the engine stopped responding; stopping it");
+            if (unit == kUnitGpu && !m_gpuFailed) {
+                m_gpuFailed = true;
+                logEntry({{"event", QStringLiteral("gpu-failed")}});
+            }
             stopEngine();
             said = kNotAnswering;
         } else if (!unit.isEmpty()) {
             const QString st = unitProperty(unit, QStringLiteral("org.freedesktop.systemd1.Unit"), QStringLiteral("ActiveState")).toString();
             const QString result = unitProperty(unit, QStringLiteral("org.freedesktop.systemd1.Service"), QStringLiteral("Result")).toString();
-            if (result == QLatin1String("oom-kill")) said = kOutOfMemory;
+            const bool oom = result == QLatin1String("oom-kill");
+            if (oom) said = kOutOfMemory;
             if (st != QLatin1String("active")) {
+                qWarning("ferrix-aid: the engine went away (%s)", qPrintable(result));
                 stopEngine();
                 systemd().call(QStringLiteral("ResetFailedUnit"), unit);
                 m_brokenWhy.clear();
+                // Not for memory (that would only happen again): once more on a fresh start
+                if (!oom) {
+                    said = kWentAway;
+                    again = true;
+                }
+            } else if (trouble == Engine::Trouble::Other && (why.contains(QLatin1String("stopped answering")))) {
+                // Cut off with the engine still there: as if it went away
+                said = kWentAway;
+            }
+        }
+        // Once more by itself, when nothing of the answer was shown yet
+        if (again) {
+            for (Request &r : m_queue) {
+                if (r.id != id) continue;
+                if (r.tries < 1 && !r.stopped && r.text.trimmed().isEmpty()) {
+                    ++r.tries;
+                    qWarning("ferrix-aid: asking again on a fresh start");
+                    m_answering = false;
+                    if (m_phase == QLatin1String("working")) m_phase = m_engineUnit.isEmpty() ? QStringLiteral("asleep") : QStringLiteral("ready");
+                    emit Changed();
+                    QTimer::singleShot(0, this, &AiService::runNext);
+                    return;
+                }
+                break;
             }
         }
         fail(id, said);
@@ -1900,6 +2084,12 @@ void AiService::fail(const QString &idRef, const QString &why)
         if (m_queue[i].id != id) continue;
         const Request r = m_queue.takeAt(i);
         if (i == 0) m_answering = false;
+        if (!r.paintFor.isEmpty()) {
+            // The AI couldn't write the words: the person's own go to the painter
+            const QString pid = r.paintFor;
+            QTimer::singleShot(0, this, [this, pid] { paintWords(pid, QString()); });
+            break;
+        }
         signalTo(r.caller, QStringLiteral("Failed"), {id, why});
         logEntry({{"uid", qint64(r.uid)}, {"source", r.req.value(QLatin1String("source")).toString().left(40)}, {"kind", r.req.value(QLatin1String("kind")).toString()},
                   {"failed", why}, {"ref", id}, {"task", r.req.value(QLatin1String("task")).toString().left(40)}});
@@ -1918,6 +2108,11 @@ void AiService::failAll(const QString &why)
     if (m_answering) { m_engine->cancel(); m_answering = false; }
     const QList<Request> q = std::exchange(m_queue, {});
     for (const Request &r : q) {
+        if (!r.paintFor.isEmpty()) {
+            const QString pid = r.paintFor;
+            QTimer::singleShot(0, this, [this, pid] { paintWords(pid, QString()); });
+            continue;
+        }
         signalTo(r.caller, QStringLiteral("Failed"), {r.id, why});
         logEntry({{"uid", qint64(r.uid)}, {"source", r.req.value(QLatin1String("source")).toString().left(40)}, {"kind", r.req.value(QLatin1String("kind")).toString()},
                   {"failed", why}, {"ref", r.id}, {"task", r.req.value(QLatin1String("task")).toString().left(40)}});
@@ -1932,6 +2127,10 @@ void AiService::failAll(const QString &why)
 void AiService::callerGone(const QString &caller)
 {
     m_callers->removeWatchedService(caller);
+    QStringList paints;
+    for (const PaintJob &p : std::as_const(m_paints))
+        if (p.caller == caller) paints << p.id;
+    for (const QString &id : std::as_const(paints)) paintEnded(id, QString());
     QStringList ids;
     for (const Request &r : std::as_const(m_queue))
         if (r.caller == caller) ids << r.id;
@@ -1949,9 +2148,718 @@ void AiService::callerGone(const QString &caller)
 // Only the asker hears its answer: signals addressed to its bus name
 void AiService::signalTo(const QString &caller, const QString &name, const QVariantList &args)
 {
+    if (caller.isEmpty()) return;     // Ferrix's own question (a picture's words)
     QDBusMessage sig = QDBusMessage::createTargetedSignal(caller, QStringLiteral("/org/ferrix/AI"), QStringLiteral("org.ferrix.AI1"), name);
     sig.setArguments(args);
     QDBusConnection::systemBus().send(sig);
+}
+
+// ---- pictures -------------------------------------------------------------------------------
+// The professor's pictures (docs/design.md, "The professor's pictures"; the
+// user's "Build it", 17 Dec 2026). The professor answers in words at once;
+// "Paint it" under the answer comes here. Ferrix's own question to the chat AI
+// turns what was asked into an English description (never shown, never
+// counted), then the painter (stable-diffusion.cpp from the "ai-pictures"
+// add-on, in ferrix-ai-paint*.service behind the engine's walls) paints it,
+// one picture at a time. Only the PNG comes back, to the asker only.
+
+QJsonObject AiService::pictureList() const
+{
+    static const QJsonObject list = readJson(kList).value(QLatin1String("pictures")).toObject();
+    return list;
+}
+
+QJsonObject AiService::pictureFile(const QString &id) const
+{
+    for (const QJsonValue &v : pictureList().value(QLatin1String("files")).toArray())
+        if (v.toObject().value(QLatin1String("id")).toString() == id) return v.toObject();
+    return {};
+}
+
+QJsonObject AiService::anyFile(const QString &id) const
+{
+    const QJsonObject m = model(id);
+    return m.isEmpty() ? pictureFile(id) : m;
+}
+
+bool AiService::have(const QString &id) const
+{
+    return installed(id) || m_state.value(QLatin1String("picturesInstalled")).toObject().contains(id);
+}
+
+bool AiService::painterHere() const
+{
+    return QFileInfo(kPainterExe).isExecutable();
+}
+
+// Why this computer can't paint ("" when it can). The painter is built for
+// processors from about 2013 on (x86-64 with AVX2, FMA and F16C; arm64 with
+// the dot-product and half-precision instructions), and a picture takes about 4.5 GB.
+QString AiService::picturesCantWhy() const
+{
+    static const QString cpu = [] {
+        QFile f(QStringLiteral("/proc/cpuinfo"));
+        if (!f.open(QIODevice::ReadOnly)) return QString();
+        QSet<QByteArray> flags;
+        for (const QByteArray &l : f.readAll().split('\n')) {
+            if (!l.startsWith("flags") && !l.startsWith("Features")) continue;
+            for (const QByteArray &w : l.mid(l.indexOf(':') + 1).simplified().split(' ')) flags.insert(w);
+            break;
+        }
+#if defined(__x86_64__)
+        if (!flags.contains("avx2") || !flags.contains("fma") || !flags.contains("f16c") || !flags.contains("bmi2"))
+            return QStringLiteral("This computer’s processor is too old for pictures.");
+#elif defined(__aarch64__)
+        if (!flags.contains("asimddp") || !flags.contains("asimdhp")) return QStringLiteral("This computer’s processor is too old for pictures.");
+#endif
+        return QString();
+    }();
+    if (!cpu.isEmpty()) return cpu;
+    const double mem = hardware().value(QLatin1String("memGB")).toDouble();
+    if (mem > 0 && mem < 6) return QStringLiteral("Pictures need a computer with 8 GB of memory or more.");
+    return QString();
+}
+
+bool AiService::picturesReady() const
+{
+    if (!painterHere() || !picturesCantWhy().isEmpty()) return false;
+    for (const QJsonValue &v : pictureList().value(QLatin1String("files")).toArray())
+        if (!have(v.toObject().value(QLatin1String("id")).toString())) return false;
+    return installed(pictureList().value(QLatin1String("text")).toString());
+}
+
+bool AiService::paintOnGpu() const
+{
+    return !m_paintGpuFailed && m_state.value(QLatin1String("gpu")).toString() != QLatin1String("off")
+           && hardware().value(QLatin1String("gpu")).toObject().value(QLatin1String("usable")).toBool();
+}
+
+namespace {
+int paintThreads() { return qBound(1, QThread::idealThreadCount() - 1, 16); }
+}
+
+// About how long a picture takes here, in seconds: as measured, once one was
+// painted; until then a guess (a minute and a bit on a graphics chip; on a
+// processor about a minute a step on four cores, less with more)
+int AiService::paintEstimate(bool gpu) const
+{
+    const QJsonObject measured = m_state.value(QLatin1String("paintSecs")).toObject();
+    const QString key = gpu ? QStringLiteral("gpu") : QStringLiteral("cpu");
+    if (measured.contains(key)) return qMax(5, measured.value(key).toInt());
+    if (gpu) return 75;
+    const double step = 60.0 * std::sqrt(4.0 / paintThreads());
+    return int(25 + pictureList().value(QLatin1String("steps")).toInt(8) * step);
+}
+
+// Memory for the chat AI and the painter at once, with 3 GB for everything else
+bool AiService::bothFit() const
+{
+    const double mem = hardware().value(QLatin1String("memGB")).toDouble();
+    const double chat = model(m_state.value(QLatin1String("model")).toString()).value(QLatin1String("needGB")).toDouble(4) + 1.5;
+    const double paint = pictureList().value(QLatin1String("needGB")).toDouble(4.5) + 1;
+    return chat + paint + 3 <= mem;
+}
+
+// The person asked to see something: "draw a black hole", "a picture of the
+// water cycle", "what does a quokka look like?" (English words; in another
+// language the professor's answer says he can paint it, and Paint it is in
+// the answer's menu either way)
+bool AiService::asksForPicture(const QJsonObject &req) const
+{
+    static const QRegularExpression words(QStringLiteral(
+        "\\b(?:draw|paint|sketch|illustrate)\\b"
+        "|\\b(?:picture|image|drawing|illustration|painting|sketch|photo|diagram)s?\\s+of\\b"
+        "|\\b(?:show|give|make|create|generate)\\s+(?:me\\s+)?(?:a|an|the|some)?\\s*(?:picture|image|drawing|illustration|painting|sketch)"
+        "|\\bwhat\\s+(?:does|do|did)\\b.{1,80}\\blooks?\\s+like\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    return words.match(lastWords(req, false).left(2000)).hasMatch();
+}
+
+QJsonObject AiService::picturesStatus() const
+{
+    const QJsonObject list = pictureList();
+    const QJsonObject pics = m_state.value(QLatin1String("picturesInstalled")).toObject();
+    QJsonArray files;
+    qint64 need = 0, all = 0;
+    for (const QJsonValue &v : list.value(QLatin1String("files")).toArray()) {
+        const QJsonObject f = v.toObject();
+        const QString id = f.value(QLatin1String("id")).toString();
+        const qint64 b = qint64(f.value(QLatin1String("bytes")).toDouble());
+        all += b;
+        if (!pics.contains(id)) need += b;
+        files.append(QJsonObject{{"id", id}, {"name", f.value(QLatin1String("name"))}, {"by", f.value(QLatin1String("by"))},
+                                 {"license", f.value(QLatin1String("license"))}, {"bytes", b}, {"installed", pics.contains(id)}});
+    }
+    const QString text = list.value(QLatin1String("text")).toString();
+    const QJsonObject tm = model(text);
+    const qint64 tb = qint64(tm.value(QLatin1String("bytes")).toDouble());
+    all += tb;
+    if (!installed(text)) need += tb;
+    QJsonObject painting;
+    if (!m_paints.isEmpty()) {
+        const PaintJob &p = m_paints.first();
+        painting = {{"stage", p.stage}, {"done", p.done}, {"total", p.total}, {"ms", p.clock.isValid() ? p.clock.elapsed() : 0}};
+    }
+    QJsonArray coming;
+    for (const QString &id : m_pictureQueue) coming.append(id);
+    const bool gpu = paintOnGpu();
+    return {{"addon", QStringLiteral("ai-pictures")}, {"painter", painterHere()}, {"cant", picturesCantWhy()}, {"files", files},
+            {"text", text}, {"textName", tm.value(QLatin1String("name"))}, {"textInstalled", installed(text)}, {"textBytes", tb},
+            {"ready", picturesReady()}, {"needBytes", need}, {"allBytes", all}, {"coming", coming},
+            {"gpu", gpu}, {"estimateSecs", paintEstimate(gpu)},
+            {"measured", m_state.value(QLatin1String("paintSecs")).toObject().contains(gpu ? QStringLiteral("gpu") : QStringLiteral("cpu"))},
+            {"size", list.value(QLatin1String("size")).toInt(512)}, {"steps", list.value(QLatin1String("steps")).toInt(8)},
+            {"painting", painting}, {"queue", m_paints.size()}, {"chatResting", m_chatResting}, {"unit", m_paintUnit}};
+}
+
+void AiService::GetPictures()
+{
+    authorize(QStringLiteral("org.ferrix.ai.use"), [this] {
+        const QString cant = picturesCantWhy();
+        if (!cant.isEmpty()) return cant;
+        // The picture model, its image decoder, then the words' model
+        QStringList need;
+        qint64 bytes = 0;
+        for (const QJsonValue &v : pictureList().value(QLatin1String("files")).toArray()) {
+            const QJsonObject f = v.toObject();
+            if (have(f.value(QLatin1String("id")).toString())) continue;
+            need << f.value(QLatin1String("id")).toString();
+            bytes += qint64(f.value(QLatin1String("bytes")).toDouble()) - QFileInfo(kModels + QStringLiteral("/.") + f.value(QLatin1String("file")).toString() + QStringLiteral(".part")).size();
+        }
+        const QString text = pictureList().value(QLatin1String("text")).toString();
+        if (!installed(text)) {
+            need << text;
+            const QJsonObject tm = model(text);
+            bytes += qint64(tm.value(QLatin1String("bytes")).toDouble()) - QFileInfo(kModels + QStringLiteral("/.") + tm.value(QLatin1String("file")).toString() + QStringLiteral(".part")).size();
+        }
+        if (need.isEmpty()) return QString();
+        if (QStorageInfo(kModels).bytesAvailable() < bytes + (qint64(1) << 30))
+            return QStringLiteral("Not enough free space: pictures need %1 GB.").arg(qRound(double(bytes) / 1e8) / 10.0);
+        const bool busy = !m_dlId.isEmpty() && (m_dlState == QLatin1String("downloading") || m_dlState == QLatin1String("checking") || m_dlState == QLatin1String("waiting"));
+        if (busy) need.removeAll(m_dlId);
+        m_pictureQueue = need;
+        QJsonArray q;
+        for (const QString &id : std::as_const(m_pictureQueue)) q.append(id);
+        m_state.insert(QStringLiteral("pictureQueue"), q);
+        save();
+        logEntry({{"event", QStringLiteral("pictures-get")}, {"uid", qint64(callerUid())}});
+        // One download at a time: after the one going now, if any
+        if (!busy) nextPictureFile();
+        emit Changed();
+        return QString();
+    });
+}
+
+void AiService::nextPictureFile()
+{
+    while (!m_pictureQueue.isEmpty() && have(m_pictureQueue.first())) m_pictureQueue.removeFirst();
+    QJsonArray q;
+    for (int i = 1; i < m_pictureQueue.size(); ++i) q.append(m_pictureQueue.at(i));
+    if (q.isEmpty()) m_state.remove(QStringLiteral("pictureQueue"));
+    else m_state.insert(QStringLiteral("pictureQueue"), q);
+    if (m_pictureQueue.isEmpty()) { save(); emit Changed(); return; }
+    startDownload(m_pictureQueue.takeFirst());
+}
+
+void AiService::RemovePictures()
+{
+    authorize(QStringLiteral("org.ferrix.ai.admin"), [this] {
+        while (!m_paints.isEmpty()) paintEnded(m_paints.first().id, QStringLiteral("The picture model was removed."));
+        stopPainter();
+        if (!m_dlId.isEmpty() && !pictureFile(m_dlId).isEmpty() && m_reply) {
+            QNetworkReply *r = m_reply;
+            m_reply = nullptr;
+            r->disconnect(this);
+            r->abort();
+            r->deleteLater();
+            m_dlFile.close();
+            m_dlId.clear();
+            m_dlState.clear();
+            m_state.remove(QStringLiteral("downloading"));
+        }
+        m_pictureQueue.clear();
+        m_state.remove(QStringLiteral("pictureQueue"));
+        // The words' model stays: it's a chat model too (Control Panel removes it there)
+        for (const QJsonValue &v : pictureList().value(QLatin1String("files")).toArray()) {
+            const QString file = v.toObject().value(QLatin1String("file")).toString();
+            QFile::remove(kModels + QLatin1Char('/') + file);
+            QFile::remove(kModels + QStringLiteral("/.") + file + QStringLiteral(".part"));
+        }
+        m_state.remove(QStringLiteral("picturesInstalled"));
+        m_state.remove(QStringLiteral("paintSecs"));
+        logEntry({{"event", QStringLiteral("pictures-removed")}});
+        save();
+        emit Changed();
+        return QString();
+    });
+}
+
+void AiService::allowedToUse(const QDBusMessage &msg, uint uid, const std::function<void(bool)> &then)
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.PolicyKit1"), QStringLiteral("/org/freedesktop/PolicyKit1/Authority"),
+                                                       QStringLiteral("org.freedesktop.PolicyKit1.Authority"), QStringLiteral("CheckAuthorization"));
+    QDBusArgument subject;
+    subject.beginStructure();
+    subject << QStringLiteral("system-bus-name");
+    subject.beginMap(QMetaType::fromType<QString>(), QMetaType::fromType<QDBusVariant>());
+    subject.beginMapEntry();
+    subject << QStringLiteral("name") << QDBusVariant(msg.service());
+    subject.endMapEntry();
+    subject.endMap();
+    subject.endStructure();
+    QDBusArgument details;
+    details.beginMap(QMetaType::fromType<QString>(), QMetaType::fromType<QString>());
+    details.endMap();
+    call << QVariant::fromValue(subject) << QStringLiteral("org.ferrix.ai.use") << QVariant::fromValue(details) << uint(0) << QString();
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(call, 30 * 1000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [uid, then](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        bool authorized = uid == 0;
+        const QDBusMessage r = w->reply();
+        if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty()) {
+            const QDBusArgument arg = r.arguments().first().value<QDBusArgument>();
+            arg.beginStructure();
+            arg >> authorized;
+            arg.endStructure();
+        }
+        then(authorized);
+    });
+}
+
+QString AiService::Paint(const QString &request)
+{
+    const QString id = QStringLiteral("p") + QString::number(QRandomGenerator::system()->generate64(), 36);
+    if (!calledFromDBus()) return id;
+    const QJsonObject req = QJsonDocument::fromJson(request.toUtf8()).object();
+    setDelayedReply(true);
+    const QDBusMessage msg = message();
+    QDBusConnection conn = connection();
+    const uint uid = callerUid();
+    auto reply = [msg, conn](const QString &why, const QString &value) mutable {
+        conn.send(why.isEmpty() ? msg.createReply(value) : msg.createErrorReply(QDBusError::Failed, why));
+    };
+    allowedToUse(msg, uid, [this, id, req, uid, msg, reply](bool authorized) mutable {
+        if (!authorized) { reply(QStringLiteral("Only the person at the computer can ask the professor for a picture."), {}); return; }
+        if (!m_state.value(QLatin1String("on")).toBool()) { reply(QStringLiteral("The professor’s AI is off."), {}); return; }
+        if (m_state.value(QLatin1String("pausedUntil")).toDouble() != 0) { reply(QStringLiteral("The professor’s AI is paused."), {}); return; }
+        const QString cant = picturesCantWhy();
+        if (!cant.isEmpty()) { reply(cant, {}); return; }
+        if (!painterHere()) { reply(QStringLiteral("The professor’s painting add-on isn’t on this computer yet."), {}); return; }
+        if (!picturesReady()) { reply(QStringLiteral("The picture model isn’t on this computer yet."), {}); return; }
+        const QString subject = req.value(QLatin1String("subject")).toString().trimmed();
+        if (subject.isEmpty()) { reply(QStringLiteral("Nothing to paint."), {}); return; }
+        if (subject.size() > 4000 || req.value(QLatin1String("answer")).toString().size() > 20000) { reply(QStringLiteral("That’s too much text for one picture."), {}); return; }
+        int mine = 0;
+        for (const PaintJob &p : std::as_const(m_paints)) mine += p.uid == uid;
+        if (mine >= 3) { reply(QStringLiteral("The professor is painting three pictures for you already. Wait for one to finish."), {}); return; }
+        PaintJob p;
+        p.id = id;
+        p.caller = msg.service();
+        p.uid = uid;
+        p.req = req;
+        p.stage = QStringLiteral("waiting");
+        p.total = pictureList().value(QLatin1String("steps")).toInt(8);
+        p.clock.start();
+        p.movedAt = QDateTime::currentMSecsSinceEpoch();
+        m_paints.append(p);
+        m_callers->addWatchedService(msg.service());
+        reply({}, id);
+        if (m_paints.size() == 1) runPaint();
+        emit Changed();
+    });
+    return id;
+}
+
+void AiService::StopPaint(const QString &id)
+{
+    const QString caller = calledFromDBus() ? message().service() : QString();
+    for (const PaintJob &p : std::as_const(m_paints)) {
+        // The asker, or the same person from elsewhere
+        if (p.id != id || (!caller.isEmpty() && p.caller != caller && callerUid() != p.uid)) continue;
+        paintEnded(id, QString());
+        return;
+    }
+}
+
+// The first picture in line: its words first (Ferrix's own question to the
+// chat AI, behind the questions already waiting)
+void AiService::runPaint()
+{
+    if (m_paints.isEmpty() || !m_paintPhase.isEmpty()) return;
+    m_paintIdle.stop();
+    PaintJob &p = m_paints.first();
+    p.clock.restart();
+    m_paintPhase = QStringLiteral("words");
+    paintProgress(p, QStringLiteral("words"), 0, p.total);
+    const QString answer = p.req.value(QLatin1String("answer")).toString().simplified();
+    QString ask = QStringLiteral("Picture of: %1").arg(p.req.value(QLatin1String("subject")).toString().simplified().left(1500));
+    if (!answer.isEmpty()) ask += QStringLiteral("\n\nWhat was said about it: %1").arg(answer.left(1500));
+    Request rq;
+    rq.id = QStringLiteral("w") + p.id;
+    rq.uid = p.uid;
+    rq.paintFor = p.id;
+    rq.req = {{"source", QStringLiteral("Ferrix")}, {"kind", QStringLiteral("typed")}, {"purpose", QStringLiteral("picture")},
+              {"messages", QJsonArray{QJsonObject{{"role", "user"}, {"content", ask}}}}};
+    m_queue.append(rq);
+    runNext();
+}
+
+// The words are written (or the AI couldn't: the person's own then): to the painter
+void AiService::paintWords(const QString &paintId, const QString &wordsIn)
+{
+    if (m_paints.isEmpty() || m_paints.first().id != paintId || m_paintPhase != QLatin1String("words")) return;
+    PaintJob &p = m_paints.first();
+    QString words = wordsIn;
+    // Only the description: no thinking, quotes or "Description:"
+    static const QRegularExpression think(QStringLiteral("<think>.*?</think>"), QRegularExpression::DotMatchesEverythingOption);
+    static const QRegularExpression lead(QStringLiteral("^\\s*(?:\\*\\*)?(?:description|picture|prompt)\\s*:?(?:\\*\\*)?\\s*"), QRegularExpression::CaseInsensitiveOption);
+    words.remove(think);
+    words = words.simplified().remove(lead);
+    while (words.size() > 1 && QStringLiteral("\"'“”*").contains(words.front())) words.remove(0, 1);
+    while (words.size() > 1 && QStringLiteral("\"'“”*").contains(words.back())) words.chop(1);
+    words = words.left(700);
+    if (words.size() < 12) words = p.req.value(QLatin1String("subject")).toString().simplified().left(700);
+    p.words = words + QStringLiteral(" No text, no letters, no labels, no writing.");
+    // Room for the painter: without memory for both, the chat AI rests until
+    // the picture is done, and questions wait for it
+    if (!bothFit()) {
+        m_chatResting = true;
+        if (!m_engineUnit.isEmpty() && !m_answering) stopEngine();
+    }
+    m_paintPhase = QStringLiteral("starting");
+    paintProgress(p, QStringLiteral("waiting"), 0, p.total);
+    const QString id = p.id;
+    ensurePainter([this, id](bool ok, const QString &why) {
+        if (m_paints.isEmpty() || m_paints.first().id != id) return;
+        if (!ok) { paintEnded(id, why); return; }
+        submitPaint();
+    });
+    emit Changed();
+}
+
+void AiService::ensurePainter(const std::function<void(bool, QString)> &then)
+{
+    if (m_painterUp && !m_paintUnit.isEmpty()
+        && unitProperty(m_paintUnit, QStringLiteral("org.freedesktop.systemd1.Unit"), QStringLiteral("ActiveState")).toString() == QLatin1String("active")) {
+        then(true, {});
+        return;
+    }
+    m_painterUp = false;
+    m_painterWaiting.append(then);
+    if (m_painterStartPoll.isActive()) return;
+    startPainter();
+}
+
+void AiService::startPainter()
+{
+    const QJsonObject list = pictureList();
+    auto path = [](const QJsonObject &f) { return QFile::encodeName(kModels + QLatin1Char('/') + f.value(QLatin1String("file")).toString()); };
+    QByteArray env;
+    for (const QJsonValue &v : list.value(QLatin1String("files")).toArray()) {
+        const QJsonObject f = v.toObject();
+        env += (f.value(QLatin1String("role")).toString() == QLatin1String("vae") ? "FERRIX_PAINT_VAE=" : "FERRIX_PAINT_MODEL=") + path(f) + '\n';
+    }
+    env += "FERRIX_PAINT_TEXT=" + path(model(list.value(QLatin1String("text")).toString())) + '\n';
+    env += "FERRIX_PAINT_THREADS=" + QByteArray::number(paintThreads()) + '\n';
+    const bool gpu = paintOnGpu();
+    if (gpu) {
+        QStringList icds;
+        for (const QFileInfo &fi : QDir(QStringLiteral("/usr/share/vulkan/icd.d")).entryInfoList({QStringLiteral("*.json")}, QDir::Files))
+            if (!fi.fileName().startsWith(QLatin1String("lvp_")) && !fi.fileName().startsWith(QLatin1String("virtio_"))) icds << fi.absoluteFilePath();
+        env += "VK_DRIVER_FILES=" + icds.join(QLatin1Char(':')).toUtf8() + '\n';
+    }
+    QDir().mkpath(kRun);
+    writeFile(kRun + QStringLiteral("/paint.env"), env, 0644);
+    m_paintUnit = gpu ? kUnitPaintGpu : kUnitPaintCpu;
+    QDBusInterface mgr = systemd();
+    mgr.call(QStringLiteral("ResetFailedUnit"), m_paintUnit);
+    // A ceiling on its memory, as for the engine: past it the kernel stops the
+    // painter and the person is told, instead of the computer slowing to a halt
+    const qint64 gib = qint64(1) << 30;
+    qint64 ceiling = qint64((list.value(QLatin1String("needGB")).toDouble(4.5) + 1.5) * double(gib));
+    const qint64 total = qint64(hardware().value(QLatin1String("memGB")).toDouble() * double(gib));
+    if (total > 2 * gib) ceiling = qMin(ceiling, total - gib);
+    const QList<UnitProperty> limits{{QStringLiteral("MemoryMax"), QDBusVariant(QVariant::fromValue(qulonglong(ceiling)))},
+                                     {QStringLiteral("MemorySwapMax"), QDBusVariant(QVariant::fromValue(qulonglong(0)))}};
+    const QDBusMessage limited = mgr.call(QStringLiteral("SetUnitProperties"), m_paintUnit, true, QVariant::fromValue(limits));
+    if (limited.type() == QDBusMessage::ErrorMessage) qWarning("ferrix-aid: no memory ceiling for the painter: %s", qPrintable(limited.errorMessage()));
+    const QDBusMessage reply = mgr.call(QStringLiteral("StartUnit"), m_paintUnit, QStringLiteral("replace"));
+    if (reply.type() == QDBusMessage::ErrorMessage) {
+        qWarning("ferrix-aid: %s didn't start: %s", qPrintable(m_paintUnit), qPrintable(reply.errorMessage()));
+        painterStarted(false, QStringLiteral("The professor’s painter couldn’t start."));
+        return;
+    }
+    ++m_paintGen;
+    m_painterProbe = false;
+    m_painterStartClock.start();
+    m_painterStartPoll.start();
+}
+
+void AiService::pollPainterStart()
+{
+    const QString st = unitProperty(m_paintUnit, QStringLiteral("org.freedesktop.systemd1.Unit"), QStringLiteral("ActiveState")).toString();
+    if (st == QLatin1String("failed") || (st == QLatin1String("inactive") && m_painterStartClock.elapsed() > 3000)) {
+        const QString result = unitProperty(m_paintUnit, QStringLiteral("org.freedesktop.systemd1.Service"), QStringLiteral("Result")).toString();
+        painterStarted(false, result == QLatin1String("oom-kill")
+                                  ? kPaintNoMemory
+                                  : QStringLiteral("The professor’s painter didn’t start. Ferrix checks its walls at every start; the system log says more."));
+        return;
+    }
+    if (m_painterStartClock.elapsed() > 120 * 1000) {
+        painterStarted(false, QStringLiteral("The professor’s painter took too long to start."));
+        return;
+    }
+    if (st != QLatin1String("active") || m_painterProbe) return;
+    m_painterProbe = true;
+    const quint64 gen = m_paintGen;
+    m_painter->ready([this, gen](int status, const QJsonObject &j) {
+        m_painterProbe = false;
+        if (gen != m_paintGen || !m_painterStartPoll.isActive()) return;
+        if (status == 200 && j.value(QLatin1String("state")).toString() == QLatin1String("configured")) painterStarted(true, {});
+    });
+}
+
+// The painter's start is over. One that failed on the graphics chip goes again
+// on the processor at once, as the engine does
+void AiService::painterStarted(bool ok, const QString &why)
+{
+    m_painterStartPoll.stop();
+    ++m_paintGen;
+    if (!ok) {
+        const bool onGpu = m_paintUnit == kUnitPaintGpu;
+        // (whoever waits keeps waiting for the processor's try)
+        const auto keep = std::exchange(m_painterWaiting, {});
+        stopPainter();
+        m_painterWaiting = keep;
+        if (onGpu && why != kPaintNoMemory) {
+            qWarning("ferrix-aid: the painter failed on the graphics chip (%s); the processor from now on", qPrintable(why));
+            m_paintGpuFailed = true;
+            logEntry({{"event", QStringLiteral("paint-gpu-failed")}});
+            startPainter();
+            return;
+        }
+    }
+    m_painterUp = ok;
+    if (ok) m_wallsChecked = now();
+    const auto waiting = std::exchange(m_painterWaiting, {});
+    for (const auto &w : waiting) w(ok, why);
+    emit Changed();
+}
+
+void AiService::submitPaint()
+{
+    if (m_paints.isEmpty()) return;
+    PaintJob &p = m_paints.first();
+    const QJsonObject list = pictureList();
+    const int size = list.value(QLatin1String("size")).toInt(512);
+    p.onGpu = m_paintUnit == kUnitPaintGpu;
+    p.job.clear();
+    // A new picture every time (Paint it again gives another)
+    const QJsonObject body{{"prompt", p.words}, {"negative_prompt", ""}, {"width", size}, {"height", size},
+                           {"seed", qint64(QRandomGenerator::system()->bounded(1, 2147483647))}, {"batch_count", 1},
+                           {"embed_image_metadata", false}, {"preview", "none"}, {"output_format", "png"},
+                           {"sample_params", QJsonObject{{"sample_steps", p.total}, {"guidance", QJsonObject{{"txt_cfg", 1.0}}}}}};
+    m_paintPhase = QStringLiteral("painting");
+    const QString id = p.id;
+    m_painter->submit(body, [this, id](int status, const QJsonObject &j) {
+        const QString job = j.value(QLatin1String("id")).toString();
+        if (m_paints.isEmpty() || m_paints.first().id != id) {
+            if (!job.isEmpty()) m_painter->cancel(job);     // stopped meanwhile
+            return;
+        }
+        if ((status != 202 && status != 200) || job.isEmpty()) {
+            qWarning("ferrix-aid: the painter refused the picture (%d): %s", status, qPrintable(QString::fromUtf8(QJsonDocument(j).toJson(QJsonDocument::Compact)).left(300)));
+            paintEnded(id, kPaintCouldnt);
+            return;
+        }
+        m_paints.first().job = job;
+        m_paints.first().movedAt = QDateTime::currentMSecsSinceEpoch();
+        m_paintPoll.start();
+    });
+}
+
+void AiService::paintProgress(PaintJob &p, const QString &stage, int done, int total)
+{
+    if (p.stage == stage && p.done == done && p.total == total) return;
+    p.stage = stage;
+    p.done = done;
+    p.total = total;
+    p.movedAt = QDateTime::currentMSecsSinceEpoch();
+    signalTo(p.caller, QStringLiteral("PaintProgress"), {p.id, stage, done, total});
+    if (!m_changedSoon.isActive()) m_changedSoon.start();
+}
+
+void AiService::pollPaint()
+{
+    if (m_paints.isEmpty() || m_paints.first().job.isEmpty()) { m_paintPoll.stop(); return; }
+    if (m_paintPolling) return;
+    PaintJob &cur = m_paints.first();
+    // No step in ten minutes (a processor takes about one a minute): stuck
+    if (QDateTime::currentMSecsSinceEpoch() - cur.movedAt > 10 * 60 * 1000) {
+        qWarning("ferrix-aid: the painter got no further in ten minutes; stopping it");
+        const QString id = cur.id;
+        if (m_paintUnit == kUnitPaintGpu) m_paintGpuFailed = true;
+        stopPainter();
+        paintEnded(id, kPaintStuck);
+        return;
+    }
+    m_paintPolling = true;
+    const QString id = cur.id, job = cur.job;
+    m_painter->job(job, [this, id](int status, const QJsonObject &j) {
+        m_paintPolling = false;
+        if (m_paints.isEmpty() || m_paints.first().id != id) return;
+        PaintJob &p = m_paints.first();
+        if (status == 0) {
+            // No answer: gone (its memory ceiling, a crash), or busy a moment
+            const QString st = unitProperty(m_paintUnit, QStringLiteral("org.freedesktop.systemd1.Unit"), QStringLiteral("ActiveState")).toString();
+            if (st == QLatin1String("active") || m_paintUnit.isEmpty()) return;
+            const QString result = unitProperty(m_paintUnit, QStringLiteral("org.freedesktop.systemd1.Service"), QStringLiteral("Result")).toString();
+            qWarning("ferrix-aid: the painter went away (%s)", qPrintable(result));
+            const bool onGpu = m_paintUnit == kUnitPaintGpu;
+            stopPainter();
+            if (result == QLatin1String("oom-kill")) { paintEnded(id, kPaintNoMemory); return; }
+            // Once more, on the processor if it was the graphics chip
+            if (p.tries < 1) {
+                ++p.tries;
+                if (onGpu) m_paintGpuFailed = true;
+                m_paintPhase = QStringLiteral("starting");
+                ensurePainter([this, id](bool ok, const QString &why) {
+                    if (m_paints.isEmpty() || m_paints.first().id != id) return;
+                    if (!ok) { paintEnded(id, why); return; }
+                    submitPaint();
+                });
+                return;
+            }
+            paintEnded(id, kPaintWentAway);
+            return;
+        }
+        if (status == 404 || status == 410 || status != 200) {
+            qWarning("ferrix-aid: the painter lost the picture (%d)", status);
+            paintEnded(id, kPaintCouldnt);
+            return;
+        }
+        const QString s = j.value(QLatin1String("status")).toString();
+        const QJsonObject pr = j.value(QLatin1String("progress")).toObject();
+        if (s == QLatin1String("queued")) {
+            paintProgress(p, QStringLiteral("waiting"), 0, p.total);
+        } else if (s == QLatin1String("generating")) {
+            const QString stage = pr.value(QLatin1String("stage")).toString();
+            if (stage == QLatin1String("sampling"))
+                paintProgress(p, QStringLiteral("painting"), pr.value(QLatin1String("completed")).toInt(), pr.value(QLatin1String("total")).toInt(p.total));
+            // After the last step it loads the image decoder (its memory went
+            // back after the last picture): that is finishing, not waiting again
+            else if (stage == QLatin1String("vae_decode") || stage == QLatin1String("encoding")
+                     || ((p.stage == QLatin1String("painting") || p.stage == QLatin1String("finishing")) && p.done > 0))
+                paintProgress(p, QStringLiteral("finishing"), p.total, p.total);
+            else
+                paintProgress(p, QStringLiteral("waiting"), 0, p.total);
+            // Loading counts as getting further too
+            if (stage == QLatin1String("loading") || stage == QLatin1String("conditioning")) p.movedAt = QDateTime::currentMSecsSinceEpoch();
+        } else if (s == QLatin1String("completed")) {
+            const QJsonArray images = j.value(QLatin1String("result")).toObject().value(QLatin1String("images")).toArray();
+            const QByteArray png = QByteArray::fromBase64(images.first().toObject().value(QLatin1String("b64_json")).toString().toLatin1());
+            if (!png.startsWith("\x89PNG\r\n\x1a\n") || png.size() > 12 * 1024 * 1024) {
+                qWarning("ferrix-aid: the painter's picture isn't a PNG (%lld bytes)", qint64(png.size()));
+                paintEnded(id, kPaintCouldnt);
+                return;
+            }
+            // How long it took here, for the next estimate
+            const qint64 ms = p.clock.elapsed();
+            QJsonObject secs = m_state.value(QLatin1String("paintSecs")).toObject();
+            const QString key = p.onGpu ? QStringLiteral("gpu") : QStringLiteral("cpu");
+            const double was = secs.value(key).toDouble(0);
+            secs.insert(key, qRound(was > 0 ? (was + ms / 1000.0) / 2 : ms / 1000.0));
+            m_state.insert(QStringLiteral("paintSecs"), secs);
+            save();
+            const int size = pictureList().value(QLatin1String("size")).toInt(512);
+            paintEnded(id, {}, png, {{"ms", ms}, {"width", size}, {"height", size}, {"gpu", p.onGpu}, {"words", p.words}});
+        } else if (s == QLatin1String("failed")) {
+            qWarning("ferrix-aid: the painter failed: %s", qPrintable(j.value(QLatin1String("error")).toObject().value(QLatin1String("message")).toString().left(300)));
+            if (p.onGpu && p.tries < 1) {
+                ++p.tries;
+                m_paintGpuFailed = true;
+                logEntry({{"event", QStringLiteral("paint-gpu-failed")}});
+                stopPainter();
+                m_paintPhase = QStringLiteral("starting");
+                ensurePainter([this, id](bool ok, const QString &why) {
+                    if (m_paints.isEmpty() || m_paints.first().id != id) return;
+                    if (!ok) { paintEnded(id, why); return; }
+                    submitPaint();
+                });
+                return;
+            }
+            paintEnded(id, kPaintCouldnt);
+        } else if (s == QLatin1String("cancelled")) {
+            paintEnded(id, QString());
+        }
+    });
+}
+
+// A picture is over: painted, failed or stopped (why ""). Its asker hears; the
+// next in line goes; the chat AI comes back from its rest
+void AiService::paintEnded(const QString &idRef, const QString &why, const QByteArray &png, const QJsonObject &info)
+{
+    const QString id = idRef;
+    bool wasFirst = false;
+    for (int i = 0; i < m_paints.size(); ++i) {
+        if (m_paints[i].id != id) continue;
+        const PaintJob p = m_paints.takeAt(i);
+        wasFirst = i == 0;
+        if (wasFirst) {
+            m_paintPoll.stop();
+            m_paintPolling = false;
+            if (!p.job.isEmpty() && png.isEmpty() && !m_paintUnit.isEmpty()) m_painter->cancel(p.job);
+            // Its words still being written: no longer needed
+            for (int k = 0; k < m_queue.size(); ++k) {
+                if (m_queue[k].paintFor != id) continue;
+                if (k == 0 && m_answering) {
+                    m_queue[0].stopped = true;
+                    m_engine->cancel();
+                    finish(m_queue[0].id, {});
+                } else {
+                    m_queue.removeAt(k);
+                }
+                break;
+            }
+        }
+        if (png.isEmpty()) signalTo(p.caller, QStringLiteral("PaintFailed"), {id, why});
+        else signalTo(p.caller, QStringLiteral("Painted"), {id, png, QString::fromUtf8(QJsonDocument(info).toJson(QJsonDocument::Compact))});
+        // The log: that a picture was asked for, how long it took; never the words
+        QJsonObject e{{"uid", qint64(p.uid)}, {"source", p.req.value(QLatin1String("source")).toString().left(40)}, {"kind", QStringLiteral("picture")},
+                      {"ms", p.clock.isValid() ? p.clock.elapsed() : 0}, {"ref", id}, {"gpu", p.onGpu}};
+        if (png.isEmpty()) e.insert(why.isEmpty() ? QStringLiteral("stopped") : QStringLiteral("failed"), why.isEmpty() ? QJsonValue(true) : QJsonValue(why));
+        logEntry(e);
+        break;
+    }
+    if (wasFirst) {
+        m_paintPhase.clear();
+        if (m_chatResting) {
+            m_chatResting = false;
+            QTimer::singleShot(0, this, &AiService::runNext);
+        }
+        if (m_paints.isEmpty()) m_paintIdle.start(3 * 60 * 1000);
+        else QTimer::singleShot(0, this, &AiService::runPaint);
+    }
+    emit Changed();
+}
+
+void AiService::stopPainter()
+{
+    m_painterStartPoll.stop();
+    m_paintPoll.stop();
+    m_paintPolling = false;
+    m_painterProbe = false;
+    ++m_paintGen;
+    m_painter->abort();
+    for (const QString &u : {kUnitPaintCpu, kUnitPaintGpu}) {
+        const QString st = unitProperty(u, QStringLiteral("org.freedesktop.systemd1.Unit"), QStringLiteral("ActiveState")).toString();
+        if (st == QLatin1String("active") || st == QLatin1String("activating")) systemd().call(QStringLiteral("StopUnit"), u, QStringLiteral("replace"));
+    }
+    m_paintUnit.clear();
+    m_painterUp = false;
+    // Whoever waited for a start given up halfway hears now
+    const auto waiting = std::exchange(m_painterWaiting, {});
+    for (const auto &w : waiting) w(false, kPaintWentAway);
 }
 
 // ---- the log -----------------------------------------------------------------------------

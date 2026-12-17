@@ -41,5 +41,39 @@
       "sha256": "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
       "needGB": 13, "memText": "32 GB, or a 16 GB graphics card", "speed": 2, "smart": 5, "ctx": 8192, "reasoning": "low"
     }
-  ]
+  ],
+  "pictures": {
+    "comment": "The professor's pictures (docs/design.md, 'The professor's pictures'; the user's 'Build it', 17 Dec 2026): Z-Image-Turbo (Tongyi-MAI, Apache 2.0) as stable-diffusion.cpp's author's GGUF, and FLUX.1's image decoder (Black Forest Labs, Apache 2.0; the copy in Comfy-Org's Z-Image page, byte for byte FLUX.1-schnell's ae.safetensors, which sits behind a sign-in there). The words are read by the Qwen3 4B chat model (qwen3-4b above), fetched too when it isn't here. Each file at the fixed revision, checked by size and SHA-256 like the chat models. Tested 17 Dec 2026: 8 steps at 512 by 512, about a minute on a graphics chip, about five on a processor.",
+    "text": "qwen3-4b",
+    "steps": 8,
+    "size": 512,
+    "needGB": 4.5,
+    "files": [
+      {
+        "id": "z-image-turbo",
+        "name": "Z-Image-Turbo",
+        "by": "Tongyi-MAI",
+        "license": "Apache 2.0",
+        "role": "model",
+        "repo": "leejet/Z-Image-Turbo-GGUF",
+        "revision": "c61c0e422dc8b541b7548cf33a4ef8302b0f8085",
+        "file": "z_image_turbo-Q4_K.gguf",
+        "bytes": 3864250304,
+        "sha256": "14b375ab4f226bc5378f68f37e899ef3c2242b8541e61e2bc1aff40976086fbd"
+      },
+      {
+        "id": "flux-ae",
+        "name": "FLUX.1 image decoder",
+        "by": "Black Forest Labs",
+        "license": "Apache 2.0",
+        "role": "vae",
+        "repo": "Comfy-Org/z_image_turbo",
+        "revision": "6fc90a3b1b653e935a0d175e260736de25b84df5",
+        "path": "split_files/vae/ae.safetensors",
+        "file": "flux-ae.safetensors",
+        "bytes": 335304388,
+        "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+      }
+    ]
+  }
 }

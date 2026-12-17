@@ -1226,6 +1226,159 @@ Column {
         }
     }
 
+    // The professor's pictures (docs/design.md, "The professor's pictures"):
+    // whether this computer can paint, what has to come first and how big,
+    // how long a picture takes here; Remove asks an administrator
+    Card {
+        id: picCard
+        visible: page.mode === "ready" && !!page.s.pictures
+        width: parent.width
+        padding: 14
+        readonly property var ps: page.s.pictures || ({})
+        readonly property var addon: Ai.picturesAddon || ({})
+        readonly property var dl: page.s.download || ({})
+        readonly property bool cant: (ps.cant || "") !== ""
+        readonly property bool fileComing: dl.id !== undefined && dl.state !== "failed"
+                                           && ((ps.files || []).some((f) => f.id === dl.id) || ((ps.coming || []).length > 0 && dl.id === ps.text))
+        readonly property bool addonComing: addon.state === "installing" || addon.state === "waiting"
+        readonly property bool getting: !ps.ready && (fileComing || addonComing || (ps.coming || []).length > 0)
+        readonly property bool painting: !!(ps.painting && ps.painting.stage)
+        Component.onCompleted: Ai.refreshPicturesAddon()
+        function gb(b) { return (Math.max(0, b || 0) / 1e9).toFixed(1) }
+        Item {
+            width: parent.width; height: Math.max(96, picWords.implicitHeight)
+            // A small painting on an easel: what this is about, at a glance
+            Rectangle {
+                id: canvas
+                width: 96; height: 96
+                anchors.verticalCenter: parent.verticalCenter
+                radius: page.c.square ? 0 : 10
+                clip: true
+                border.width: page.c.mono ? 1 : 0; border.color: page.c.text
+                gradient: Gradient {
+                    GradientStop { position: 0; color: page.c.mono ? page.c.bg : page.ai.dk ? "#312E81" : "#C7D2FE" }
+                    GradientStop { position: 1; color: page.c.mono ? page.c.bg : page.ai.dk ? "#7E22CE" : "#F5D0FE" }
+                }
+                opacity: picCard.cant ? 0.45 : 1
+                Rectangle { x: 58; y: 16; width: 22; height: 22; radius: 11; color: page.c.mono ? "transparent" : "#FDE68A"; border.width: page.c.mono ? 1.5 : 0; border.color: page.c.text }
+                Rectangle { x: -30; y: 58; width: 110; height: 80; radius: 55; color: page.c.mono ? page.c.bg : page.ai.dk ? "#4C1D95" : "#A78BFA"; border.width: page.c.mono ? 1.5 : 0; border.color: page.c.text }
+                Rectangle { x: 40; y: 68; width: 100; height: 80; radius: 50; color: page.c.mono ? page.c.bg : page.ai.dk ? "#6D28D9" : "#C4B5FD"; border.width: page.c.mono ? 1.5 : 0; border.color: page.c.text }
+                // While he paints: the steps along the bottom
+                Row {
+                    visible: picCard.painting
+                    x: 8; y: 84
+                    spacing: 2
+                    Repeater {
+                        model: (picCard.ps.painting && picCard.ps.painting.total) || 8
+                        delegate: Rectangle {
+                            required property int index
+                            width: (80 - 2 * 7) / 8; height: 4; radius: 2
+                            color: index < ((picCard.ps.painting && picCard.ps.painting.done) || 0) ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.35)
+                        }
+                    }
+                }
+            }
+            Column {
+                id: picWords
+                anchors.left: canvas.right; anchors.leftMargin: 16
+                anchors.right: picActions.left; anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 4
+                Heading { title: qsTr("Pictures"); sub: qsTr("· the professor paints what you ask for") }
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: picCard.cant ? picCard.ps.cant
+                          : picCard.painting ? (picCard.ps.painting.stage === "painting"
+                                                ? qsTr("Painting now: step %1 of %2").arg(Math.min(picCard.ps.painting.done + 1, picCard.ps.painting.total)).arg(picCard.ps.painting.total)
+                                                : qsTr("Painting now"))
+                          : picCard.ps.ready ? qsTr("Ready. A picture takes %1 here, on the %2.").arg(Ai.aboutTime(picCard.ps.estimateSecs || 60))
+                                                 .arg(picCard.ps.gpu ? qsTr("graphics chip") : qsTr("processor"))
+                          : picCard.getting ? (picCard.addonComing ? qsTr("Getting the painting add-on… %1%").arg(picCard.addon.progress || 0)
+                                               : picCard.dl.state === "checking" ? qsTr("Checking the download…")
+                                               : picCard.dl.state === "waiting" ? qsTr("Waiting for a connection that isn’t metered")
+                                               : qsTr("Downloading… %1 of %2 GB").arg(picCard.gb(picCard.dl.done)).arg(picCard.gb(picCard.dl.total)))
+                          : qsTr("Ask for a picture and he answers in words at once, then paints it on this computer when you press Paint it. A one-time download of %1 GB; a picture then takes %2 here.")
+                                .arg(picCard.gb(picCard.ps.needBytes)).arg(Ai.aboutTime(picCard.ps.estimateSecs || 60))
+                    color: picCard.cant ? page.c.muted : page.c.text
+                    font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+                }
+                // What it's made of
+                Flow {
+                    visible: !picCard.cant
+                    width: parent.width
+                    spacing: 6
+                    Repeater {
+                        model: (picCard.ps.files || []).concat([{ name: qsTr("Words read by %1").arg(picCard.ps.textName || "Qwen3 4B"), bytes: picCard.ps.textBytes, installed: picCard.ps.textInstalled, text: true }])
+                        delegate: Rectangle {
+                            required property var modelData
+                            height: 22; width: chipText.implicitWidth + 16
+                            radius: page.c.square ? 0 : 11
+                            color: modelData.installed ? page.ai.soft : "transparent"
+                            border.width: 1; border.color: modelData.installed ? page.ai.line : page.c.divider
+                            Text {
+                                id: chipText
+                                anchors.centerIn: parent
+                                text: modelData.text ? modelData.name : qsTr("%1 · %2").arg(modelData.name).arg(Ai.bytes(modelData.bytes || 0))
+                                color: modelData.installed ? page.ai.ink : page.c.muted
+                                font.family: page.t.font; font.pixelSize: Theme.fs(11)
+                            }
+                        }
+                    }
+                }
+                // Coming
+                Rectangle {
+                    visible: picCard.getting
+                    width: parent.width; height: 6; radius: page.c.square ? 0 : 3
+                    color: page.ai.track
+                    Rectangle {
+                        height: parent.height; radius: parent.radius; color: page.ai.mid
+                        width: parent.width * Math.max(0.02, Math.min(1, picCard.addonComing ? (picCard.addon.progress || 0) / 100
+                                                                        : picCard.dl.total > 0 ? picCard.dl.done / picCard.dl.total : 0))
+                    }
+                }
+                Small {
+                    visible: !picCard.cant && (picCard.ps.ready || picCard.getting) === false && (picCard.addon.error || picCard.dl.error || "") !== ""
+                    width: parent.width
+                    text: picCard.addon.error || picCard.dl.error || ""
+                    color: page.tone.bad ? page.tone.bad.ink : page.c.muted
+                }
+                Small {
+                    visible: !picCard.cant && picCard.ps.painter !== true && picCard.addon.system !== true
+                    width: parent.width
+                    text: qsTr("Pictures come as an add-on on an installed Ferrix; this copy can’t fetch add-ons.")
+                }
+            }
+            Row {
+                id: picActions
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                spacing: 6
+                AiButton {
+                    visible: !picCard.cant && !picCard.ps.ready && !picCard.getting && (picCard.ps.painter === true || picCard.addon.system === true)
+                    primary: true; implicitHeight: 30; fontSize: 12.5; padding: 12
+                    text: qsTr("Get pictures · %1 GB").arg(picCard.gb(picCard.ps.needBytes))
+                    enabled: Ai.busy === ""
+                    onClicked: {
+                        if (picCard.ps.painter !== true && picCard.addon.system === true) Ai.installPicturesAddon()
+                        if ((picCard.ps.needBytes || 0) > 0) Ai.getPictures()
+                    }
+                }
+                AiButton {
+                    visible: picCard.getting && picCard.fileComing
+                    implicitHeight: 30; fontSize: 12.5; padding: 12
+                    text: qsTr("Stop")
+                    onClicked: Ai.cancelDownload()
+                }
+                AiButton {
+                    visible: !picCard.cant && (picCard.ps.files || []).some((f) => f.installed) && !picCard.getting
+                    implicitHeight: 30; fontSize: 12.5; padding: 12
+                    text: qsTr("Remove")
+                    enabled: Ai.busy === ""
+                    onClicked: Ai.removePictures()
+                }
+            }
+        }
+    }
+
     // Who can ask it: everyone with an account here, each with their own history
     Card {
         id: peopleCard

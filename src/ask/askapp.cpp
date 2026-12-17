@@ -16,6 +16,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJSEngine>
 #include <QLocale>
 #include <QMimeDatabase>
@@ -233,6 +234,63 @@ bool AskApp::openApp(const QString &id) const
 {
     if (id.isEmpty() || id.contains(u'/')) return false;
     return ferrix::launchApp(id);
+}
+
+// ---- the professor's pictures -----------------------------------------------------------------
+
+namespace {
+// Only pictures the AI client kept for this person (src/common/aiclient.cpp)
+QString keptPicture(const QString &url)
+{
+    const QString path = QUrl(url).isLocalFile() ? QUrl(url).toLocalFile() : url;
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + QStringLiteral("/ferrix-pictures/");
+    const QFileInfo fi(path);
+    if (!fi.isFile() || fi.isSymLink() || !fi.canonicalFilePath().startsWith(QFileInfo(dir).canonicalFilePath() + QLatin1Char('/'))) return {};
+    return fi.canonicalFilePath();
+}
+}
+
+QString AskApp::savePicture(const QString &url, const QString &subject) const
+{
+    const QString from = keptPicture(url);
+    if (from.isEmpty()) return {};
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation) + QStringLiteral("/") + tr("Professor");
+    if (!QDir().mkpath(dir)) return {};
+    // A name from what was asked: "draw a black hole" → "Black hole"
+    static const QRegularExpression ask(QStringLiteral("^\\W*(?:(?:please|can you|could you|would you)\\s+)?(?:draw|paint|sketch|illustrate|show me|make|create)?"
+                                                       "\\s*(?:me\\s+)?(?:a|an|the|some)?\\s*(?:picture|image|drawing|illustration|painting|sketch)?\\s*(?:of\\s+)?(?:a|an|the)?\\s*"),
+                                        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression bad(QStringLiteral("[/\\\\:*?\"<>|\\x00-\\x1f]+"));
+    QString name = subject.simplified();
+    name.remove(ask);
+    name.replace(bad, QStringLiteral(" "));
+    name = name.simplified().left(48).trimmed();
+    while (name.endsWith(u'.') || name.endsWith(u'?') || name.endsWith(u'!')) name.chop(1);
+    if (name.isEmpty()) name = tr("Professor’s picture");
+    name[0] = name.at(0).toUpper();
+    QString to = dir + QLatin1Char('/') + name + QStringLiteral(".png");
+    for (int n = 2; QFileInfo::exists(to); ++n) to = dir + QLatin1Char('/') + QStringLiteral("%1 %2.png").arg(name).arg(n);
+    return QFile::copy(from, to) ? to : QString();
+}
+
+bool AskApp::openInPaint(const QString &path) const
+{
+    if (!QFileInfo(path).isFile()) return false;
+    return ferrix::launchApp(QStringLiteral("org.ferrix.Paint"), {path});
+}
+
+bool AskApp::copyPicture(const QString &url) const
+{
+    const QString path = keptPicture(url);
+    const QImage img(path);
+    if (img.isNull()) return false;
+    QGuiApplication::clipboard()->setImage(img);
+    return true;
+}
+
+void AskApp::showInFiles(const QString &path) const
+{
+    if (QFileInfo(path).isFile()) ferrix::launchApp(QStringLiteral("org.ferrix.Files"), {QFileInfo(path).absolutePath()});
 }
 
 QString AskApp::professorDo(const QVariantMap &action)

@@ -1,4 +1,5 @@
 #include "aiclient.h"
+#include "passwordwait.h"
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -7,11 +8,15 @@
 #include <QDBusServiceWatcher>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QUrl>
+#include <QRegularExpression>
 
 namespace {
 const QString kService = QStringLiteral("org.ferrix.AI");
@@ -168,6 +173,9 @@ AiClient::AiClient(QObject *parent)
     m_refreshSoon.setSingleShot(true);
     m_refreshSoon.setInterval(150);
     connect(&m_refreshSoon, &QTimer::timeout, this, &AiClient::refresh);
+    m_addonPoll.setInterval(3000);
+    connect(&m_addonPoll, &QTimer::timeout, this, &AiClient::refreshPicturesAddon);
+    m_picturesAddon = {{"system", QFileInfo(QStringLiteral("/usr/lib/sysupdate.d")).isDir()}, {"available", false}};
     if (!m_sample.isEmpty()) {
         m_checked = true;
         QFile f(m_sample);
@@ -180,6 +188,9 @@ AiClient::AiClient(QObject *parent)
     bus.connect(kService, kPath, kIface, QStringLiteral("Done"), this, SLOT(onDone(QString,QString)));
     bus.connect(kService, kPath, kIface, QStringLiteral("Failed"), this, SLOT(onFailed(QString,QString)));
     bus.connect(kService, kPath, kIface, QStringLiteral("Chose"), this, SLOT(onChose(QString,QString)));
+    bus.connect(kService, kPath, kIface, QStringLiteral("PaintProgress"), this, SLOT(onPaintProgress(QString,QString,int,int)));
+    bus.connect(kService, kPath, kIface, QStringLiteral("Painted"), this, SLOT(onPainted(QString,QByteArray,QString)));
+    bus.connect(kService, kPath, kIface, QStringLiteral("PaintFailed"), this, SLOT(onPaintFailed(QString,QString)));
     // The service restarted or went away: answers it was giving won't come
     auto *watcher = new QDBusServiceWatcher(kService, bus, QDBusServiceWatcher::WatchForOwnerChange, this);
     connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, [this](const QString &, const QString &oldOwner, const QString &) {
@@ -357,7 +368,165 @@ void AiClient::serviceRestarted()
     m_asking.clear();
     m_stopEarly.clear();
     for (const QString &local : waiting) emit failed(local, tr("The assistant restarted. Ask again."));
+    const QStringList painting = m_paintIds.values() + QStringList(m_paintAsking.values());
+    m_paintIds.clear();
+    m_paintEarly.clear();
+    m_paintAsking.clear();
+    m_paintStopEarly.clear();
+    for (const QString &local : painting) emit paintFailed(local, tr("The professor’s AI restarted. Try again."));
     refresh();
+}
+
+// ---- pictures -------------------------------------------------------------------------------
+
+void AiClient::getPictures() { call(QStringLiteral("GetPictures"), {}, tr("Starting the download")); }
+
+// The add-on as ferrix-updated sees it (sealed Ferrix)
+void AiClient::refreshPicturesAddon()
+{
+    if (!m_sample.isEmpty() || !m_picturesAddon.value(QStringLiteral("system")).toBool()) return;
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.Updates"), QStringLiteral("/org/ferrix/Updates"),
+                                                    QStringLiteral("org.ferrix.Updates1"), QStringLiteral("Addons"));
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 5000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        QDBusPendingReply<QString> r = *w;
+        QVariantMap out{{"system", true}, {"available", false}, {"error", m_picturesAddon.value(QStringLiteral("error"))}};
+        if (!r.isError()) {
+            const QJsonDocument doc = QJsonDocument::fromJson(r.value().toUtf8());
+            const QJsonArray list = doc.isArray() ? doc.array() : doc.object().value(QLatin1String("addons")).toArray();
+            for (const QJsonValue &v : list) {
+                const QJsonObject a = v.toObject();
+                if (a.value(QLatin1String("name")).toString() != QLatin1String("ai-pictures")) continue;
+                const bool offered = a.value(QLatin1String("published")).toBool() || a.value(QLatin1String("installed")).toBool()
+                                     || a.value(QLatin1String("merged")).toBool();
+                out = QVariantMap{{"system", true}, {"available", offered}, {"state", a.value(QLatin1String("state")).toString()},
+                                  {"progress", a.value(QLatin1String("job")).toObject().value(QLatin1String("progress")).toInt()},
+                                  {"size", a.value(QLatin1String("downloadSize")).toVariant()},
+                                  {"error", a.value(QLatin1String("error")).toString()}};
+            }
+        }
+        // Keep asking while it comes; once it's on, the service sees the painter
+        const QString st = out.value(QStringLiteral("state")).toString();
+        if (st == QLatin1String("installing") || st == QLatin1String("waiting")) { if (!m_addonPoll.isActive()) m_addonPoll.start(); }
+        else if (m_addonPoll.isActive()) { m_addonPoll.stop(); refresh(); }
+        if (out != m_picturesAddon) { m_picturesAddon = out; emit picturesAddonChanged(); }
+    });
+}
+
+void AiClient::installPicturesAddon()
+{
+    if (!m_sample.isEmpty()) return;
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.ferrix.Updates"), QStringLiteral("/org/ferrix/Updates"),
+                                                    QStringLiteral("org.ferrix.Updates1"), QStringLiteral("InstallAddon"));
+    m << QStringLiteral("ai-pictures");
+    m.setInteractiveAuthorizationAllowed(true);
+    m_picturesAddon.insert(QStringLiteral("state"), QStringLiteral("installing"));
+    m_picturesAddon.insert(QStringLiteral("error"), QString());
+    emit picturesAddonChanged();
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, FerrixPassword::kCallerWaitMs), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        if (w->isError()) {
+            const QDBusError e = w->error();
+            const bool password = e.type() == QDBusError::AccessDenied || e.name().startsWith(QLatin1String("org.freedesktop.PolicyKit1.Error"));
+            m_picturesAddon.insert(QStringLiteral("state"), QString());
+            m_picturesAddon.insert(QStringLiteral("error"), password ? tr("Not fetched: an administrator’s password is needed for add-ons.")
+                                                                     : tr("Not fetched: Ferrix’s updates didn’t answer."));
+            emit picturesAddonChanged();
+            return;
+        }
+        m_addonPoll.start();
+        refreshPicturesAddon();
+    });
+}
+void AiClient::removePictures() { call(QStringLiteral("RemovePictures"), {}, tr("Removing")); }
+
+QString AiClient::paint(const QVariantMap &request)
+{
+    const QString local = QStringLiteral("p%1").arg(m_next++);
+    if (!m_sample.isEmpty()) {
+        // Pictures of the app (FERRIX_AI_SAMPLE): the steps, then FERRIX_AI_SAMPLE_PICTURE
+        for (int i = 0; i <= 8; ++i)
+            QTimer::singleShot(200 + i * 250, this, [this, local, i] { emit paintProgress(local, i == 0 ? QStringLiteral("words") : QStringLiteral("painting"), i, 8); });
+        QTimer::singleShot(2600, this, [this, local] {
+            const QString pic = qEnvironmentVariable("FERRIX_AI_SAMPLE_PICTURE");
+            if (pic.isEmpty()) emit paintFailed(local, tr("No sample picture."));
+            else emit painted(local, QUrl::fromLocalFile(pic).toString(), {{"ms", 58000}, {"width", 512}, {"height", 512}});
+        });
+        return local;
+    }
+    QVariantMap req = request;
+    if (!req.contains(QStringLiteral("language")))
+        if (const QString l = personLanguage(); !l.isEmpty()) req.insert(QStringLiteral("language"), l);
+    QDBusMessage m = QDBusMessage::createMethodCall(kService, kPath, kIface, QStringLiteral("Paint"));
+    m.setArguments({QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(req)).toJson(QJsonDocument::Compact))});
+    m_paintAsking.insert(local);
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m, 60 * 1000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this, local](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        if (!m_paintAsking.remove(local)) return;
+        QDBusPendingReply<QString> r = *w;
+        if (r.isError()) {
+            m_paintStopEarly.remove(local);
+            emit paintFailed(local, r.error().message());
+            return;
+        }
+        m_paintIds.insert(r.value(), local);
+        if (m_paintStopEarly.remove(local)) call(QStringLiteral("StopPaint"), {r.value()}, QString());
+        for (const auto &f : m_paintEarly.take(r.value())) f();
+    });
+    return local;
+}
+
+void AiClient::stopPaint(const QString &id)
+{
+    const QString service = m_paintIds.key(id);
+    if (service.isEmpty()) {
+        if (m_paintAsking.contains(id)) m_paintStopEarly.insert(id);
+        return;
+    }
+    call(QStringLiteral("StopPaint"), {service}, QString());
+}
+
+void AiClient::onPaintProgress(const QString &id, const QString &stage, int done, int total)
+{
+    if (!m_paintIds.contains(id)) { m_paintEarly[id].append([=, this] { onPaintProgress(id, stage, done, total); }); return; }
+    emit paintProgress(m_paintIds.value(id), stage, done, total);
+}
+
+void AiClient::onPainted(const QString &id, const QByteArray &png, const QString &info)
+{
+    if (!m_paintIds.contains(id)) { m_paintEarly[id].append([=, this] { onPainted(id, png, info); }); return; }
+    const QString local = m_paintIds.take(id);
+    // Kept in the person's runtime folder (theirs alone, gone at log-out)
+    // until they save it; named by the service's id, unique on this computer
+    static const QRegularExpression safe(QStringLiteral("^[a-z0-9]{1,20}$"));
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + QStringLiteral("/ferrix-pictures");
+    QDir().mkpath(dir);
+    QFile::setPermissions(dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    const QString path = dir + QLatin1Char('/') + (safe.match(id).hasMatch() ? id : QStringLiteral("p%1").arg(m_next++)) + QStringLiteral(".png");
+    QSaveFile f(path);
+    if (!png.startsWith("\x89PNG") || !f.open(QIODevice::WriteOnly) || f.write(png) != png.size() || !f.commit()) {
+        emit paintFailed(local, tr("The picture couldn’t be kept."));
+        return;
+    }
+    emit painted(local, QUrl::fromLocalFile(path).toString(), parse(info));
+}
+
+void AiClient::onPaintFailed(const QString &id, const QString &why)
+{
+    if (!m_paintIds.contains(id)) { m_paintEarly[id].append([=, this] { onPaintFailed(id, why); }); return; }
+    emit paintFailed(m_paintIds.take(id), why);
+}
+
+QString AiClient::aboutTime(int seconds) const
+{
+    if (seconds < 50) return tr("under a minute");
+    if (seconds < 90) return tr("about a minute");
+    // Always two or more here, so English needs no "(s)" (no translation file in English)
+    const int minutes = qMax(2, qRound(seconds / 60.0));
+    return tr("about %n minutes", nullptr, minutes);
 }
 
 void AiClient::used(const QString &id, const QString &what)

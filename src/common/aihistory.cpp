@@ -5,6 +5,7 @@
 #include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
+#include <QDBusPendingCallWatcher>
 #include <QDBusReply>
 #include <QDBusVariant>
 #include <QDateTime>
@@ -188,15 +189,32 @@ void AiHistory::prune()
 // The key from the person's keyring, made the first time
 QByteArray AiHistory::key()
 {
-    if (!m_key.isEmpty() || m_triedKey) return m_key;
-    m_triedKey = true;
+    if (!m_key.isEmpty()) return m_key;
+    // Not got: asked again after a while (each call blocks on the keyring)
+    const qint64 t = QDateTime::currentMSecsSinceEpoch();
+    if (m_triedAt != 0 && t - m_triedAt < 15000) return {};
+    m_triedAt = t;
+    const QString was = m_keyWhy;
+    m_keyWhy = QStringLiteral("none");
+    m_lockedItem.clear();
+    auto done = [this, &was]() -> QByteArray {
+        if (m_keyWhy != was) QMetaObject::invokeMethod(this, &AiHistory::changed, Qt::QueuedConnection);
+        return m_key;
+    };
     QDBusConnection bus = QDBusConnection::sessionBus();
     QDBusMessage open = QDBusMessage::createMethodCall(kSecrets, QStringLiteral("/org/freedesktop/secrets"), QStringLiteral("org.freedesktop.Secret.Service"),
                                                        QStringLiteral("OpenSession"));
     open << QStringLiteral("plain") << QVariant::fromValue(QDBusVariant(QString()));
     const QDBusMessage opened = bus.call(open, QDBus::Block, 10000);
-    if (opened.type() != QDBusMessage::ReplyMessage || opened.arguments().size() < 2) return {};
+    if (opened.type() != QDBusMessage::ReplyMessage || opened.arguments().size() < 2) return done();
     const QDBusObjectPath session = opened.arguments().at(1).value<QDBusObjectPath>();
+    // Is the keyring itself open? (Else a key that's there reads as locked too)
+    QDBusMessage lockedQ = QDBusMessage::createMethodCall(kSecrets, QStringLiteral("/org/freedesktop/secrets/aliases/default"),
+                                                          QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+    lockedQ << QStringLiteral("org.freedesktop.Secret.Collection") << QStringLiteral("Locked");
+    const QDBusMessage lockedA = bus.call(lockedQ, QDBus::Block, 10000);
+    const bool closed = lockedA.type() == QDBusMessage::ReplyMessage && !lockedA.arguments().isEmpty()
+                        && lockedA.arguments().at(0).value<QDBusVariant>().variant().toBool();
     QDBusMessage search = QDBusMessage::createMethodCall(kSecrets, QStringLiteral("/org/freedesktop/secrets"), QStringLiteral("org.freedesktop.Secret.Service"),
                                                          QStringLiteral("SearchItems"));
     QMap<QString, QString> attrs{{QStringLiteral("xdg:schema"), kSchema}};
@@ -215,15 +233,26 @@ QByteArray AiHistory::key()
                 got.arguments().at(0).value<QDBusArgument>() >> map;
                 if (!map.isEmpty() && map.first().value.size() == 32) m_key = map.first().value;
             }
-            return m_key;
+            if (!m_key.isEmpty()) m_keyWhy.clear();
+            return done();
         }
         QList<QDBusObjectPath> locked;
         if (found.arguments().size() > 1) found.arguments().at(1).value<QDBusArgument>() >> locked;
-        if (!locked.isEmpty()) return {};     // the keyring is closed: keep nothing now
+        if (!locked.isEmpty()) {
+            // The keyring is closed, or it's open and the key is another
+            // program's (the desktop's professor card and this window, say)
+            m_keyWhy = closed ? QStringLiteral("closed") : QStringLiteral("denied");
+            if (!closed) m_lockedItem = locked.first().path();
+            return done();
+        }
+    }
+    if (closed) {
+        m_keyWhy = QStringLiteral("closed");
+        return done();
     }
     // None yet: make one, in the person's default collection
     QByteArray fresh(32, '\0');
-    if (RAND_bytes(reinterpret_cast<unsigned char *>(fresh.data()), 32) != 1) return {};
+    if (RAND_bytes(reinterpret_cast<unsigned char *>(fresh.data()), 32) != 1) return done();
     QVariantMap props{{QStringLiteral("org.freedesktop.Secret.Item.Label"), QStringLiteral("Ferrix AI history")},
                       {QStringLiteral("org.freedesktop.Secret.Item.Attributes"), QVariant::fromValue(attrs)}};
     const AiSecret secret{session, QByteArray(), fresh, QStringLiteral("application/octet-stream")};
@@ -231,8 +260,53 @@ QByteArray AiHistory::key()
                                                          QStringLiteral("org.freedesktop.Secret.Collection"), QStringLiteral("CreateItem"));
     create << props << QVariant::fromValue(secret) << true;
     const QDBusMessage made = bus.call(create, QDBus::Block, 60000);
-    if (made.type() == QDBusMessage::ReplyMessage) m_key = fresh;
-    return m_key;
+    if (made.type() == QDBusMessage::ReplyMessage) {
+        m_key = fresh;
+        m_keyWhy.clear();
+    } else if (made.errorName() == QLatin1String("org.freedesktop.Secret.Error.IsLocked")) {
+        m_keyWhy = QStringLiteral("closed");
+    }
+    return done();
+}
+
+// The keyring's own prompt: for a closed keyring, the login password; for
+// another Ferrix program's key, Allow. Asked from a click only.
+void AiHistory::unlock()
+{
+    if (m_sample || !m_key.isEmpty() || !m_prompt.isEmpty()) return;
+    const QString what = !m_lockedItem.isEmpty() ? m_lockedItem : QStringLiteral("/org/freedesktop/secrets/aliases/default");
+    QDBusMessage call = QDBusMessage::createMethodCall(kSecrets, QStringLiteral("/org/freedesktop/secrets"), QStringLiteral("org.freedesktop.Secret.Service"),
+                                                       QStringLiteral("Unlock"));
+    call << QVariant::fromValue(QList<QDBusObjectPath>{QDBusObjectPath(what)});
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call, 30000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+        w->deleteLater();
+        const QDBusMessage r = w->reply();
+        if (r.type() != QDBusMessage::ReplyMessage || r.arguments().size() < 2) { emit unlocked(false); return; }
+        const QString prompt = r.arguments().at(1).value<QDBusObjectPath>().path();
+        if (prompt.isEmpty() || prompt == QLatin1String("/")) {
+            promptDone(false, QDBusVariant());
+            return;
+        }
+        m_prompt = prompt;
+        QDBusConnection::sessionBus().connect(kSecrets, prompt, QStringLiteral("org.freedesktop.Secret.Prompt"), QStringLiteral("Completed"),
+                                              this, SLOT(promptDone(bool,QDBusVariant)));
+        QDBusMessage show = QDBusMessage::createMethodCall(kSecrets, prompt, QStringLiteral("org.freedesktop.Secret.Prompt"), QStringLiteral("Prompt"));
+        show << QString();
+        QDBusConnection::sessionBus().asyncCall(show);
+    });
+}
+
+void AiHistory::promptDone(bool dismissed, const QDBusVariant &)
+{
+    if (!m_prompt.isEmpty())
+        QDBusConnection::sessionBus().disconnect(kSecrets, m_prompt, QStringLiteral("org.freedesktop.Secret.Prompt"), QStringLiteral("Completed"),
+                                                 this, SLOT(promptDone(bool,QDBusVariant)));
+    m_prompt.clear();
+    m_triedAt = 0;      // look again now
+    const bool ok = !dismissed && !key().isEmpty();
+    emit changed();
+    emit unlocked(ok);
 }
 
 bool AiHistory::keyReady() { return m_sample || !key().isEmpty(); }

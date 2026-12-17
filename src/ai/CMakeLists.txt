@@ -61,12 +61,13 @@ install(CODE "
     endforeach()")
 
 # ---- the service and the wall check
-add_executable(ferrix-aid aid/main.cpp aid/aid.cpp aid/aid.h aid/engine.cpp aid/engine.h)
+add_executable(ferrix-aid aid/main.cpp aid/aid.cpp aid/aid.h aid/engine.cpp aid/engine.h aid/painter.cpp aid/painter.h)
 target_link_libraries(ferrix-aid PRIVATE Qt6::Core Qt6::DBus Qt6::Network)
 add_executable(ferrix-ai-wallcheck wallcheck.cpp)
 set_target_properties(ferrix-ai-wallcheck PROPERTIES AUTOMOC OFF)
 install(TARGETS ferrix-aid ferrix-ai-wallcheck RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/ferrix)
-install(FILES ferrix-aid.service ferrix-aid-resume.service ferrix-ai-engine.service ferrix-ai-engine-gpu.service DESTINATION lib/systemd/system)
+install(FILES ferrix-aid.service ferrix-aid-resume.service ferrix-ai-engine.service ferrix-ai-engine-gpu.service
+              ferrix-ai-paint.service ferrix-ai-paint-gpu.service DESTINATION lib/systemd/system)
 install(FILES org.ferrix.AI.conf DESTINATION share/dbus-1/system.d)
 install(FILES org.ferrix.AI.service DESTINATION share/dbus-1/system-services)
 install(FILES org.ferrix.ai.policy DESTINATION share/polkit-1/actions)
