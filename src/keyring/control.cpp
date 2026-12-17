@@ -437,11 +437,11 @@ void ControlServer::secretStore(quint64 id, const Caller &caller, const Attribut
             meta.insert("contentType", QStringLiteral("text/plain"));
             saved = k.setItemMeta(Keyring::kLogin, iid, meta) && k.setItemSecret(Keyring::kLogin, iid, value);
         } else {
-            const QJsonObject meta{{"label", label},
-                                   {"attributes", toJson(attributes)},
-                                   {"contentType", QStringLiteral("text/plain")},
-                                   {"creator", caller.exe},
-                                   {"allowed", QJsonArray()}};
+            QJsonObject meta{{"label", label},
+                             {"attributes", toJson(attributes)},
+                             {"contentType", QStringLiteral("text/plain")},
+                             {"allowed", QJsonArray()}};
+            Broker::setCreator(meta, caller);
             saved = !k.addItem(Keyring::kLogin, meta, value).isEmpty();
         }
         wipe(value);

@@ -155,6 +155,14 @@ class Client : public QObject
     ~Client() override;
     /** The keyring runs or can be started on this session bus. */
     bool isAvailable() const;
+    /**
+     * Ferrix Passwords' bridge for a Chrome-type browser: `socketFd` is its
+     * connection to the browser's sandbox (ferrix-browser-host). Every call
+     * after this first hands the keyring that connection (SpeakFor), so the
+     * keyring, which reads the far end itself, names the browser in its
+     * prompts, also after it restarted. The descriptor is copied.
+     */
+    void speakFor(int socketFd);
 
     // ---- state
     void status(Callback<Status> done);

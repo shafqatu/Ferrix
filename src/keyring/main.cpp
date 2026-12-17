@@ -20,6 +20,7 @@
 #include "secretservice.h"
 #include "secure.h"
 #include "testhooks.h"
+#include "../capture/trust.hpp"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -140,6 +141,11 @@ int runDaemon(QCoreApplication &app)
     Keyring keyring(Keyring::defaultDir());
     keyring.load();
     Prompter prompter;
+    // /usr as merged now, and as each add-on merges it again, kept so that
+    // programs started before a merge are still known by their file
+    // (callers.h, trust.hpp)
+    ferrix_trust::remember_system_file(FERRIX_KEYRING_HELPER);
+    CallerResolver::followSystemMerges(&app);
     CallerResolver callers(bus);
     Broker broker(keyring, prompter, callers);
 

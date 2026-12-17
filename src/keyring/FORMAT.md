@@ -135,8 +135,16 @@ older complete copy can't be detected without state kept elsewhere.
 
 All collections: `label`, `attributes` (Secret Service attributes, including
 libsecret's `xdg:schema`), `contentType`, `created`, `modified`, `creator`
-(executable path of the program that saved it), `allowed` (executables the
-person allowed "always").
+(the program that saved it: its executable's path, `flatpak:<app id>` for a
+Store app, `box:<name>:<path>` or `container:<name>:<path>` for a program in
+a Lockers box or another Podman container), `creatorFerrix` (whether that
+program passed the keyring's check for Ferrix's own programs when it saved
+the item; missing on items saved before 0.9.2), `allowed` (the programs the
+person allowed "always", named the same way).
+
+Ferrix's own items: one under an `org.ferrix.*` schema (not
+`org.ferrix.Passwords`), saved by a Ferrix program, may be used by every
+other Ferrix program without a prompt (`broker.h`, `callers.h`).
 
 `passwords` items also: `kind` (`login`, `note`, `code`), `title`, `sites`
 (hosts), `username`, `hasPassword`, `hasNotes`, `hasCode`, `code`
@@ -282,6 +290,26 @@ is the client's choice).
   program" (its grace is per bus connection, "Always allow" isn't offered).
   The shell and the lock screen are non-dumpable (setgid to their own
   groups) and are recognised by that group instead (`src/capture/trust.hpp`).
+* A program's own items and "Always allow" go by the executable's path, and
+  a path names a program only when the caller runs the very file at that path
+  here (same device and inode, `CallerResolver::runsProgramAt`, with
+  `/usr`'s files followed across add-on merges: the keyring pins each merge's
+  layers as the mount table changes, and a program started before the
+  current merge, which the kernel shows from its own merge's root
+  (`/libexec/ferrix-phone-engine`), is named by the `/usr` file it runs,
+  `CallerResolver::programAt`): a file bind-mounted over
+  `/usr/bin/ferrix-shell` in a namespace of its own, or a container's own
+  `/usr/bin/python3`, isn't that program. A program in a Podman container (a
+  conmon among its parents) is named by its container, `box:<name>:<path>`
+  ("python3 in the Linux box “dev”"), as strong as a path here: anything of
+  the person's can `podman exec` into the box. Anything else that doesn't run
+  the file it shows is "an unknown program", and the prompt says what it
+  claimed. Another mount namespace alone isn't held against a program that
+  runs the very file (Ferrix's sealed apps run in their own): the other
+  libraries it could load there are what `LD_PRELOAD` does here, above. A
+  program whose file was replaced while it runs (` (deleted)`) keeps its path
+  only in a folder of the person's, seen from the keyring's own mount
+  namespace; one under `/usr` is asked about until it starts again.
 * Prompts are buttons and a text field: a program that can inject input
   through the compositor (virtual keyboard/pointer protocols) could press
   "Allow"; it still can't type a password it doesn't know.

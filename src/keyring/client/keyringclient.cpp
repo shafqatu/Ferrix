@@ -117,6 +117,7 @@ struct Client::Private
     BusSession session;
     bool opening = false;
     QList<std::function<void(Error)>> waiting;   // for the session being opened
+    QDBusUnixFileDescriptor speaker;             // speakFor's connection
 };
 
 Client::Client(QObject *parent) : QObject(parent), d(std::make_unique<Private>())
@@ -136,9 +137,22 @@ bool Client::isAvailable() const
     return names.isValid() && names.value().contains(kService);
 }
 
+void Client::speakFor(int socketFd)
+{
+    d->speaker = QDBusUnixFileDescriptor(socketFd);
+}
+
 // ---- plumbing ------------------------------------------------------------------------------------------------------
 void Client::call(const QString &method, const QVariantList &args, bool mayPrompt, Reply reply)
 {
+    if (d->speaker.isValid()) {
+        // Just before the call itself, on the same connection, so it arrives
+        // first (and again after a restart of the keyring, which forgets it).
+        // A refusal makes the call that follows "an unknown program"'s.
+        QDBusMessage speak = QDBusMessage::createMethodCall(kService, kPath, kInterface, QStringLiteral("SpeakFor"));
+        speak.setArguments({QVariant::fromValue(d->speaker)});
+        d->bus.asyncCall(speak, kTimeout);
+    }
     QDBusMessage m = QDBusMessage::createMethodCall(kService, kPath, kInterface, method);
     m.setArguments(args);
     auto *watcher = new QDBusPendingCallWatcher(d->bus.asyncCall(m, mayPrompt ? kPromptTimeout : kTimeout), this);

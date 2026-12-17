@@ -6,6 +6,13 @@
 //     session. A program may read an item it created; reading another
 //     program's item asks "Allow once / Always allow / Don't allow"
 //     ("Always" is remembered in the item, by executable path).
+//     Ferrix's own items are shared by Ferrix's own programs: one saved
+//     under an org.ferrix.* schema (never org.ferrix.Passwords) by a Ferrix
+//     program may be used by any other, without asking (the desktop's
+//     professor card and the Ask window keep one AI history key). Both are
+//     told by the check in Caller::ferrix, not by a path; an item records
+//     whether its creator passed it ("creatorFerrix"), and one saved before
+//     the keyring recorded that counts by its creator's path.
 //   passwords
 //     The list is readable while login is open; the secrets only after the
 //     person types the login password again (the re-ask). That unwraps the
@@ -61,7 +68,10 @@ class Broker : public QObject
     void reask(const Caller &caller, const QString &purpose, const QString &what, Done done);
 
     // ---- programs reading each other's secrets (login and app collections)
+    /** Its own items, the ones the person allowed it, "Allow once", and Ferrix's own items for a Ferrix program (above). */
     bool mayRead(const Caller &caller, const QString &cid, const QString &iid) const;
+    /** The details of an item `caller` saves that say who saved it: "creator" and "creatorFerrix". */
+    static void setCreator(QJsonObject &meta, const Caller &caller);
     void askAccess(const Caller &caller, const QString &cid, const QString &iid, Done done);
     /** "Allow once" covers one read. */
     void consumeOnce(const Caller &caller, const QString &cid, const QString &iid);

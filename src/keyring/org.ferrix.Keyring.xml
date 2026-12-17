@@ -315,6 +315,20 @@
     <!-- The page gave up on a request (its token): close its sheet. -->
     <method name="PasskeyCancel"><arg name="token" type="s" direction="in"/></method>
 
+    <!--
+      Ferrix Passwords' bridge for a Chrome-type browser (started by
+      ferrix-browser-host for an extension in a Flatpak browser) hands over its
+      connection to the browser's sandbox, before each call. The keyring reads
+      the far end itself (SO_PEERCRED, the sandbox's own /.flatpak-info) and
+      names that app in what this caller asks from then on ("Google Chrome
+      wants to fill your password for …"), with five minutes of its own.
+      Only the bridge's own program may (/usr/libexec/ferrix/ferrix-passwords-bridge,
+      else AccessDenied, nothing changes); a socket whose far end isn't a Store
+      app makes the caller "an unknown program" (AccessDenied too). Forgotten
+      when the caller leaves the bus.
+    -->
+    <method name="SpeakFor"><arg name="socket" type="h" direction="in"/></method>
+
     <!-- Something in the passwords collection changed: list again. -->
     <signal name="ItemsChanged"/>
     <!-- Locked, unlocked, or a program's grace began or ended: GetStatus again. -->

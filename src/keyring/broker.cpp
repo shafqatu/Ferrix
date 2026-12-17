@@ -18,7 +18,12 @@ qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
 
 QString askedBy(const Caller &c)
 {
+    // In a box, or not the file it shows
+    if (const QString other = CallerResolver::askedByOther(c); !other.isEmpty()) return other;
     if (c.exe.isEmpty()) return QObject::tr("Asked by a program Ferrix couldn’t identify");
+    // A Chrome-type browser from the Ferrix Store, through Ferrix Passwords' extension and bridge
+    if (c.speaksFor.startsWith(QLatin1String("flatpak:")))
+        return QObject::tr("Asked by %1 from the Ferrix Store (%2), through the Ferrix Passwords extension").arg(c.app, c.speaksFor.mid(8));
     if (!c.storeApp().isEmpty()) return QObject::tr("Asked by %1 from the Ferrix Store (%2)").arg(c.app, c.storeApp());
     if (!c.via.isEmpty()) return QObject::tr("Asked by %1, started by %2").arg(c.exe, c.app);
     return QObject::tr("Asked by %1").arg(c.exe);
@@ -326,7 +331,22 @@ bool Broker::mayRead(const Caller &caller, const QString &cid, const QString &ii
     if (m_once.value(caller.busName + "|" + cid + "/" + iid) > nowMs()) return true;
     if (!caller.known()) return false;
     const QString creator = it->meta.value("creator").toString();
-    return creator == caller.exe || it->meta.value("allowed").toArray().contains(caller.exe);
+    if (creator == caller.exe || it->meta.value("allowed").toArray().contains(caller.exe)) return true;
+    // Ferrix's own items, for Ferrix's own programs (broker.h). Not Passwords' (above).
+    if (!caller.ferrix || !CallerResolver::isFerrixPath(creator)) return false;
+    const QString schema = it->meta.value("attributes").toObject().value("xdg:schema").toString();
+    if (!schema.startsWith(QLatin1String("org.ferrix.")) || schema.size() <= 11 || schema == QLatin1String("org.ferrix.Passwords"))
+        return false;
+    // Saved since items record it: whether the creator passed the same check.
+    // Saved before (the Ask window's history key in 0.9.0): by the creator's path.
+    const QJsonValue checked = it->meta.value("creatorFerrix");
+    return checked.isUndefined() || checked.toBool();
+}
+
+void Broker::setCreator(QJsonObject &meta, const Caller &caller)
+{
+    meta.insert("creator", caller.exe);
+    meta.insert("creatorFerrix", caller.ferrix);
 }
 
 void Broker::consumeOnce(const Caller &caller, const QString &cid, const QString &iid)

@@ -9,8 +9,13 @@
 //     (what only root's connection may do: the test build's control-as-root
 //     stands in for it), programs' own secrets over the control socket ('P',
 //     'G', 'D': the caller named by the kernel, malformed and oversize
-//     requests, a stranger), and Store apps told apart (in bwrap sandboxes
-//     with their own /.flatpak-info, when bwrap can run).
+//     requests, a stranger), Store apps told apart (in bwrap sandboxes
+//     with their own /.flatpak-info, when bwrap can run), and Ferrix's own
+//     items shared by Ferrix's own programs (a test folder standing in for
+//     /usr/libexec/ferrix/), never by a copy elsewhere or a lookalike; a
+//     program named by its path only when it runs the file there (a
+//     lookalike in a namespace of its own is nobody, the very file in one
+//     is itself, as Ferrix's sealed apps are), boxes' names.
 //
 //   ninja ferrix-keyring ferrix-keyring-ss-client ferrix-keyring-tests
 //   dbus-run-session -- ./keyring/ferrix-keyring-tests
@@ -26,9 +31,11 @@
 #include "generator.h"
 #include "keyring.h"
 #include "keyringclient.h"
+#include "broker.h"
 #include "callers.h"
 #include "pam/handoff.h"
 #include "passkey.h"
+#include "prompter.h"
 #include "secure.h"
 #include "sessioncrypto.h"
 #include "totp.h"
@@ -689,6 +696,206 @@ static void testStoreAppNames()
     CHECK_EQ(names.nameOf("/usr/bin/xdg-dbus-proxy"), QString("a Ferrix Store app"));
     CHECK_EQ(names.nameOf("/opt/example/bin/notes"), QString("notes"));
     CHECK(names.nameOf(QString()).isEmpty());
+}
+
+// Ferrix's own items, shared by Ferrix's own programs (broker.h): the rule, with made-up callers
+static void testFerrixShared(const QString &tmp)
+{
+    using R = CallerResolver;
+    CHECK(R::isFerrixPath("/usr/bin/ferrix-ask"));
+    CHECK(R::isFerrixPath("/usr/libexec/ferrix/ferrix-keyring"));
+    CHECK(R::isFerrixPath("/usr/libexec/ferrix/helpers/ferrix-sample"));
+    CHECK(!R::isFerrixPath("/usr/bin/ferrix-"));
+    CHECK(!R::isFerrixPath("/usr/bin/ferrixnotes"));
+    CHECK(!R::isFerrixPath("/usr/bin/ferrix-sample/inner"));
+    CHECK(!R::isFerrixPath("/usr/libexec/ferrix/"));
+    CHECK(!R::isFerrixPath("/usr/local/bin/ferrix-ask-copy"));
+    CHECK(!R::isFerrixPath("/home/sam/usr/bin/ferrix-ask"));
+    CHECK(!R::isFerrixPath("/usr/libexec/ferrix/../../bin/python3"));
+    CHECK(!R::isFerrixPath("/usr/bin/./ferrix-ask"));
+    CHECK(!R::isFerrixPath("usr/bin/ferrix-ask"));
+    CHECK(!R::isFerrixPath("flatpak:org.ferrix.Ask"));
+    CHECK(!R::isFerrixPath(QString()));
+    // The path isn't enough: this test program isn't the file there
+    CHECK(!R::isFerrixProgram(uint(::getpid()), "/usr/bin/ferrix-ask"));
+    CHECK(!R::isFerrixProgram(uint(::getpid()), QCoreApplication::applicationFilePath()));   // its own file, not Ferrix's place
+
+    Keyring k(tmp + "/ferrix-shared");
+    k.load();
+    CHECK(k.create(sb("pw-fx")) == Keyring::Result::Created);
+    Prompter prompter;
+    R resolver{QDBusConnection(QString())};
+    Broker broker(k, prompter, resolver);
+    int n = 0;
+    auto who = [&n](const QString &exe, bool ferrix) {
+        Caller c;
+        c.busName = QStringLiteral(":1.%1").arg(++n);
+        c.exe = exe;
+        c.app = QFileInfo(exe).fileName();
+        c.ferrix = ferrix;
+        return c;
+    };
+    const Caller card = who("/usr/bin/ferrix-shell", true), window = who("/usr/bin/ferrix-ask", true),
+                 copy = who("/usr/local/bin/ferrix-ask-copy", false), python = who("/usr/bin/python3", false),
+                 lookalike = who("/usr/bin/ferrix-ask", false);   // that path, another file (in a box, under bwrap)
+    auto item = [&](const QString &creator, const QJsonValue &checked, const QString &schema) {
+        QJsonObject meta{{"label", "Sample"}, {"creator", creator}, {"allowed", QJsonArray()},
+                         {"attributes", schema.isEmpty() ? QJsonObject{{"account", "sample"}} : QJsonObject{{"xdg:schema", schema}}}};
+        if (!checked.isUndefined()) meta.insert("creatorFerrix", checked);
+        return k.addItem(Keyring::kLogin, meta, QByteArray(32, 'k'));
+    };
+    auto may = [&](const Caller &c, const QString &iid) { return broker.mayRead(c, Keyring::kLogin, iid); };
+
+    // The card saves the history key; the window uses it too, nobody else does
+    QJsonObject meta{{"label", "Ferrix AI history"}, {"attributes", QJsonObject{{"xdg:schema", "org.ferrix.AI.History"}}}, {"allowed", QJsonArray()}};
+    Broker::setCreator(meta, card);
+    CHECK_EQ(meta.value("creator").toString(), QString("/usr/bin/ferrix-shell"));
+    CHECK(meta.value("creatorFerrix").toBool());
+    const QString history = k.addItem(Keyring::kLogin, meta, QByteArray(32, 'h'));
+    CHECK(may(card, history));
+    CHECK(may(window, history));
+    CHECK(!may(copy, history));
+    CHECK(!may(python, history));
+    CHECK(!may(lookalike, history));
+    // Saved before items said whether their creator passed (the 0.9.0 window's key): by the creator's path
+    const QString older = item("/usr/bin/ferrix-ask", QJsonValue(QJsonValue::Undefined), "org.ferrix.AI.History");
+    CHECK(may(card, older));
+    CHECK(!may(python, older));
+    CHECK(!may(copy, older));
+    // Saved by a lookalike: its item says so, and stays its own
+    const QString planted = item("/usr/bin/ferrix-ask", false, "org.ferrix.AI.History");
+    CHECK(!may(card, planted));
+    Caller checkedLookalike = lookalike;
+    Broker::setCreator(meta, checkedLookalike);
+    CHECK(meta.contains("creatorFerrix") && !meta.value("creatorFerrix").toBool());
+    // Only Ferrix's schemas, never Passwords'
+    for (const char *schema : {"org.example.Notes", "", "org.ferrix.", "org.ferrix.Passwords", "org.ferrixx.Mail", "Org.ferrix.Mail", "org.ferrix"})
+        CHECK(!may(window, item("/usr/bin/ferrix-shell", true, QString::fromLatin1(schema))));
+    CHECK(may(window, item("/usr/bin/ferrix-shell", true, "org.ferrix.Clipboard")));
+    // Only from a Ferrix program's path
+    CHECK(!may(window, item("/usr/local/bin/ferrix-ask-copy", true, "org.ferrix.Mail")));
+    CHECK(!may(window, item("/usr/bin/python3", true, "org.ferrix.Mail")));
+    CHECK(!may(window, item(QString(), true, "org.ferrix.Mail")));
+    // A non-Ferrix program's own items and "Always allow" work as before
+    const QString mine = item("/usr/bin/python3", false, "org.example.Notes");
+    CHECK(may(python, mine));
+    CHECK(!may(window, mine));
+    // The Passwords collection: never by this rule
+    EntryChanges e;
+    e.title = QStringLiteral("Sample site");
+    e.sites = QStringList{"sample.example"};
+    e.password = QStringLiteral("sample-pass");
+    const QString login = k.addEntry(std::move(e), {{"creator", "/usr/bin/ferrix-shell"}, {"creatorFerrix", true}});
+    CHECK(!login.isEmpty());
+    CHECK(!broker.mayRead(window, Keyring::kPasswords, login));
+    CHECK(!broker.mayRead(card, Keyring::kPasswords, login));
+}
+
+// A path names a program only when it runs the file there (callers.h); boxes by their names
+static void testProgramFiles(const QString &tmp)
+{
+    using R = CallerResolver;
+    const uint self = uint(::getpid());
+    const QString own = QCoreApplication::applicationFilePath();
+    CHECK(R::runsProgramAt(self, own));
+    CHECK(!R::runsProgramAt(self, "/usr/bin/true"));                 // that path is another file
+    CHECK(!R::runsProgramAt(self, tmp + "/nothing-here"));
+    CHECK(!R::runsProgramAt(self, "usr/bin/true"));
+    CHECK(!R::runsProgramAt(self, own + "/../" + QFileInfo(own).fileName()));
+    CHECK(!R::runsProgramAt(self, "/memfd:sample"));
+    CHECK(!R::runsProgramAt(0, own));
+    CHECK(!R::runsProgramAt(uint(::getppid()), own));                // the parent runs something else
+    // The path that names it: its own; nobody's for no process
+    QString shown;
+    bool replaced = true;
+    CHECK_EQ(R::programAt(self, &shown, &replaced), own);
+    CHECK_EQ(shown, own);
+    CHECK(!replaced);
+    CHECK(R::programAt(0, &shown).isEmpty() && shown.isEmpty());
+    // Replaced since it started: only in a folder of the person's, seen from this mount namespace
+    const QString folder = tmp + "/programs";
+    QDir().mkpath(folder);
+    CHECK(R::runsProgramAt(self, folder + "/sample-tool", true));
+    CHECK(!R::runsProgramAt(self, "/usr/bin/ferrix-sample", true));  // root's folder: anybody's claim
+    CHECK(!R::runsProgramAt(self, tmp + "/no-folder/sample-tool", true));
+    // No conmon among this program's parents
+    bool box = true;
+    CHECK(R::containerOf(self, &box).isEmpty());
+    CHECK(!box);
+
+    // conmon's command line, as Podman starts it (made-up ids)
+    QString bundle;
+    const QString id(64, u'a');
+    const QString data = "/home/sam/.local/share/containers/storage/overlay-containers/" + id + "/userdata";
+    QStringList args{"/usr/bin/conmon", "--api-version", "1", "-c", id, "-u", id, "-r", "/usr/bin/crun", "-b", data,
+                     "-p", "/run/user/1000/containers/pidfile", "-n", "dev-box", "--exit-dir", "/run/user/1000/libpod/tmp/exits",
+                     "--exit-command", "/usr/bin/podman", "--exit-command-arg", "--root", "--exit-command-arg", "/tmp", "--exit-command-arg",
+                     "-n", "--exit-command-arg", "other"};
+    CHECK_EQ(R::conmonContainer(args, &bundle), QString("dev-box"));   // its own -n, not an exit command's
+    CHECK_EQ(bundle, data);
+    CHECK_EQ(R::conmonContainer({"/usr/bin/conmon", "--name=web.1", "--bundle=/run/user/1000/b"}, &bundle), QString("web.1"));
+    CHECK_EQ(bundle, QString("/run/user/1000/b"));
+    CHECK_EQ(R::conmonContainer({"/usr/bin/conmon", "--name", "Fedora_45-dev"}, &bundle), QString("Fedora_45-dev"));
+    CHECK(bundle.isEmpty());
+    for (const char *bad : {"", "-dev", ".dev", "dev:box", "dev/box", "dev box", "dév"})
+        CHECK(R::conmonContainer({"/usr/bin/conmon", "-n", QString::fromUtf8(bad)}, &bundle).isEmpty());
+    CHECK(R::conmonContainer({"/usr/bin/conmon", "-n", QString(129, u'a')}, &bundle).isEmpty());
+    CHECK(R::conmonContainer({"/usr/bin/conmon", "-c", id}, &bundle).isEmpty());
+    CHECK(R::conmonContainer({"/usr/bin/conmon", "-n"}, &bundle).isEmpty());
+
+    // Identities of boxes' programs, and what prompts call them
+    QString name, path;
+    CHECK(R::containerParts("box:dev:/usr/bin/python3", &name, &path, &box));
+    CHECK(box && name == "dev" && path == "/usr/bin/python3");
+    CHECK(R::containerParts("container:web.1:/opt/app/bin/server", &name, &path, &box));
+    CHECK(!box && name == "web.1" && path == "/opt/app/bin/server");
+    for (const char *other : {"/usr/bin/python3", "flatpak:org.example.Alpha", "box:", "box:dev", "box:dev:", "box::/usr/bin/x",
+                              "box:dev:usr/bin/x", "boxes:dev:/usr/bin/x", "container:/usr/bin/x", ""})
+        CHECK(!R::containerParts(QString::fromLatin1(other), &name, &path, &box));
+    CallerResolver names{QDBusConnection(QString())};
+    CHECK_EQ(names.nameOf("box:dev:/usr/bin/python3"), QString("python3 in the Linux box “dev”"));
+    CHECK_EQ(names.nameOf("container:web.1:/opt/app/bin/server"), QString("server in the container “web.1”"));
+    Caller c;
+    c.exe = "box:dev:/usr/bin/python3";
+    CHECK_EQ(R::askedByOther(c), QString("Asked by /usr/bin/python3 in the Linux box “dev”"));
+    c.exe = "container:web.1:/opt/app/bin/server";
+    CHECK_EQ(R::askedByOther(c), QString("Asked by /opt/app/bin/server in the container “web.1”"));
+    c.exe.clear();
+    CHECK(R::askedByOther(c).isEmpty());
+    c.claims = "/usr/bin/ferrix-shell";
+    CHECK(R::askedByOther(c).contains("/usr/bin/ferrix-shell") && R::askedByOther(c).contains("couldn’t identify"));
+    c.exe = "/usr/bin/python3";
+    c.claims.clear();
+    CHECK(R::askedByOther(c).isEmpty());
+
+    // A box's program reads what it saved and what it's always allowed, as a program here does; never the host's same path's
+    Keyring k(tmp + "/boxes");
+    k.load();
+    CHECK(k.create(sb("pw-box")) == Keyring::Result::Created);
+    Prompter prompter;
+    Broker broker(k, prompter, names);
+    auto who = [](const QString &exe) {
+        Caller w;
+        w.busName = ":1." + QString::number(qHash(exe));
+        w.exe = exe;
+        return w;
+    };
+    const Caller inBox = who("box:dev:/usr/bin/python3"), here = who("/usr/bin/python3"), otherBox = who("box:work:/usr/bin/python3"),
+                 nobody = who(QString());
+    QJsonObject meta{{"label", "Sample token"}, {"attributes", QJsonObject{{"account", "sample"}}}, {"allowed", QJsonArray()}};
+    Broker::setCreator(meta, inBox);
+    const QString token = k.addItem(Keyring::kLogin, meta, QByteArray(16, 't'));
+    CHECK(broker.mayRead(inBox, Keyring::kLogin, token));
+    CHECK(!broker.mayRead(here, Keyring::kLogin, token));
+    CHECK(!broker.mayRead(otherBox, Keyring::kLogin, token));
+    CHECK(!broker.mayRead(nobody, Keyring::kLogin, token));
+    Broker::setCreator(meta, here);
+    const QString hostItem = k.addItem(Keyring::kLogin, meta, QByteArray(16, 'h'));
+    CHECK(!broker.mayRead(inBox, Keyring::kLogin, hostItem));
+    meta.insert("allowed", QJsonArray{inBox.exe});
+    CHECK(k.setItemMeta(Keyring::kLogin, hostItem, meta));
+    CHECK(broker.mayRead(inBox, Keyring::kLogin, hostItem));
+    CHECK(!broker.mayRead(otherBox, Keyring::kLogin, hostItem));
 }
 
 // ==== the daemon on a private bus ==============================================================
@@ -1514,16 +1721,25 @@ static void testLoginFlows(const Env &env)
 }
 
 // ==== Store apps, each its own program ============================================================
-// The libsecret client in bwrap sandboxes with a /.flatpak-info each, as
-// Flatpak runs Store apps: the same program file, three identities.
-static void testStoreApps(const Env &env)
+// A bwrap sandbox's walls: the system read-only, /tmp (the test bus) and the test's folder; {} when bwrap can't make one here
+static QStringList bwrapWalls(const Env &env)
 {
     const QString bwrap = QStandardPaths::findExecutable("bwrap");
     QStringList walls{"--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/bin", "/bin",
                       "--symlink", "usr/sbin", "/sbin", "--ro-bind", "/etc", "/etc", "--bind", "/tmp", "/tmp",
                       "--ro-bind", "/var/tmp", "/var/tmp", "--ro-bind", env.tmp, env.tmp, "--proc", "/proc", "--dev", "/dev"};
     if (QFileInfo::exists("/lib64")) walls << "--symlink" << "usr/lib64" << "/lib64";
-    if (bwrap.isEmpty() || QProcess::execute(bwrap, walls + QStringList{"--", "/usr/bin/true"}) != 0) {
+    if (bwrap.isEmpty() || QProcess::execute(bwrap, walls + QStringList{"--", "/usr/bin/true"}) != 0) return {};
+    return walls;
+}
+
+// The libsecret client in bwrap sandboxes with a /.flatpak-info each, as
+// Flatpak runs Store apps: the same program file, three identities.
+static void testStoreApps(const Env &env)
+{
+    const QString bwrap = QStandardPaths::findExecutable("bwrap");
+    const QStringList walls = bwrapWalls(env);
+    if (walls.isEmpty()) {
         std::printf("skipping Store apps: bwrap can't make a sandbox here\n");
         return;
     }
@@ -1637,6 +1853,149 @@ static QByteArray frame(char op, const QList<QByteArray> &fields)
         f.append(field);
     }
     return f;
+}
+
+// Ferrix's own items between Ferrix's own programs, on the daemon: a folder of
+// this test's stands in for /usr/libexec/ferrix/ (testhooks.h)
+static void testFerrixPrograms(const Env &env)
+{
+    const QString fx = env.tmp + "/fx/ferrix", elsewhere = env.tmp + "/fx/elsewhere";
+    QDir().mkpath(fx);
+    QDir().mkpath(elsewhere);
+    ::chmod(QFile::encodeName(fx).constData(), 0755);
+    const QString card = fx + "/ferrix-card", window = fx + "/ferrix-window", copy = elsewhere + "/ferrix-window-copy";
+    for (const QString &p : {card, window, copy}) {
+        CHECK(QFile::copy(env.bin + "/ferrix-keyring-ss-client", p));
+        ::chmod(QFile::encodeName(p).constData(), 0755);
+    }
+    Daemon d(env, "fx");
+    d.extraEnvironment.insert("FERRIX_KEYRING_TEST_FERRIX_DIR", fx);
+    CHECK(d.start());
+    CHECK(d.handoff("unlock", "login-pw"));
+    CHECK(d.waitUnlocked());
+    // One Ferrix program saves under a Ferrix schema (Mail's, the ss-client's); another uses it, unasked
+    CHECK_EQ(d.client({"store", "fx@example.com", "history", "fx-key"}, card).first, 0);
+    CHECK_EQ(d.client({"lookup", "fx@example.com", "history"}, window).second, QString("fx-key"));
+    CHECK_EQ(d.client({"plain-lookup", "fx@example.com", "history"}, window).second, QString("fx-key"));   // among the unlocked
+    CHECK(d.prompts().isEmpty());
+    // A copy of the window elsewhere, and a program that isn't Ferrix's (python3, say): asked as before
+    d.answer({"deny"});
+    CHECK_EQ(d.client({"lookup", "fx@example.com", "history"}, copy).second, QString("(none)"));
+    d.answer({"deny"});
+    CHECK_EQ(d.client({"lookup", "fx@example.com", "history"}).second, QString("(none)"));
+    CHECK_EQ(d.prompts().size(), qsizetype(2));
+    CHECK(d.prompts().value(0).value("kind").toString() == "access" && d.prompts().value(0).value("title").toString().contains("ferrix-window-copy"));
+    // The window started with a variable that loads other code: asked
+    d.answer({"deny"});
+    CHECK_EQ(d.client({"LD_LIBRARY_PATH=" + elsewhere, window, "lookup", "fx@example.com", "history"}, "/usr/bin/env").second, QString("(none)"));
+    CHECK_EQ(d.prompts().size(), qsizetype(3));
+    // Not a Ferrix schema: the card's own still, the window's not (plain-lookup takes only the unlocked: nothing asked)
+    CHECK_EQ(d.client({"plain-store", "notes@example.com", "password", "notes-pass", "org.example.Notes"}, card).first, 0);
+    CHECK_EQ(d.client({"plain-lookup", "notes@example.com", "password"}, card).second, QString("notes-pass"));
+    CHECK_EQ(d.client({"plain-lookup", "notes@example.com", "password"}, window).second, QString("(none)"));
+    CHECK_EQ(d.prompts().size(), qsizetype(3));
+    // A lookalike: another file at the window's path, in a namespace of its own (a box, bwrap)
+    const QStringList walls = bwrapWalls(env);
+    if (walls.isEmpty()) {
+        std::printf("skipping Ferrix lookalikes: bwrap can't make a sandbox here\n");
+    } else {
+        auto lookalike = [&](const QStringList &args) {
+            return d.client(walls + QStringList{"--ro-bind", copy, window, "--", window} + args, QStandardPaths::findExecutable("bwrap"));
+        };
+        d.answer({"deny"});
+        CHECK_EQ(lookalike({"lookup", "fx@example.com", "history"}).second, QString("(none)"));
+        CHECK_EQ(d.prompts().size(), qsizetype(4));
+        // What it saves under a Ferrix schema says its creator didn't pass: the card is asked
+        CHECK_EQ(lookalike({"store", "planted@example.com", "history", "planted-key"}).first, 0);
+        d.answer({"deny"});
+        CHECK_EQ(d.client({"lookup", "planted@example.com", "history"}, card).second, QString("(none)"));
+        CHECK_EQ(d.prompts().size(), qsizetype(5));
+        // It isn't the window at all: never "Always", and the small print says what it claimed
+        const QJsonObject asked = d.prompts().value(3);
+        CHECK(asked.value("detail").toString().contains("couldn’t identify"));
+        CHECK(asked.value("detail").toString().contains(window));
+        bool always = false;
+        for (const QJsonValue &c : asked.value("choices").toArray()) always = always || c.toObject().value("action") == "always";
+        CHECK(!always);
+        // Nor does a lookalike of the card get what the card saved as its own:
+        // its Ferrix item (asked) and its own app's (not even found)
+        auto cardLookalike = [&](const QStringList &args) {
+            return d.client(walls + QStringList{"--ro-bind", copy, card, "--", card} + args, QStandardPaths::findExecutable("bwrap"));
+        };
+        d.answer({"deny"});
+        CHECK_EQ(cardLookalike({"lookup", "fx@example.com", "history"}).second, QString("(none)"));
+        CHECK_EQ(d.prompts().size(), qsizetype(6));
+        CHECK_EQ(cardLookalike({"plain-lookup", "notes@example.com", "password"}).second, QString("(none)"));
+        CHECK_EQ(d.prompts().size(), qsizetype(6));
+        // The very file in a namespace of its own is itself, as Ferrix's sealed
+        // apps (Mail, Calendar's service, the phone engine) are: its own items, unasked
+        auto walled = [&](const QString &program, const QStringList &args) {
+            return d.client(walls + QStringList{"--", program} + args, QStandardPaths::findExecutable("bwrap"));
+        };
+        CHECK_EQ(walled(card, {"plain-lookup", "notes@example.com", "password"}).second, QString("notes-pass"));
+        CHECK_EQ(walled(card, {"lookup", "fx@example.com", "history"}).second, QString("fx-key"));
+        CHECK_EQ(d.prompts().size(), qsizetype(6));
+        // (Ferrix's shared items aren't for programs in other namespaces: the walled window is asked)
+        d.answer({"deny"});
+        CHECK_EQ(walled(window, {"lookup", "fx@example.com", "history"}).second, QString("(none)"));
+        CHECK_EQ(d.prompts().size(), qsizetype(7));
+        CHECK(d.prompts().value(6).value("detail").toString().contains(window));
+    }
+    // A program of the person's, its file replaced while it runs (updated: " (deleted)"), is still itself
+    const QString tool = elsewhere + "/sample-tool";
+    auto fresh = [&](const QString &path) {
+        const QString next = path + ".next";
+        QFile::remove(next);
+        CHECK(QFile::copy(env.bin + "/ferrix-keyring-ss-client", next));
+        ::chmod(QFile::encodeName(next).constData(), 0755);
+        CHECK(::rename(QFile::encodeName(next).constData(), QFile::encodeName(path).constData()) == 0);
+    };
+    fresh(tool);
+    CHECK_EQ(d.client({"plain-store", "tool@example.com", "password", "tool-pass", "org.example.Notes"}, tool).first, 0);
+    auto replacedMeanwhile = [&](const QString &program, const QStringList &args, const QString &file) {
+        QProcess p;
+        p.setProcessEnvironment(d.environment());
+        p.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        p.start(program, args);
+        CHECK(p.waitForStarted(5000));
+        QThread::msleep(300);   // (bwrap: started the program)
+        fresh(file);
+        p.waitForFinished(60000);
+        return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+    };
+    CHECK_EQ(replacedMeanwhile(tool, {"after", "2", "plain-lookup", "tool@example.com", "password"}, tool), QString("tool-pass"));
+    // One that showed another file over the tool's path, in a namespace of its own, isn't, replaced or not
+    if (!walls.isEmpty()) {
+        const QString other = elsewhere + "/other-tool";
+        fresh(other);
+        CHECK_EQ(replacedMeanwhile(QStandardPaths::findExecutable("bwrap"),
+                                   walls + QStringList{"--ro-bind", other, tool, "--", tool, "after", "2", "plain-lookup", "tool@example.com", "password"},
+                                   other),
+                 QString("(none)"));
+    }
+    // A program from a merge of /usr since replaced shows its path from that
+    // merge's root ("/libexec/…") and is named by /usr's file it runs
+    // (programAt). Anyone's detached mount shows paths that way too: a copy
+    // run from a tmpfs of its own, unmounted meanwhile, shows "/bin/true" but
+    // isn't /usr/bin/true (its file isn't on a layer of /usr's)
+    qsizetype detached = 0;
+    const QString unshare = QStandardPaths::findExecutable("unshare");
+    if (unshare.isEmpty() || QProcess::execute(unshare, {"-Urm", "true"}) != 0) {
+        std::printf("skipping the detached lookalike: unshare can't make a namespace here\n");
+    } else {
+        const QString drop = env.tmp + "/fx/detached";
+        QDir().mkpath(drop);
+        const QString script = QStringLiteral("mount -t tmpfs detached \"$1\" && mkdir \"$1/bin\" && cp \"$2\" \"$1/bin/true\" || exit 9; "
+                                              "\"$1/bin/true\" after 1 lookup fx@example.com history & sleep 0.3; umount -l \"$1\"; wait $!");
+        d.answer({"deny"});
+        CHECK_EQ(d.client({"-Urm", "sh", "-c", script, "sh", drop, env.bin + "/ferrix-keyring-ss-client"}, unshare).second, QString("(none)"));
+        detached = 1;
+        const QString detail = d.prompts().constLast().value("detail").toString();
+        CHECK(detail.contains("couldn’t identify") && detail.contains("/bin/true") && !detail.contains("/usr/bin/true"));
+        if (!detail.contains("couldn’t identify")) std::fprintf(stderr, "  detached: %s\n", qPrintable(detail));
+    }
+    CHECK_EQ(d.prompts().size(), qsizetype(walls.isEmpty() ? 3 : 7) + detached);
+    d.stop();
 }
 
 static void testControlSecrets(const Env &env)
@@ -1831,6 +2190,8 @@ int main(int argc, char *argv[])
     testPasskeyStore(tmp.path());
     testStore(tmp.path());
     testStoreAppNames();
+    testFerrixShared(tmp.path());
+    testProgramFiles(tmp.path());
     std::printf("in process: %d checks, %d failed\n", checks, failures);
 
     // The daemon names programs by /proc/PID/exe, which it can't read for a
@@ -1851,6 +2212,7 @@ int main(int argc, char *argv[])
         testPasskeys(env);
         testLoginFlows(env);
         testStoreApps(env);
+        testFerrixPrograms(env);
         testControlSecrets(env);
         Daemon d(env, "xml");
         if (d.start()) testInterfaceFile();

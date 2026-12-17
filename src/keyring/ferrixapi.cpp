@@ -85,6 +85,7 @@ FerrixApi::FerrixApi(Broker &broker, const QDBusConnection &bus, QObject *parent
     m_watcher.setWatchMode(QDBusServiceWatcher::WatchForUnregistration);
     connect(&m_watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this](const QString &name) {
         m_watcher.removeWatchedService(name);
+        m_broker.callers().forget(name);
         for (auto it = m_sessions.begin(); it != m_sessions.end();) {
             if (it->owner == name) it = m_sessions.erase(it);
             else ++it;
@@ -280,6 +281,23 @@ QDBusObjectPath FerrixApi::OpenSession(const QByteArray &clientKey, QByteArray &
 void FerrixApi::CloseSession(const QDBusObjectPath &path)
 {
     if (session(path)) m_sessions.remove(path.path());
+}
+
+// Ferrix Passwords' bridge for a Chrome-type browser hands over its connection
+// to the browser before each call (ferrix-keyring-client's speakFor); the
+// keyring reads who is at the other end itself.
+void FerrixApi::SpeakFor(const QDBusUnixFileDescriptor &socket)
+{
+    const QString owner = message().service();
+    if (!socket.isValid()) {
+        fail("InvalidArgs", tr("No socket"));
+        return;
+    }
+    QString why;
+    const bool ok = m_broker.callers().speakFor(owner, socket.fileDescriptor(), &why);
+    // Forgotten when the bridge leaves the bus (also after a refusal, which names it "an unknown program")
+    if (!m_watcher.watchedServices().contains(owner)) m_watcher.addWatchedService(owner);
+    if (!ok) fail("AccessDenied", why);
 }
 
 QVariantMap FerrixApi::GetStatus()

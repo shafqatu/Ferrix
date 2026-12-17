@@ -59,9 +59,15 @@ add_library(ferrix-keyring-core STATIC
     pam/handoff.c pam/handoff.h
 )
 target_include_directories(ferrix-keyring-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# browsers.h: the Chrome-type browsers Ferrix Passwords' bridge may speak for
+target_include_directories(ferrix-keyring-core PRIVATE ${CMAKE_SOURCE_DIR}/browser-helpers)
+# The browser bridges that may speak for a Chrome-type browser in its sandbox
+# (callers.h, speakFor): Ferrix Passwords' bridge, as ferrix-browser-host starts it
+set(KEYRING_SPEAKERS "${CMAKE_INSTALL_FULL_LIBEXECDIR}/ferrix/ferrix-passwords-bridge")
 target_compile_definitions(ferrix-keyring-core PUBLIC
     FERRIX_KEYRING_PROMPT="${KEYRING_PROMPT}"
-    FERRIX_KEYRING_HELPER="${KEYRING_HELPER}")
+    FERRIX_KEYRING_HELPER="${KEYRING_HELPER}"
+    FERRIX_KEYRING_SPEAKERS="${KEYRING_SPEAKERS}")
 find_package(Qt6 REQUIRED COMPONENTS Network)
 target_link_libraries(ferrix-keyring-core PUBLIC ferrix-keyring-client Qt6::Core Qt6::DBus Qt6::Network OpenSSL::Crypto)
 set_target_properties(ferrix-keyring-core ferrix-keyring-client PROPERTIES POSITION_INDEPENDENT_CODE ON)

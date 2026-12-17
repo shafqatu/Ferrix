@@ -69,6 +69,8 @@ class FerrixApi : public QObject, protected QDBusContext
     QByteArray PasskeyCreate(const QDBusObjectPath &session, const QByteArray &sealedRequest);
     QByteArray PasskeyGet(const QDBusObjectPath &session, const QByteArray &sealedRequest);
     void PasskeyCancel(const QString &token);
+    /** Ferrix's browser bridge only: name the browser at the other end of this socket in its prompts (callers.h, speakFor). */
+    void SpeakFor(const QDBusUnixFileDescriptor &socket);
 
   signals:
     void ItemsChanged();

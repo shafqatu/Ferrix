@@ -700,8 +700,8 @@ void SecretService::createItem(const QDBusMessage &m, const Caller &c, const Tar
         QJsonObject meta{{"label", label},
                          {"attributes", toJson(attributes)},
                          {"contentType", secret.contentType.isEmpty() ? QStringLiteral("text/plain") : secret.contentType},
-                         {"creator", c.exe},
                          {"allowed", QJsonArray()}};
+        Broker::setCreator(meta, c);
         iid = m_keyring.addItem(t.cid, meta, value);
         ok = !iid.isEmpty();
     }

@@ -9,15 +9,19 @@
  *   search ACCOUNT                  search all (unlocking, loading secrets); prints "N items" and the secrets
  *   lock                            lock the default collection
  *   dh-loop N ACCOUNT KEY EXPECTED  N fresh DH sessions, each reading the secret
- *   plain-store ACCOUNT KEY SECRET  OpenSession("plain") + CreateItem
+ *   plain-store ACCOUNT KEY SECRET [SCHEMA]
+ *                                   OpenSession("plain") + CreateItem (xdg:schema SCHEMA, else Mail's)
  *   plain-lookup ACCOUNT KEY        OpenSession("plain") + SearchItems + GetSecrets
  *   site-lookup SITE                a Passwords login by its site (schema org.ferrix.Passwords)
+ *   after SECS COMMAND …            waits first, then the command (a program that asks later: its
+ *                                   file replaced meanwhile, /usr merged again by an add-on)
  */
 #include <libsecret/secret.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static const SecretSchema *mail_schema(void)
 {
@@ -66,6 +70,11 @@ static char *plain_session(GDBusConnection *c)
 
 int main(int argc, char **argv)
 {
+    if (argc > 3 && !strcmp(argv[1], "after")) {
+        sleep((unsigned)atoi(argv[2]));
+        argv += 2;
+        argc -= 2;
+    }
     if (argc < 2) return 64;
     const char *cmd = argv[1];
     GError *e = NULL;
@@ -156,13 +165,13 @@ int main(int argc, char **argv)
         printf("%d of %d wrong\n", bad, n);
         return bad ? 1 : 0;
     }
-    if (!strcmp(cmd, "plain-store") && argc == 5) {
+    if (!strcmp(cmd, "plain-store") && (argc == 5 || argc == 6)) {
         GDBusConnection *c = bus();
         char *session = c ? plain_session(c) : NULL;
         if (!session) return 2;
         GVariantBuilder attrs, props;
         g_variant_builder_init(&attrs, G_VARIANT_TYPE("a{ss}"));
-        g_variant_builder_add(&attrs, "{ss}", "xdg:schema", "org.ferrix.Mail");
+        g_variant_builder_add(&attrs, "{ss}", "xdg:schema", argc == 6 ? argv[5] : "org.ferrix.Mail");
         g_variant_builder_add(&attrs, "{ss}", "account", argv[2]);
         g_variant_builder_add(&attrs, "{ss}", "key", argv[3]);
         g_variant_builder_init(&props, G_VARIANT_TYPE("a{sv}"));

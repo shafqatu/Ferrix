@@ -65,6 +65,8 @@ class Passkeys : public QObject
     QJsonObject saveCard(const Caller &caller, const Request &r, const QString &replaces) const;
     QJsonObject otherCard(const Caller &caller, const Request &r, bool creating, bool noPasskey) const;
     QString detailFor(const Caller &caller) const;
+    /** "Use Firefox’s own security key sign-in", or the Chrome-type browser's, for a key or a phone */
+    QString useBrowserText(const Caller &caller, const QString &action) const;
     Outcome signWith(const Request &r, const QString &itemId);
     Outcome makePasskey(const Caller &caller, const Request &r, const QString &replaces);
     void track(const Caller &caller, const QString &token, int promptId);

@@ -177,9 +177,20 @@ QList<QVariantMap> Passkeys::listFor(const QString &origin, const QString &rpId,
 }
 
 // ---- the sheets (the daemon writes every word; the prompt lays them out) ---------------------------------
+QString Passkeys::useBrowserText(const Caller &caller, const QString &action) const
+{
+    if (caller.speaksFor.isEmpty()) return tr("Use Firefox’s own security key sign-in");
+    if (action == QLatin1String("phone")) return tr("Use %1’s own sign-in with a phone").arg(caller.app);
+    return tr("Use %1’s own security key sign-in").arg(caller.app);
+}
+
 QString Passkeys::detailFor(const Caller &caller) const
 {
+    // In a box, or not the file it shows
+    if (const QString other = CallerResolver::askedByOther(caller); !other.isEmpty()) return other;
     if (caller.exe.isEmpty()) return tr("Asked by a program Ferrix couldn’t identify");
+    if (caller.speaksFor.startsWith(QLatin1String("flatpak:")))
+        return tr("Asked by %1 from the Ferrix Store (%2), through the Ferrix Passwords extension").arg(caller.app, caller.speaksFor.mid(8));
     if (!caller.storeApp().isEmpty()) return tr("Asked by %1 from the Ferrix Store (%2)").arg(caller.app, caller.storeApp());
     if (caller.via == QLatin1String("ferrix-passwords-bridge")) return tr("Asked by %1, through the Ferrix Passwords add-on").arg(caller.app);
     if (!caller.via.isEmpty()) return tr("Asked by %1, started by %2").arg(caller.exe, caller.app);
@@ -251,17 +262,31 @@ QJsonObject Passkeys::accountsCard(const Caller &caller, const Request &r, const
 QJsonObject Passkeys::otherCard(const Caller &caller, const Request &r, bool creating, bool noPasskey) const
 {
     QJsonArray ways;
+    // Firefox ESR, or a Chrome-type browser from the Ferrix Store (whose own
+    // sign-in also does phones: they hand it back the same way as security keys)
+    const bool chromeType = !caller.speaksFor.isEmpty();
+    QString keyText = creating ? tr("Make the passkey on a security key instead. Firefox asks the key itself.")
+                               : tr("Plug it in and touch it. Firefox asks the key itself, as today.");
+    if (chromeType)
+        keyText = creating ? tr("Make the passkey on a security key instead. %1 asks the key itself.").arg(caller.app)
+                           : tr("Plug it in and touch it. %1 asks the key itself, as it does without Ferrix.").arg(caller.app);
     ways.append(QJsonObject{{"id", "usekey"},
                             {"title", tr("Security key")},
-                            {"text", creating ? tr("Make the passkey on a security key instead. Firefox asks the key itself.")
-                                              : tr("Plug it in and touch it. Firefox asks the key itself, as today.")},
+                            {"text", keyText},
                             {"chip", tr("Works")}, {"tone", "ok"}, {"icon", "usb"}, {"tint", "#0F766E"},
                             {"button", tr("Use a security key")}, {"enabled", true}});
-    ways.append(QJsonObject{{"id", "phone"},
-                            {"title", tr("Phone or tablet")},
-                            {"text", tr("Signing in with a phone’s QR code doesn’t work in Firefox on Linux yet.")},
-                            {"chip", tr("Not yet")}, {"tone", "none"}, {"icon", "phone"}, {"tint", "#64748B"},
-                            {"button", tr("Not available")}, {"enabled", false}});
+    if (chromeType)
+        ways.append(QJsonObject{{"id", "phone"},
+                                {"title", tr("Phone or tablet")},
+                                {"text", tr("%1 shows a QR code to scan with your phone. Both need Bluetooth on.").arg(caller.app)},
+                                {"chip", tr("Needs Bluetooth")}, {"tone", "ok"}, {"icon", "phone"}, {"tint", "#64748B"},
+                                {"button", tr("Use a phone")}, {"enabled", true}});
+    else
+        ways.append(QJsonObject{{"id", "phone"},
+                                {"title", tr("Phone or tablet")},
+                                {"text", tr("Signing in with a phone’s QR code doesn’t work in Firefox on Linux yet.")},
+                                {"chip", tr("Not yet")}, {"tone", "none"}, {"icon", "phone"}, {"tint", "#64748B"},
+                                {"button", tr("Not available")}, {"enabled", false}});
     if (!creating)
         ways.append(QJsonObject{{"id", "usepassword"},
                                 {"title", tr("Password")},
@@ -428,8 +453,8 @@ void Passkeys::create(const Caller &caller, const QJsonObject &request, Reply re
                 *other = false;
                 return {{"show", save}};
             }
-            if (action == "usekey") {
-                *outcome = {QStringLiteral("UseBrowser"), tr("Use Firefox’s own security key sign-in"), {}};
+            if (action == "usekey" || (action == "phone" && !caller.speaksFor.isEmpty())) {
+                *outcome = {QStringLiteral("UseBrowser"), useBrowserText(caller, action), {}};
                 return {{"done", true}};
             }
             if (action != "submit" || *other) return {{"show", *other ? otherCard(caller, *r, true, false) : save}};
@@ -520,9 +545,9 @@ void Passkeys::get(const Caller &caller, const QJsonObject &request, Reply reply
                 *other = false;
                 return {{"show", signinCard()}};
             }
-            if (action == "usekey" || action == "usepassword") {
-                *outcome = action == "usekey" ? Outcome{QStringLiteral("UseBrowser"), tr("Use Firefox’s own security key sign-in"), {}}
-                                              : Outcome{QStringLiteral("UsePassword"), tr("Sign in with the site’s password"), {}};
+            if (action == "usekey" || action == "usepassword" || (action == "phone" && !caller.speaksFor.isEmpty())) {
+                *outcome = action == "usepassword" ? Outcome{QStringLiteral("UsePassword"), tr("Sign in with the site’s password"), {}}
+                                                   : Outcome{QStringLiteral("UseBrowser"), useBrowserText(caller, action), {}};
                 return {{"done", true}};
             }
             if (action != "submit" || *other) return {{"show", *other ? otherCard(caller, *r, false, none) : signinCard()}};
