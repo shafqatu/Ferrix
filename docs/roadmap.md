@@ -1,7 +1,7 @@
 # Ferrix feature roadmap (to-do)
 
 What Ferrix still needs to feel complete, in the order we plan to do it. Each feature is designed on the canvas
-first and built after the go (see docs/design.md for everything already built). Last updated 18 December 2026.
+first and built after the go (see docs/design.md for everything already built). Last updated 19 December 2026.
 
 Status: **designing** = on the canvas now · **to design** = not started · **later** = after the ones above.
 
@@ -81,6 +81,12 @@ The user took seven suggestions on 18 Dec, to design one by one in this order; A
   - release notes (0.9.0's drafted in `docs/release-notes/v0.9.0.md`, 16 Dec 2026; `scripts/publish.sh` uses the tag's file) and a download page;
   - renew Flathub's signing key before 14 June 2027.
 - **Being finished:**
+  - **Get help from a friend: the browser page for a friend who doesn't have Ferrix** (to do, user 19 Dec 2026). It's
+    finished (`website/help.html`, `website/help/`, 31 tests) but not switched on, so for now both people need Ferrix. To
+    switch it on: a meeting point with a `wss://` address, because a page served over https may not open Magic Wormhole's
+    `ws://` one (ask its keepers in issue 775, or run a small server of our own; the user decides); put it into
+    `website/help/where.js`; publish the site with `--help-page` and link the page; change the words in Ferrix that say
+    both need it, and the release notes; then one real visit between two homes with a phone or a Windows PC on the other side;
   - sealing Video, Audio and Recorder (needs the D-Bus filter decision);
   - Rosenpass for x86-64;
   - Tailscale exit nodes and MagicDNS on a real tailnet.
