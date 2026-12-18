@@ -2,7 +2,7 @@
 """Ferrix's website (website/), put together into a folder to serve.
 
     python3 website/build.py [--out DIR] [--offline | --releases FILE]
-                             [--repo OWNER/NAME] [--base-url URL]
+                             [--repo OWNER/NAME] [--base-url URL] [--help-page]
 
 The pages are website/*.html, site.css and site.js. This adds what they
 show, from where it already lives in the repository, so nothing is kept
@@ -19,6 +19,10 @@ twice:
     letters the site uses, as WOFF2, when Python has fontTools and brotli;
     otherwise as they are);
   - the release key fingerprints from keys/release/FINGERPRINTS;
+  - with --help-page only: help.html and help/, the page for a friend
+    without Ferrix ("Get help from a friend", src/friend/CONTRACT.md). It's
+    finished but isn't public yet: no other page links to it, and the
+    published site is built without it;
   - the newest published Ferrix release, read from GitHub's API: its
     images (ferrix_VERSION_ARCH.json, .raw.zst or its parts), USB Maker's
     builds and the signed checksums. Drafts and pre-releases are never
@@ -209,6 +213,16 @@ def release(repo, listing, token):
     }
 
 
+def meeting_point():
+    """The address of the meeting point (website/help/where.js), for the help
+    page's Content-Security-Policy: the page may open that one and no other."""
+    with open(os.path.join(HERE, "help/where.js")) as f:
+        m = re.findall(r'^export const MEETING = "(wss?://[\w.-]+(?::[0-9]{1,5})?/[\w./-]*)";$', f.read(), re.M)
+    if len(m) != 1:
+        die("website/help/where.js has no MEETING address that fits")
+    return m[0]
+
+
 def fingerprints():
     keys = {}
     with open(os.path.join(ROOT, "keys/release/FINGERPRINTS")) as f:
@@ -229,6 +243,9 @@ def main():
     ap.add_argument("--out", default=os.path.join(ROOT, "out/site"))
     ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "shafqatu/Ferrix"))
     ap.add_argument("--base-url", help="where the site is served (default https://OWNER.github.io/NAME/)")
+    # Off, so that nothing publishes the help page by chance: the meeting point has to
+    # have a wss:// address first, and the user has to say so
+    ap.add_argument("--help-page", action="store_true", help="the page for a friend without Ferrix too (not public yet)")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--offline", action="store_true", help="no release (nothing is fetched)")
     g.add_argument("--releases", help="GitHub's list of releases, as JSON, instead of asking the API")
@@ -266,7 +283,12 @@ def main():
     fills = {"release_json": f'<script type="application/json" id="release-data">{blob}</script>',
              "repo_url": html.escape(repo_url), "base_url": html.escape(base),
              "gpg_fpr": gpg, "mldsa_sha256": mldsa}
+    if a.help_page:
+        fills["meeting_point"] = html.escape(meeting_point())
+        shutil.copytree(os.path.join(HERE, "help"), os.path.join(out, "help"), ignore=shutil.ignore_patterns("build.sh", ".*"))
     for n in sorted(os.listdir(HERE)):
+        if n == "help.html" and not a.help_page:
+            continue
         src = os.path.join(HERE, n)
         if n.endswith(".html"):
             with open(src) as f:

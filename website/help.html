@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' {{meeting_point}}; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Help a friend · Ferrix</title>
+<meta name="description" content="A friend with Ferrix read out a number and three pictures? Type them here to see their screen and show them how. Nothing to install.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0f14" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="help/help.css">
+<script type="module" src="help/help.js"></script>
+</head>
+<!-- The words are in help/texts.js: data-t says which go where. -->
+<body class="help">
+<main id="page">
+  <noscript><p class="notice"><b>This page needs JavaScript.</b> It shows your friend's screen here, in the browser, and can't without it.</p></noscript>
+
+  <!-- The code -->
+  <form id="type" autocomplete="off" hidden>
+    <header class="top">
+      <img src="img/mark-metal.svg" alt="" width="84" height="84">
+      <div><h1 tabindex="-1" data-t="title"></h1><p class="muted" data-t="intro"></p></div>
+    </header>
+    <div class="notice" id="notice" role="status" hidden><b></b> <span></span></div>
+    <fieldset id="fields">
+      <legend class="sr" data-t="code"></legend>
+      <div class="slots">
+        <div class="slot number"><input id="number" type="text" inputmode="numeric" spellcheck="false" autocomplete="off" data-label="number" data-hint="number"></div>
+        <div class="slot picture"></div>
+        <div class="slot picture"></div>
+        <div class="slot picture"></div>
+      </div>
+      <section class="panel" id="panel" aria-labelledby="panel-h">
+        <div class="panel-h"><h2 id="panel-h" data-t="pictures"></h2><span class="muted" id="found" aria-live="polite"></span></div>
+        <div class="pics" id="pics" role="listbox" aria-labelledby="panel-h"></div>
+      </section>
+      <div class="ask">
+        <label for="me"><span data-t="yourName"></span><input id="me" type="text" maxlength="40" autocomplete="given-name" aria-describedby="me-why"></label>
+        <button class="btn primary" id="ask" type="submit" data-t="ask"></button>
+        <span class="muted" id="me-why" data-t="askWhy"></span>
+      </div>
+    </fieldset>
+    <ul class="facts3">
+      <li><span class="ic friend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M3 12h18 M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z"/></svg></span><div><h3 data-t="fact1"></h3><p class="muted" data-t="fact1Text"></p></div></li>
+      <li><span class="ic me"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0 M5 12.5a10 10 0 0 1 14 0 M8.5 16a5 5 0 0 1 7 0 M12 19.5h.01"/></svg></span><div><h3 data-t="fact2"></h3><p class="muted" data-t="fact2Text"></p></div></li>
+      <li><span class="ic warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 11v6 M12 7.5h.01"/></svg></span><div><h3 data-t="fact3"></h3><p class="muted" data-t="fact3Text"></p></div></li>
+    </ul>
+  </form>
+
+  <!-- On the way, and at the door -->
+  <section id="wait" class="waitcard" hidden>
+    <picture><source srcset="img/professor-wait-still.webp" media="(prefers-reduced-motion: reduce)"><img src="img/professor-wait.webp" alt="" width="360" height="360"></picture>
+    <div class="txt">
+      <h1 tabindex="-1" id="wait-h" aria-live="polite"></h1>
+      <p class="muted" id="wait-p" aria-live="polite"></p>
+      <ol class="track"><li data-t="step1"></li><li data-t="step2"></li><li data-t="step3"></li></ol>
+      <div class="btns"><button class="btn plain" id="cancel" type="button" data-t="cancel"></button></div>
+    </div>
+  </section>
+
+  <!-- Afterwards, or why not -->
+  <section id="over" class="waitcard" hidden>
+    <picture><img src="img/professor-still.webp" alt="" width="360" height="360"></picture>
+    <div class="txt">
+      <h1 tabindex="-1" id="over-h"></h1>
+      <p class="muted" id="over-p"></p>
+      <ul class="ways" id="ways" hidden>
+        <li><span class="ic me"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0 M5 12.5a10 10 0 0 1 14 0 M8.5 16a5 5 0 0 1 7 0 M12 19.5h.01"/></svg></span><div><h3 data-t="way1"></h3><p class="muted" data-t="way1Text"></p></div></li>
+        <li><span class="ic friend"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v18H8z M11 18h2"/></svg></span><div><h3 data-t="way2"></h3><p class="muted" data-t="way2Text"></p></div></li>
+      </ul>
+      <div class="btns"><button class="btn primary" id="again" type="button"></button><button class="btn plain" id="anew" type="button" data-t="another"></button></div>
+    </div>
+  </section>
+
+  <div id="foot" role="contentinfo">
+    <p class="muted"><span data-t="foot"></span> <a href="./" data-t="footHome"></a> · <a href="help/LICENSE-go.txt" data-t="footLicences"></a></p>
+  </div>
+</main>
+
+<!-- Their screen -->
+<section id="live" hidden>
+  <header class="strip">
+    <h1 tabindex="-1" id="whose"></h1>
+    <span id="state" role="status"></span>
+    <button class="btn plain small" id="give" type="button" data-t="give" hidden></button>
+    <button class="btn plain small" id="clear" type="button" data-t="clear" hidden></button>
+  </header>
+  <div id="stage">
+    <div id="picture" tabindex="0" role="application">
+      <video id="video" muted playsinline autoplay disablepictureinpicture></video>
+      <div id="covers"></div>
+      <svg id="marks" aria-hidden="true"></svg>
+      <div id="notes"></div>
+      <div id="arrow" aria-hidden="true" hidden><svg viewBox="0 0 26 30" width="38" height="38"><path d="M3 2v21l5.5-5 4 9 4-1.8-4-8.7H20z"/></svg><span></span></div>
+    </div>
+    <div id="veil" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14 M16 5v14"/></svg><b></b><span></span></div>
+    <form id="writer" hidden>
+      <textarea id="words" rows="3" maxlength="280"></textarea>
+      <div class="btns"><button class="btn plain small" type="button" id="unwrite" data-t="cancel"></button><button class="btn primary small" type="submit" data-t="noteGo"></button></div>
+    </form>
+    <div id="file" role="status" hidden><div><b></b><span></span></div><button class="btn plain small" type="button" id="unsend"></button><i><u></u></i></div>
+    <p id="hint" hidden></p>
+    <p id="toast" role="status" hidden></p>
+  </div>
+  <div class="tools" role="toolbar" id="tools">
+    <div class="many">
+      <button type="button" data-tool="point" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3l13 10-6 1-3 6z"/></svg><span data-t="point"></span></button>
+      <button type="button" data-tool="draw" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 19.5l4-1 10.5-10.5-3-3L5.5 15.5z"/></svg><span data-t="draw"></span></button>
+      <button type="button" data-tool="note" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9.5L4 20z"/></svg><span data-t="note"></span></button>
+      <button type="button" id="send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z M14 3v4h4"/></svg><span data-t="file"></span></button>
+      <button type="button" id="use" data-tool="use" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3z M7 11h.01 M11 11h.01 M15 11h.01 M8 14h8"/></svg><span></span></button>
+    </div>
+    <button class="btn" id="leave" type="button" data-t="leave"></button>
+    <input id="pick" type="file" hidden>
+  </div>
+</section>
+</body>
+</html>
