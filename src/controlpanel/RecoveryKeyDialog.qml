@@ -86,7 +86,7 @@ Item {
                     Text {
                         width: parent.width; wrapMode: Text.Wrap
                         text: dlg.made ? (dlg.hadKey ? qsTr("Shown this once. The key you had before no longer opens the disk.") : qsTr("Shown this once."))
-                            : DiskKey.unlocksWith === "password" ? qsTr("It opens the disk if you forget your start-up password.")
+                            : ["password", "none"].includes(DiskKey.unlocksWith) ? qsTr("It opens the disk if you forget your start-up password.")
                             : qsTr("It opens the disk when the security chip can’t.")
                         color: dlg.t.muted
                         font.family: dlg.t.font; font.pixelSize: Theme.fs(12)

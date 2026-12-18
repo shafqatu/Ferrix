@@ -308,9 +308,19 @@ Column {
             Grid {
                 id: guardGrid
                 width: parent.width
-                columns: width > 640 ? page.allGuards.length : 3
+                // One row when each tile has room for its name, else rows of three
+                columns: width >= page.allGuards.length * 132 - 8 ? page.allGuards.length : 3
                 spacing: 8
+                // All as tall as the one that needs most: a narrow tile with two links (a disk
+                // that opens without a password) has no room for them in the usual height
+                property real need: 0
+                function measure() {
+                    let most = 0
+                    for (let i = 0; i < guardTiles.count; ++i) most = Math.max(most, guardTiles.itemAt(i)?.need ?? 0)
+                    need = most
+                }
                 Repeater {
+                    id: guardTiles
                     model: page.allGuards
                     delegate: Rectangle {
                         id: guard
@@ -321,7 +331,11 @@ Column {
                         // Six to a row: the state goes under the icon
                         readonly property bool compact: width < 136
                         width: (guardGrid.width - (guardGrid.columns - 1) * guardGrid.spacing) / guardGrid.columns
-                        height: 152
+                        height: Math.max(152, guardGrid.need)
+                        // With links: two lines of why above them
+                        readonly property real need: guardActions.visible ? guardDetail.y + Theme.fs(10.5) * 2.6 + 12 + guardActions.height : 0
+                        onNeedChanged: guardGrid.measure()
+                        Component.onCompleted: guardGrid.measure()
                         radius: page.c.itemRadius
                         color: page.c.mono ? page.c.bg : page.c.card
                         border.width: 1
@@ -338,6 +352,7 @@ Column {
                         Pill { x: guard.compact ? 10 : parent.width - width - 8; y: guard.compact ? 50 : 16; text: guard.modelData.value; kind: guard.modelData.kind }
                         Text { x: 10; y: guard.compact ? 76 : 50; width: parent.width - 20; elide: Text.ElideRight; text: guard.modelData.title; color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
                         Text {
+                            id: guardDetail
                             x: 10; y: guard.compact ? 94 : 68; width: parent.width - 20
                             height: parent.height - y - (guardActions.visible ? guardActions.height + 12 : 8)
                             wrapMode: Text.Wrap; elide: Text.ElideRight

@@ -146,7 +146,10 @@ Item {
                                         anchors.centerIn: parent
                                         width: parent.width - 8
                                         horizontalAlignment: Text.AlignHCenter
-                                        text: Look.two(unit.isHour ? sheet.hour : sheet.minute)
+                                        // (not bound to text: "2" would turn into "02" with no room for the next digit)
+                                        readonly property int value: unit.isHour ? sheet.hour : sheet.minute
+                                        onValueChanged: if (parseInt(text, 10) !== value) text = Look.two(value)
+                                        activeFocusOnTab: true
                                         maximumLength: 2
                                         inputMethodHints: Qt.ImhDigitsOnly
                                         validator: IntValidator { bottom: 0; top: unit.isHour ? 23 : 59 }
@@ -161,12 +164,17 @@ Item {
                                             if (unit.isHour) sheet.hour = v; else sheet.minute = v
                                             if (text.length === 2 && unit.isHour) minuteIn.forceActiveFocus()
                                         }
-                                        onEditingFinished: text = Look.two(unit.isHour ? sheet.hour : sheet.minute)
+                                        onEditingFinished: text = Look.two(value)
                                         Keys.onUpPressed: unit.step(1)
                                         Keys.onDownPressed: unit.step(-1)
                                         Keys.onReturnPressed: sheet.save()
-                                        Component.onCompleted: if (unit.isHour) sheet.hourInput = input; else sheet.minuteInput = input
+                                        Component.onCompleted: {
+                                            text = Look.two(value)
+                                            if (unit.isHour) sheet.hourInput = input; else sheet.minuteInput = input
+                                        }
                                     }
+                                    // A click picks the whole number, so typing replaces it
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onPressed: { input.forceActiveFocus(); input.selectAll() } }
                                     WheelHandler {
                                         // Qt on Wayland reports every wheel as a touchpad's. One step per notch
                                         // (120 of angleDelta, as Qt's spin boxes count): a touchpad sends many small events

@@ -4,12 +4,14 @@
 #include "../core/keys.h"
 #include "../core/ways.h"
 #include "../../common/diarytell.h"
+#include "../../common/storeentry.h"
 
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -723,6 +725,30 @@ class DiaryTests : public QObject
             QCOMPARE(p.ways.mayOpen(p.app), aside);
             QCOMPARE(plain(p.now()), plain(aside ? today : between));
         }
+    }
+
+    // A copy of a Store app's entry in the person's folder is still the store's (Ferrix makes
+    // one for every Chromium-based app): the shell's word for "opened" and Uninstall go by it
+    void copiedEntryIsTheStores()
+    {
+        QTemporaryDir home;
+        const QByteArray before = qgetenv("HOME");
+        const auto back = qScopeGuard([&] { qputenv("HOME", before); });
+        qputenv("HOME", home.path().toUtf8());
+        const QString exports = home.path() + QStringLiteral("/.local/share/flatpak/exports/share/applications/"), own = home.path() + QStringLiteral("/.local/share/applications/");
+        const QString file = QStringLiteral("org.example.Lumen.desktop"), app = QStringLiteral("org.example.Lumen"), made = QStringLiteral("made");
+        QVERIFY(QDir().mkpath(exports) && QDir().mkpath(own));
+        put(own + file, "[Desktop Entry]\n");
+        QCOMPARE(ferrix::entryOrigin(own + file, app, made), QString());   // the app is gone: so is Ferrix's copy
+        QCOMPARE(ferrix::entryOrigin(own + file, app, QStringLiteral("added")), own + file);   // the person's own stays
+        QCOMPARE(ferrix::entryOrigin(own + file, app, QString()), own + file);
+        QCOMPARE(ferrix::entryOrigin(own + file, QString(), QString()), own + file);   // not a store app
+        put(exports + file, "[Desktop Entry]\n");
+        for (const QString &mark : {made, QStringLiteral("added"), QString()}) QCOMPARE(ferrix::entryOrigin(own + file, app, mark), exports + file);
+        QCOMPARE(ferrix::entryOrigin(own + file, QString(), QString()), own + file);
+        QCOMPARE(ferrix::entryOrigin(exports + file, app, QString()), exports + file);
+        QCOMPARE(ferrix::storeEntry(QStringLiteral("../applications/org.example.Lumen.desktop")), QString());
+        QCOMPARE(ferrix::storeEntry(QString()), QString());
     }
 
     // A Store app starts through `ferrix-diary ready` while one is left in the middle, and only then

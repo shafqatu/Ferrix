@@ -1,5 +1,6 @@
 #include "software.h"
 #include "opener.h"
+#include "storeentry.h"
 #include "sysfacts.h"
 
 #include <QDateTime>
@@ -97,7 +98,9 @@ QVariantList collectApps()
             if (kv.value("Type", "Application") != "Application" || kv.value("NoDisplay") == "true" || kv.value("Hidden") == "true") continue;
             if (hidden.contains(id)) continue;
             if (kv.contains("OnlyShowIn") && !kv.value("OnlyShowIn").split(';', Qt::SkipEmptyParts).contains("Ferrix")) continue;
-            App a{id, localized(kv, "Name"), localized(kv, "Comment"), fi.filePath(), kv.value("Icon")};
+            const QString origin = ferrix::entryOrigin(fi.filePath(), kv.value("X-Flatpak"), kv.value("X-Ferrix-Wayland-Switches"));
+            if (origin.isEmpty()) continue;   // Ferrix's copy for a store app that's gone
+            App a{id, localized(kv, "Name"), localized(kv, "Comment"), origin, kv.value("Icon")};
             // A single-file app Ferrix's installer put in ~/Applications, just for you
             if (kv.value("X-Ferrix-Installed") == "appimage") {
                 a.mine = true;

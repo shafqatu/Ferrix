@@ -210,7 +210,7 @@ Column {
                 text: box.st === "words" ? qsTr("Thinking what to paint…")
                       : box.st === "waiting" ? qsTr("Getting the brushes ready…")
                       : box.st === "finishing" ? qsTr("Finishing the picture…")
-                      : qsTr("Painting… step %1 of %2").arg(Math.min((box.pic.done || 0) + 1, box.pic.total || 8)).arg(box.pic.total || 8)
+                      : qsTr("Painting… step %1 of %2").arg(Math.min((box.pic?.done || 0) + 1, box.pic?.total || 8)).arg(box.pic?.total || 8)
                 color: Look.ink; font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.Medium
             }
         }
@@ -225,7 +225,7 @@ Column {
                 required property int index
                 width: (easel.width - 3 * (((box.pic && box.pic.total) || 8) - 1)) / ((box.pic && box.pic.total) || 8)
                 height: 6; radius: Look.square ? 0 : 3
-                color: (box.st === "finishing" || (box.st === "painting" && index < (box.pic.done || 0)))
+                color: (box.st === "finishing" || (box.st === "painting" && index < (box.pic?.done || 0)))
                        ? (Look.mono ? Look.ink : Look.aiMid) : Look.track
                 Behavior on color { enabled: !Theme.reduceMotion; ColorAnimation { duration: 300 } }
             }

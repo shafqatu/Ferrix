@@ -224,7 +224,7 @@
  "Nothing was opened, changed or sent.": "لم يفتح شيء ولم يتغير ولم يرسل.",
  "Off: help works only when both computers are on the same network, such as your Wi-Fi at home. Nothing goes to a meeting point.": "متوقف: تعمل المساعدة فقط عندما يكون الكمبيوتران على الشبكة نفسها، مثل شبكة Wi-Fi في البيت. لا يذهب شيء إلى نقطة لقاء.",
  "Often only one of the two networks is in the way. Join your phone’s instead, and make a new code.": "غالبا تكون إحدى الشبكتين فقط هي العائق. انضم إلى شبكة هاتفك بدلا منها، وأنشئ رمزا جديدا.",
- "On Ferrix. Any other computer uses the help page in its browser.": "على Ferrix. أي كمبيوتر آخر يستخدم صفحة المساعدة في متصفحه.",
+ "On Ferrix 0.9.3 or later.": "على Ferrix 0.9.3 أو أحدث.",
  "On the number on your card, not one they gave you.": "على الرقم المطبوع على بطاقتك، لا على رقم أعطوك إياه.",
  "On the phone, or across the table. Four things to say.": "عبر الهاتف، أو عبر الطاولة. أربعة أشياء تقولها.",
  "On the same network it still works": "على الشبكة نفسها ما زال يعمل",

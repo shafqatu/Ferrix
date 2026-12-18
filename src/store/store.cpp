@@ -989,7 +989,7 @@ void Store::runHelper(const QString &id, const QString &kind, bool admin, const 
         if (!ok && text.isEmpty()) text = QString::fromUtf8(p->readAllStandardError()).trimmed().section(QLatin1Char('\n'), -1);
         emit done(id, kind, ok, text);
         // Chromium-based and Electron apps: Wayland and typing switches (chromiumflags.h)
-        if (ok && (kind == QLatin1String("install") || kind == QLatin1String("update")))
+        if (ok && (kind == QLatin1String("install") || kind == QLatin1String("update") || kind == QLatin1String("remove")))
             (void)QtConcurrent::run([] { ferrix::chromium::sweep(); });
         // The first list couldn't be fetched: say so instead of waiting forever
         if (kind == QLatin1String("refresh") && !ok && m_apps.isEmpty()) {

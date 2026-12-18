@@ -203,7 +203,7 @@
  "Nothing was opened, changed or sent.": "Ništa nije otvoreno, promijenjeno ni poslano.",
  "Off: help works only when both computers are on the same network, such as your Wi-Fi at home. Nothing goes to a meeting point.": "Isključeno: pomoć radi samo kad su oba računala na istoj mreži, na primjer na vašoj kućnoj Wi-Fi mreži. Ništa ne ide na točku susreta.",
  "Often only one of the two networks is in the way. Join your phone’s instead, and make a new code.": "Često je samo jedna od dviju mreža prepreka. Pridružite se umjesto toga mreži svog telefona i napravite novi kôd.",
- "On Ferrix. Any other computer uses the help page in its browser.": "Na Ferrixu. Svako drugo računalo koristi stranicu pomoći u pregledniku.",
+ "On Ferrix 0.9.3 or later.": "Na Ferrixu 0.9.3 ili novijem.",
  "On the number on your card, not one they gave you.": "Na broj na vašoj kartici, ne na onaj koji su vam dali.",
  "On the phone, or across the table. Four things to say.": "Preko telefona ili preko stola. Četiri stvari za reći.",
  "On the same network it still works": "Na istoj mreži i dalje radi",

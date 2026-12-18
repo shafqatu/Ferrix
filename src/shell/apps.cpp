@@ -3,6 +3,7 @@
 
 #include "diarytell.h"
 #include "launchtoken.h"
+#include "storeentry.h"
 #include <QDir>
 #include <QFile>
 #include <QProcess>
@@ -91,7 +92,9 @@ void Apps::readDir(const QString &dir, const QString &prefix)
         }
         AppEntry e;
         e.id = id;
-        e.path = fi.filePath();
+        // (a store app's copy in the person's folder: the store's, and nothing once the app is gone)
+        e.path = ferrix::entryOrigin(fi.filePath(), kv.value("X-Flatpak"), kv.value("X-Ferrix-Wayland-Switches"));
+        if (e.path.isEmpty()) continue;
         e.name = localized(kv, "Name");
         e.comment = localized(kv, "Comment");
         e.icon = kv.value("Icon");

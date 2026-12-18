@@ -189,7 +189,7 @@
  "Nothing was opened, changed or sent.": "没有打开、改动或发送任何东西。",
  "Off: help works only when both computers are on the same network, such as your Wi-Fi at home. Nothing goes to a meeting point.": "关闭：只有两台电脑在同一网络（比如家里的 Wi-Fi）时才能帮忙。不会连接任何会合点。",
  "Often only one of the two networks is in the way. Join your phone’s instead, and make a new code.": "往往只是两个网络中的一个在挡路。改连你手机的网络，再生成新代码。",
- "On Ferrix. Any other computer uses the help page in its browser.": "在 Ferrix 上。其他电脑请在浏览器里使用帮助页面。",
+ "On Ferrix 0.9.3 or later.": "在 Ferrix 0.9.3 或更高版本上。",
  "On the number on your card, not one they gave you.": "打你银行卡上的号码，不要打他们给你的号码。",
  "On the phone, or across the table. Four things to say.": "用电话说，或当面说。要说四件事。",
  "On the same network it still works": "在同一网络上仍然有效",

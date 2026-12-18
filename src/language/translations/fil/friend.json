@@ -196,7 +196,7 @@
  "Nothing was opened, changed or sent.": "Walang binuksan, binago o ipinadala.",
  "Off: help works only when both computers are on the same network, such as your Wi-Fi at home. Nothing goes to a meeting point.": "Naka-off: gagana lang ang tulong kapag nasa parehong network ang dalawang computer, gaya ng Wi-Fi mo sa bahay. Walang ipinapadala sa tagpuan.",
  "Often only one of the two networks is in the way. Join your phone’s instead, and make a new code.": "Kadalasan, isa lang sa dalawang network ang humaharang. Sumali sa network ng telepono mo, at gumawa ng bagong code.",
- "On Ferrix. Any other computer uses the help page in its browser.": "Sa Ferrix. Ang ibang computer ay gumagamit ng help page sa browser nito.",
+ "On Ferrix 0.9.3 or later.": "Sa Ferrix 0.9.3 o mas bago.",
  "On the number on your card, not one they gave you.": "Sa numerong nasa card mo, hindi sa ibinigay nila.",
  "On the phone, or across the table. Four things to say.": "Sa telepono, o sa kabila ng mesa. Apat na sasabihin.",
  "On the same network it still works": "Gumagana pa rin ito sa parehong network",

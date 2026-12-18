@@ -1,4 +1,5 @@
 #include "uninstall.h"
+#include "chromiumflags.h"
 
 #include "polkitagent.h"
 #include "shell.h"
@@ -491,6 +492,7 @@ void Uninstaller::removed(bool ok, const QString &message)
         }
     }
     m_doneText = notes.join(' ');
+    if (m_info.value("kind").toString() == "flatpak") ferrix::chromium::forgetGone();   // Ferrix's copy of its entry
     if (ShellController *shell = ShellController::instance()) {
         // A Windows app's programs all go: none stays in the dock
         QStringList ids = m_info.value("appIds").toStringList();

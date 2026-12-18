@@ -203,7 +203,7 @@
  "Nothing was opened, changed or sent.": "Nu s-a deschis, modificat sau trimis nimic.",
  "Off: help works only when both computers are on the same network, such as your Wi-Fi at home. Nothing goes to a meeting point.": "Dezactivat: ajutorul funcționează doar când ambele computere sunt în aceeași rețea, de exemplu Wi-Fi-ul de acasă. Nu se trimite nimic către un punct de întâlnire.",
  "Often only one of the two networks is in the way. Join your phone’s instead, and make a new code.": "Adesea doar una dintre cele două rețele este în cale. Conectați-vă în schimb la cea a telefonului și creați un cod nou.",
- "On Ferrix. Any other computer uses the help page in its browser.": "Pe Ferrix. Orice alt computer folosește pagina de ajutor din browser.",
+ "On Ferrix 0.9.3 or later.": "Pe Ferrix 0.9.3 sau mai nou.",
  "On the number on your card, not one they gave you.": "La numărul de pe cardul dvs., nu la unul dat de ei.",
  "On the phone, or across the table. Four things to say.": "La telefon sau peste masă. Patru lucruri de spus.",
  "On the same network it still works": "În aceeași rețea tot funcționează",

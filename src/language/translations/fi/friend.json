@@ -196,7 +196,7 @@
  "Nothing was opened, changed or sent.": "Mitään ei avattu, muutettu tai lähetetty.",
  "Off: help works only when both computers are on the same network, such as your Wi-Fi at home. Nothing goes to a meeting point.": "Pois käytöstä: apu toimii vain, kun molemmat tietokoneet ovat samassa verkossa, esimerkiksi kotona Wi-Fi-verkossa. Mitään ei lähetetä tapaamispaikalle.",
  "Often only one of the two networks is in the way. Join your phone’s instead, and make a new code.": "Usein vain toinen kahdesta verkosta on tiellä. Liity sen sijaan puhelimesi verkkoon ja tee uusi koodi.",
- "On Ferrix. Any other computer uses the help page in its browser.": "Ferrixissä. Muut tietokoneet käyttävät selaimen ohjesivua.",
+ "On Ferrix 0.9.3 or later.": "Ferrix 0.9.3:ssa tai uudemmassa.",
  "On the number on your card, not one they gave you.": "Kortissasi olevaan numeroon, ei heidän antamaansa.",
  "On the phone, or across the table. Four things to say.": "Puhelimessa tai pöydän yli. Neljä asiaa sanottavaksi.",
  "On the same network it still works": "Samassa verkossa se toimii silti",

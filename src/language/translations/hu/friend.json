@@ -189,7 +189,7 @@
  "Nothing was opened, changed or sent.": "Semmit sem nyitottak meg, módosítottak vagy küldtek el.",
  "Off: help works only when both computers are on the same network, such as your Wi-Fi at home. Nothing goes to a meeting point.": "Kikapcsolva: a segítség csak akkor működik, ha mindkét számítógép ugyanazon a hálózaton van, például az otthoni Wi-Fi-n. Semmi sem kerül a találkozóhelyre.",
  "Often only one of the two networks is in the way. Join your phone’s instead, and make a new code.": "Gyakran csak a két hálózat egyike áll az útban. Csatlakozzon inkább a telefonja hálózatához, és készítsen új kódot.",
- "On Ferrix. Any other computer uses the help page in its browser.": "A Ferrixen. Bármely más számítógép a böngészőjében lévő súgóoldalt használja.",
+ "On Ferrix 0.9.3 or later.": "A Ferrix 0.9.3-as vagy újabb változatán.",
  "On the number on your card, not one they gave you.": "A kártyáján lévő számon, ne az általuk megadott számon.",
  "On the phone, or across the table. Four things to say.": "Telefonon vagy az asztal túloldalán. Négy dolgot kell elmondani.",
  "On the same network it still works": "Ugyanazon a hálózaton így is működik",

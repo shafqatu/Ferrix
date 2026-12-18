@@ -1,4 +1,5 @@
 #include "chromiumflags.h"
+#include "storeentry.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -313,8 +314,20 @@ void applyToFlatpak(const QString &appId)
     writeAll(cachePath(), QJsonDocument(cache).toJson(QJsonDocument::Compact));
 }
 
+void forgetGone()
+{
+    static const QRegularExpression store(QStringLiteral("^X-Flatpak=\\S+\\s*$"), QRegularExpression::MultilineOption);
+    for (const QFileInfo &fi : QDir(userApps()).entryInfoList({QStringLiteral("*.desktop")}, QDir::Files)) {
+        if (!ferrix::storeEntry(fi.fileName()).isEmpty()) continue;
+        const QByteArray text = readAll(fi.filePath());
+        if (markerIn(text) == QLatin1String("made") && store.match(QString::fromUtf8(text)).hasMatch()) QFile::remove(fi.filePath());
+    }
+}
+
 void sweep()
 {
+    forgetGone();
+
     // Every Flatpak: Electron picks Wayland by itself (before Electron 38)
     const QByteArray global = readAll(home() + QStringLiteral("/.local/share/flatpak/overrides/global"));
     if (!global.contains("ELECTRON_OZONE_PLATFORM_HINT") && QFileInfo::exists(QStringLiteral("/usr/bin/flatpak")))

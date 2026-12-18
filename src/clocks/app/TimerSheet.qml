@@ -72,7 +72,11 @@ Item {
                                 anchors.centerIn: parent
                                 width: parent.width - 8
                                 horizontalAlignment: Text.AlignHCenter
-                                text: Look.two(sheet[unit.modelData.key])
+                                // (not bound to text: "2" would turn into "02" with no room for the next digit)
+                                readonly property int value: sheet[unit.modelData.key]
+                                onValueChanged: if (parseInt(text, 10) !== value) text = Look.two(value)
+                                Component.onCompleted: text = Look.two(value)
+                                activeFocusOnTab: true
                                 maximumLength: 2
                                 validator: IntValidator { bottom: 0; top: unit.modelData.top }
                                 color: Theme.c.text; selectionColor: Look.accentFill; selectedTextColor: "#FFFFFF"
@@ -81,11 +85,13 @@ Item {
                                 Accessible.name: unit.modelData.label
                                 onActiveFocusChanged: if (activeFocus) selectAll()
                                 onTextEdited: { const v = parseInt(text, 10); if (!isNaN(v)) sheet[unit.modelData.key] = v }
-                                onEditingFinished: text = Look.two(sheet[unit.modelData.key])
+                                onEditingFinished: text = Look.two(value)
                                 Keys.onUpPressed: sheet[unit.modelData.key] = Math.min(unit.modelData.top, sheet[unit.modelData.key] + 1)
                                 Keys.onDownPressed: sheet[unit.modelData.key] = Math.max(0, sheet[unit.modelData.key] - 1)
                                 Keys.onReturnPressed: sheet.save(true)
                             }
+                            // A click picks the whole number, so typing replaces it
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.IBeamCursor; onPressed: { input.forceActiveFocus(); input.selectAll() } }
                             WheelHandler {
                                 // Qt on Wayland reports every wheel as a touchpad's. One step per notch
                                 // (120 of angleDelta, as Qt's spin boxes count): a touchpad sends many small events

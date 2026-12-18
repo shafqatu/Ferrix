@@ -16,6 +16,7 @@
 // update server yet) the fonts say plainly that they couldn't come, with Try
 // again; D-Bus's own words are never shown.
 #include <QDBusError>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QQmlEngine>
@@ -103,7 +104,8 @@ private:
     QString m_busy, m_error;
     int m_progress = 0;
     QString m_adding;            // the id being added, waiting for Fcitx to have it
-    int m_tries = 0;
+    QElapsedTimer m_waited;   // since the way to type was asked for
+    bool m_again = false;     // asking again in a moment
     // The fonts: getting them, how far, and the last try's outcome
     bool m_fontsGetting = false, m_fontsRestart = false;
     int m_fontsProgress = 0;

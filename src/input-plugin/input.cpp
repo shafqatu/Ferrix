@@ -108,6 +108,11 @@
 //                          (Wayfire's bindings and the shell's own); no app
 //                          gets a key. {"done":bool}
 //   With nobody watching, an action runs "ferrix-shell --input-action NAME".
+//
+//   Any keyboard, again. A key that opens a text box (Ctrl+L, Ctrl+F) goes
+//   down in the app, and up once Fcitx holds the keyboard: Wayfire 0.9 gives
+//   that release to Fcitx alone, so the app went on repeating the letter. The
+//   app gets it too, through Fcitx's own keyboard, as if Fcitx had passed it on.
 #include <wayfire/bindings-repository.hpp>
 #include <wayfire/core.hpp>
 #include <wayfire/input-device.hpp>
@@ -521,6 +526,7 @@ class plugin_t : public wf::plugin_interface_t
     };
     std::map<wlr_input_device*, keyboard_t> keyboards;
     int injecting = 0;
+    std::map<wlr_input_device*, std::set<uint32_t>> with_app;   // keys down that an app knows about
 
     // ---- Super held down
     wf::option_wrapper_t<int> hold_delay{"ferrix-input/hold_delay"};
@@ -564,6 +570,8 @@ class plugin_t : public wf::plugin_interface_t
         wf::get_core().connect(&on_device_added);
         wf::get_core().connect(&on_device_removed);
         wf::get_core().connect(&on_key);
+        wf::get_core().connect(&on_app_key);
+        wf::get_core().connect(&on_key_done);
         wf::get_core().connect(&on_button);
         wf::get_core().connect(&on_axis);
         wf::get_core().connect(&on_swipe_begin);
@@ -694,6 +702,7 @@ class plugin_t : public wf::plugin_interface_t
         [this] (wf::input_device_removed_signal *sig)
     {
         auto gone = sig->device->get_wlr_handle();
+        with_app.erase(gone);
         if (gone->type == WLR_INPUT_DEVICE_KEYBOARD)
         {
             auto kbd = wlr_keyboard_from_input_device(gone);
@@ -1527,6 +1536,96 @@ class plugin_t : public wf::plugin_interface_t
         [this] (wf::input_event_signal<wlr_pointer_axis_event>*)
     {
         hold_mouse(false);
+    };
+
+    // ---- a key let go in the text box it opened ------------------------------------
+
+    // Fcitx's own keyboard while it holds the keys, or null
+    static wlr_keyboard *typing_keyboard()
+    {
+        auto manager = wf::get_core().protocols.input_method;
+        if (!manager || wl_list_empty(&manager->input_methods))
+        {
+            return nullptr;
+        }
+
+        // Only Fcitx may be an input method (src/capture/gate.cpp), so there is one
+        wlr_input_method_v2 *typing = nullptr;
+        typing = wl_container_of(manager->input_methods.next, typing, link);
+        if (!typing->keyboard_grab)
+        {
+            return nullptr;
+        }
+
+        for (auto& dev : wf::get_core().get_input_devices())
+        {
+            auto handle = dev->get_wlr_handle();
+            if (handle->type != WLR_INPUT_DEVICE_KEYBOARD)
+            {
+                continue;
+            }
+
+            auto board = wlr_input_device_get_virtual_keyboard(handle);
+            if (board && board->resource &&
+                (wl_resource_get_client(board->resource) == wl_resource_get_client(typing->resource)))
+            {
+                return &board->keyboard;
+            }
+        }
+
+        return nullptr;
+    }
+
+    // An app is about to get this key
+    wf::signal::connection_t<wf::pre_client_input_event_signal<wlr_keyboard_key_event>> on_app_key =
+        [this] (wf::pre_client_input_event_signal<wlr_keyboard_key_event> *sig)
+    {
+        if (!sig->device)
+        {
+            return;
+        }
+
+        if (sig->event->state != WL_KEYBOARD_KEY_STATE_PRESSED)
+        {
+            with_app[sig->device].erase(sig->event->keycode);
+        } else if (!sig->carried_out && sig->focus_node)
+        {
+            with_app[sig->device].insert(sig->event->keycode);
+        }
+    };
+
+    // Wayfire is done with this key. One let go that is still in with_app
+    // never reached the app that saw it go down
+    wf::signal::connection_t<wf::post_input_event_signal<wlr_keyboard_key_event>> on_key_done =
+        [this] (wf::post_input_event_signal<wlr_keyboard_key_event> *sig)
+    {
+        if (!sig->device || (sig->event->state != WL_KEYBOARD_KEY_STATE_RELEASED))
+        {
+            return;
+        }
+
+        const uint32_t code = sig->event->keycode;
+        auto it = with_app.find(sig->device);
+        if ((it == with_app.end()) || !it->second.erase(code))
+        {
+            return;
+        }
+
+        wlr_keyboard *kbd = typing_keyboard();
+        if (!kbd || (&kbd->base == sig->device))
+        {
+            return;
+        }
+
+        // wlroots drops the release of a key that isn't down on that keyboard.
+        // Its modifiers are Fcitx's to set
+        add_keycode(kbd, code);
+        wlr_keyboard_key_event ev{};
+        ev.time_msec    = sig->event->time_msec;
+        ev.keycode      = code;
+        ev.update_state = false;
+        ev.state = WL_KEYBOARD_KEY_STATE_RELEASED;
+        wlr_keyboard_notify_key(kbd, &ev);
     };
 
     // ---- every key ---------------------------------------------------------------

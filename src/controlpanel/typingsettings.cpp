@@ -177,6 +177,9 @@ QStringList TypingSettings::ids() const
 
 bool TypingSettings::hasEngine(const QString &id) const
 {
+    // Linux's own keyboards are always there; Fcitx's list leaves them out
+    // (src/typing-fcitx: they are Keyboard & Mouse's)
+    if (id.startsWith(QLatin1String("keyboard-"))) return m_ready;
     for (const QVariant &v : m_available)
         if (v.toMap().value(QStringLiteral("id")).toString() == id) return true;
     return false;
@@ -391,7 +394,7 @@ void TypingSettings::add(const QString &id)
         if (id == QLatin1String(o.id)) offer = &o;
     if (!offer) return;
     m_adding = id;
-    m_tries = 0;
+    m_waited.start();
     m_error.clear();
     const QString addon = QString::fromLatin1(offer->addon);
     if (!addon.isEmpty() && !hasEngine(id) && engineOnDisk(id)) {
@@ -424,6 +427,7 @@ void TypingSettings::add(const QString &id)
             emit changed();
             return;
         }
+        m_waited.start();   // (the download took its own time)
         m_busy = QStringLiteral("adding");
         emit changed();
         // Fcitx loads the new input method when asked what it has
@@ -437,16 +441,22 @@ void TypingSettings::finishAdd()
     if (m_adding.isEmpty()) return;
     if (!hasEngine(m_adding)) {
         // Wait for Fcitx to say it has it (an add-on just came, and the shell
-        // starts Fcitx again for it: a few seconds)
-        if (++m_tries > 20) {
+        // starts Fcitx again for it: a few seconds). By the clock: every word
+        // from Fcitx comes through here too
+        if (m_waited.elapsed() > 20000) {
             m_error = tr("It came, but the typing service doesn’t have it yet. Log out and in, then try again.");
             m_adding.clear();
             m_busy.clear();
             emit changed();
             return;
         }
-        QDBusConnection::sessionBus().asyncCall(shellCall("Refresh"), 3000);
-        QTimer::singleShot(700, this, &TypingSettings::refresh);
+        if (m_again) return;
+        m_again = true;
+        QTimer::singleShot(700, this, [this] {
+            m_again = false;
+            QDBusConnection::sessionBus().asyncCall(shellCall("Refresh"), 3000);
+            refresh();
+        });
         return;
     }
     QString lang;
