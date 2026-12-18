@@ -2,11 +2,13 @@ import QtQuick
 import Ferrix.Ui
 
 // A pop-up menu in the theme's style, for right clicks and menu bars.
-// Entries: { id, label, shortcut?, enabled?, checked?, danger?, separator?, icon?, submenu? },
+// Entries: { id, label, detail?, shortcut?, enabled?, checked?, danger?, separator?, icon?, submenu? },
 // or a row of colour dots: { id, swatches: [{ key, color, label, on }] } (a
 // click chooses "id:key").
 // icon: a line icon before the label (an SVG path in a 24-unit box); when an
 // entry has one, every label leaves room for it.
+// detail: a muted second line under the label, for a choice that needs a word
+// about what it does.
 // submenu: [entries] shown in a card beside the entry (pointing at it, a
 // click, Enter or Right opens it; Left or Escape goes back). setSubmenu(id,
 // list) changes one while the menu is open, for choices that come later.
@@ -214,9 +216,10 @@ Item {
                     readonly property bool usable: modelData.enabled !== false
                     readonly property bool lit: (menu.current === index || menu.subOf === index) && usable && !modelData.separator
                     width: col.width
-                    height: modelData.separator ? 9 : (modelData.swatches ? 36 : 30)
+                    height: modelData.separator ? 9 : (modelData.swatches ? 36 : (modelData.detail ? 44 : 30))
                     Accessible.role: modelData.separator ? Accessible.Separator : Accessible.MenuItem
                     Accessible.name: modelData.label || ""
+                    Accessible.description: modelData.detail || ""
                     Accessible.checkable: modelData.checked !== undefined
                     Accessible.checked: !!modelData.checked
                     Rectangle {
@@ -274,11 +277,26 @@ Item {
                             opacity: entry.usable ? 1 : 0.45
                         }
                         Text {
-                            x: menu.icons ? 34 : 10; anchors.verticalCenter: parent.verticalCenter
+                            id: labelText
+                            x: menu.icons ? 34 : 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.verticalCenterOffset: entry.modelData.detail ? -Math.round(detailText.implicitHeight / 2) : 0
                             text: (entry.modelData.checked ? "✓  " : (entry.modelData.checked === false ? "     " : "")) + (entry.modelData.label || "")
                             color: parent.ink
                             opacity: entry.usable ? 1 : 0.45
                             font.family: menu.t.font; font.pixelSize: Theme.fs(13)
+                        }
+                        Text {
+                            id: detailText
+                            visible: !!entry.modelData.detail
+                            anchors.left: labelText.left; anchors.top: labelText.bottom
+                            width: parent.width - labelText.x - 8
+                            text: entry.modelData.detail || ""
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            color: entry.lit && parent.strong ? menu.t.cSelText : menu.t.muted
+                            opacity: entry.usable ? 1 : 0.45
+                            font.family: menu.t.font; font.pixelSize: Theme.fs(11)
                         }
                         Text {
                             anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter

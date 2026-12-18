@@ -62,6 +62,8 @@ class Bridge : public QObject
     void runPrompting();
 
     // ---- the requests
+    /** In a Firefox opened just this once: no keyring, only the page in front noted. */
+    void once(qint64 id, const QString &type, const QString &origin, bool password);
     void hello(qint64 id);
     void logins(qint64 id, const QString &origin);
     void fill(qint64 id, const QString &origin, const QString &login);
@@ -81,6 +83,7 @@ class Bridge : public QObject
     Framing &m_io;
     ferrix::keyring::Client &m_keyring;
     LookWatcher &m_look;
+    const bool m_once;   // FERRIX_ONCE: in a once-locker (src/once)
     QSet<qint64> m_open;   // requests not answered yet
     QList<Job> m_prompts;
     bool m_prompting = false;

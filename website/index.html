@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ferrix</title>
-<meta name="claude:search" content="Ferrix's home page: a free Linux system built on Debian with its own desktop, six looks and its own apps, made for privacy and security. It shows the desktop, the security it has on by default, the apps, updates and languages, and links to the download page and the source on GitHub. A frosted-glass product website, like an operating system's landing page.">
-<meta name="description" content="Ferrix is a free Linux system for people who want privacy and security without becoming Linux experts. Built on Debian, with its own desktop and apps, for PCs and ARM computers.">
+<meta name="claude:search" content="Ferrix's home page: a free Linux system built on Debian where any app you open stays in its own locker. It shows a real screenshot of a Windows program in its locker, how one gets there in four steps, the lockers for every kind of app, then the six looks, the security it has on by default, its own apps, updates and languages, with links to the download page and the source on GitHub. A frosted-glass product website, like an operating system's landing page.">
+<meta name="description" content="Ferrix is a free Linux system where any app you open stays in its own locker: Windows programs, Linux packages and Store apps install with a click, run walled off and ask before they go online. Built on Debian, for PCs and ARM computers.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f7fc" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0d0f14" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Ferrix: privacy and security, without becoming a Linux expert">
-<meta property="og:description" content="A free Linux system built on Debian, with its own desktop and apps. Apps ask before they go online, USB devices ask before they work, and the disk is always encrypted.">
+<meta property="og:title" content="Ferrix: open any app, and it stays in its own locker">
+<meta property="og:description" content="A free Linux system built on Debian. Windows programs, Linux packages and Store apps install with a click, run in lockers of their own and ask before they go online. Ferrix stays sealed underneath.">
 <meta property="og:image" content="{{base_url}}img/og.jpg">
 <meta property="og:url" content="{{base_url}}">
 <meta name="twitter:card" content="summary_large_image">
@@ -24,6 +24,7 @@
   <div class="wrap">
     <a class="brand" href="./" aria-label="Ferrix, home"><img src="img/mark.svg" alt="" width="30" height="30"><span>Ferrix</span></a>
     <nav aria-label="Sections">
+      <a class="first" href="#lockers">Lockers</a>
       <a href="#looks">Looks</a>
       <a href="#security">Security</a>
       <a href="#apps">Apps</a>
@@ -38,20 +39,132 @@
 <section class="band hero blobs" aria-labelledby="top">
   <div class="wrap">
     <div class="glass">
-      <a class="pill" href="download.html" data-pill>Early development · the first beta is on its way</a>
-      <h1 id="top">Privacy and security, without becoming a Linux expert</h1>
-      <p class="lead">Ferrix is a free Linux system built on Debian, with its own desktop and its own apps. Apps ask before they go online, USB devices ask before they work, and your disk is always encrypted.</p>
-      <div class="btns">
-        <a class="btn primary" href="download.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 20h14"/></svg>Download</a>
-        <a class="btn plain" href="{{repo_url}}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>Source on GitHub</a>
+      <div>
+        <a class="pill" href="download.html" data-pill>Early development · the first beta is on its way</a>
+        <h1 id="top">Open any app. <span>It stays in its own locker.</span></h1>
       </div>
-      <div class="facts"><span>Free and open source</span><span>PCs (x86-64) and ARM (arm64)</span><span>Built on Debian 13</span></div>
+      <div>
+        <p class="lead">Windows programs, Linux packages from any website, apps from Ferrix Store: each installs with a click and runs in a locker of its own. It asks before it goes online, and Ferrix stays sealed underneath.</p>
+        <div class="btns">
+          <a class="btn primary" href="download.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 20h14"/></svg>Download</a>
+          <a class="btn plain" href="#happen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>See it happen</a>
+        </div>
+        <div class="facts"><span>Free and open source</span><span>PCs (x86-64) and ARM (arm64)</span><span>Built on Debian 13</span></div>
+      </div>
     </div>
-    <div class="shot">
-      <picture>
-        <source srcset="img/shot-weather.webp" media="(prefers-color-scheme: dark)">
-        <img src="img/shot-hello.webp" width="1200" height="750" alt="The Ferrix desktop: a lake photograph under the thin top bar, the dock along the bottom, and a drawn professor saying “Hello, Alex. Shall I show you around?”">
-      </picture>
+    <!-- A real screenshot (an arm64 test machine, 17 Dec 2026): Notepad++ put in through Ferrix's
+         Installer, and Ferrix's own card when its updater went for notepad-plus-plus.org. The steel
+         frame, its tag and the gate are drawn over it. Narrow, it shows the card and the locker's wall. -->
+    <figure class="lshot">
+      <div class="pic">
+        <div class="view">
+          <picture>
+            <source srcset="img/locker-night.webp" media="(prefers-color-scheme: dark)">
+            <img src="img/locker-day.webp" width="1440" height="900" alt="Ferrix's desktop with Notepad++, a Windows program, open on a trip-notes file, and Ferrix's card beside it: “Notepad++ wants to go online. A Windows app, in walls of its own. To notepad-plus-plus.org”, with Block and Allow.">
+          </picture>
+          <svg class="full" viewBox="0 0 1440 900" aria-hidden="true">
+            <defs><linearGradient id="steel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6ecf5"/><stop offset=".45" stop-color="#9daec4"/><stop offset="1" stop-color="#52647d"/></linearGradient></defs>
+            <rect x="85" y="152" width="894" height="644" rx="26" fill="none" stroke="#0f172a" stroke-opacity=".35" stroke-width="2"/>
+            <rect x="92" y="159" width="880" height="630" rx="20" fill="none" stroke="url(#steel)" stroke-width="12"/>
+            <circle cx="112" cy="769" r="6" fill="#d5deea" stroke="#5b6b82" stroke-width="2"/>
+            <circle cx="952" cy="769" r="6" fill="#d5deea" stroke="#5b6b82" stroke-width="2"/>
+            <circle class="gate" cx="972" cy="232" r="17" stroke="#fff" stroke-width="3"/>
+            <path d="M962 232h20M972 222c3.6 3.2 3.6 16.8 0 20M972 222c-3.6 3.2-3.6 16.8 0 20" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+          <svg class="crop" viewBox="940 34 500 333" aria-hidden="true">
+            <defs><linearGradient id="steel-crop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6ecf5"/><stop offset=".5" stop-color="#9daec4"/><stop offset="1" stop-color="#52647d"/></linearGradient></defs>
+            <rect x="92" y="159" width="880" height="630" rx="20" fill="none" stroke="url(#steel-crop)" stroke-width="12"/>
+            <rect x="85" y="152" width="894" height="644" rx="26" fill="none" stroke="#0f172a" stroke-opacity=".35" stroke-width="2"/>
+            <circle class="gate" cx="972" cy="232" r="17" stroke="#fff" stroke-width="3"/>
+            <path d="M962 232h20M972 222c3.6 3.2 3.6 16.8 0 20M972 222c-3.6 3.2-3.6 16.8 0 20" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+          <span class="tag"><svg viewBox="0 0 24 24" fill="none" stroke="#1e293b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11h12v10H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>Windows app · its own locker</span>
+        </div>
+      </div>
+      <figcaption>A real screenshot of Ferrix. The steel frame marks Notepad++’s locker.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band happen" id="happen" aria-labelledby="happen-h">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="happen-h">A Windows program, from the download to its own locker</h2>
+      <p class="lead">This is Notepad++, from its maker’s website. Nothing here needs a terminal.</p>
+    </div>
+    <ol class="howto">
+      <li>
+        <div class="scene" aria-hidden="true">
+          <div class="mini file"><i>.exe</i><span><b>npp.8.7.1.Installer.x64.exe</b><small>6.6 MB · in Downloads</small></span></div>
+          <span class="ok">✓ Downloaded</span>
+        </div>
+        <div class="txt"><h3>Download it as usual</h3><p>From the maker’s own website, in any browser, as you would on Windows.</p></div>
+      </li>
+      <li>
+        <div class="scene" aria-hidden="true">
+          <div class="mini steel"><b>Installing Notepad++</b><small>Don HO · version 8.7.1</small><span class="meter"><i></i></span><small>Its installer is open: finish it there</small></div>
+        </div>
+        <div class="txt"><h3>Double-click it</h3><p>Its own installer runs inside its locker, then Notepad++ joins your apps and dock. Your first Windows app takes about 20 seconds longer, with nothing to download.</p></div>
+      </li>
+      <li>
+        <div class="scene" aria-hidden="true">
+          <div class="mini ask"><span class="who"><i class="npp">N++</i><b>Notepad++ wants to go online</b></span><small>To notepad-plus-plus.org</small><span class="answer"><span>Block</span><span class="yes">Allow</span></span></div>
+        </div>
+        <div class="txt"><h3>It asks before going online</h3><p>Notepad++ looks for updates. You answer once, for this time or always, and Ferrix remembers.</p></div>
+      </li>
+      <li>
+        <div class="scene map" role="img" aria-label="Network Monitor: lines from Notepad++ to notepad-plus-plus.org and github.com">
+          <i class="npp">N++</i>
+          <svg viewBox="0 0 40 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 50C22 50 18 14 40 14M0 50C22 50 18 86 40 86" vector-effect="non-scaling-stroke"/></svg>
+          <span class="sites"><span>notepad-plus-plus.org</span><span>github.com</span></span>
+        </div>
+        <div class="txt"><h3>You can see where it went</h3><p>Network Monitor draws each place an app connects to, today and for the last 30 days.</p></div>
+      </li>
+    </ol>
+    <p class="after">Drag it to the Trash and its locker goes with it: its files, its settings and its own C: drive.</p>
+  </div>
+</section>
+
+<section class="band lockers" id="lockers" aria-labelledby="lockers-h">
+  <div class="wrap">
+    <div class="head">
+      <h2 id="lockers-h">Every kind of app gets its own locker</h2>
+      <p class="lead">Whatever you bring, Ferrix picks the right locker. You never choose a box or type a command.</p>
+    </div>
+    <ul class="wall">
+      <li>
+        <div class="door" aria-hidden="true"><span class="vents"><i></i><i></i><i></i></span><span class="plate">.exe · .msi</span><span class="badge" style="--c: #2563eb"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 9h18M6 7h.01M8.5 7h.01"/></svg></span><span class="vents"><i></i><i></i><i></i></span></div>
+        <h3>Windows programs</h3><p>Each gets a Windows locker with a C: drive of its own.</p><p class="more">Many programs run. Drivers, games with anti-cheat and store packages can’t.</p>
+      </li>
+      <li>
+        <div class="door" aria-hidden="true"><span class="vents"><i></i><i></i><i></i></span><span class="plate">.deb · AppImage</span><span class="badge" style="--c: #c8174d"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg></span><span class="vents"><i></i><i></i><i></i></span></div>
+        <h3>Linux apps from websites</h3><p>They go into the Debian box, which has a home folder of its own.</p><p class="more">If Ferrix Store has the same app, Ferrix offers that first.</p>
+      </li>
+      <li>
+        <div class="door" aria-hidden="true"><span class="vents"><i></i><i></i><i></i></span><span class="plate">.rpm</span><span class="badge" style="--c: #3c6eb4"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg></span><span class="vents"><i></i><i></i><i></i></span></div>
+        <h3>Linux apps made for Fedora</h3><p>They go into the Fedora box, kept apart the same way.</p><p class="more">Boxes never see your passwords, keys or other apps’ data.</p>
+      </li>
+      <li>
+        <div class="door" aria-hidden="true"><span class="vents"><i></i><i></i><i></i></span><span class="plate">Ferrix Store</span><span class="badge" style="--c: #15803d"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2"/></svg></span><span class="vents"><i></i><i></i><i></i></span></div>
+        <h3>Apps from Ferrix Store</h3><p>Thousands from Flathub, each in Flatpak’s walls.</p><p class="more">Its page says what it can reach. One that wants your whole home folder is flagged first.</p>
+      </li>
+      <li>
+        <div class="door" aria-hidden="true"><span class="vents"><i></i><i></i><i></i></span><span class="plate">Windows 11 · Linux</span><span class="badge" style="--c: #6d28d9"><svg viewBox="0 0 24 24"><path d="M3 4h18v12H3zM8 20h8M12 16v4M7 7.5h10v5H7z"/></svg></span><span class="vents"><i></i><i></i><i></i></span></div>
+        <h3>Whole computers</h3><p>Windows 11 or any Linux disc, in a window, with snapshots.</p><p class="more">Windows 11 gets a virtual security chip of its own.</p>
+      </li>
+      <li>
+        <div class="door" aria-hidden="true"><span class="vents"><i></i><i></i><i></i></span><span class="plate">Containers</span><span class="badge" style="--c: #0e7490"><svg viewBox="0 0 24 24"><path d="M3 9h18v10H3zM3 9l3-4h12l3 4M8 12v4M12 12v4M16 12v4"/></svg></span><span class="vents"><i></i><i></i><i></i></span></div>
+        <h3>Servers and tools</h3><p>Docker and Podman images run in Lockers, with no admin rights.</p><p class="more">They answer only on this computer unless you say so.</p>
+      </li>
+    </ul>
+    <div class="floor">
+      <img src="img/mark-metal.svg" alt="" width="52" height="52" loading="lazy">
+      <div><b>Underneath, Ferrix stays sealed</b><span>Signed, read only, and every update can be taken back. Nothing you install can change it.</span></div>
+    </div>
+    <div class="promises">
+      <div><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3zM12 13.5a1.5 1.5 0 1 0 .01 0M7.5 14c1.2-1.6 2.8-2.5 4.5-2.5s3.3.9 4.5 2.5c-1.2 1.6-2.8 2.5-4.5 2.5S8.7 15.6 7.5 14z"/></svg></span><div><h3>It sees what it’s given</h3><p>Windows apps and Linux boxes see your everyday folders at most, never your passwords or other apps’ data.</p></div></div>
+      <div><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"/></svg></span><div><h3>It asks before going online</h3><p>The first time, site by site if you like. Change your answer later in Security Center.</p></div></div>
+      <div><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 11h12v10H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 15v2"/></svg></span><div><h3>It can’t change Ferrix</h3><p>Even an installer that asks for admin rights only changes its own locker.</p></div></div>
     </div>
   </div>
 </section>
@@ -184,22 +297,6 @@
         <h3 data-tour-title>Ferrix Help</h3>
         <p data-tour-text>Ask in your own words, such as “text too small” or “printer”, or take the tour: five small things in about a minute, and you do the clicking.</p>
       </div>
-    </div>
-  </div>
-</section>
-
-<section class="band" aria-labelledby="bring-h">
-  <div class="wrap">
-    <div class="head">
-      <h2 id="bring-h">Bring the apps you already use</h2>
-      <p class="lead">Ferrix's own system stays sealed. Everything else comes in with walls around it, and shows up in your apps like any other.</p>
-    </div>
-    <div class="bring">
-      <div class="card"><img class="ic" data-icon="store" src="img/icons/store.svg" alt="" width="48" height="48" loading="lazy"><h3>Ferrix Store</h3><p>Thousands of apps from Flathub, checked publishers first. Each app's page shows what it can reach before you install it.</p></div>
-      <div class="card"><img class="ic" data-icon="containers" src="img/icons/containers.svg" alt="" width="48" height="48" loading="lazy"><h3>Linux boxes</h3><p>A .deb, .rpm or AppImage from a website goes into a Debian or Fedora box of its own, and its windows open on your desktop.</p></div>
-      <div class="card"><img class="ic" data-icon="installer" src="img/icons/installer.svg" alt="" width="48" height="48" loading="lazy"><h3>Windows apps</h3><p>Many Windows programs install and run through Wine, each kept apart behind walls of its own.</p></div>
-      <div class="card"><img class="ic" data-icon="webapps" src="img/icons/webapps.svg" alt="" width="48" height="48" loading="lazy"><h3>Web apps</h3><p>Streaming, Microsoft 365, WhatsApp or any site as an app with its own window and icon.</p></div>
-      <div class="card"><img class="ic" data-icon="desktop" src="img/icons/desktop.svg" alt="" width="48" height="48" loading="lazy"><h3>Virtual machines</h3><p>Windows 11 with a virtual security chip, or any Linux disc, in a window, with shared folders and snapshots.</p></div>
     </div>
   </div>
 </section>

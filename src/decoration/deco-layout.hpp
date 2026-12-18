@@ -81,6 +81,12 @@ enum decoration_layout_action_t
     DECORATION_ACTION_MINIMIZE        = 5,
 };
 
+/**
+ * The person's first language is read from the right: window buttons are on
+ * the right then, and what sits at the end of a title bar on the left.
+ */
+bool desktop_right_to_left();
+
 class decoration_theme_t;
 /**
  * Manages the layout of the decorations, i.e positioning of the title,

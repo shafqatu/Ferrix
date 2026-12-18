@@ -15,6 +15,10 @@
 // corner; the shell does what that corner was set to.
 //
 // Apps that stop answering turn grey, and the shell hears of it: frozen.hpp.
+//
+// A window opened just this once can't put anything on the clipboard
+// (copyout.hpp), and the shell hears of a click on its chip.
+#include "copyout.hpp"
 #include "frozen.hpp"
 
 #include <wayfire/per-output-plugin.hpp>
@@ -574,12 +578,24 @@ class ferrix_corners
     }
 };
 
-// Zoom and inverted colours on each screen; one set of hot corners, and one
-// watch for apps that stop answering, for them all
+// Zoom and inverted colours on each screen; one set of hot corners, one watch
+// for apps that stop answering, and one for the once-lockers' windows, for
+// them all
 class ferrix_desktop_plugin : public wf::per_output_plugin_t<ferrix_desktop_screen>
 {
     ferrix_corners corners;
     ferrix_frozen frozen;
+    ferrix_copyout copyout;
+    wf::shared_data::ref_ptr_t<ferrix_once::clients_t> once_clients;
+    wf::option_wrapper_t<bool> once_copy_out{"ferrix-desktop/once_copy_out"};
+    // From the window's frame (src/decoration)
+    wf::signal::connection_t<ferrix_once::chip_signal> on_once_chip = [this] (ferrix_once::chip_signal *ev)
+    {
+        frozen.tell_watchers({
+            {"event", "ferrix-once"}, {"kind", "chip"}, {"once", ev->once}, {"output", ev->output},
+            {"x", ev->box.x}, {"y", ev->box.y}, {"width", ev->box.width}, {"height", ev->box.height},
+        });
+    };
 
   public:
     void init() override
@@ -587,10 +603,14 @@ class ferrix_desktop_plugin : public wf::per_output_plugin_t<ferrix_desktop_scre
         wf::per_output_plugin_t<ferrix_desktop_screen>::init();
         corners.init();
         frozen.init();
+        copyout.init(wf::get_core().get_current_seat(), once_clients.get(), [this] { return (bool)once_copy_out; });
+        wf::get_core().connect(&on_once_chip);
     }
 
     void fini() override
     {
+        on_once_chip.disconnect();
+        copyout.fini();
         frozen.fini();
         corners.fini();
         wf::per_output_plugin_t<ferrix_desktop_screen>::fini();

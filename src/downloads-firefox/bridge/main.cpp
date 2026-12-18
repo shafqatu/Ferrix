@@ -76,6 +76,18 @@ bool parentIsFirefox()
     return !parent.isEmpty() && (parent == firefox || parent == firefox + " (deleted)");
 }
 
+/** A Chrome-type browser's name, as Files says who saved a download (the ids are ../browser-helpers/browsers.h's). */
+QString browserName(const char *id)
+{
+    static const struct { const char *id, *name; } names[] = {{"org.chromium.Chromium", "Chromium"},
+                                                              {"com.google.Chrome", "Google Chrome"},
+                                                              {"com.microsoft.Edge", "Microsoft Edge"},
+                                                              {"com.brave.Browser", "Brave"}};
+    for (const auto &n : names)
+        if (std::strcmp(n.id, id) == 0) return QString::fromLatin1(n.name);
+    return QString::fromUtf8(id);
+}
+
 int callTimeout()
 {
 #ifdef FERRIX_DOWNLOADS_BRIDGE_TEST
@@ -128,7 +140,10 @@ int main(int argc, char *argv[])
     ferrix::downloads::Framing io(0, 1);
     ferrix::passwords::LookWatcher look;
     ferrix::downloads::Bridge bridge(io, look, callTimeout(), startWait());
-    if (chromeType) bridge.speakFor(0);
+    if (chromeType) {
+        bridge.speakFor(0);
+        bridge.setBrowser(browserName(argv[2]));
+    }
 
     io.onMessage = [&bridge](QByteArray &json) { bridge.handle(json); };
     io.onOversized = [&bridge](quint32 length) { bridge.oversized(length); };

@@ -8,6 +8,7 @@
 #include <wayfire/txn/transaction-manager.hpp>
 
 #include "deco-subsurface.hpp"
+#include "deco-once.hpp"
 #include <wayfire/option-wrapper.hpp>
 #include "wayfire/core.hpp"
 #include "wayfire/plugin.hpp"
@@ -22,6 +23,8 @@ class wayfire_decoration : public wf::plugin_interface_t
 {
     wf::view_matcher_t ignore_views{"ferrix-decoration/ignore_views"};
     wf::option_wrapper_t<std::string> theme{"ferrix-decoration/theme"};
+    wf::option_wrapper_t<std::string> once_label{"ferrix-decoration/once_label"};
+    wf::shared_data::ref_ptr_t<ferrix_once::clients_t> once_clients;
 
     wf::signal::connection_t<wf::txn::new_transaction_signal> on_new_tx =
         [=] (wf::txn::new_transaction_signal *ev)
@@ -35,6 +38,11 @@ class wayfire_decoration : public wf::plugin_interface_t
                 // In that case, we should just set the correct margins
                 if (auto deco = toplevel->get_data<wf::simple_decorator_t>())
                 {
+                    if (!toplevel->current().mapped && toplevel->pending().mapped)
+                    {
+                        deco->look_for_once();
+                    }
+
                     toplevel->pending().margins = deco->get_margins(toplevel->pending());
                     continue;
                 }
@@ -92,9 +100,25 @@ class wayfire_decoration : public wf::plugin_interface_t
         update_view_decoration(ev->view);
     };
 
+    // A once-program's menus and other windows without a frame (deco-once.hpp)
+    wf::signal::connection_t<wf::view_mapped_signal> on_view_mapped = [=] (wf::view_mapped_signal *ev)
+    {
+        if (!wf::toplevel_cast(ev->view) && once_clients->find(ev->view->get_client()))
+        {
+            ev->view->store_data(std::make_unique<wf::decor::once_popup_t>(ev->view));
+        }
+    };
+
+    wf::signal::connection_t<wf::view_unmapped_signal> on_view_unmapped = [=] (wf::view_unmapped_signal *ev)
+    {
+        ev->view->erase_data<wf::decor::once_popup_t>();
+    };
+
   public:
     void init() override
     {
+        wf::get_core().connect(&on_view_mapped);
+        wf::get_core().connect(&on_view_unmapped);
         wf::get_core().connect(&on_decoration_state_changed);
         wf::get_core().tx_manager->connect(&on_new_tx);
         wf::get_core().connect(&on_view_tiled);
@@ -103,6 +127,19 @@ class wayfire_decoration : public wf::plugin_interface_t
         {
             update_view_decoration(view);
         }
+
+        once_label.set_callback([=] ()
+        {
+            for (auto& view : wf::get_core().get_all_views())
+            {
+                auto toplevel = wf::toplevel_cast(view);
+                auto deco     = toplevel ? toplevel->toplevel()->get_data<wf::simple_decorator_t>() : nullptr;
+                if (deco)
+                {
+                    deco->relabel_once();
+                }
+            }
+        });
 
         // A new theme can change the frame's size, so frames are rebuilt
         // with the window's content size kept. This runs inside the option's
@@ -127,6 +164,7 @@ class wayfire_decoration : public wf::plugin_interface_t
     {
         for (auto view : wf::get_core().get_all_views())
         {
+            view->erase_data<wf::decor::once_popup_t>();
             if (auto toplevel = wf::toplevel_cast(view))
             {
                 remove_decoration(toplevel);
@@ -155,7 +193,9 @@ class wayfire_decoration : public wf::plugin_interface_t
 
     bool should_decorate_view(wayfire_toplevel_view view)
     {
-        return (view->should_be_decorated() || is_ferrix_app(view)) && !ignore_decoration_of_view(view);
+        // A window opened just this once always gets its ring, whatever it draws itself
+        return once_clients->find(wf::client_of(view)) ||
+               ((view->should_be_decorated() || is_ferrix_app(view)) && !ignore_decoration_of_view(view));
     }
 
     void adjust_new_decorations(wayfire_toplevel_view view)
@@ -198,12 +238,12 @@ class wayfire_decoration : public wf::plugin_interface_t
     {
         if (auto toplevel = wf::toplevel_cast(view))
         {
+            // (Off first: a ringed window that now wants a title bar would
+            // have its margins added to its size twice)
+            remove_decoration(toplevel);
             if (should_decorate_view(toplevel))
             {
                 adjust_new_decorations(toplevel);
-            } else
-            {
-                remove_decoration(toplevel);
             }
 
             wf::get_core().tx_manager->schedule_object(toplevel->toplevel());

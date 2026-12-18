@@ -86,6 +86,9 @@ profile ferrix-open /usr/libexec/ferrix-open {
   owner @{HOME}/[^.]** r,
   /media/*/** r,
   owner @{run}/user/@{uid}/ferrix-mail/** r,
+  # Whether to ask before opening it ("Just this once, or normally?", src/common/once.h)
+  owner @{HOME}/.config/ferrix/once.json r,
+  /usr/bin/ferrix-once r,
 
   # The apps that ask may stop it if it doesn't answer
   signal (receive) set=(term, kill) peer={ferrix-reader,ferrix-mail,ferrix-pictures,ferrix-video,ferrix-audio,ferrix-recorder},

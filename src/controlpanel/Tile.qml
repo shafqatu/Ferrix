@@ -7,8 +7,8 @@ Item {
     id: tile
     property var item: null          // an entry of Items.items
     property int size: 48
-    // Items that share a drawing with a Ferrix app
-    readonly property string iconId: item ? (({ sharing: "cast", tasks: "taskmanager", disks: "diskusage" })[item.id] || item.id) : ""
+    // Items that share a drawing with a Ferrix app (a page inside a page has its line drawing)
+    readonly property string iconId: item && item.id.indexOf("/") < 0 ? (({ sharing: "cast", tasks: "taskmanager", disks: "diskusage" })[item.id] || item.id) : ""
     width: size; height: size
     FxIcon { id: picture; anchors.fill: parent; size: tile.size; iconId: tile.iconId }
     IconTile {

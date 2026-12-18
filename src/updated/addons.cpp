@@ -26,6 +26,9 @@
 #include <QVersionNumber>
 
 #include <algorithm>
+#include <memory>
+
+#include <sys/stat.h>
 
 namespace {
 const QString kAddons = QStringLiteral("/var/lib/ferrix/addons");
@@ -184,10 +187,14 @@ QJsonObject Updates::addonState(const QJsonObject &entry) const
     if (installed) {
         static const QRegularExpression re(QStringLiteral("^[a-z0-9-]+_([0-9][0-9.]*)\\.raw$"));
         QStringList vs;
+        QSet<quint64> seen;   // (an unchanged add-on's versions share one file)
         for (const QFileInfo &fi : QDir(addonDir(name)).entryInfoList({name + QStringLiteral("_*.raw")}, QDir::Files)) {
             const auto m = re.match(fi.fileName());
             if (!m.hasMatch()) continue;
             vs << m.captured(1);
+            struct stat st {};
+            if (::stat(QFile::encodeName(fi.filePath()).constData(), &st) == 0 && seen.contains(quint64(st.st_ino))) continue;
+            seen.insert(quint64(st.st_ino));
             size += fi.size();
         }
         std::sort(vs.begin(), vs.end(), [](const QString &a, const QString &b) { return vcmp2(a, b) < 0; });
@@ -516,13 +523,41 @@ void Updates::runAddonJobs()
     m_addonProgress = 0;
     const AddonJob job = m_addonJob;
     QDir().mkpath(addonDir(job.name));
+    // Published with no files of its own for that version (carried over from
+    // an earlier one, smaller.cpp): its addon-NAME_<version>.json says whose
+    // files are its own, so that first, if it isn't here yet
+    const QString json = QStringLiteral("addon-%1_%2.json").arg(job.name, job.version);
+    if (!job.infoTried && addonImage(job.name, job.version) == job.version && m_sums.contains(json)
+        && !m_sums.contains(QStringLiteral("addon-%1_%2.raw.xz").arg(job.name, job.version))
+        && !m_sums.contains(QStringLiteral("addon-%1_%2.raw").arg(job.name, job.version))) {
+        m_addonInfoWait = true;
+        auto once = std::make_shared<bool>(false);
+        auto after = [this, once, job] {
+            if (*once) return;
+            *once = true;
+            m_addonInfoWait = false;
+            AddonJob again = job;
+            again.infoTried = true;
+            m_addonJobs.prepend(again);
+            runAddonJobs();
+        };
+        const QString version = job.version;
+        fetchListed({json}, [this, version, after](const QString &file, const QByteArray &body) {
+            storeAddonInfo(version, file, body);
+            after();
+        }, [after](const QString &) { after(); });
+        emit Changed();
+        return;
+    }
+    // Unchanged since a version here: a second name for the same file
+    if (linkCarriedAddon()) return;
     // Smaller updates: from the add-on's earlier version here, only the pieces
     // that changed (smaller.cpp); the whole add-on otherwise
     if (startAddonPieces(job.name, job.version)) {
         emit Changed();
         return;
     }
-    runAddonSysupdate(job);
+    addonWhole();
 }
 
 void Updates::runAddonSysupdate(const AddonJob &job)
@@ -577,6 +612,7 @@ void Updates::addonJobDone(const AddonJob &job, int code, const QString &err, bo
             addHistory(m_current, QStringLiteral("addon"), live ? tr("Added %1.").arg(job.name) : tr("Added %1; it comes in at the next restart.").arg(job.name));
         save();
         if (live && job.version == m_current) mergeLive(job.name);
+        pruneAddonImages(job.name);
     } else if (!removed) {
         QString why;
         if (unavailable)

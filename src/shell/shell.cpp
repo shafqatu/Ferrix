@@ -11,6 +11,7 @@
 #include "security.h"
 #include "notifications.h"
 #include "warnings.h"
+#include "once.h"
 #include "clocks.h"
 #include "installedpackages.h"
 #include "packagekind.h"
@@ -921,6 +922,10 @@ void ShellController::onEvent(const QString &name, const QJsonObject &data)
         if (Warnings *w = Warnings::instance()) w->frozenEvent(data);
         return;
     }
+    if (name == QLatin1String("ferrix-once")) {   // the chip on a once-window (once.h)
+        if (OnceLockers *o = OnceLockers::instance()) o->chipClicked(data);
+        return;
+    }
     if (Warnings *w = Warnings::instance()) w->windowEvent(name, data);
     if (name.startsWith("view-") || name == "output-gain-focus") m_viewRefresh.start();
     if (name == "wset-workspace-changed" || name == "output-wset-changed") refreshWorkspace();
@@ -1419,6 +1424,14 @@ void ShellController::refreshFacts()
     static const bool developmentBuild = QFileInfo::exists("/home/dev");
     sec["verifiedBoot"] = verifiedBoot;
     sec["diskEncrypted"] = diskEncrypted;
+    // Encrypted, but it opens without a password: no security chip and no start-up password yet
+    // (Ferrix 0.9.1 and 0.9.2 left some disks so on computers with little memory). As
+    // ferrix-disk-helper keeps it in /run/ferrix/disk.json (a small file, read on each tick:
+    // Security Center's "Set a start-up password" changes it)
+    const QJsonObject diskSt = diskEncrypted ? QJsonDocument::fromJson(readFile("/run/ferrix/disk.json").toUtf8()).object() : QJsonObject();
+    const bool diskOpen = diskSt.value(QLatin1String("encrypted")).toBool() && !diskSt.value(QLatin1String("chip")).toBool()
+                          && diskSt.value(QLatin1String("emptyKey")).toBool();
+    sec["diskOpen"] = diskOpen;
     // Ferrix for Mac: the disk is a file on the Mac, which FileVault locks (src/mac/macd.h)
     const QJsonObject mac = QJsonDocument::fromJson(readFile("/run/ferrix-mac/host.json").toUtf8()).object();
     sec["onMac"] = !mac.isEmpty();
@@ -1440,14 +1453,14 @@ void ShellController::refreshFacts()
     // How many of the Security panel's rows are not yet in place
     int checks = sec.value("x11").toBool() ? 1 : 0;
     for (const char *k : {"verifiedBoot", "firewall", "appFirewall", "usbGuard"}) if (!sec.value(k).toBool()) ++checks;
-    if (!diskEncrypted && !sec.value("fileVault").toBool()) ++checks;
+    if ((!diskEncrypted || diskOpen) && !sec.value("fileVault").toBool()) ++checks;
     sec["checks"] = checks;
 
     if (net != m_network || bat != m_battery || bl != m_brightness || sec != m_security) {
         m_network = net; m_battery = bat; m_brightness = bl; m_security = sec;
         emit factsChanged();
     }
-    if (Warnings *w = Warnings::instance()) w->batteryRead();
+    if (Warnings *w = Warnings::instance()) { w->batteryRead(); w->diskLockRead(diskOpen); }
     if (!PipeWireWatch::instance()->live()) refreshSound();
     if (QDateTime::currentMSecsSinceEpoch() - m_btAt > 60000) {
         m_btAt = QDateTime::currentMSecsSinceEpoch();
@@ -1667,7 +1680,14 @@ void ShellController::confirmPower()
     m_closeTicks = 0;
     m_closeLimit = 0;
     emit powerChanged();
-    for (const QVariant &v : std::as_const(m_windows)) closeWindow(v.toMap().value(QStringLiteral("id")).toInt());
+    // What's open just this once is thrown away first (its list says so), so that closing its
+    // windows doesn't bring its goodbye card up in a desktop that's going
+    const auto closeAll = [this] {
+        if (m_powerStage != QLatin1String("closing")) return;
+        for (const QVariant &v : std::as_const(m_windows)) closeWindow(v.toMap().value(QStringLiteral("id")).toInt());
+    };
+    if (OnceLockers *once = OnceLockers::instance(); once && once->throwAllAway()) QTimer::singleShot(400, this, closeAll);
+    else closeAll();
     if (!m_closeTimer.isActive()) {
         m_closeTimer.setInterval(500);
         disconnect(&m_closeTimer, nullptr, this, nullptr);

@@ -28,9 +28,12 @@ Ferrix's download manager, designed on the canvas boards *Downloads*,
   it can't be opened or run until the person chooses Download again, Delete
   or Keep it anyway. Files shows it faded as "Locked" and refuses to open it.
 - **Where it came from.** Finished files carry `user.xdg.origin.url`,
-  `user.xdg.referrer.url`, `user.ferrix.downloaded`, `user.ferrix.via` and
-  `user.ferrix.checksum`; Files shows them in its status line ("From
-  example.com · today 14:21 · by Firefox · SHA-256 matches").
+  `user.xdg.referrer.url` (both without a sign-in or what's after the `?`,
+  which can hold keys), `user.ferrix.saved-by` ("Downloads"),
+  `user.ferrix.downloaded`, `user.ferrix.via` and `user.ferrix.checksum`;
+  Files shows them in its status line ("From example.com · today 14:21 · by
+  Firefox · SHA-256 matches") and as a globe on the icon, and Ferrix may ask
+  before such a file is opened (`src/once/CONTRACT.md`).
 - **Waiting.** On a metered network (`$XDG_RUNTIME_DIR/ferrix/metered` exists;
   the Network page will write it once it has a Metered switch) downloads wait,
   with Download anyway. On battery they pause below 20%. With set hours they
@@ -77,8 +80,8 @@ get the same checksum check (locked when it doesn't match).
   own `user.xdg.origin.url` (Chrome-like browsers write it); the checksum
   files beside that address only (`name.sha256`, `SHA256SUMS`…) are fetched,
   as for Downloads' own, under the same firewall rules. Then the file gets
-  `user.ferrix.downloaded`, `user.ferrix.via` (the app's name) and
-  `user.ferrix.checksum`, and mode 000 if it doesn't match.
+  `user.ferrix.downloaded`, `user.ferrix.saved-by` and `user.ferrix.via` (the
+  app's name) and `user.ferrix.checksum`, and mode 000 if it doesn't match.
 - **Not covered.** Files saved through the file-chooser portal by store apps
   without access to Downloads are written by the document portal, not the
   app; files in folders inside Downloads.

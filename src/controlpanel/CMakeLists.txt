@@ -164,6 +164,12 @@ qt_add_qml_module(ferrix-control-panel
         AiLog.js
         AiSecurity.qml
         AiLogView.qml
+        # Security Center › Just this once: throwaway lockers (src/once/CONTRACT.md, canvas board OnceKinds)
+        OncePage.qml
+        OnceDetails.qml
+        OnceWeek.qml
+        OnceMark.qml
+        OnceSummary.qml
         # Accounts: one list for Mail, Calendar and Contacts (ferrix-pim, src/pim)
         AccountsPage.qml
         AccountsHero.qml
@@ -185,6 +191,8 @@ qt_add_qml_module(ferrix-control-panel
         environment.cpp environment.h
         hardware.cpp hardware.h
         security.cpp security.h
+        # Just this once: its settings, its diary and the once-lockers open now
+        onceinfo.cpp onceinfo.h ${CMAKE_SOURCE_DIR}/common/once.h ${CMAKE_SOURCE_DIR}/common/packagekind.h
         fingerprints.cpp fingerprints.h
         sharing.cpp sharing.h
         webapps.cpp webapps.h

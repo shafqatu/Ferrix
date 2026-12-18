@@ -170,6 +170,7 @@ class Welcome : public QObject
     QString drawPicture(const QVariantMap &choices) const;
     void readFacts();
     QVariantMap m_disk;
+    int m_diskTries = 0;     // refreshDisk's tries in a row that couldn't read the disk (three, then it says so)
     QString m_diskSecret;      // the PIN or start-up password set on the disk (only while Welcome runs)
     QString m_key, m_keyError;
     bool m_keyBusy = false;

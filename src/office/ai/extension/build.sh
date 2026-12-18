@@ -43,7 +43,9 @@ esac
 CXXFLAGS=(-std=c++20 -O2 -g0 -fPIC -fvisibility=hidden -fvisibility-inlines-hidden
           -fstack-protector-strong -fstack-clash-protection -D_FORTIFY_SOURCE=3 -Wformat -Werror=format-security "${ARCHFLAGS[@]}"
           -Wall -Wextra -Wno-unused-parameter
-          -DUNX -DGCC -DLINUX -DCPPU_ENV=gcc3 -I"$B/inc" -I"$INC")
+          -DUNX -DGCC -DLINUX -DCPPU_ENV=gcc3 -I"$B/inc" -I"$INC"
+          # (the same library from every build: no build folder's name in it)
+          -ffile-prefix-map="$B"=/build -ffile-prefix-map="$SRC"=/src)
 mkdir -p "$B/obj"
 failed=0
 for f in "$SRC"/source/*.cxx; do

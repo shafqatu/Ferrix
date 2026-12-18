@@ -5,6 +5,7 @@
 #include "certstore.h"
 #include "oauth.h"
 #include "askopener.h"
+#include "once.h"
 #include "opener.h"
 #include "partimages.h"
 #include "printservice.h"
@@ -413,7 +414,87 @@ void MailApp::loadCache(Account *a)
         }
         m_folders.insert(f->key, f);
         a->folders << f->key;
+        if (f->use == "sent") learnFromSent(a->account.id, f->rows.values());
     }
+    writtenBy(a->account.id);
+}
+
+// ---- is the sender new? --------------------------------------------------------
+
+QString MailApp::writtenPath(const QString &accountId) const { return cacheDir(accountId) + "/written.json"; }
+
+QSet<QString> &MailApp::writtenBy(const QString &accountId)
+{
+    const bool first = !m_written.contains(accountId);
+    QSet<QString> &known = m_written[accountId];
+    if (first && !demo())
+        for (const QJsonValue &v : QJsonDocument::fromJson(readFile(writtenPath(accountId))).array()) known.insert(v.toString());
+    return known;
+}
+
+void MailApp::noteWritten(const QString &accountId, const QStringList &emails)
+{
+    QSet<QString> &known = writtenBy(accountId);
+    const qsizetype before = known.size();
+    for (const QString &e : emails)
+        if (e.contains('@')) known.insert(e.trimmed().toLower());
+    if (known.size() == before || demo()) return;
+    QStringList all(known.cbegin(), known.cend());
+    all.sort();
+    privateDir(cacheDir(accountId));
+    writePrivate(writtenPath(accountId), QJsonDocument(QJsonArray::fromStringList(all)).toJson(QJsonDocument::Compact));
+}
+
+void MailApp::learnFromSent(const QString &accountId, const QList<QVariantMap> &rows)
+{
+    QStringList emails;
+    for (const QVariantMap &r : rows) emails << emailsOf(mime::parseAddresses(r.value("to").toString()));
+    noteWritten(accountId, emails);
+}
+
+bool MailApp::senderIsNew(const QString &email) const
+{
+    if (email.isEmpty()) return true;   // it doesn't say who it's from
+    for (const Account *a : m_accounts)
+        if (email == a->account.email.toLower() || email == a->account.username.toLower()) return false;
+    for (const QSet<QString> &known : m_written)
+        if (known.contains(email)) return false;
+    return !m_inContacts.contains(email);
+}
+
+void MailApp::askAboutSender()
+{
+    m_sender = std::make_shared<SenderQuestion>();
+    m_sender->email = m_currentEnvelope.from.email.trimmed().toLower();
+    if (m_sender->email.isEmpty() || !senderIsNew(m_sender->email)) return;
+    // Not written to as far as Mail knows: Contacts may know them (it answers
+    // before anyone could click; "no" isn't kept, they may be added meanwhile)
+    m_sender->answered = false;
+    QPointer<MailApp> self(this);
+    pim()->ask("complete", {{"text", m_sender->email.left(200)}, {"limit", 8}}, [self, q = m_sender](const QJsonObject &answer) {
+        if (!self) return;
+        for (const QJsonValue &v : answer.value("people").toArray())
+            if (v.toObject().value("email").toString().trimmed().toLower() == q->email) self->m_inContacts.insert(q->email);
+        settle(q);
+    });
+}
+
+void MailApp::settle(const std::shared_ptr<SenderQuestion> &q)
+{
+    q->answered = true;
+    const auto waiting = std::exchange(q->waiting, {});
+    for (const auto &then : waiting) then();
+}
+
+void MailApp::withSender(std::function<void(bool)> then)
+{
+    const auto q = m_sender;
+    if (!q) return then(true);
+    const auto answer = [this, email = q->email, then = std::move(then)] { then(senderIsNew(email)); };
+    if (q->answered) return answer();
+    q->waiting << answer;
+    // Calendar and Contacts' service isn't there, or is busy: judged by what was sent alone
+    QTimer::singleShot(2000, this, [q] { settle(q); });
 }
 
 // ---- demo ----------------------------------------------------------------------
@@ -453,6 +534,7 @@ void MailApp::loadDemo()
         }
         m_folders.insert(f->key, f);
         a->folders << f->key;
+        if (use == "sent") learnFromSent(acc.id, f->rows.values());
     };
     add({"INBOX"}, tr("Inbox"), "inbox", m_demoDir);
     add({"Sent"}, tr("Sent"), "sent", dir.filePath("Sent"));
@@ -705,6 +787,11 @@ void MailApp::applySync(const QString &accountId, const QStringList &path, const
         it.value()["flagged"] = bool(fl & 2);
         ++it;
     }
+    if (f->use == "sent") {
+        QList<QVariantMap> rows;
+        for (const QVariant &v : r.fresh) rows << v.toMap();
+        learnFromSent(accountId, rows);
+    }
     f->synced = true;
     saveCache(f);
     rebuildBoxes();
@@ -839,6 +926,7 @@ void MailApp::present(const QString &key, const QByteArray &raw)
         m_currentBody = p.body;
         m_currentProtection = p.protection;
         m_currentAttachments = p.body.attachments;
+        askAboutSender();
         showCurrent();
         // What opening found out goes back to the list (not for encrypted mail:
         // its first lines must not be written to the cache in the clear)
@@ -1193,7 +1281,11 @@ void MailApp::showPlain(bool plain)
 void MailApp::openAttachment(int index)
 {
     if (index < 0 || index >= m_currentAttachments.size()) return;
-    const mime::Part &p = m_currentAttachments[index];
+    withSender([this, p = m_currentAttachments[index], from = m_currentEnvelope.from.full()](bool isNew) { openPart(p, from, isNew); });
+}
+
+void MailApp::openPart(const mime::Part &p, const QString &from, bool newSender)
+{
     // A private folder in memory when there is one (decrypted files shouldn't linger on disk)
     QString base = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     if (base.isEmpty()) base = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/ferrix";
@@ -1207,6 +1299,8 @@ void MailApp::openAttachment(int index)
         emit toast(tr("Couldn't open “%1”.").arg(p.name));
         return;
     }
+    // Who sent it goes with the file: ferrix-open may ask first
+    ferrix::once::markMail(path, from, newSender);
     // In its default app, started by ferrix-open, which refuses programs (Mail's
     // profile lets it run that and nothing else)
     const QString problem = ferrix::askOpener({QStringLiteral("file"), path});
@@ -1216,7 +1310,11 @@ void MailApp::openAttachment(int index)
 void MailApp::saveAttachment(int index)
 {
     if (index < 0 || index >= m_currentAttachments.size()) return;
-    const mime::Part &p = m_currentAttachments[index];
+    withSender([this, p = m_currentAttachments[index], from = m_currentEnvelope.from.full()](bool isNew) { savePart(p, from, isNew); });
+}
+
+void MailApp::savePart(const mime::Part &p, const QString &from, bool newSender)
+{
     QString dir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     if (dir.isEmpty()) dir = QDir::homePath() + "/Downloads";
     QDir().mkpath(dir);
@@ -1226,10 +1324,11 @@ void MailApp::saveAttachment(int index)
         emit toast(tr("Couldn't save “%1” in Downloads.").arg(p.name));
         return;
     }
+    ferrix::once::markMail(path, from, newSender);   // (Files says so, and what opens it may ask)
     emit toast(tr("Saved in Downloads as “%1”.").arg(QFileInfo(path).fileName()));
 }
 
-void MailApp::openLink(const QString &url)
+void MailApp::openLink(const QString &url, bool inMessage)
 {
     const QUrl u(url);
     if (u.scheme() == "mailto") {
@@ -1237,7 +1336,11 @@ void MailApp::openLink(const QString &url)
         return;
     }
     if (u.scheme() != "https" && u.scheme() != "http") return;
-    if (!openInBrowser(url)) emit toast(tr("No web browser could be started."));
+    const auto go = [this, url](bool newSender) {
+        if (!openInBrowser(url, newSender)) emit toast(tr("No web browser could be started."));
+    };
+    if (inMessage) withSender(go);
+    else go(false);
 }
 
 void MailApp::saveSignerCertificate()
@@ -1561,6 +1664,7 @@ void MailApp::send(const QVariantMap &draft)
                         row["unread"] = false;
                         f->rows.insert(uid, row);
                         f->demoBodies.insert(uid, sentCopy);
+                        learnFromSent("demo", {row});
                     }
                     if (!draftId.isEmpty()) discardDraft(draftId);
                     rebuildBoxes();
@@ -1582,8 +1686,10 @@ void MailApp::send(const QVariantMap &draft)
             }
             QJsonArray people;
             for (const mime::Address &r : o.to + o.cc + o.bcc) people << QJsonObject{{"email", r.email.toLower()}, {"name", r.name}};
-            gui([this, draftId, note, plain = plainGroup.size(), enc = encGroup.size(), encrypt, people] {
+            gui([this, draftId, note, plain = plainGroup.size(), enc = encGroup.size(), encrypt, people, emails = emailsOf(o.to + o.cc + o.bcc),
+                 account = w.account.id] {
                 busyStep(-1);
+                if (accountById(account)) noteWritten(account, emails);   // not a new sender any more
                 if (!draftId.isEmpty()) discardDraft(draftId);
                 // Address completion learns who you wrote to (kept a year by Calendar and Contacts' service)
                 pim()->ask("wroteTo", QJsonObject{{"people", people}}, PimClient::Answer());
@@ -2062,6 +2168,7 @@ void MailApp::removeAccount(const QString &id)
         QDir(cache).removeRecursively();
     });
     delete a;
+    m_written.remove(id);
     if (currentKey().startsWith(id + "|")) closeMessage();
     if (m_box.startsWith(id + "|")) setBox("all");
     saveAccountsNow();

@@ -28,7 +28,7 @@ const MB = 1000 * 1000;
 /** A stand-in Chrome for one extension. `answer(m)` is the bridge; returning "off" plays ferrix-browser-host's switch. */
 function makeChrome({ id, manifest, answer, brands = ["Google Chrome", "Chromium"] }) {
   const log = { bridge: [], connects: 0, registered: [], saving: [], alarms: [], action: [], tabMessages: [], executed: [], cancelled: [], erased: [], icons: [] };
-  const on = { message: [], alarm: [], committed: [], history: [], removed: [], clicked: [], created: [] };
+  const on = { message: [], alarm: [], committed: [], history: [], removed: [], clicked: [], created: [], changed: [] };
   let registered = [];
   let alarm = null;
   let offset = 0;
@@ -120,6 +120,7 @@ function makeChrome({ id, manifest, answer, brands = ["Google Chrome", "Chromium
     webNavigation: { onCommitted: { addListener: (f) => on.committed.push(f) }, onHistoryStateUpdated: { addListener: (f) => on.history.push(f) } },
     downloads: {
       onCreated: { addListener: (f) => on.created.push(f) },
+      onChanged: { addListener: (f) => on.changed.push(f) },
       async search(q) { return answer({ type: "@search", q }); },
       async cancel(i) { log.cancelled.push(i); },
       async erase(q) { log.erased.push(q.id); },
@@ -312,13 +313,14 @@ function sender(url, { tab = 7, frameId = 0, top = url, id = "kpasswordsextensio
   let mode = "on";
   const big = { id: 41, url: "https://cdn.example.org/files/nu.iso", finalUrl: "https://cdn.example.org/files/nu.iso", referrer: "https://www.example.org/downloads/",
                 filename: "/home/dev/Downloads/nu.iso", incognito: false, state: "in_progress", startTime: new Date().toISOString(), totalBytes: 900 * MB, fileSize: 0, mime: "application/x-iso9660-image" };
+  const small = { ...big, id: 43, url: "https://cdn.example.org/files/Setup.exe?key=1", filename: "/home/dev/Downloads/Setup.exe", state: "complete", totalBytes: 2 * MB, exists: true };
   const answer = (m) => {
     switch (m.type) {
       case "hello": return mode === "off" ? "off" : { look: { theme: "Gel" } };
       case "settings": return mode === "off" ? "off" : { enabled: true, minBytes: 20 * MB };
       case "handOver": return { status: "accepted", download: "dl-1" };
       case "takeBack": return { taken: true };
-      case "@search": return [big];
+      case "@search": return [m.q.id === 43 ? small : big];
       case "@tabs": return [{ id: 5, url: "https://www.example.org/downloads/", incognito: false, active: true }];
       case "@cookies": return [{ name: "session", value: "abc", domain: "cdn.example.org", path: "/", secure: true, hostOnly: true, session: true }];
       case "@executeScript": return m.details.func ? [{ result: "sha256:" + "a".repeat(64) }] : [{ result: undefined }];
@@ -350,6 +352,13 @@ function sender(url, { tab = 7, frameId = 0, top = url, id = "kpasswordsextensio
   const r = await c.ask({ type: "keep", token: panel.m.panel.token }, { id, tab: { id: 5 }, frameId: 0, url: "https://www.example.org/downloads/" });
   check(r && r.ok === true, "Downloads: Keep in the browser, through sendResponse", r);
   check(c.log.bridge.some((m) => m.type === "takeBack" && m.download === "dl-1"), "Downloads: Keep takes it back from Downloads");
+
+  // One the browser kept, finished: marked with where it came from
+  c.on.changed.forEach((f) => f({ id: 43, state: { previous: "in_progress", current: "complete" } }));
+  await sleep(30);
+  const mark = c.log.bridge.find((m) => m.type === "mark");
+  check(mark && mark.path === small.filename && mark.url === "https://cdn.example.org/files/Setup.exe" && mark.page === "https://www.example.org/downloads/",
+        "Downloads: a finished download is marked", mark);
 
   // Turned off for this browser
   mode = "off";

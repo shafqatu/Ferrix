@@ -154,6 +154,10 @@ if [ "$RELEASE" != no ]; then
   [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fx_die "A release's version is digits and dots, like 0.9.0 (the stage, $REL_STAGE, is in scripts/release.conf)"
   # Shown as 0.9 for 0.9.0 and 1.0 for 1.0.0; 0.9.1 stays 0.9.1
   if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.0$ ]]; then REL_SHOWN="${VERSION%.0}$_label"; else REL_SHOWN="$VERSION$_label"; fi
+  # The browser helpers' ids must stay the ones computers already have
+  for _k in passwords downloads; do
+    [ -f "$ROOT/out/browser-helper-keys/$ARCH/ferrix-$_k.pem" ] || fx_die "out/browser-helper-keys/$ARCH/ferrix-$_k.pem is missing: a release keeps the browser helpers' ids (src/browser-helpers/README.md)"
+  done
   echo "Release build ($REL_KIND) of $TARGET $VERSION with the $(cat "$REL_KEYS/KIND") keys, updates from $(fx_channel_url "$REL_URL" "$REL_CHANNEL") -> out/$OUTT/" >&2
   echo "It says \"Ferrix $REL_SHOWN\" and follows the $REL_CHANNEL channel (scripts/release.conf)" >&2
 fi
@@ -440,6 +444,17 @@ limactl shell "$VM" -- sudo bash -euo pipefail -c "
   rsync -rlpgoD --checksum --delete --chown=root:root '$ROOT/src/' '$WORK/src/'
   rsync -rlpgoD --checksum --delete --chown=root:root '$ROOT/branding/' '$WORK/branding/'
   mkdir -p '$WORK/mkosi.builddir'
+  # The Chrome-type browser helpers' signing keys (src/browser-helpers): an
+  # extension's id comes from its key, and a browser treats a new id as a new
+  # extension (the person's incognito allowance and the helper's settings are
+  # lost). So every build of an architecture uses the keys kept in
+  # out/browser-helper-keys/ARCH (the ones Ferrix 0.9.2 shipped), also in a
+  # new or borrowed build folder. Copied only when they differ.
+  if ls '$ROOT/out/browser-helper-keys/$ARCH/'*.pem > /dev/null 2>&1; then
+    HK='$WORK/mkosi.builddir/debian~trixie~$ARCH/ferrix/browser-helpers-keys'
+    mkdir -p \"\$HK\"
+    rsync -rc --chmod=D700,F600 '$ROOT/out/browser-helper-keys/$ARCH/' \"\$HK/\"
+  fi
   # Ferrix's own packages (packages/<name>/) are built into a small apt
   # repository inside mkosi's build sandbox (SandboxTrees=ferrix.sandbox), where
   # apt sees it as an ordinary package source for every image, the initrd too.

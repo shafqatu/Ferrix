@@ -8,6 +8,7 @@
 #include "cloudswire.h"
 #endif
 #include "recent.h"
+#include "origin.h"
 
 #include <sys/xattr.h>
 #include <unistd.h>
@@ -280,6 +281,7 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
     case TagsRole: return it.tags;
     case MimeRole: return it.mime;
     case CloudRole: return it.cloud;
+    case WebRole: return it.web;
     default: return {};
     }
 }
@@ -291,7 +293,7 @@ QHash<int, QByteArray> FolderModel::roleNames() const
             {IconRole, "icon"}, {AppIdRole, "appId"}, {BadgeRole, "badge"}, {FadedRole, "faded"},
             {SizeRole, "size"}, {ModifiedRole, "modified"}, {KindLabelRole, "kindLabel"}, {SizeTextRole, "sizeText"},
             {ModifiedTextRole, "modifiedText"}, {ThumbRole, "thumb"}, {WhereRole, "where"}, {MimeRole, "mime"}, {TagsRole, "tags"},
-            {CloudRole, "cloud"}};
+            {CloudRole, "cloud"}, {WebRole, "web"}};
 }
 
 void FolderModel::setPath(const QString &path)
@@ -514,11 +516,16 @@ FolderModel::Item FolderModel::describe(const QFileInfo &info, int &dirsCounted)
     it.kind = kindFor(mime, it.isDir);
     it.size = it.isDir ? -1 : info.size();
     it.kindLabel = it.isDir ? tr("Folder") : (mime.isValid() && !mime.isDefault() ? mime.comment() : tr("Document"));
+    // What else the disk keeps about it, asked once: only the names, so
+    // whether it came from the internet costs nothing more
+    const QByteArray file = QFile::encodeName(it.path);
+    const QList<QByteArray> attributes = origin::names(file);
+    it.web = !it.isDir && info.isFile() && origin::fromInternet(attributes);
     // Colour tags (user.xdg.tags), the ones Files knows, in their order
-    {
+    if (attributes.contains("user.xdg.tags")) {
         static const QStringList colours{"red", "orange", "yellow", "green", "blue", "purple", "gray"};
         char buf[512];
-        const ssize_t n = ::getxattr(QFile::encodeName(it.path).constData(), "user.xdg.tags", buf, sizeof buf);
+        const ssize_t n = ::getxattr(file.constData(), "user.xdg.tags", buf, sizeof buf);
         if (n > 0) {
             const QStringList set = QString::fromUtf8(buf, int(n)).split(',', Qt::SkipEmptyParts);
             for (const QString &c : colours)
@@ -600,53 +607,36 @@ FolderModel::Item FolderModel::describe(const QFileInfo &info, int &dirsCounted)
 
 QString FolderModel::originOf(const QString &path) const
 {
-    // Where a download came from, as Downloads marked it (the freedesktop.org
-    // attribute names, and Ferrix's own): "From example.com · today 14:21 · SHA-256 matches"
-    auto attr = [&](const char *name) {
-        char buf[4096];
-        const ssize_t n = ::getxattr(QFile::encodeName(path).constData(), name, buf, sizeof buf);
-        return n > 0 ? QString::fromUtf8(buf, int(n)) : QString();
-    };
-    // Received with Nearby Share: "From Sam’s phone (Android) · today 21:14 · by Nearby Share"
-    if (attr("user.ferrix.via") == QLatin1String("nearby")) {
-        QStringList parts{tr("From %1").arg(attr("user.ferrix.from"))};
-        const QDateTime when = QDateTime::fromString(attr("user.ferrix.downloaded"), Qt::ISODate).toLocalTime();
-        if (when.isValid()) {
-            const QDate today = QDate::currentDate();
-            parts << (when.date() == today ? tr("today %1").arg(when.toString("HH:mm"))
-                      : when.date() == today.addDays(-1) ? tr("yesterday %1").arg(when.toString("HH:mm"))
-                      : QLocale().toString(when, QLocale::ShortFormat));
-        }
-        parts << tr("by Nearby Share");
-        if (attr("user.ferrix.checksum").endsWith(QLatin1String(" match"))) parts << tr("SHA-256 matches");
-        return parts.join(" · ");
-    }
-    const QUrl origin(attr("user.xdg.origin.url"));
-    if (!origin.isValid() || origin.host().isEmpty()) return {};
-    QStringList parts{tr("From %1").arg(origin.host())};
-    const QDateTime when = QDateTime::fromString(attr("user.ferrix.downloaded"), Qt::ISODate).toLocalTime();
+    // Where a file came from, as Downloads, a browser, Mail or Nearby Share
+    // marked it: "From example.com · today 14:21 · SHA-256 matches",
+    // "From Sam’s phone (Android) · today 21:14 · by Nearby Share"
+    const origin::Facts f = origin::Facts::of(path);
+    QStringList parts;
+    QString by = f.by;
+    if (f.nearby) parts << tr("From %1").arg(f.device);
+    else if (!f.mark.mailFrom.isEmpty()) parts << tr("From %1").arg(f.mark.mailFrom);
+    else if (const QString site = f.mark.site(); !site.isEmpty()) {
+        parts << tr("From %1").arg(site);
+        if (by == QLatin1String("Downloads")) by.clear();   // (as it is for most of them)
+    } else if (f.mark.known() && !by.isEmpty()) {
+        parts << tr("Saved by %1").arg(by);
+        by.clear();
+    } else return {};
+    const QDateTime when = f.mark.when.toLocalTime();
     if (when.isValid()) {
         const QDate today = QDate::currentDate();
         parts << (when.date() == today ? tr("today %1").arg(when.toString("HH:mm"))
                   : when.date() == today.addDays(-1) ? tr("yesterday %1").arg(when.toString("HH:mm"))
                   : QLocale().toString(when, QLocale::ShortFormat));
     }
-    const QString via = attr("user.ferrix.via");
-    if (via == QLatin1String("firefox")) parts << tr("by Firefox");
-    // Another app's big download Downloads listed and checked (an app in a Linux box, a store app)
-    else if (!via.isEmpty() && via != QLatin1String("you") && via != QLatin1String("test")) parts << tr("by %1").arg(via);
-    const QString sum = attr("user.ferrix.checksum");
-    const QString algo = sum.startsWith("sha512") ? QStringLiteral("SHA-512") : QStringLiteral("SHA-256");
-    if (sum.endsWith(" match")) parts << tr("%1 matches", "a checksum").arg(algo);
-    else if (sum.endsWith(" kept")) parts << tr("%1 didn’t match, kept anyway").arg(algo);
+    if (f.nearby) parts << tr("by Nearby Share");
+    else if (by == QLatin1String("Firefox")) parts << tr("by Firefox");
+    // (or another app's big download Downloads listed and checked: an app in a Linux box, a store app)
+    else if (!by.isEmpty()) parts << tr("by %1").arg(by);
+    const QString algo = f.checksum.startsWith("sha512") ? QStringLiteral("SHA-512") : QStringLiteral("SHA-256");
+    if (f.checksum.endsWith(" match")) parts << (f.nearby ? tr("SHA-256 matches") : tr("%1 matches", "a checksum").arg(algo));
+    else if (f.checksum.endsWith(" kept")) parts << tr("%1 didn’t match, kept anyway").arg(algo);
     return parts.join(" · ");
-}
-
-bool FolderModel::receivedNearby(const QString &path) const
-{
-    char buf[16];
-    const ssize_t n = ::getxattr(QFile::encodeName(path).constData(), "user.ferrix.via", buf, sizeof buf);
-    return n == 6 && QByteArray(buf, 6) == "nearby";
 }
 
 void FolderModel::setItems(const QList<Item> &items)
@@ -814,6 +804,11 @@ int FolderModel::folderCount() const
     for (const Item &it : m_items)
         if (it.isDir) ++n;
     return n;
+}
+
+int FolderModel::webCount() const
+{
+    return int(std::count_if(m_items.cbegin(), m_items.cend(), [](const Item &it) { return it.web; }));
 }
 
 void FolderModel::setError(const QString &error)

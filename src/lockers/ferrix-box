@@ -76,7 +76,10 @@ if grep -qxF -- "$box" "${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/lockers/x11-box
     # Wayland first, X11 when an app can't use Wayland: GTK, Qt and SDL apps that
     # only allow X11 (Emacs's X build, KiCad) skip a backend list without x11 and
     # find no screen at all. (Boxes made before 11 Dec 2026 have "wayland" alone.)
-    x11="--env DISPLAY=:0 --env GDK_BACKEND=wayland,x11 --env QT_QPA_PLATFORM=wayland;xcb --env SDL_VIDEODRIVER=wayland,x11"
+    # Java waits for the window manager to put each window in a frame of its own
+    # window, which the box's X server doesn't do: without its setting for that,
+    # Swing windows (Vivado's) stay empty. (18 Dec 2026)
+    x11="--env DISPLAY=:0 --env GDK_BACKEND=wayland,x11 --env QT_QPA_PLATFORM=wayland;xcb --env SDL_VIDEODRIVER=wayland,x11 --env _JAVA_AWT_WM_NONREPARENTING=1"
 fi
 
 # The pointer at Ferrix's size and look (Keyboard & Mouse › Pointer size). X apps

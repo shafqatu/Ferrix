@@ -748,27 +748,30 @@ void Updates::fetchAddonInfo(const QString &version)
     for (const QJsonValue &v : addonCatalog())
         names << QStringLiteral("addon-%1_%2.json").arg(v.toObject().value(QLatin1String("name")).toString(), version);
     if (names.isEmpty()) return;
-    fetchListed(names, [this, version](const QString &file, const QByteArray &body) {
-        QJsonObject o = QJsonDocument::fromJson(body).object();
-        // NVIDIA's list of cards goes into a file of its own (it's large)
-        if (o.contains(QLatin1String("gpus"))) {
-            QSaveFile g(QStringLiteral("/var/lib/ferrix-updated/addon-gpus.json"));
-            if (g.open(QIODevice::WriteOnly)) {
-                g.write(QJsonDocument(o.value(QLatin1String("gpus")).toObject()).toJson(QJsonDocument::Compact));
-                g.commit();
-            }
-            o.remove(QStringLiteral("gpus"));
+    fetchListed(names, [this, version](const QString &file, const QByteArray &body) { storeAddonInfo(version, file, body); });
+}
+
+void Updates::storeAddonInfo(const QString &version, const QString &file, const QByteArray &body)
+{
+    QJsonObject o = QJsonDocument::fromJson(body).object();
+    // NVIDIA's list of cards goes into a file of its own (it's large)
+    if (o.contains(QLatin1String("gpus"))) {
+        QSaveFile g(QStringLiteral("/var/lib/ferrix-updated/addon-gpus.json"));
+        if (g.open(QIODevice::WriteOnly)) {
+            g.write(QJsonDocument(o.value(QLatin1String("gpus")).toObject()).toJson(QJsonDocument::Compact));
+            g.commit();
         }
-        const QString name = o.value(QLatin1String("name")).toString();
-        if (name.isEmpty() || file != QStringLiteral("addon-%1_%2.json").arg(name, version)) return;
-        QJsonObject all = m_state.value(QLatin1String("addonInfo")).toObject();
-        QJsonObject per = all.value(name).toObject();
-        per[version] = o;
-        all[name] = per;
-        m_state[QStringLiteral("addonInfo")] = all;
-        save();
-        emit Changed();
-    });
+        o.remove(QStringLiteral("gpus"));
+    }
+    const QString name = o.value(QLatin1String("name")).toString();
+    if (name.isEmpty() || file != QStringLiteral("addon-%1_%2.json").arg(name, version)) return;
+    QJsonObject all = m_state.value(QLatin1String("addonInfo")).toObject();
+    QJsonObject per = all.value(name).toObject();
+    per[version] = o;
+    all[name] = per;
+    m_state[QStringLiteral("addonInfo")] = all;
+    save();
+    emit Changed();
 }
 
 // ---- Downloading ----------------------------------------------------------------
@@ -878,9 +881,16 @@ void Updates::startDownload(const QString &version)
         }
         m_verifiedUki[version] = uki;
         m_refused.removeAll(version);
-        // Smaller updates: only the pieces this computer doesn't have, when
-        // the channel offers them; the whole update otherwise
-        if (!startPieces(version)) launchSysupdate(version);
+        // Only the pieces this computer doesn't have, put together here and
+        // written by systemd-sysupdate from there
+        if (!startPieces(version)) {
+            // (a channel mid-publish, not every file listed yet: the next check looks again)
+            qWarning("ferrix-updated: %s isn't complete in the channel's list", qPrintable(version));
+            m_phase = QStringLiteral("idle");
+            m_downloading.clear();
+            setError(QStringLiteral("Ferrix %1 isn't complete on the update server yet. Ferrix tries again later.").arg(version));
+            emit Changed();
+        }
     }, [this, version, refused](const QString &why) {
         if (*refused || m_phase != QLatin1String("downloading") || m_downloading != version || m_proc || m_pieced) return;
         *refused = true;
@@ -902,23 +912,6 @@ void Updates::startDownload(const QString &version)
         }
         emit Changed();
     });
-}
-
-void Updates::launchSysupdate(const QString &version)
-{
-    m_proc = new QProcess(this);
-    setSysupdate(m_proc, {QStringLiteral("--no-pager"), QStringLiteral("update"), version});
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("NOTIFY_SOCKET"), kRun + QStringLiteral("/notify"));
-    m_proc->setProcessEnvironment(env);
-    connect(m_proc, &QProcess::readyReadStandardError, this, [this] {
-        m_procErr += QString::fromUtf8(m_proc->readAllStandardError());
-        if (m_procErr.size() > 20000) m_procErr = m_procErr.right(10000);
-    });
-    connect(m_proc, &QProcess::finished, this, [this](int code, QProcess::ExitStatus st) {
-        finishDownload(st == QProcess::NormalExit ? code : -1, m_procErr);
-    });
-    m_proc->start();
 }
 
 void Updates::readNotify()

@@ -429,7 +429,7 @@ void Engine::rebuildItems()
             {"key", id}, {"name", name}, {"kind", box ? "box" : "container"}, {"image", image},
             {"project", labels.value("com.docker.compose.project").toString()},
             {"service", labels.value("com.docker.compose.service").toString()},
-            {"state", state}, {"running", running}, {"since", since}, {"error", error}, {"exitCode", exitCode},
+            {"state", state}, {"running", running}, {"since", since}, {"startedAt", running ? c.value("StartedAt").toDouble() : 0.0}, {"error", error}, {"exitCode", exitCode},
             {"cpu", running ? cpu : -1.0}, {"cpuText", running && !st.isEmpty() ? QLocale().toString(cpu, 'f', 1) + "%" : QString("—")},
             {"cpuHistory", m_cpuHistory.value(id)},
             {"mem", running ? mem : -1.0}, {"memText", running && !st.isEmpty() ? niceSize(mem) : QString("—")}, {"memFrac", 0.0},

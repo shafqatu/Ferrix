@@ -39,4 +39,19 @@ Item {
             target: modelData
         }
     }
+    // What a once-locker has done so far, under the chip on its window: that can be
+    // on any screen, and a layer-shell window stays on its own (OncePanel.qml, once.h)
+    Instantiator {
+        model: Qt.application.screens
+        delegate: Instantiator {
+            id: onceHere
+            required property var modelData
+            // Made the first time it's needed and kept from then on, as in Lazy.qml (not with
+            // it: a window in a Loader waits for the Loader's own window, and this has none)
+            readonly property bool needed: Once.panel !== "" && Once.panelScreen === modelData.name
+            active: false
+            onNeededChanged: if (needed) active = true
+            delegate: OncePanel { id: oncePanel; target: onceHere.modelData; Component.onCompleted: Shell.prepareWindow(oncePanel) }
+        }
+    }
 }

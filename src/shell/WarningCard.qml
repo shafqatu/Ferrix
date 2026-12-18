@@ -114,6 +114,7 @@ Rectangle {
                 size: 28
                 color: card.warning.urgent ? card.t.danger : card.t.text
                 path: parent.glyph === "battery" ? "M3 8h15v8H3z M21 11v2 M6 11v2"
+                    : parent.glyph === "lock" ? "M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 6.6-1.6 M12 14.5v2"
                                                  : "M4 5h16v14H4z M4 14h16 M16.5 16.6h.01 M8 8.5h8"
             }
         }

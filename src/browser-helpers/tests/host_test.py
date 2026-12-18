@@ -394,6 +394,14 @@ if sandboxes_work:
     check(i > 0 and calls[i - 1]["method"] == "SpeakFor" and calls[i - 1]["args"].get("browser") == "com.google.Chrome",
           "Downloads is told which browser, just before the hand-over (and reads it from the sandbox itself)", calls)
     check(i >= 0 and calls[i]["exe"] == os.path.realpath(DL_BRIDGE), "the hand-over comes from the bridge's own program", calls[i] if i >= 0 else calls)
+    # A download the browser kept says where it came from, and who saved it
+    kept = os.path.join(home, "Downloads", "Setup.exe")
+    os.makedirs(os.path.dirname(kept), exist_ok=True)
+    with open(kept, "wb") as f:
+        f.write(b"MZ")
+    m = dl.call("mark", path=kept, url="https://tinytasks.example/Setup.exe")
+    check(m and m.get("marked") is True and os.getxattr(kept, "user.ferrix.saved-by") == b"Google Chrome"
+          and os.getxattr(kept, "user.xdg.origin.url") == b"https://tinytasks.example/Setup.exe", "Chrome: a finished download is marked, by its name", m)
     dl.close()
 
     # ---- turned off for this browser ---------------------------------------------------------------------

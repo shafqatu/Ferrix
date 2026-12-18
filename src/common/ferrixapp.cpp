@@ -161,6 +161,9 @@ void registerAppTypes(QQmlApplicationEngine &engine)
     qmlRegisterSingletonInstance("Ferrix.App", 1, 0, "Appearance", appearance);
     qmlRegisterSingletonInstance("Ferrix.App", 1, 0, "WindowControl", control);
     qmlRegisterSingletonInstance("Ferrix.App", 1, 0, "Clipboard", new Clipboard(&engine));
+    // Opened just this once (src/once/CONTRACT.md): the title bars leave room for the compositor's chip
+    if (qEnvironmentVariableIsSet("FERRIX_ONCE"))
+        if (auto *theme = engine.singletonInstance<QObject *>("Ferrix.Ui", "Theme")) theme->setProperty("once", true);
     // F1, and the professor's ring around a button (helpmark.h)
     auto *mark = new HelpMark(&engine);
     QObject::connect(appearance, &Appearance::folderRead, mark, &HelpMark::read);

@@ -11,6 +11,9 @@
 //  - Every message is checked (types, sizes, http(s) addresses, a plain file
 //    name, well-formed cookies). Nothing is logged: Firefox shows a host's
 //    stderr in its console, and a hand-over carries the site's cookies.
+//  - A download the browser kept is marked with where it came from (the file's
+//    own attributes, src/once/CONTRACT.md): only a file of the person's that
+//    was just written in their home folder. Downloads isn't asked for that.
 #include "framing.h"
 #include "look.h"
 
@@ -51,6 +54,8 @@ class Bridge : public QObject
      * only for Firefox or one of those browsers). The descriptor is copied.
      */
     void speakFor(int socketFd);
+    /** Whose downloads these are, as Files says it: "Firefox" (the default), "Microsoft Edge"… */
+    void setBrowser(const QString &name) { m_browser = name; }
 
   private:
     void ok(qint64 id, const QJsonObject &result = {});
@@ -73,6 +78,7 @@ class Bridge : public QObject
     void handOver(qint64 id, const QJsonObject &request);
     void takeBack(qint64 id, const QString &download);
     void show(qint64 id);
+    void mark(qint64 id, const QJsonObject &request);
 
     Framing &m_io;
     ferrix::passwords::LookWatcher &m_look;
@@ -80,6 +86,7 @@ class Bridge : public QObject
     int m_startWaitMs;
     QDBusConnection m_bus;
     QDBusUnixFileDescriptor m_speaker;   // speakFor's connection
+    QString m_browser = QStringLiteral("Firefox");
     QSet<qint64> m_open;   // requests not answered yet
 };
 }

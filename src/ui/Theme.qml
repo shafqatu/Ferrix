@@ -31,6 +31,11 @@ QtObject {
     readonly property string wallpaperSource: wallpaper === "" ? ""
         : (wallpaper.startsWith("/") ? "file://" + wallpaper : "file:///usr/share/ferrix/wallpapers/" + wallpaper + ".webp")
 
+    // This program is in a once-locker ("Open it just this once",
+    // src/once/CONTRACT.md): TitleBar leaves room for the compositor's chip.
+    // Set by registerAppTypes (src/common/ferrixapp.cpp).
+    property bool once: false
+
     readonly property int dur: reduceMotion ? 0 : 180          // standard motion
     readonly property int durFast: reduceMotion ? 0 : 110
     readonly property int durSlow: reduceMotion ? 0 : 300

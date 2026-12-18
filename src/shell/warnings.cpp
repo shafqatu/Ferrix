@@ -425,6 +425,7 @@ void Warnings::press(const QString &idRef, const QString &key)
     }
     else if (key == QLatin1String("emptyNow")) { emptyTrash(id); return; }
     else if (key == QLatin1String("usage")) { shell->launchOrFocus(QStringLiteral("org.ferrix.DiskUsage")); remove(id); return; }
+    else if (key == QLatin1String("diskpass")) { shell->openSettingsPage(QStringLiteral("security/startpassword")); remove(id); return; }
     arrange();
 }
 
@@ -875,6 +876,41 @@ void Warnings::checkDisk()
     });
     QTimer::singleShot(25000, w, [this] { if (m_diskLow) diskCard({}); });
     w->setFuture(QtConcurrent::run([] { return measure(); }));
+}
+
+// ---- a disk that opens without a password -------------------------------------
+// No security chip, and no start-up password yet: the disk is encrypted, but anyone can open it.
+// Ferrix 0.9.1 and 0.9.2 left some disks so (on computers with little memory Welcome couldn't read
+// the disk's state, and skipped the password). Once a day, a minute after signing in, until it's
+// set; the button opens Security Center's "Set a start-up password".
+void Warnings::diskLockRead(bool open)
+{
+    if (!qEnvironmentVariableIsEmpty("FERRIX_SHELL_PICTURE")) return;
+    const QString id = QStringLiteral("disklock");
+    if (!open) {
+        m_openSeenAt = 0;
+        if (find(id)) { remove(id); arrange(); }
+        return;
+    }
+    const qint64 t = nowSecs();
+    if (!m_openSeenAt) m_openSeenAt = t;
+    if (t - m_openSeenAt < 60 || find(id)) return;
+    const QString today = QDate::currentDate().toString(Qt::ISODate);
+    QVariantMap st = state();
+    if (st.value("diskLockTold").toString() == today) return;
+    st["diskLockTold"] = today;
+    saveState(st);
+    Card c;
+    c.id = id;
+    c.kind = QStringLiteral("disklock");
+    c.priority = 60;
+    c.since = t;
+    c.view["glyph"] = "lock";
+    say(c, QStringLiteral("main"), QStringLiteral("surprised"), tr("Your disk opens without a password."),
+        tr("Anyone who has this computer can read your files. Set a start-up password and Ferrix asks for it at every start."),
+        {button("diskpass", tr("Set a password…")), button("ok", tr("Not now"))});
+    put(c);
+    arrange();
 }
 
 void Warnings::measured(const QVariantMap &what)

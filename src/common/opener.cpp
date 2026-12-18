@@ -2,6 +2,7 @@
 #include "launchtoken.h"
 
 #include <unistd.h>
+#include "once.h"
 #include "packagekind.h"
 
 #include <QCoreApplication>
@@ -348,7 +349,33 @@ bool launchApp(const QString &id, const QStringList &args)
     return launchDetached(argv, id);
 }
 
-QString openDocument(const QString &path)
+// A program in a once-locker (src/once). False when it's a document, which opens as anywhere.
+static bool openInLocker(const QFileInfo &info, QString *why)
+{
+    const QString path = info.absoluteFilePath(), kind = packageKind(path);
+    const auto start = [&](const QStringList &argv) {
+        if (!launchDetached(argv, QStringLiteral("once"))) *why = tr("“%1” didn’t start.").arg(info.fileName());
+        return true;
+    };
+    if (kind == QLatin1String("windows"))
+        return start({QStringLiteral("/usr/bin/ferrix-windows"), QStringLiteral("open"), QStringLiteral("--here"), path});
+    if (kind == QLatin1String("appimage")) {
+        QFile::setPermissions(path, info.permissions() | QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+        return start({QStringLiteral("/usr/bin/env"), QStringLiteral("APPIMAGE_EXTRACT_AND_RUN=1"), path});   // (no FUSE in here)
+    }
+    if (!kind.isEmpty()) {
+        *why = tr("“%1” is a package, and those need a locker of their own. Unpack the archive as usual, then open this file just this once.").arg(info.fileName());
+        return true;
+    }
+    // A program file, or a script that says it's one: in a terminal, as when it's opened by itself
+    if (once::isElfProgram(path) || (info.isExecutable() && once::isScript(path))) {
+        QFile::setPermissions(path, info.permissions() | QFileDevice::ExeOwner);
+        return start({QStringLiteral("/usr/bin/ferrix-terminal"), QStringLiteral("-e"), path});
+    }
+    return false;
+}
+
+QString openDocument(const QString &path, bool asked)
 {
     const QFileInfo info(path);
     if (!info.exists()) return tr("“%1” isn't there any more.").arg(info.fileName());
@@ -360,6 +387,10 @@ QString openDocument(const QString &path)
                                && packageSuffixes.contains(info.suffix().toLower());
     if (!lockedPackage)
         if (const QString why = refusalFor(path); !why.isEmpty()) return why;
+    // In a locker opened just this once (a program in an archive, say): it runs right here, as
+    // there is nothing to install it into
+    if (qEnvironmentVariableIsSet("FERRIX_ONCE") && info.isFile())
+        if (QString why; openInLocker(info, &why)) return why;
     if (lockedPackage || !packageKind(path).isEmpty()) {
         // The package's window: the app inside beside Applications. Nothing
         // is installed until the person drags it there and says yes.
@@ -368,6 +399,10 @@ QString openDocument(const QString &path)
         if (!installer.isEmpty() && launchDetached({installer, info.absoluteFilePath()}, QStringLiteral("org.ferrix.Installer"))) return {};
         return tr("Ferrix's installer is missing, so software packages can't be opened.");
     }
+    // Security Center › Just this once: the question comes before the app
+    if (!asked && info.isFile() && !once::whyAsk(info.absoluteFilePath()).isEmpty()
+        && launchDetached({QString::fromLatin1(once::kProgram), QStringLiteral("ask"), info.absoluteFilePath()}, QStringLiteral("org.ferrix.Once")))
+        return {};
     const QString id = defaultAppFor(info.absoluteFilePath());
     if (id.isEmpty()) return tr("No app on this computer can open “%1”.").arg(info.fileName());
     if (!launchDetached(commandFor(installedApps().value(id), info.absoluteFilePath()), id))

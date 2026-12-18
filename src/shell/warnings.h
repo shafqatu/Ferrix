@@ -68,6 +68,8 @@ public:
     void frozenNow(const QJsonObject &reply);
     // The battery was read (every 5 seconds, ShellController::refreshFacts)
     void batteryRead();
+    // The disk opens without a password (ShellController's facts, each tick): a card once a day
+    void diskLockRead(bool open);
     // A made-up card, for pictures (FERRIX_SHELL_PICTURE_WARNING) only
     void sample(const QString &what);
 
@@ -134,4 +136,5 @@ private:
     int m_readings2 = 0;                  // in a row at 2% or less
     bool m_turningOff = false;
     bool m_diskLow = false, m_measuring = false;
+    qint64 m_openSeenAt = 0;              // when this sign-in first saw the disk open
 };

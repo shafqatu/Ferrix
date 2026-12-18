@@ -3,7 +3,7 @@
 # X11, run inside Linux boxes that ask for it: Lockers' "Apps that need
 # X11", src/lockers/ferrix-box-x11) from its own source into a Debian
 # package for one architecture, kept in out/prebuilt/:
-#   out/prebuilt/ferrix-xwayland-satellite_<version>-0ferrix2_<arm64|amd64>.deb
+#   out/prebuilt/ferrix-xwayland-satellite_<version>-0ferrix3_<arm64|amd64>.deb
 # scripts/build.sh adds it to Ferrix's own package repository and the image
 # when it's there; without it the image builds as before and Lockers says
 # the X11 switch isn't available in this copy of Ferrix.
@@ -21,6 +21,10 @@
 # container image (pinned below, checked against its SHA-256), with Rocky's
 # Rust and libxcb from Rocky's signed repositories
 # (mkosi/xwayland-satellite/el9-build.sh); the root is kept for next time.
+#
+# Both builds take Ferrix's own patches (mkosi/xwayland-satellite/patches, in
+# the order of their names; each says what it's for; since 0ferrix3, 18 Dec
+# 2026). One that doesn't apply cleanly stops the build.
 #
 # Usage: scripts/build-xwayland-satellite.sh ARCH    (arm64 or x86-64)
 #
@@ -42,7 +46,7 @@ SHA256=8b32873d7d740143ce9efa3cfb43c17d0176b89d2e8ffaa497db709f154fc478
 URL="https://github.com/Supreeeme/xwayland-satellite/archive/refs/tags/v$VERSION.tar.gz"
 # The Debian package's revision (mkosi/xwayland-satellite/mkosi.build.chroot
 # says the same)
-REV=0ferrix2
+REV=0ferrix3
 # Rocky Linux 9's container image (Rocky's CHECKSUM files give these)
 ROCKY=9.9-20261112.0
 ROCKY_URL="https://dl.rockylinux.org/pub/rocky/9/images"
@@ -55,7 +59,7 @@ ARCH="${1:-}"
 case "$ARCH" in
     arm64) DEBARCH=arm64; RARCH=aarch64 ;;
     x86-64) DEBARCH=amd64; RARCH=x86_64 ;;
-    *) sed -n '2,27p' "$0" >&2; exit 1 ;;
+    *) sed -n '2,32p' "$0" >&2; exit 1 ;;
 esac
 OUT="$ROOT/out/prebuilt"
 DEB="ferrix-xwayland-satellite_${VERSION}-${REV}_${DEBARCH}.deb"
@@ -100,6 +104,8 @@ limactl shell "$VM" -- sudo bash -euo pipefail -c "
     rm -rf '$W/src'
     mkdir -p '$W/src'
     tar -xzf 'xws-$VERSION.tar.gz' -C '$W/src' --strip-components=1
+    patched() { for p in '$ROOT/mkosi/xwayland-satellite/patches/'*.patch; do patch -d "\$1" -p1 --no-backup-if-mismatch -F0 < "\$p"; done; }
+    patched '$W/src'
     touch '$W/src/.unpacked'
 
     # The copy for boxes with glibc 2.34 to 2.38, built in Rocky Linux 9
@@ -131,6 +137,7 @@ print(d + \"/blobs/sha256/\" + layers[0][\"digest\"].split(\":\")[1])' \"\$E/oci
     rm -rf \"\$B/xws\" \"\$B/out\"
     mkdir -p \"\$B/xws\" \"\$B/out\"
     tar -xzf 'xws-$VERSION.tar.gz' -C \"\$B/xws\" --strip-components=1
+    patched \"\$B/xws\"
     install -m 0755 '$ROOT/mkosi/xwayland-satellite/el9-build.sh' \"\$B/el9-build.sh\"
     bwrap --bind \"\$R\" / --bind \"\$B\" /build --proc /proc --dev /dev \
         --ro-bind /etc/resolv.conf /etc/resolv.conf --tmpfs /tmp --unshare-pid --die-with-parent \

@@ -44,6 +44,8 @@ qt_add_qml_module(ferrix-files
         CloudDrives.qml
         CloudBin.qml
         ShareSheet.qml
+        # Where a file came from (src/once)
+        OriginSheet.qml
         CloudParts.js
         # Older versions (src/versions)
         VersionsView.qml
@@ -56,6 +58,7 @@ qt_add_qml_module(ferrix-files
         LittlePage.qml
     SOURCES
         folder.cpp folder.h
+        origin.h ${CMAKE_SOURCE_DIR}/common/once.h
         fileops.cpp fileops.h fileops-drives.cpp
         jobs.cpp jobs.h
         quicklook.cpp quicklook.h

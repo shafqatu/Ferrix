@@ -290,6 +290,65 @@ r = b.call("show")
 check(r and r.get("ok") and len(r) == 3, "show", r)
 check([x["method"] for x in calls()[n:]] == ["Show"], "Show()")
 
+# ---- mark: a download Firefox kept says where it came from --------------------------------------------------------
+def file(name, text=b"MZ", where=None):
+    path = os.path.join(where or os.path.join(home, "Downloads"), name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(text)
+    return path
+
+
+def marks(path):
+    names = ("user.xdg.origin.url", "user.xdg.referrer.url", "user.ferrix.saved-by", "user.ferrix.downloaded")
+    have = os.listxattr(path)
+    return [os.getxattr(path, n).decode() if n in have else "" for n in names]
+
+
+n = len(calls())
+kept = file("Tiny Tasks — ü.exe")
+r = b.call("mark", path=kept, url="https://tinytasks.example/get/Setup.exe?key=" + SECRET, page="https://tinytasks.example/download#x")
+check(r and r.get("ok") and r.get("marked") is True, "a finished download is marked", r)
+m = marks(kept)
+check(m[:3] == ["https://tinytasks.example/get/Setup.exe", "https://tinytasks.example/download", "Firefox"],
+      "its address and page, without what's after the ?, and who saved it", m)
+check(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", m[3]), "and when", m)
+kept = file("made by a page.zip")
+r = b.call("mark", path=kept, page="https://www.example.org/")
+check(r and r.get("marked") is True and marks(kept)[:3] == ["", "https://www.example.org/", "Firefox"], "only the page known", marks(kept))
+kept = file("folder/inside.pdf")
+r = b.call("mark", path=kept, url="", page="")
+check(r and r.get("marked") is True and marks(kept)[:3] == ["", "", "Firefox"], "no address at all: from Firefox", marks(kept))
+
+# ...and what it won't put a mark on
+old = file("old.exe")
+os.utime(old, (time.time() - 900, time.time() - 900))
+hidden = file("x.desktop", where=os.path.join(home, ".local", "share"))
+hidden2 = file(".hidden.exe")
+outside = file("outside.exe", where=tmp)
+real = file("real.exe")
+linked = os.path.join(home, "Downloads", "link.exe")
+os.symlink(real, linked)
+os.symlink(os.path.join(home, ".local"), os.path.join(home, "Downloads", "sneaky"))
+os.symlink(tmp, os.path.join(home, "Downloads", "away"))
+twice = file("twice.exe")
+os.link(twice, os.path.join(home, "Downloads", "twice-too.exe"))
+pipe = os.path.join(home, "Downloads", "pipe")
+os.mkfifo(pipe)
+downloads = os.path.join(home, "Downloads")
+for path, target, what in [(old, old, "a file written 15 minutes ago"), (hidden, hidden, "a file in a hidden folder"), (hidden2, hidden2, "a hidden file"),
+                           (outside, outside, "a file outside the home folder"), (linked, real, "a link"),
+                           (downloads + "/sneaky/share/x.desktop", hidden, "a way into a hidden folder through a link"),
+                           (downloads + "/away/outside.exe", outside, "a way out of the home folder through a link"),
+                           (downloads + "/../../outside.exe", outside, "and through .."),
+                           (twice, twice, "a file with another name elsewhere"), (pipe, None, "a pipe"), (downloads, downloads, "a folder"),
+                           (downloads + "/gone.exe", None, "a file that isn't there")]:
+    t0 = time.time()
+    r = b.call("mark", path=path, url="https://a.example/x.exe")
+    check(r and r.get("ok") and r.get("marked") is False and time.time() - t0 < 2, f"not marked: {what}", r)
+    check(target is None or marks(target)[2] == "", f"and nothing written: {what}", target and marks(target))
+check(len(calls()) == n, "marking never asks Downloads", calls()[n:])
+
 # ---- what the bridge refuses (and never passes on) ---------------------------------------------------------------
 n = len(calls())
 
@@ -333,6 +392,13 @@ for d in ["", "a b", "x" * 257, 5]:
 bad({}, "takeBack without an id", "takeBack")
 bad({"x": 1}, "show with a field", "show")
 bad({"x": 1}, "settings with a field", "settings")
+bad({"url": "https://a.example/a.iso"}, "mark without a path", "mark")
+for p in ["", "Downloads/a.exe", "/home/alex/", "/home/a\u0000b", "/home/a\nb", "/" + "x" * 4096, 5, None]:
+    bad({"path": p}, f"mark {str(p)[:20]!r}", "mark")
+bad({"path": real, "url": "file:///etc/passwd"}, "mark with a file: address", "mark")
+bad({"path": real, "page": "https://alex:pw@a.example/"}, "mark with a password in the page's address", "mark")
+bad({"path": real, "by": "Someone"}, "mark saying who saved it", "mark")
+check(marks(real)[2] == "", "nothing refused was marked", marks(real))
 bad({}, "an unknown type", "fetch", "unknownType")
 check(len(calls()) == n, "nothing refused reached Downloads", calls()[n:])
 

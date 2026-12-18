@@ -254,6 +254,33 @@ int main(int argc, char **argv)
         server.set(QJsonObject{});
     }
 
+    // 4b. The same, with the whole file allowed (Ferrix's own files: there's
+    // no .xz to fall back on after the stepping stone): taken whole, checked
+    {
+        const QString d = stage(QStringLiteral("fourb"));
+        server.set(QJsonObject{{"noranges", true}});
+        PieceJob job(&net, d, QStringLiteral("new.raw"), url);
+        job.load(sha(neu));
+        job.setSources(sources);
+        job.setWholeAllowed(true);
+        const QString r = run(job);
+        check(r.isEmpty() && read(d + QStringLiteral("/new.raw")) == neu,
+              QStringLiteral("no byte ranges, taken whole: %1").arg(r.isEmpty() ? QStringLiteral("ok") : r));
+        server.set(QJsonObject{});
+    }
+
+    // 4c. Everything from the server (no sources: what Ferrix does after its
+    // own pieces didn't check out), byte ranges as usual
+    {
+        const QString d = stage(QStringLiteral("fourc"));
+        PieceJob job(&net, d, QStringLiteral("new.raw"), url);
+        job.load(sha(neu));
+        job.setWholeAllowed(true);
+        const QString r = run(job);
+        check(r.isEmpty() && read(d + QStringLiteral("/new.raw")) == neu && job.fromThis() == 0 && job.fromSecond() == 0,
+              QStringLiteral("all from the server: %1").arg(r.isEmpty() ? QStringLiteral("ok") : r));
+    }
+
     // 5. A signed address that runs out on the way (GitHub's lasts 5 minutes).
     // Here each one answers 3 requests, then 403: the same every run, where a
     // second's lifetime wasn't (the 16 KiB grouping left few enough requests

@@ -27,6 +27,7 @@
 Q_LOGGING_CATEGORY(lcCtr, "ferrix.securityd.containers", QtWarningMsg)
 
 namespace {
+QString shortened(const QString &s);
 
 // Many of these paths are the person's to choose (their apps folder, a
 // process's own root): only an ordinary file is read, and never in a way that
@@ -322,6 +323,41 @@ bool isPasst(const QString &exe)
 bool isQemu(const QString &exe)
 {
     return exe.startsWith(QLatin1String("/usr/bin/qemu-system-"));
+}
+
+// "Open it just this once" (src/once): everything of one runs in its own unit,
+// and what it sends leaves through its pasta, started when the person pressed
+// "Let it go online". Named after what was opened (its state file, the
+// person's own), and only while its keeper runs in that unit too.
+Identity onceIdentity(uint pid, uint uid, const QString &exe)
+{
+    static const QRegularExpression unitRe(QStringLiteral("^0::(/.*/app-ferrix-once-([0-9a-f]{8})\\.service)(/.*)?$"));
+    QString cgroup, once;
+    for (const QString &line : readKernelFile(QStringLiteral("/proc/%1/cgroup").arg(pid), 8192).split(u'\n')) {
+        const QRegularExpressionMatch m = unitRe.match(line.trimmed());
+        if (m.hasMatch()) {
+            cgroup = m.captured(1);
+            once = m.captured(2);
+        }
+    }
+    if (once.isEmpty() || cgroup.contains(QLatin1String(".."))) return {};
+    bool keeper = false;
+    for (const QString &p : readKernelFile(QStringLiteral("/sys/fs/cgroup") + cgroup + QStringLiteral("/cgroup.procs"), 65536).split(u'\n', Qt::SkipEmptyParts)) {
+        const uint other = p.trimmed().toUInt();
+        if (other && realPath(QFile::symLinkTarget(QStringLiteral("/proc/%1/exe").arg(other))) == QLatin1String("/usr/bin/ferrix-once")) { keeper = true; break; }
+    }
+    if (!keeper) return {};
+    const QJsonObject s = QJsonDocument::fromJson(readOwned(QStringLiteral("/run/user/%1/ferrix-once/%2.json").arg(uid).arg(once), uid, 1 << 20)).object();
+    const QString title = shortened(s.value(QLatin1String("title")).toString().simplified());
+    Identity id;
+    id.uid = uid;
+    id.exe = exe;
+    id.key = QStringLiteral("once:") + once;   // its answers are for this once only: the next has another number
+    id.kind = QStringLiteral("once");
+    id.name = title.isEmpty() ? QStringLiteral("Just this once") : QStringLiteral("%1, just this once").arg(title);
+    id.icon = QStringLiteral("org.ferrix.Once");
+    id.origin = QStringLiteral("Opened just this once, in a locker of its own");
+    return id;
 }
 
 Identity vmIdentity(uint pid, uint uid, const QString &exe)
@@ -1080,6 +1116,12 @@ Identity Identities::identify(uint pid, uint uid, const QString &exePath, const 
     if (isPasst(realExe) || isQemu(realExe)) {
         const Identity v = vmIdentity(pid, uid, realExe);
         if (v.valid()) return v;
+    }
+
+    // Opened just this once: named after what was opened
+    if (isPasta(realExe)) {
+        const Identity o = onceIdentity(pid, uid, realExe);
+        if (o.valid()) return o;
     }
 
     // Containers: Podman's helpers, and processes inside a container on the

@@ -8,6 +8,10 @@ import Ferrix.Ui
 // On a desktop read from the right (Urdu, Pashto) the buttons are on the
 // right: turned round with the window in an app that speaks the language,
 // put there in one that doesn't yet (src/language).
+//
+// In a window opened just this once the compositor draws its chip over the end
+// of the bar (src/decoration, deco-once.cpp), so nothing inside can leave it
+// out. The app's own pieces stand before it, and the title keeps clear of it.
 Item {
     id: bar
     property string title: ""
@@ -87,11 +91,36 @@ Item {
         spacing: 6
     }
 
-    readonly property real sideWidth: Math.max(buttons.width + (leadingSlot.width > 0 ? leadingSlot.width + 12 : 0),
-                                               trailingSlot.childrenRect.width)
+    readonly property real buttonsSide: buttons.width + (leadingSlot.width > 0 ? leadingSlot.width + 12 : 0)
+    readonly property real trailingSide: trailingSlot.childrenRect.width + chipRoom
+    readonly property real sideWidth: Math.max(buttonsSide, trailingSide)
+
+    // The chip's width by the compositor's own sums (once_chip_width, place):
+    // its words, or the hourglass alone in a small window; and 8 px after it.
+    TextMetrics {
+        id: chipWords
+        text: Theme.once ? qsTr("Just this once") : ""
+        // The theme's own font: the compositor doesn't know the person's
+        font.family: ({ "unix": "IBM Plex Sans", "gray": "Chivo", "mono": "Pixelify Sans" })[bar.t.style] || "Inter"
+        font.pixelSize: 12; font.weight: Font.DemiBold
+    }
+    readonly property real chipRoom: {
+        if (!Theme.once) return 0
+        const full = Math.min(200, Math.ceil(chipWords.advanceWidth)) + 39
+        return bar.width >= Math.max(260, full + 110) ? full + 8 : bar.width >= 131 ? 31 + 8 : 0
+    }
+    // With the chip the two sides are far from the same: the title has all the
+    // room between them, and is in the middle of the bar when it fits there
+    readonly property real titleRoom: Theme.once ? bar.width - 2 * (12 + 24) - buttonsSide - trailingSide
+                                                 : bar.width - 2 * (12 + sideWidth + 40)
+    readonly property real titleShift: {
+        if (!Theme.once) return 0
+        const over = titleText.width / 2 + 12 + 24 + trailingSide - bar.width / 2
+        return buttonsRight ? Math.max(0, over) : Math.min(0, -over)
+    }
 
     Stripes {
-        anchors.left: parent.left; anchors.leftMargin: 12 + bar.sideWidth + 16
+        anchors.left: parent.left; anchors.leftMargin: 12 + (Theme.once ? (bar.buttonsRight ? bar.trailingSide : bar.buttonsSide) : bar.sideWidth) + 16
         anchors.right: titleText.left; anchors.rightMargin: 8
         anchors.verticalCenter: parent.verticalCenter
         height: 11
@@ -102,8 +131,8 @@ Item {
     Text {
         id: titleText
         anchors.centerIn: parent
-        width: Math.max(0, Math.min(Math.ceil(titleMetrics.advanceWidth) + leftPadding + rightPadding + 1,
-                                    bar.width - 2 * (12 + bar.sideWidth + 40)))
+        anchors.horizontalCenterOffset: bar.titleShift
+        width: Math.max(0, Math.min(Math.ceil(titleMetrics.advanceWidth) + leftPadding + rightPadding + 1, bar.titleRoom))
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideMiddle
         text: bar.title
@@ -117,15 +146,15 @@ Item {
     }
     Stripes {
         anchors.left: titleText.right; anchors.leftMargin: 8
-        anchors.right: parent.right; anchors.rightMargin: 12 + bar.sideWidth + 16
+        anchors.right: parent.right; anchors.rightMargin: 12 + (Theme.once ? (bar.buttonsRight ? bar.buttonsSide : bar.trailingSide) : bar.sideWidth) + 16
         anchors.verticalCenter: parent.verticalCenter
         height: 11
     }
 
     Item {
         id: trailingSlot
-        anchors.right: bar.buttonsRight ? undefined : parent.right; anchors.rightMargin: 12
-        anchors.left: bar.buttonsRight ? parent.left : undefined; anchors.leftMargin: 12
+        anchors.right: bar.buttonsRight ? undefined : parent.right; anchors.rightMargin: 12 + bar.chipRoom
+        anchors.left: bar.buttonsRight ? parent.left : undefined; anchors.leftMargin: 12 + bar.chipRoom
         anchors.top: parent.top; anchors.bottom: parent.bottom
         width: childrenRect.width
     }

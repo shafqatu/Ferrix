@@ -93,8 +93,8 @@ FocusScope {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: chipText.implicitWidth + 14; height: 18
                             radius: view.c.square ? 0 : 9
-                            color: Look.mono ? "#FFFFFF" : bx.modelData.good ? Look.alpha(Look.ok, 0.14) : Look.amber.bg
-                            border.width: Look.mono ? 1 : 0; border.color: "#000000"
+                            color: Look.mono ? view.c.bg : bx.modelData.good ? Look.alpha(Look.ok, 0.14) : Look.amber.bg
+                            border.width: Look.mono ? 1 : 0; border.color: Look.ink
                             Text { id: chipText; anchors.centerIn: parent; text: bx.modelData.chip; color: bx.modelData.good ? Look.ok : Look.amber.ink; font.family: view.t.font; font.pixelSize: Theme.fs(10.5); font.weight: Font.DemiBold }
                         }
                     }

@@ -125,11 +125,24 @@ std::string readInput(size_t limit)
     return in;
 }
 
-// ferrix-disk-helper's answer, passed on as it is
+// ferrix-disk-helper's answer, passed on as it is; for `status` only its line
+// of JSON (the last line that is one), whatever else came before it
 int disk(const std::string &command, const std::string &input = {})
 {
     const Result r = run({kDiskHelper, command}, input);
     if (r.status == 127) return refuse("The disk helper isn’t installed.", 4);
+    if (r.status == 0 && command == "status") {
+        std::string line, json;
+        for (size_t at = 0; at <= r.out.size();) {
+            const size_t end = std::min(r.out.find('\n', at), r.out.size());
+            line = r.out.substr(at, end - at);
+            if (!line.empty() && line.front() == '{' && line.back() == '}') json = line;
+            at = end + 1;
+        }
+        if (json.empty()) return refuse("The disk helper's answer couldn't be read.", 4);
+        std::printf("%s\n", json.c_str());
+        return 0;
+    }
     if (r.status == 0) std::fputs(r.out.c_str(), stdout);
     else std::fprintf(stderr, "%s\n", lastWords(r.out).c_str());
     return r.status;

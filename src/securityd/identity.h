@@ -17,7 +17,7 @@ struct Identity {
                         // | windows-once:<run id or "unknown">/<program, lower case> (one opened once)
     QString name;       // "Firefox", "sync-photos", "Ferrix", "web", "python3 running backup.py"
     QString icon;       // theme icon name, or ""
-    QString kind;       // app | program | appimage | system | container | site | flatpak
+    QString kind;       // app | program | appimage | system | container | site | flatpak | once
     QString exe;        // the program's file, as OpenSnitch reports it
     QString file;       // the file a decision is tied to: the AppImage, or the program
     QString from;       // programs: the app they were started from ("Terminal"), or ""

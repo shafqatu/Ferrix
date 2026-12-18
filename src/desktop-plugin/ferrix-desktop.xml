@@ -2,7 +2,7 @@
 <wayfire>
 	<plugin name="ferrix-desktop">
 		<_short>Ferrix desktop</_short>
-		<_long>Zoom and inverted colours (Control Panel › Accessibility) and hot corners (› Desktop &amp; Dock), switched on and off by the Ferrix shell.</_long>
+		<_long>Zoom and inverted colours (Control Panel › Accessibility), hot corners (› Desktop &amp; Dock) and what windows opened just this once may hand out, switched on and off by the Ferrix shell.</_long>
 		<category>Desktop</category>
 		<option name="zoom" type="bool">
 			<_short>Zoom</_short>
@@ -51,6 +51,11 @@
 			<default>2</default>
 			<min>1</min>
 			<max>50</max>
+		</option>
+		<option name="once_copy_out" type="bool">
+			<_short>Copying out of windows opened just this once</_short>
+			<_long>Whether they may set the clipboard or the middle-click selection, or have something dragged out of them (src/once/CONTRACT.md). Pasting into them always works.</_long>
+			<default>false</default>
 		</option>
 	</plugin>
 </wayfire>

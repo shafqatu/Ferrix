@@ -7,7 +7,7 @@ Item {
     property real value: -1
     readonly property var t: Theme.t
     readonly property var c: Theme.c
-    readonly property color ink: c.mono ? "#000000" : c.accent
+    readonly property color ink: c.mono ? Look.ink : c.accent
     implicitHeight: 8
     Accessible.role: Accessible.ProgressBar
 
@@ -15,9 +15,9 @@ Item {
         id: track
         anchors.fill: parent
         radius: bar.c.square ? 0 : height / 2
-        color: bar.c.mono ? "#FFFFFF" : bar.c.tOff
+        color: bar.c.mono ? Look.paper : bar.c.tOff
         border.width: bar.c.mono || bar.t.bevel ? 1 : 0
-        border.color: bar.c.mono ? "#000000" : bar.t.bevelDark
+        border.color: bar.c.mono ? Look.ink : bar.t.bevelDark
         clip: true
         Rectangle {
             visible: bar.value >= 0

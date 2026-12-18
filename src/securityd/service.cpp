@@ -447,10 +447,12 @@ void Service::handleAsk(const snitch::Connection &c, const Promise &p)
     // So are store apps (Flatpak): the engine sees programs inside the sandbox
     // (/app/bin/…), the same paths in many apps; at Standard they go online
     // (Security's table: "Store apps allowed") unless blocked, at Strict they ask.
+    // So is what was opened just this once (src/once): "Let it go online" on its
+    // window was the person's say-so, for that once only.
     // Scripts (python3 running backup.py), network tools and single-file apps
     // are kept the same way (identity.h, Identity::kept), but they ask at
     // Standard too, unless they came with Ferrix (below).
-    const bool walled = who.kind == QLatin1String("container") || who.kind == QLatin1String("site") || who.kind == QLatin1String("flatpak") || who.helper;
+    const bool walled = who.kind == QLatin1String("container") || who.kind == QLatin1String("site") || who.kind == QLatin1String("flatpak") || who.kind == QLatin1String("once") || who.helper;
     if (walled || who.kept) {
         const qint64 ms = QDateTime::currentMSecsSinceEpoch();
         if (ms - g_keptAt > 1000) {

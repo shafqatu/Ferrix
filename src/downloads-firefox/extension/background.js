@@ -17,6 +17,9 @@
 //    fails, nothing was stopped: Firefox just finishes its own copy.
 //  - A download this add-on started itself ("Keep in Firefox", or a restart
 //    after a failure) is never handed over.
+//  - A download Firefox kept is marked once it's finished: the bridge writes
+//    where it came from on the file itself, so Files can say so and Ferrix can
+//    ask before a program from the internet is opened. Not private windows'.
 //
 // The same file is the Chrome-type browsers' extension (Chrome, Edge, Brave,
 // Chromium from the Ferrix Store): there it runs in a service worker
@@ -295,6 +298,37 @@ async function created(item) {
 }
 
 api.downloads.onCreated.addListener((item) => { created(item).catch(() => {}); });
+
+// ---- a download Firefox kept is finished ------------------------------------------------------------------------
+/** An http(s) address with nothing private left in it (no sign-in, nothing after "?" or "#"), or "". */
+function plainUrl(s) {
+  const u = parseUrl(s);
+  if (!u || (u.protocol !== "http:" && u.protocol !== "https:")) return "";
+  u.username = u.password = u.search = u.hash = "";
+  return sendable(u.href);
+}
+
+async function finished(id) {
+  const item = await current(id);
+  if (!item || item.state !== "complete" || item.exists === false || item.incognito !== false) return;
+  if (typeof item.filename !== "string" || !item.filename.startsWith("/")) return;
+  const from = parseUrl(item.url);
+  if (!from || from.protocol === "file:") return;   // a file of this computer's, copied
+  const tab = await pageOf(item);
+  // A page's own script can make the file (blob:https://site/…): the site is known all the same
+  const page = plainUrl(tab && tab.url) || plainUrl(item.referrer) || (from.protocol === "blob:" ? plainUrl(from.origin) : "");
+  const url = plainUrl(item.url);
+  const request = { path: item.filename };
+  if (url) request.url = url;
+  if (page) request.page = page;
+  await bridge("mark", request);
+}
+
+if (api.downloads.onChanged)
+  api.downloads.onChanged.addListener((d) => {
+    // (no bridge, or an older one that doesn't know "mark": the file just isn't marked)
+    if (d && d.state && d.state.current === "complete") finished(d.id).catch(() => {});
+  });
 
 // ---- handing over ----------------------------------------------------------------------------------------------
 /** The tab the download was started from: the one showing the referrer (or, when only the site was sent, a tab of that site). */

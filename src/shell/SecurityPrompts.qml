@@ -84,7 +84,12 @@ Window {
     // Pictures (ferrix-shell's FERRIX_SHELL_PICTURE_EXPLAIN)
     function explainQuestion(id) { for (const q of list) if (q.id === id) SecurityExplain.explain(q) }
     function site(q) { return q.host || q.ip || "" }
-    function appName(q) { return q.app ? q.app.name : (q.name || "") }
+    function appName(q) {
+        if (once(q)) return q.app.name.replace(/, just this once$/, "")   // (its line below says so)
+        return q.app ? q.app.name : (q.name || "")
+    }
+    // Opened just this once: its answers go when its locker does
+    function once(q) { return !!q.app && q.app.kind === "once" }
     function dateWords(secs) {
         if (!secs) return ""
         const d = new Date(secs * 1000), today = new Date()
@@ -199,7 +204,7 @@ Window {
                     readonly property bool incoming: q.kind === "in"
                     // The person's choices, before Allow or Block
                     property string scope: "site"
-                    property string duration: "always"
+                    property string duration: win.once(q) ? "quit" : "always"
                     property string network: "this"
                     property bool remember: true
                     readonly property real secondsLeft: q.deadline ? Math.max(0, q.deadline - win.now) : -1
@@ -230,7 +235,7 @@ Window {
                             Rectangle {
                                 width: 46; height: 46
                                 radius: win.square ? 0 : 11
-                                readonly property bool hasApp: !card.usb && !card.give && !card.screen && card.q.app && (card.q.app.kind === "app" || card.q.app.kind === "container" || card.q.app.kind === "flatpak")
+                                readonly property bool hasApp: !card.usb && !card.give && !card.screen && card.q.app && (card.q.app.kind === "app" || card.q.app.kind === "container" || card.q.app.kind === "flatpak" || card.q.app.kind === "once")
                                 color: hasApp ? "transparent" : Qt.alpha(win.t.text, 0.07)
                                 border.width: win.square && !hasApp ? 1 : 0
                                 border.color: win.t.popBorder
@@ -240,8 +245,8 @@ Window {
                                     anchors.fill: parent
                                     visible: parent.hasApp
                                     size: 46
-                                    // Containers show Lockers' icon; store apps (flatpak:ID) their own
-                                    appId: parent.hasApp ? (card.q.app.kind === "container" ? "org.ferrix.Lockers" : card.q.app.key.replace(/^(app|flatpak):/, "")) : ""
+                                    // Containers show Lockers' icon; what's open just this once the hourglass; store apps (flatpak:ID) their own
+                                    appId: parent.hasApp ? (card.q.app.kind === "container" ? "org.ferrix.Lockers" : card.q.app.kind === "once" ? "org.ferrix.Once" : card.q.app.key.replace(/^(app|flatpak):/, "")) : ""
                                     icon: parent.hasApp ? (card.q.app.icon || "") : ""
                                 }
                                 PathIcon {
@@ -409,8 +414,8 @@ Window {
                                 itemHeight: 26; fontSize: 12
                                 options: [{ label: qsTr("This time"), value: "once" },
                                           { label: card.q.app && card.q.app.kind === "container" ? qsTr("Until %1 stops").arg(win.appName(card.q))
-                                                 : card.q.app && card.q.app.kind !== "program" ? qsTr("Until %1 quits").arg(win.appName(card.q)) : qsTr("Until it quits"), value: "quit" },
-                                          { label: qsTr("Always"), value: "always" }]
+                                                 : card.q.app && card.q.app.kind !== "program" && !win.once(card.q) ? qsTr("Until %1 quits").arg(win.appName(card.q)) : qsTr("Until it quits"), value: "quit" },
+                                          { label: qsTr("Always"), value: "always" }].slice(0, win.once(card.q) ? 2 : 3)
                                 current: card.duration
                                 onPicked: (v) => card.duration = v
                             }

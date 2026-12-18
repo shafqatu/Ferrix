@@ -326,5 +326,36 @@ disconnectNext = true;
 r = await ask({ type: "logins" }, top);
 check(!r.ok && r.error === "unavailable", "the bridge gone: unavailable, nothing hangs", r);
 
+// a Firefox opened just this once: the page in front is looked at, and said once per change
+{
+  const said = [], looks = [];
+  let url = "https://share-files.example/login?x=1", field = true;
+  const none = { addListener() {} };
+  const onceBrowser = {
+    runtime: { id: "passwords@ferrix", onMessage: none, connectNative() {
+      const onMsg = [];
+      return { onMessage: { addListener: (f) => onMsg.push(f) }, onDisconnect: none, postMessage(m) {
+        said.push(m);
+        setTimeout(() => onMsg.forEach((f) => f({ v: 1, id: m.id, ok: true, ...(m.type === "hello" ? { once: true, look: { theme: "Gel" } } : {}) })), 0);
+      } };
+    } },
+    tabs: { onRemoved: none, sendMessage: async () => {}, query: async () => [{ id: 1, url }], executeScript: async (id, o) => { looks.push(o); return [false, field]; } },
+    webNavigation: { onCommitted: none, onHistoryStateUpdated: none },
+    browserAction: { setIcon: async () => {}, setTitle: async () => {}, onClicked: none }
+  };
+  let look = null;
+  const c2 = vm.createContext({ browser: onceBrowser, document: { createElement: canvas }, Path2D: class {}, crypto: webcrypto, URL, setTimeout, clearTimeout, setInterval: (f) => { look = f; return 1; }, console });
+  for (const f of ["look.js", "background.js"]) vm.runInContext(readFileSync(new URL(f, dir), "utf8"), c2, { filename: f });
+  await tick(); await tick();
+  check(typeof look === "function", "once: the page in front is watched");
+  const pages = () => said.filter((m) => m.type === "page").map((m) => `${m.origin} ${m.password}`);
+  await look(); await look();
+  check(pages().join() === "https://share-files.example true", "once: a password field is said, once", pages());
+  field = false; await look();
+  url = "about:blank"; await look();
+  check(pages().length === 2 && pages()[1] === "https://share-files.example false", "once: and when it's gone", pages());
+  check(looks.length && looks.every((o) => o.allFrames === true), "once: frames are looked at too");
+}
+
 console.log(`${checks} checks, ${failures} failed`);
 process.exit(failures ? 1 : 0);

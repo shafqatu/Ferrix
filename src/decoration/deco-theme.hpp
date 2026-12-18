@@ -25,6 +25,7 @@ struct paint_t
 struct style_t
 {
     std::string name;
+    bool night = false;                // the dark version ("Gel Night")
     int title_height = 36;
     int outline      = 1;              // visible window outline
     wf::color_t outline_color{0, 0, 0, 0.2};
@@ -88,9 +89,13 @@ class decoration_theme_t
     void render_frame(const wf::render_target_t& fb, wf::geometry_t visible,
         const wf::geometry_t& scissor, bool active, bool with_shadow) const;
 
-    /** Paint the whole title bar (fill, stripes, title) at the given pixel size. */
+    /**
+     * Paint the whole title bar (fill, stripes, title) at the given pixel size.
+     * @end_room: what the title and stripes leave free at the end away from the
+     * buttons, for the "Just this once" chip (0: the same as at the buttons' end).
+     */
     cairo_surface_t *render_titlebar(const std::string& title, int width, int height,
-        double scale, bool active) const;
+        double scale, bool active, int end_room = 0) const;
 
     struct button_state_t
     {

@@ -19,6 +19,10 @@
 //   {event: "ferrix-desktop", kind: "frozen", id, pid, app-id, why: click|key|close, seconds}
 //   {event: "ferrix-desktop", kind: "again",  id}      clicked again while frozen
 //   {event: "ferrix-desktop", kind: "answers", id}     it answers again
+//
+// Whoever watches also hears of the chip of a window opened just this once
+// (desktop.cpp, src/once/CONTRACT.md):
+//   {event: "ferrix-once", kind: "chip", once, output, x, y, width, height}
 
 #include <wayfire/core.hpp>
 #include <wayfire/plugins/common/shared-core-data.hpp>
@@ -39,6 +43,8 @@ class ferrix_frozen
   public:
     void init();
     void fini();
+    /** An event for everyone who called ferrix-desktop/watch. */
+    void tell_watchers(const nlohmann::json& ev);
 
   private:
     using clock = std::chrono::steady_clock;

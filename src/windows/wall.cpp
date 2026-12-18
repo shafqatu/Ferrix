@@ -766,7 +766,8 @@ struct Keeper
         if (plainName(name) && ::lstat((own + '/' + name).c_str(), &st) == 0 && S_ISREG(st.st_mode)) bind(k.run + '/' + name, own + '/' + name);
     }
     if (isDir(own + "/pulse") && isDir(k.run + "/pulse")) {
-        bind(k.run + "/pulse", own + "/pulse");
+        // (whole: in a once-locker, src/once, the sound server's socket is a mount of its own in there)
+        bind(k.run + "/pulse", own + "/pulse", MS_REC);
         readOnly(own + "/pulse");
     }
     bind(own, k.run, MS_REC);

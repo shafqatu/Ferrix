@@ -24,9 +24,9 @@ Item {
         y: 1
         width: 16; height: 16; radius: 8
         opacity: radio.enabled ? 1 : 0.45
-        color: radio.checked ? "#FFFFFF" : radio.c.fieldBg
+        color: radio.checked ? (radio.c.mono ? Look.paper : "#FFFFFF") : radio.c.fieldBg
         border.width: radio.checked ? 5 : 1.5
-        border.color: radio.c.mono ? "#000000" : (radio.checked ? radio.c.accent : radio.c.fieldBorder)
+        border.color: radio.c.mono ? Look.ink : (radio.checked ? radio.c.accent : radio.c.fieldBorder)
     }
     Rectangle {   // keyboard focus
         visible: radio.activeFocus

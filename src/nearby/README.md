@@ -46,7 +46,7 @@ only Ferrix's own programs may change settings or send (`NearbyService::trusted`
 Files go to `~/Downloads/Nearby` (folders kept, `..` refused, names made safe),
 written as hidden `.name.nearby-part` until whole and checked (SHA-256 when the
 sender gives one → 422 on a mismatch), then marked with `user.ferrix.via=nearby`,
-`user.ferrix.from`, `user.ferrix.downloaded`, `user.ferrix.key`.
+`user.ferrix.saved-by=Nearby Share` (`../once/CONTRACT.md`), `user.ferrix.from`, `user.ferrix.downloaded`, `user.ferrix.key`.
 
 ## Tests
 

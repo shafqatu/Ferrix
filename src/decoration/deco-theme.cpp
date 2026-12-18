@@ -1,4 +1,5 @@
 #include "deco-theme.hpp"
+#include "deco-layout.hpp"
 #include <wayfire/core.hpp>
 #include <wayfire/opengl.hpp>
 #include <algorithm>
@@ -331,6 +332,7 @@ style_t style_for_theme(const std::string& name)
     {
         style_t s = light_style(name.substr(0, name.size() - night.size()));
         apply_night(s);
+        s.night = true;
         return s;
     }
 
@@ -424,7 +426,7 @@ void decoration_theme_t::render_frame(const wf::render_target_t& fb, wf::geometr
 }
 
 cairo_surface_t*decoration_theme_t::render_titlebar(const std::string& title,
-    int width, int height, double scale, bool active) const
+    int width, int height, double scale, bool active, int end_room) const
 {
     auto surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, std::max(1, width), std::max(1, height));
     if ((width <= 0) || (height <= 0))
@@ -442,11 +444,13 @@ cairo_surface_t*decoration_theme_t::render_titlebar(const std::string& title,
     cairo_rectangle(cr, 0, 0, W, H);
     cairo_fill(cr);
 
-    // Title, centred over the whole bar
+    // Title, centred over the whole bar; beside a chip, as near to that as it fits
     const double reserve = buttons_extent();
+    const double left    = (end_room && desktop_right_to_left()) ? end_room : reserve;
+    const double right   = (end_room && !desktop_right_to_left()) ? end_room : reserve;
     const bool stripes   = s.stripes && (active || s.stripes_inactive);
     const double gap     = stripes ? 8 : 0;
-    const double max_title = std::max(0.0, W - 2 * reserve - 2 * gap - (stripes ? 24 : 0));
+    const double max_title = std::max(0.0, W - left - right - 2 * gap - (stripes ? 24 : 0));
 
     PangoFontDescription *font = pango_font_description_from_string(s.font.c_str());
     pango_font_description_set_weight(font, PANGO_WEIGHT_SEMIBOLD);
@@ -459,7 +463,13 @@ cairo_surface_t*decoration_theme_t::render_titlebar(const std::string& title,
     pango_layout_set_single_paragraph_mode(layout, true);
     int tw = 0, th = 0;
     pango_layout_get_pixel_size(layout, &tw, &th);
-    const double tx = std::round(std::max(reserve + gap, (W - tw) / 2));
+    double tx = (W - tw) / 2;
+    if (end_room)
+    {
+        tx = std::min(tx, W - right - gap - tw);
+    }
+
+    tx = std::round(std::max(left + gap, tx));
     const double ty = std::round((H - th) / 2);
 
     // Pinstripes on both sides of the title
@@ -487,11 +497,11 @@ cairo_surface_t*decoration_theme_t::render_titlebar(const std::string& title,
         };
         if (!title.empty())
         {
-            draw_band(reserve, tx - gap);
-            draw_band(tx + tw + gap, W - reserve);
+            draw_band(left, tx - gap);
+            draw_band(tx + tw + gap, W - right);
         } else
         {
-            draw_band(reserve, W - reserve);
+            draw_band(left, W - right);
         }
     }
 

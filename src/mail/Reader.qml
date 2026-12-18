@@ -221,7 +221,7 @@ Item {
                 selectionColor: reader.c.accent
                 selectedTextColor: "#FFFFFF"
                 font.family: reader.t.font; font.pixelSize: Theme.fs(14)
-                onLinkActivated: (link) => { if (!reader.linksOff) Mail.openLink(link) }
+                onLinkActivated: (link) => { if (!reader.linksOff) Mail.openLink(link, true) }
                 Accessible.role: Accessible.Document
                 HoverHandler { cursorShape: body.hoveredLink !== "" && !reader.linksOff ? Qt.PointingHandCursor : Qt.IBeamCursor }
             }

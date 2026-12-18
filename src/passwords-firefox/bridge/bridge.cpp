@@ -1,12 +1,14 @@
 #include "bridge.h"
 #include "imageversion.h"
 
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
 
@@ -72,6 +74,8 @@ const QHash<QString, QList<Field>> &requestTypes()
                         {"challenge", Kind::B64, true}, {"allow", Kind::B64List, false}, {"mediation", Kind::Mediation, false},
                         {"picked", Kind::B64, false}, {"token", Kind::Token, false}}},
         {"passkeyCancel", {{"token", Kind::Token, true}}},
+        // A Firefox opened just this once (src/once): whether the page in front has a password field
+        {"page", {origin, {"password", Kind::Bool, true}}},
     };
     return types;
 }
@@ -195,8 +199,35 @@ void Bridge::wipeShared(QString &s)
 }
 
 Bridge::Bridge(Framing &io, Client &keyring, LookWatcher &look, QObject *parent)
-    : QObject(parent), m_io(io), m_keyring(keyring), m_look(look)
+    : QObject(parent), m_io(io), m_keyring(keyring), m_look(look), m_once(qEnvironmentVariableIsSet("FERRIX_ONCE"))
 {
+}
+
+// A Firefox opened just this once, in a locker of its own (src/once/CONTRACT.md):
+// the keyring isn't in there, and nothing is filled or saved, which is often
+// the warning a person needs. Only the page in front and whether it asks for
+// a password are noted, in the locker's own home, for the once-window's chip.
+void Bridge::once(qint64 id, const QString &type, const QString &origin, bool password)
+{
+    if (type == "hello") {
+        ok(id, {{"protocol", kProtocol}, {"version", versionForAddOn()}, {"once", true}, {"look", m_look.look().toJson()}});
+    } else if (type == "theme") {
+        ok(id, {{"look", m_look.look().toJson()}});
+    } else if (type == "logins") {
+        ok(id, {{"logins", QJsonArray()}});
+    } else if (type == "passkeys") {
+        ok(id, {{"passkeys", QJsonArray()}});
+    } else if (type == "page") {
+        QSaveFile f(QDir::homePath() + QStringLiteral("/.ferrix-once-page.json"));
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write(QJsonDocument(QJsonObject{{"host", QUrl(origin).host()}, {"password", password}}).toJson(QJsonDocument::Compact));
+            f.commit();
+        }
+        ok(id);
+    } else {
+        m_open.remove(id);
+        reject(id, QStringLiteral("unavailable"));
+    }
 }
 
 // ---- answers ----------------------------------------------------------------------------------------------
@@ -336,6 +367,12 @@ void Bridge::handle(QByteArray &json)
     QString password = o.value("password").toString();
     const QString title = o.value("title").toString();
     const int maxLength = o.value("maxLength").toInt(0);
+    if (m_once || type == "page") {
+        if (m_once) once(id, type, origin, o.value("password").toBool());
+        else ok(id);
+        wipeShared(password);
+        return;
+    }
     if (type.startsWith("passkey")) {
         // Nothing secret in these: the request goes to the keyring as it came (checked above).
         o.remove("v");

@@ -8,12 +8,15 @@
 # /var/lib/ferrix/addons/NAME/ holding one image per Ferrix version,
 # NAME_<version>.raw, written there by systemd-sysupdate (component
 # addon-NAME): the running version's, the one before it (for going back) and
-# the next one's once it's downloaded. This script links the running
+# the next one's once it's downloaded. An add-on that didn't change from one
+# version to the next is one file with a name for each (hard links,
+# ferrix-updated). This script links the running
 # version's image as /run/extensions/NAME.raw, where systemd-sysext finds it;
 # /run starts empty at every start, so the set always matches the running
 # version. systemd-sysext merges only images whose signature a certificate in
 # /usr/lib/verity.d (or the kernel's keyring) validates, and whose
-# extension-release says ID=ferrix and this VERSION_ID; this script links
+# extension-release says ID=ferrix and this SYSEXT_LEVEL (0.9.3 on) or this
+# VERSION_ID (made before levels); this script links
 # only images whose ML-DSA-65 signature checks out as well (both, hybrid).
 #
 # Graphics add-ons get 3 tries: each start that links one counts a try, and

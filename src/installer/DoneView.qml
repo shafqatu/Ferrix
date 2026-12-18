@@ -65,7 +65,7 @@ FocusScope {
             visible: (view.boxed || view.windows) && view.canOpen && !view.several
             width: parent.width; height: 108
             radius: view.c.square ? 0 : 10
-            color: Look.mono ? "#FFFFFF" : view.t.dark ? Qt.rgba(1, 1, 1, 0.04) : Look.alpha(view.c.accent, 0.06)
+            color: Look.mono ? view.c.bg : view.t.dark ? Qt.rgba(1, 1, 1, 0.04) : Look.alpha(view.c.accent, 0.06)
             border.width: 1; border.color: view.c.cardBorder
             clip: true
             Text {
@@ -99,8 +99,8 @@ FocusScope {
                 y: parent.height - height - 12
                 width: dockRow.implicitWidth + 16; height: 52
                 radius: view.c.square ? 0 : 14
-                color: Look.mono ? "#FFFFFF" : view.t.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.75)
-                border.width: 1; border.color: Look.mono ? "#000000" : view.c.cardBorder
+                color: Look.mono ? view.c.bg : view.t.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.75)
+                border.width: 1; border.color: Look.mono ? Look.ink : view.c.cardBorder
                 Row {
                     id: dockRow
                     anchors.centerIn: parent

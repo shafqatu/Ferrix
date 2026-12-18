@@ -120,7 +120,7 @@ function canShow(p) { return !!p && p.steps !== undefined && Pages.shown(p).leng
 function page(question) {
     var p = nearest(question)
     if (!p) return null
-    var it = p.inPlace ? null : CpItems.byId(p.id)
+    var it = p.inPlace ? null : CpItems.byId(p.id) || CpItems.parts.filter(function (o) { return o.id === p.id })[0]
     return { label: p.label, page: p.page, app: p.app, detail: it && it.long ? it.long : p.detail }
 }
 function nearest(question) {

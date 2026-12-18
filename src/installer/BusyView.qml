@@ -94,14 +94,14 @@ FocusScope {
                         width: 36; height: 36; radius: view.c.square ? 0 : 18
                         color: st.s === "done" ? Look.okFill : st.s === "now" ? Look.accentSoft : view.c.card
                         border.width: st.s === "done" ? (Look.mono ? 1 : 0) : st.s === "now" ? 2 : 1
-                        border.color: st.s === "now" ? Look.ring : Look.mono ? "#000000" : view.c.cardBorder
+                        border.color: st.s === "now" ? Look.ring : Look.mono ? Look.ink : view.c.cardBorder
                         PathIcon {
                             anchors.centerIn: parent
                             size: 16; lineWidth: 2.2
                             path: st.s === "done" ? Look.icons.check
                                 : ({ image: Look.icons.down, walls: Look.icons.shield, package: Look.icons.box, apps: Look.icons.apps,
                                      first: Look.icons.down, drive: Look.icons.window, running: Look.icons.gear })[st.modelData.key] || Look.icons.box
-                            color: st.s === "done" ? "#FFFFFF" : st.s === "now" ? Look.accent : view.c.muted
+                            color: st.s === "done" ? (Look.mono ? view.c.bg : "#FFFFFF") : st.s === "now" ? Look.accent : view.c.muted
                         }
                     }
                     Column {

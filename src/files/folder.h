@@ -48,6 +48,7 @@ class FolderModel : public QAbstractListModel
     Q_PROPERTY(bool searching READ searching NOTIFY searchingChanged)                     // looking through subfolders
     Q_PROPERTY(int count READ count NOTIFY contentsChanged)
     Q_PROPERTY(int folderCount READ folderCount NOTIFY contentsChanged)
+    Q_PROPERTY(int webCount READ webCount NOTIFY contentsChanged)   // how many came from the internet
     Q_PROPERTY(QString statusText READ statusText NOTIFY contentsChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
@@ -55,7 +56,7 @@ class FolderModel : public QAbstractListModel
     enum Roles {
         NameRole = Qt::UserRole + 1, PathRole, IsDirRole, KindRole, SubRole, HiddenRole, IconRole, AppIdRole, BadgeRole, FadedRole,
         SizeRole, ModifiedRole, KindLabelRole, SizeTextRole, ModifiedTextRole, ThumbRole, WhereRole, MimeRole, TagsRole,
-        CloudRole
+        CloudRole, WebRole
     };
     struct Item
     {
@@ -72,6 +73,7 @@ class FolderModel : public QAbstractListModel
         bool badge = false;   // a software package: the app's icon with a box badge
         bool faded = false;   // a software package already installed (no longer needed)
         bool thumb = false;   // a picture (or PDF) Files can draw a preview of
+        bool web = false;     // came from the internet (its marks say so, origin.h): a globe on its icon
         // In a cloud drive (~/Clouds, src/clouds): kept | here | online | uploading | fetching | needs; "" elsewhere
         QString cloud;
         bool operator==(const Item &o) const
@@ -79,7 +81,7 @@ class FolderModel : public QAbstractListModel
             return name == o.name && path == o.path && kind == o.kind && sub == o.sub && isDir == o.isDir && hidden == o.hidden
                 && icon == o.icon && appId == o.appId && badge == o.badge && faded == o.faded && size == o.size
                 && modified == o.modified && kindLabel == o.kindLabel && where == o.where && thumb == o.thumb && tags == o.tags
-                && cloud == o.cloud;
+                && cloud == o.cloud && web == o.web;
         }
     };
     static constexpr const char *kAppsPath = "applications:";
@@ -114,6 +116,7 @@ class FolderModel : public QAbstractListModel
     bool searching() const { return m_searching; }
     int count() const { return m_items.size(); }
     int folderCount() const;
+    int webCount() const;
     QString statusText() const;
     QString error() const { return m_error; }
 
@@ -132,10 +135,8 @@ class FolderModel : public QAbstractListModel
     Q_INVOKABLE QString nameAt(int row) const;
     /** All the roles of one row, for the details pane: { name, path, kind, kindLabel, … }. */
     Q_INVOKABLE QVariantMap itemAt(int row) const;
-    /** Where a downloaded file came from (Downloads' marks), or "". */
+    /** Where a file came from (its marks, origin.h), for the status line, or "". */
     Q_INVOKABLE QString originOf(const QString &path) const;
-    /** True for a file received with Nearby Share (its origin reads "From a device", not a site). */
-    Q_INVOKABLE bool receivedNearby(const QString &path) const;
     /** What a selection adds up to: { bytes, files, folders }. */
     Q_INVOKABLE QVariantMap measure(const QStringList &paths) const;
     /** The first row (from @from, wrapping) whose name starts with @prefix, or -1: type to select. */

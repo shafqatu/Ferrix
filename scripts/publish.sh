@@ -12,8 +12,14 @@
 #       checks every signature and checksum in it, and writes out/publish/MANIFEST.txt.
 #       TARGET: arm64 or x86-64 (meaning <arch>-sealed), or a whole target
 #       such as x86-64-sealed-hardware.
+#       An add-on that came out byte for byte the same as the version
+#       before's is carried over (its .json names the earlier files; nothing
+#       uploaded again), add-ons under 20 MB come as .xz only, and only the
+#       two newest versions stay, plus scripts/release.conf's SteppingStone
+#       (the others are withdrawn).
 #   scripts/publish.sh withdraw ARCH VERSION [CHANNEL]
-#       Takes VERSION (and its add-ons) out of that channel again.
+#       Takes VERSION (and its add-ons) out of that channel again (not the
+#       SteppingStone, and not add-on files a later version still uses).
 #   scripts/publish.sh image TARGET VERSION
 #       Adds a release build's stick image (out/<target>-release/ferrix_VERSION.raw,
 #       what USB Maker writes) to out/publish/images/vVERSION/: the assets of
@@ -211,7 +217,9 @@ PY
             sigcheck "$T/sig.json" "$v's /usr"; rh=$SIGRH
             [ "$rh" = "$usrhash" ] && echo "    /usr's verity signature: release key, over the start file's usrhash" || bad "$v: /usr's signed root hash isn't the start file's usrhash"
             # (mkosi names them by the partition UUID, the root hash's halves, without dashes)
-            ls | grep -qix -e "ferrix_$v.usr-$ARCH.${rh:0:32}.raw.xz" -e "ferrix_$v.usr-$ARCH.$(uuidfmt "${rh:0:32}").raw.xz" \
+            # (/usr plain, with its piece list; up to the stepping stone also as .raw.xz)
+            ls | grep -qix -e "ferrix_$v.usr-$ARCH.${rh:0:32}.raw" -e "ferrix_$v.usr-$ARCH.$(uuidfmt "${rh:0:32}").raw" \
+                && ls | grep -qix -e "ferrix_$v.usr-$ARCH.${rh:0:32}.raw.pieces" -e "ferrix_$v.usr-$ARCH.$(uuidfmt "${rh:0:32}").raw.pieces" \
                 && ls | grep -qix -e "ferrix_$v.usr-$ARCH-verity.${rh:32:32}.raw.xz" -e "ferrix_$v.usr-$ARCH-verity.$(uuidfmt "${rh:32:32}").raw.xz" \
                 && echo "    /usr and its hashes carry that root hash" || bad "$v: the /usr files aren't the ones the root hash names"
         else bad "$v: no /usr verity signature file for $ARCH"; fi
@@ -286,10 +294,15 @@ manifest() {
                 echo "  channel $(basename "$ch"): SHA256SUMS $(shasum -a 256 "$ch/SHA256SUMS" | cut -d' ' -f1)"
                 for v in $(cd "$ch" && ls ferrix_*.efi.xz 2> /dev/null | sed 's/^ferrix_//; s/\.efi\.xz$//' | sort -V); do
                     echo "    Ferrix $v: $(du -ch "$ch"/ferrix_"$v".* | tail -n 1 | cut -f1), $(python3 -I -c 'import json,sys,time; j=json.load(open(sys.argv[1])); print(("security fix, " if j.get("security") else "") + "built " + time.strftime("%Y-%m-%d %H:%M", time.gmtime(j.get("built", 0))))' "$ch/ferrix_$v.json")"
-                    for a in "$ch"/addon-*_"$v".raw.xz; do
+                    for a in "$ch"/addon-*_"$v".json; do
                         [ -f "$a" ] || continue
-                        a=$(basename "$a" .raw.xz); a=${a#addon-}
-                        echo "      add-on ${a%_"$v"}: $(du -h "$ch/addon-$a.raw.xz" | cut -f1)"
+                        n=$(basename "$a" .json); n=${n#addon-}; n=${n%_"$v"}
+                        img=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("image") or sys.argv[2])' "$a" "$v")
+                        if [ "$img" = "$v" ]; then
+                            echo "      add-on $n: $(du -h "$ch/addon-${n}_$v.raw.xz" | cut -f1)"
+                        else
+                            echo "      add-on $n: the same as $img's"
+                        fi
                     done
                 done
             done
@@ -447,7 +460,7 @@ EOF
 case "$CMD" in
 add|withdraw)
     T="${2:-}"; V="${3:-}"; CH="${4:-stable}"
-    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,53p' "$0" >&2; exit 1; }
+    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,58p' "$0" >&2; exit 1; }
     [[ "$V" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fx_die "Version: digits and dots, like 1.0.0"
     case "$CH" in stable|beta) ;; *) fx_die "Channel: stable or beta" ;; esac
     if [ "$CMD" = add ]; then
@@ -487,15 +500,19 @@ add|withdraw)
     C="$PUBROOT/$ARCH/$CH"
     NEW="$PUBROOT/$ARCH/.$CH.new"
     rm -rf "$NEW"; mkdir -p "$NEW"
-    # The channel as it is (APFS clones: no space), less this version, plus
-    # this version's files when adding
+    # The channel as it is (APFS clones: no space), less this version (but
+    # not add-on files a later version's .json still names), plus this
+    # version's files when adding
     if [ -d "$C" ]; then
         for f in "$C"/ferrix_* "$C"/addon-*; do
             [ -f "$f" ] || continue
-            case "$(basename "$f")" in ferrix_"$V".*|addon-*_"$V".*) continue ;; esac
             cp -c "$f" "$NEW/" 2> /dev/null || cp "$f" "$NEW/"
         done
+        python3 -I "$ROOT/scripts/pieces.py" withdraw "$NEW" "$V" > /dev/null
     fi
+    # The stepping stone (scripts/release.conf): the last version 0.9.2 and
+    # older can find; never taken out, and nothing is carried over into it
+    STONE=$(sed -n 's/^SteppingStone=[[:space:]]*//p' "$ROOT/scripts/release.conf" 2> /dev/null | tail -n 1 | tr -d '[:space:]')
     if [ "$CMD" = add ]; then
         n=0
         for f in "$S"/ferrix_"$V".* "$S"/addon-*_"$V".*; do
@@ -504,6 +521,15 @@ add|withdraw)
             n=$((n + 1))
         done
         [ "$n" -ge 5 ] || { rm -rf "$NEW"; fx_die "out/$T$SUFFIX/updates/$V is incomplete ($n files)"; }
+        # Smaller uploads (docs/design.md): an add-on that came out the same
+        # as the version before's is carried over (its .json names those
+        # files); small ones come as .xz only. Then only the two newest
+        # versions stay (and the stepping stone).
+        python3 -I "$ROOT/scripts/pieces.py" carry "$NEW" "$V" "$STONE" 20000000
+        python3 -I "$ROOT/scripts/pieces.py" keep "$NEW" 2 "$STONE"
+    elif [ -n "$STONE" ] && [ "$V" = "$STONE" ]; then
+        rm -rf "$NEW"
+        fx_die "$V is the stepping stone (scripts/release.conf): computers on 0.9.2 and older update through it, so it stays"
     fi
     # Sign with the release keys (in the VM's memory for this, then gone),
     # then check everything in it
@@ -530,7 +556,7 @@ add|withdraw)
     ;;
 image)
     T="${2:-}"; V="${3:-}"
-    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,53p' "$0" >&2; exit 1; }
+    [ -n "$T" ] && [ -n "$V" ] || { sed -n '2,58p' "$0" >&2; exit 1; }
     [[ "$V" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fx_die "Version: digits and dots, like 1.0.0"
     case "$T" in arm64|x86-64) T="$T-sealed" ;; esac
     S="$ROOT/out/$T$SUFFIX"
@@ -618,13 +644,21 @@ image)
     echo "USB Maker: ${um:-none (scripts/publish.sh usb-maker FOLDER, then image again)}"
     mac=$(cd "$D" && ls Ferrix-for-Mac-*.zip 2> /dev/null | paste -sd' ' -) || true   # none yet: not an error under pipefail
     echo "Ferrix for Mac: ${mac:-none}"
+    # Two image releases are kept (the newest two): the older ones to take
+    # down once this one is up and marked latest (keeps their tags)
+    # (all but the last two lines)
+    older=$(cd "$PUBROOT/images" && ls -d v[0-9]* 2> /dev/null | sed 's/^v//' | sort -V | sed -e :a -e '$d;N;2,2ba' -e 'P;D' || true)
+    [ -z "$older" ] || echo "Older than the two newest, to take down once this one is latest (the tags stay):"
+    for o in $older; do
+        echo "    gh release delete v$o --repo $REPO --yes && rm -r ${PUBROOT#"$ROOT"/}/images/v$o"
+    done
     manifest
     echo
     echo "The gh commands: scripts/publish.sh$([ "$MODE" = test ] && echo " --test") how github"
     ;;
 usb-maker)
     F="${2:-}"
-    [ -d "$F" ] || { sed -n '2,53p' "$0" >&2; exit 1; }
+    [ -d "$F" ] || { sed -n '2,58p' "$0" >&2; exit 1; }
     re='^Ferrix-USB-Maker-([0-9][0-9.]*)-(macos-universal|windows-x64|windows-arm64|linux-x86_64|linux-aarch64)(-setup)?\.(dmg|app\.zip|exe|AppImage|deb)$'
     files=(); ver=""
     while IFS= read -r f; do
@@ -686,5 +720,5 @@ serve)
     exec python3 -I "$ROOT/scripts/range-server.py" --port "$PORT" --directory "$PUBROOT"
     ;;
 how) if [ "${2:-}" = github ]; then how_github; else how; fi ;;
-*) sed -n '2,53p' "$0" >&2; exit 1 ;;
+*) sed -n '2,58p' "$0" >&2; exit 1 ;;
 esac

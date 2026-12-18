@@ -192,6 +192,7 @@ Item {
             required property real modified
             required property var tags
             required property string cloud
+            required property bool web
             readonly property bool selected: root.host.selected[path] === true
             readonly property bool current: root.host.currentRow === index
             readonly property bool renaming: root.host.renamingPath === path
@@ -238,6 +239,7 @@ Item {
                 appId: row.appId
                 badge: row.badge
                 cloud: row.cloud
+                web: row.web
                 glyph: row.isDir ? (root.host.placeGlyphs[row.path] || "") : ""
             }
             Row {

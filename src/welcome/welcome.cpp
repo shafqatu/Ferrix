@@ -218,12 +218,25 @@ void Welcome::refreshDisk()
     }
     QProcess *p = helper({QStringLiteral("disk-status")});
     connect(p, &QProcess::finished, this, [this, p](int code, QProcess::ExitStatus st) {
-        const QJsonObject o = QJsonDocument::fromJson(p->readAllStandardOutput()).object();
+        // Its line of JSON: the last line that is one (a warning printed before it isn't the answer)
+        QJsonObject o;
+        for (const QByteArray &line : p->readAllStandardOutput().split('\n')) {
+            const QByteArray t = line.trimmed();
+            if (t.startsWith('{')) if (const QJsonObject j = QJsonDocument::fromJson(t).object(); !j.isEmpty()) o = j;
+        }
         if (st == QProcess::NormalExit && code == 0 && !o.isEmpty()) {
+            m_diskTries = 0;
             m_disk = o.toVariantMap();
             m_disk.insert("known", true);
             m_disk.insert("error", QString());
+        } else if (++m_diskTries < 3) {
+            // Asked again a few seconds later before "not checked": at the first start the disk's
+            // own check may still be running (the helper takes one at a time)
+            p->deleteLater();
+            QTimer::singleShot(4000, this, &Welcome::refreshDisk);
+            return;
         } else {
+            m_diskTries = 0;
             // Not known: Welcome goes on as for a disk without encryption, and says so
             m_disk = {{"known", false}, {"encrypted", false}, {"tpm", false}, {"chip", false}, {"hasPin", false}, {"hasRecoveryKey", false},
                       {"error", why(p, st == QProcess::NormalExit ? code : -1)}};

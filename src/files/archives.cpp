@@ -1,4 +1,5 @@
 #include "archives.h"
+#include "origin.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -161,6 +162,7 @@ JobResult extractSingle(const QString &archivePath, JobState *s)
         result.message = s->cancel ? tr("Stopped. Nothing was unpacked.") : failure;
         return result;
     }
+    origin::Marks::of(archivePath, false).put(made);   // it came from where the archive did
     s->itemsDone = 1;
     result.made << made;
     result.message = tr("Unpacked “%1”.").arg(QFileInfo(made).fileName());
@@ -260,6 +262,13 @@ JobResult extract(const QString &archivePath, JobState *s)
             const QString real = fi.canonicalFilePath();   // "" when it leads nowhere
             if (!inside(QDir::cleanPath(fi.symLinkTarget())) || (!real.isEmpty() && !inside(real))) QFile::remove(fi.filePath());
         }
+    }
+    // What was inside came from where the archive did: a program unpacked from
+    // a download is asked about like one that was downloaded by itself
+    if (const origin::Marks marks = origin::Marks::of(archivePath, false); !marks.isEmpty()) {
+        QDirIterator it(root, QDir::Files | QDir::NoSymLinks | QDir::Hidden, QDirIterator::Subdirectories);
+        while (it.hasNext())
+            if (!marks.put(it.next())) break;   // (this disk can't keep them)
     }
     // One folder (or file) inside: that comes out as it is; else the folder
     // is named after the archive

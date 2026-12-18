@@ -11,13 +11,13 @@ Rectangle {
     property int size: 20
     width: size; height: size
     radius: Theme.c.square ? 0 : Math.round(size * 0.28)
-    color: Look.mono ? "#000000" : hue
+    color: Look.mono ? Look.ink : hue
     border.width: Look.mono ? 1 : 0
-    border.color: "#FFFFFF"
+    border.color: Look.mono ? Look.paper : "#FFFFFF"
     Text {
         anchors.centerIn: parent
         text: tag.letter
-        color: "#FFFFFF"
+        color: Look.mono ? Look.paper : "#FFFFFF"
         font.family: Theme.t.font; font.weight: Font.Black; font.pixelSize: Math.round(tag.size * 0.58)
     }
 }

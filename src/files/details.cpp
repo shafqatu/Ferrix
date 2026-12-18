@@ -1,6 +1,7 @@
 #include "details.h"
 
 #include "folder.h"
+#include "origin.h"
 #include "opener.h"
 #include "pdfpreview.h"
 #include "cloudsclient.h"
@@ -188,6 +189,7 @@ void ItemDetails::reload()
     info.insert("modified", longWhen(fi.lastModified()));
     const QDateTime born = fi.birthTime();
     if (born.isValid() && born.secsTo(fi.lastModified()) > 60) info.insert("created", longWhen(born));
+    if (!isDir) info.insert("arrived", longWhen(origin::Facts::of(m_path).mark.when.toLocalTime()));
     const QString parent = fi.absolutePath();
     info.insert("whereDir", parent);
     info.insert("where", m_path == "/" ? QString() : displayDir(parent));

@@ -19,8 +19,9 @@ Item {
           hint: s.appFirewall ? (s.level === "strict" ? qsTr("Every app asks before going online") : qsTr("Apps you install ask before going online")) : qsTr("Not running") },
         { label: qsTr("USB devices"), ok: s.usbGuard === true,
           hint: s.usbGuard ? (s.level === "strict" ? qsTr("Every new device asks first") : qsTr("New keyboards and network adapters ask first")) : qsTr("Not running") },
-        { label: qsTr("Disk encryption"), ok: s.diskEncrypted === true || s.fileVault === true,
-          hint: s.diskEncrypted ? qsTr("Your files are encrypted on the disk")
+        { label: qsTr("Disk encryption"), ok: (s.diskEncrypted === true && s.diskOpen !== true) || s.fileVault === true,
+          hint: s.diskOpen ? qsTr("It opens without a password: set one in Security Center")
+              : s.diskEncrypted ? qsTr("Your files are encrypted on the disk")
               : s.fileVault ? qsTr("Locked by FileVault on your Mac")
               : s.onMac ? qsTr("Turn on FileVault on your Mac")
               : qsTr("Set up when Ferrix is installed on a disk") },

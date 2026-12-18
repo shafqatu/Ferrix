@@ -46,9 +46,9 @@ FocusScope {
                             x: parent.width - 26; y: parent.height - 26
                             width: 30; height: 30
                             radius: view.c.square ? 0 : 15
-                            color: Look.mono ? "#000000" : Look.bad
-                            border.width: 2; border.color: Look.mono ? "#FFFFFF" : view.t.popSolid
-                            PathIcon { anchors.centerIn: parent; size: 15; lineWidth: 2.2; path: Look.icons.lock; color: "#FFFFFF" }
+                            color: Look.mono ? view.c.text : Look.bad
+                            border.width: 2; border.color: Look.mono ? view.c.bg : view.t.popSolid
+                            PathIcon { anchors.centerIn: parent; size: 15; lineWidth: 2.2; path: Look.icons.lock; color: Look.mono ? view.c.bg : "#FFFFFF" }
                         }
                     }
                     Text {
@@ -105,8 +105,8 @@ FocusScope {
                                 PathSvg { path: "M4 22h76v38a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" }
                             }
                             ShapePath {
-                                strokeColor: view.c.mono ? "#000000" : "transparent"; strokeWidth: 1
-                                fillColor: view.c.mono ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.9)
+                                strokeColor: view.c.mono ? Look.ink : "transparent"; strokeWidth: 1
+                                fillColor: view.c.mono ? view.c.bg : Qt.rgba(1, 1, 1, 0.9)
                                 PathSvg { path: "M30 34h8v8h-8z M46 34h8v8h-8z M30 48h8v8h-8z M46 48h8v8h-8z" }
                             }
                         }
@@ -136,9 +136,9 @@ FocusScope {
             width: parent.width
             height: whyCol.implicitHeight + 22
             radius: view.c.square ? 0 : 8
-            color: Look.mono ? "#FFFFFF" : Look.alpha(Look.bad, Look.dark ? 0.12 : 0.07)
+            color: Look.mono ? view.c.bg : Look.alpha(Look.bad, Look.dark ? 0.12 : 0.07)
             border.width: Look.mono ? 2 : 1
-            border.color: Look.mono ? "#000000" : Look.alpha(Look.bad, 0.4)
+            border.color: Look.mono ? Look.ink : Look.alpha(Look.bad, 0.4)
             PathIcon { x: 12; y: 12; size: 17; lineWidth: 2; path: Look.icons.shield; color: Look.bad }
             Column {
                 id: whyCol
@@ -148,7 +148,7 @@ FocusScope {
                 Text {
                     width: parent.width; wrapMode: Text.Wrap
                     text: qsTr("Its checksum didn’t match")
-                    color: Look.mono ? "#000000" : Look.bad
+                    color: Look.mono ? view.c.text : Look.bad
                     font.family: view.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
                 }
                 Text {

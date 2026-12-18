@@ -10,12 +10,12 @@
 //
 //   Debian packages   the Debian apps box (Debian 13), with apt there fetching what it needs
 //   RPM packages      the Fedora box, made the first time after a question with its size
-//   single-file apps  open once in the Debian apps box (no password), or kept in Apps (password)
+//   single-file apps  open just this once (src/once, no password), or kept in Apps (password)
 //   Flatpak           for you, with flatpak itself, as before
 //   Windows programs  ferrix-windows (src/windows/CONTRACT.md): Install (its installer
 //                     runs in a C: drive of its own; password, org.ferrix.software.windows),
 //                     Keep as an app (a portable program copied into its own drive;
-//                     password) or Open once (a scratch drive, no password). The card
+//                     password) or Open just this once (src/once, no password). The card
 //                     shows the program as itself (src/common/peinfo.h: its icon, name,
 //                     maker, version, signature); drivers, kernel anti-cheat, Store
 //                     packages, 16-bit and ARM-only programs are refused with why.
@@ -73,6 +73,10 @@ class Installer : public QObject
     Q_PROPERTY(QStringList doneCommands READ doneCommands NOTIFY changed)
     // A single-file app is being opened once (not kept)
     Q_PROPERTY(bool once READ once NOTIFY changed)
+    // "Open just this once" (src/once) is offered, and picked first: it came from the
+    // internet, and Security Center says to ask for programs from there
+    Q_PROPERTY(bool onceOffered READ onceOffered NOTIFY changed)
+    Q_PROPERTY(bool onceSuggested READ onceSuggested NOTIFY changed)
     // A Windows program: what's being done ("install", "keep", "once", or ""), and why it
     // failed as a code ("" = it didn't fail: a "cant" without it is a refusal), see CONTRACT.md
     Q_PROPERTY(QString windowsAction READ windowsAction NOTIFY changed)
@@ -101,6 +105,8 @@ class Installer : public QObject
     QVariantList doneApps() const { return m_doneApps; }
     QStringList doneCommands() const { return m_doneCommands; }
     bool once() const { return m_once; }
+    bool onceOffered() const { return m_onceOffered; }
+    bool onceSuggested() const { return m_onceOffered && m_onceSuggested; }
     QString windowsAction() const { return m_windowsAction; }
     QString failCode() const { return m_failCode; }
     QVariantMap origin() const { return m_origin; }
@@ -110,7 +116,7 @@ class Installer : public QObject
     /** Back from the question to the package's window. */
     Q_INVOKABLE void back();
     Q_INVOKABLE void install();
-    /** A single-file app, run once in the Debian apps box. */
+    /** In a locker of its own that sees only this file, thrown away when it closes (ferrix-once). */
     Q_INVOKABLE void openOnce();
     /** Ferrix Store at the store's copy. */
     Q_INVOKABLE bool getFromStore();
@@ -118,7 +124,8 @@ class Installer : public QObject
     Q_INVOKABLE bool openOtherWay();
     /** Start the installed app. */
     Q_INVOKABLE bool openApp();
-    /** A Windows program: "install", "keep", "once" or "run" (a shortcut to an app installed here). */
+    /** A Windows program: "install", "keep", "once", "run" (a shortcut to an app installed here)
+     *  or "start" (a shortcut to a program beside it, in a scratch drive). */
     Q_INVOKABLE void runWindows(const QString &action);
     /** One of the Windows apps just installed (Installer.doneApps' index). */
     Q_INVOKABLE bool openWindowsApp(int index);
@@ -158,6 +165,7 @@ class Installer : public QObject
     QVariantList m_stages, m_doneApps;
     QStringList m_doneCommands;
     bool m_making = false, m_waitingForPassword = false, m_hidden = false, m_once = false;
+    bool m_onceOffered = false, m_onceSuggested = false;
     bool m_checked = false, m_storeLooked = false;
     QString m_windowsAction, m_failCode, m_windowsId, m_runPath;
     QStringList m_runArgs;

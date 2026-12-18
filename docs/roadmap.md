@@ -1,7 +1,7 @@
 # Ferrix feature roadmap (to-do)
 
 What Ferrix still needs to feel complete, in the order we plan to do it. Each feature is designed on the canvas
-first and built after the go (see docs/design.md for everything already built). Last updated 6 December 2026.
+first and built after the go (see docs/design.md for everything already built). Last updated 18 December 2026.
 
 Status: **designing** = on the canvas now · **to design** = not started · **later** = after the ones above.
 
@@ -50,10 +50,24 @@ Status: **designing** = on the canvas now · **to design** = not started · **la
 | Feature | What it is | Status |
 |---|---|---|
 | Gaming | Steam and other games from Ferrix Store, game controllers, a game mode (performance profile, Do Not Disturb, no idle lock) | later |
-| Get help from a friend | A one-time code to let someone see (and, if allowed, control) the screen for a while; built on Ferrix's remote desktop | later |
 | Offline maps | Maps from OpenStreetMap kept on the computer, search and directions without an online service | later |
 | Desktop widgets | Small live cards (calendar, weather, clocks, notes, system meters) on the desktop or a side panel | later |
 | Ferrix on M1–M3 Macs | Run Ferrix natively on Apple Silicon Macs (M1, M2, M3) using Asahi Linux's kernel and drivers: install from macOS (Macs can't start Linux from a USB stick), Asahi's boot chain (m1n1, U-Boot), and a new design for disk unlocking and verified start, since these Macs have no TPM or UEFI Secure Boot. M3 depends on Asahi's GPU driver; M4/M5 only as a VM until Asahi supports them (user asked 6 Dec) | later |
+
+## 4. To make Ferrix stand out (picked 18 Dec)
+
+The lockers are Ferrix's own idea (any app, walled off, on a sealed system); most of these make that story bigger.
+The user took seven suggestions on 18 Dec, to design one by one in this order; Android apps were dropped the same day (below).
+
+| Feature | What it is | Status |
+|---|---|---|
+| Open it just this once | Right-click any file (an unknown .exe, an email attachment, an AppImage) and it runs in a throwaway locker; everything it did is gone when it closes | designed 18 Dec (canvas row "Open it just this once": OnceOpen, OnceKinds), all 5 picks taken as drawn (user, 18 Dec); **built 18 Dec** (src/once; docs/design.md "Open it just this once"), tested on the arm64 test machine in all six looks; not yet in an image or on x86-64 |
+| A diary for every locker, with rewind | Each app's page says in plain words which files it opened, which sites it reached, when it used the camera or microphone and when it asked for admin rights. "Put it back to yesterday" rolls the whole locker back. Built from what's already kept: Network Monitor's 30 days, Privacy, older file versions, Lockers backup | designed 18 Dec (canvas row "A diary for every locker, with rewind": LockerDiary, LockerRewind), all 5 picks taken as drawn (user, 18 Dec); to build |
+| Search by meaning | "The hotel booking from March" or "photos of the beach": files and photos found by what's in them, with a model on the computer; the index never leaves it | designed 18 Dec (canvas row "Search by meaning": SearchMeaning, SearchMeaningAround; model EmbeddingGemma 2, Apache 2.0, not run yet), all 5 picks taken as drawn (user, 18 Dec); to build |
+| The professor's weekly report | A short Monday note: which apps went online and where, what was blocked, camera and microphone use, updates taken. From data Ferrix keeps already | designed 18 Dec (canvas row "The professor's weekly report": WeeklyReport, WeeklyReportAround), all 5 picks taken as drawn (user, 18 Dec); to build |
+| Travel mode | Before a trip, chosen folders and passwords leave the computer, sealed, and come back with your password when you're home | designed 18 Dec (canvas row "Travel mode": TravelMode, TravelHome), all 5 picks taken as drawn (user, 18 Dec); how deleted files are made unreadable on SSDs is to settle and test first; to build |
+| Get help from a friend | A one-time code to let someone see (and, if allowed, control) the screen for a while; built on Ferrix's remote desktop (moved up from Nice to have, 18 Dec) | designed 18 Dec (canvas row "Get help from a friend": HelpGet, HelpGive), all 5 picks taken as drawn (user, 18 Dec); whether Ferrix may use Magic Wormhole's public server to introduce two homes is to ask first; to build |
+| Check for viruses | A virus check when you ask for one, never in the background: right-click a file, a folder or a USB stick, and inside the "Open it just this once" question. ClamAV as an optional add-on, sealed off without the internet; a known virus is locked away for 30 days, and Ferrix never calls a file "safe" (user asked 18 Dec) | designed 18 Dec (canvas row "Check for viruses": VirusCheck, VirusAround), all 5 picks taken as drawn (user, 18 Dec); to build after "Open it just this once" |
 
 ## Other open items (not features)
 
@@ -78,5 +92,8 @@ Status: **designing** = on the canvas now · **to design** = not started · **la
   - Ferrix Store's list cards show only the app's own size.
 - **Waiting on others:** passkeys from a phone (Firefox on Linux), LocalSend v3, kernel 7.x with AppArmor 5 (look again
   with Debian 14).
-- **Parked:** the Stocks app, the Whiteboard's AI tools, an EDA compatibility pack, cloud AI models.
+- **Parked:** the Stocks app, the Whiteboard's AI tools, an EDA compatibility pack.
+- **Not wanted (user):** cloud AI models.
 - **Dropped (user, 4 Dec):** moving in from Windows or macOS ("Ferrix Move").
+- **Dropped (user, 18 Dec):** web search for the AI. Ferrix's AI never goes online: no cloud models and no searching the web.
+- **Dropped (user, 18 Dec):** Android apps in a locker. Designed that day (canvas row "Android apps in a locker", kept for reference), then left out fully: most popular Android apps need Google's services, which Ferrix can't include, and apps made only for phone chips can't run on Intel or AMD PCs.

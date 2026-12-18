@@ -3,6 +3,7 @@
 #include "debversion.h"
 #include "peinfo.h"
 
+#include <algorithm>
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -237,6 +238,16 @@ QString localized(const QHash<QString, QString> &kv, const QString &key)
 bool isDesktopPath(const QString &name)
 {
     return name.startsWith(QStringLiteral("usr/share/applications/")) && name.endsWith(QStringLiteral(".desktop"));
+}
+
+// Desktop entries with the package's own ("foot.desktop", "org.example.Foot.desktop") before the rest
+[[maybe_unused]] QStringList ownFirst(QStringList paths, const QString &package)
+{
+    std::stable_partition(paths.begin(), paths.end(), [&package](const QString &path) {
+        const QString id = path.section(u'/', -1).chopped(8);
+        return id.compare(package, Qt::CaseInsensitive) == 0 || id.section(u'.', -1).compare(package, Qt::CaseInsensitive) == 0;
+    });
+    return paths;
 }
 
 bool isIconCandidate(const QString &name)
@@ -517,8 +528,9 @@ void readDeb(PackageInfo &info, QByteArray &iconBytes, QString &iconExt)
     info.needsDetails = needs.details;
     if (!needs.codes.isEmpty()) info.needsWhat = needsWhatFor(info, needs.codes);
 
-    // The first app entry people would see
-    for (auto it = desktops.cbegin(); it != desktops.cend(); ++it) {
+    // The first app entry people would see (the package's own before others: "Foot", not "Foot Server")
+    for (const QString &path : ownFirst(desktops.keys(), info.package)) {
+        const auto it = desktops.constFind(path);
         const QHash<QString, QString> kv = desktopEntry(it.value());
         if (kv.value(QStringLiteral("Type"), QStringLiteral("Application")) != QStringLiteral("Application")) continue;
         if (kv.value(QStringLiteral("NoDisplay")) == QStringLiteral("true") || kv.value(QStringLiteral("Hidden")) == QStringLiteral("true")) continue;
@@ -719,7 +731,8 @@ void readRpm(PackageInfo &info, QByteArray &iconBytes, QString &iconExt)
         }
     }
     archive_read_free(a);
-    for (auto it = desktops.cbegin(); it != desktops.cend(); ++it) {
+    for (const QString &path : ownFirst(desktops.keys(), info.package)) {
+        const auto it = desktops.constFind(path);
         const QHash<QString, QString> kv = desktopEntry(it.value());
         if (kv.value(QStringLiteral("Type"), QStringLiteral("Application")) != QStringLiteral("Application")) continue;
         if (kv.value(QStringLiteral("NoDisplay")) == QStringLiteral("true") || kv.value(QStringLiteral("Hidden")) == QStringLiteral("true")) continue;

@@ -1,5 +1,6 @@
 #include "gate.hpp"
 #include "trust.hpp"
+#include "../once/onceclient.hpp"
 #include <utility>
 
 #include <wayfire/util/log.hpp>
@@ -116,6 +117,18 @@ const std::vector<sensitive_t>& sensitive_globals()
         {"ext_foreign_toplevel_list_v1", {}},
     };
     return list;
+}
+
+/**
+ * What a program in a once-locker ("Open it just this once", src/once) isn't
+ * offered although others are: panels and overlays, which the compositor
+ * doesn't frame, so they'd be on the screen without the dashed edge; and
+ * keeping the desktop's own shortcuts for itself.
+ */
+bool not_for_once(const char *interface)
+{
+    return !strcmp(interface, "zwlr_layer_shell_v1") ||
+           !strcmp(interface, "zwp_keyboard_shortcuts_inhibit_manager_v1");
 }
 
 const sensitive_t *sensitive(const char *interface)
@@ -251,6 +264,7 @@ client_info inspect(const wl_client *client)
     gid_t gid;
     wl_client_get_credentials(const_cast<wl_client*>(client), &pid, &uid, &gid);
     ci.pid = pid;
+    ci.once = !ferrix_once_id(pid).empty();   // (also as another user: the root of its own box)
     if (uid != getuid())
     {
         return ci;
@@ -514,6 +528,11 @@ bool gate_t::filter(const wl_client *client, const wl_global *global, void *data
     if (sensitive(name))
     {
         return self->info(client).allowed.count(name) > 0;
+    }
+
+    if (not_for_once(name))
+    {
+        return !self->info(client).once;
     }
 
     return true;

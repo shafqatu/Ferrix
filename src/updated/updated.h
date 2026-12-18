@@ -162,7 +162,6 @@ private:
     // The ML-DSA-65 signature of a SHA256SUMS (the image's key)
     static bool mlDsaVerifies(const QString &list, const QString &sig);
     void startDownload(const QString &version);
-    void launchSysupdate(const QString &version);
     // After a download: is the start file systemd-sysupdate wrote the one
     // both signatures vouch for? (removes it when not)
     bool checkDownloaded(const QString &version);
@@ -193,6 +192,8 @@ private:
         QList<PieceJob *> jobs;           // the start file, /usr
         QString step;                     // lists, comparing, downloading, writing
         bool resumed = false;             // carrying on from an earlier start
+        bool fresh = false;               // everything from the server (pieces from here didn't check out before)
+        qint64 need = 0;                  // room it needs on the data partition (when there wasn't enough)
         qint64 wholeBytes = 0, fetchedBefore = 0, wholeNow = 0;
     };
     void noteSums(const QByteArray &list);
@@ -219,6 +220,13 @@ private:
     void cleanStaging();
     bool startAddonPieces(const QString &name, const QString &version);
     void addonPiecesFailed(const QString &name, const QString &version, const QString &why);
+    QString addonImage(const QString &name, const QString &version) const;
+    bool linkCarriedAddon();
+    void addonWhole();
+    void fetchAddonWhole(const QString &image);
+    void installStagedAddon(const QString &stage);
+    void pruneAddonImages(const QString &name);
+    void storeAddonInfo(const QString &version, const QString &file, const QByteArray &body);
     bool addonBusy() const;
     void stopAddonPieces();
 
@@ -226,6 +234,7 @@ private:
     struct AddonJob {
         QString name, version;
         bool install = false;   // the person asked (a failure undoes it)
+        bool infoTried = false; // its addon-NAME_<version>.json was asked for (carried over?)
     };
     QJsonArray addonCatalog() const;
     QStringList installedAddons() const;
@@ -284,4 +293,6 @@ private:
     QTimer m_progressTimer;           // Changed() at most every 0.4 s while pieces come
     PieceJob *m_addonPieces = nullptr;
     QNetworkReply *m_addonListReply = nullptr;
+    QNetworkReply *m_addonWholeReply = nullptr;   // a carried-over add-on's .xz, downloaded here
+    bool m_addonInfoWait = false;                 // its .json first
 };

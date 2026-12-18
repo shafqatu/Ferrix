@@ -6,8 +6,9 @@ import Ferrix.Installer
 // The package's window: the app beside Applications, with an arrow between
 // them that says where it goes (the Debian apps box, or the Fedora box).
 // Dragging the app onto Applications (or Install…) goes on to the question;
-// opening the package installs nothing. A single-file app offers both ways:
-// open it once, or keep it in Apps.
+// opening the package installs nothing. Every package can also be opened just
+// this once (src/once), which is picked first for one from the internet; a
+// single-file app shows both ways as cards.
 FocusScope {
     id: view
     required property var info
@@ -25,8 +26,10 @@ FocusScope {
     readonly property color accent: c.accent
     implicitHeight: col.implicitHeight + 22 + 18
     focus: true
-    Keys.onReturnPressed: view.askRequested()
-    Keys.onEnterPressed: view.askRequested()
+    readonly property bool onceFirst: Installer.onceSuggested
+    Keys.onReturnPressed: view.go()
+    Keys.onEnterPressed: view.go()
+    function go() { if (view.onceFirst) view.onceRequested(); else view.askRequested() }
     Keys.onEscapePressed: view.closeRequested()
 
     Column {
@@ -143,8 +146,8 @@ FocusScope {
                                 PathSvg { path: "M4 22h76v38a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" }
                             }
                             ShapePath {
-                                strokeColor: view.c.mono ? "#000000" : "transparent"; strokeWidth: 1
-                                fillColor: view.c.mono ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.9)
+                                strokeColor: view.c.mono ? Look.ink : "transparent"; strokeWidth: 1
+                                fillColor: view.c.mono ? Look.paper : Qt.rgba(1, 1, 1, 0.9)
                                 PathSvg { path: "M30 34h8v8h-8z M46 34h8v8h-8z M30 48h8v8h-8z M46 48h8v8h-8z" }
                             }
                         }
@@ -212,7 +215,7 @@ FocusScope {
                     text: view.info.kind === "rpm"
                           ? qsTr("Another Linux, %1, walled from Ferrix’s system. Apps in it see your visible folders, never hidden settings or other apps’ data.").arg(view.box.os || "Fedora")
                           : qsTr("Another %1, walled from Ferrix’s system. Apps in it see your visible folders, never hidden settings or other apps’ data.").arg(view.box.os || "Debian 13")
-                    color: view.c.mono ? "#000000" : view.boxHue.text
+                    color: view.c.mono ? Look.ink : view.boxHue.text
                     font.family: view.t.font; font.pixelSize: Theme.fs(12)
                 }
             }
@@ -223,14 +226,15 @@ FocusScope {
             width: parent.width
             spacing: 10
             Repeater {
-                model: [{ key: "once", d: Look.icons.arrow, title: qsTr("Open once"),
-                          text: qsTr("Runs it from Downloads now. Nothing is kept in Apps.") },
+                model: [{ key: "once", d: Look.icons.hourglass, title: qsTr("Open just this once"),
+                          text: qsTr("In a locker of its own: no internet, no other files of yours. Gone when you close it.") },
                         { key: "keep", d: Look.icons.apps, title: qsTr("Keep in Apps"),
                           text: qsTr("Puts it in Applications, search and the dock, with the %1 badge. Only for you; an administrator’s password is asked.").arg(view.box.letter || "D") }]
                 delegate: Rectangle {
                     id: way
                     required property var modelData
-                    readonly property bool on: modelData.key === "keep"
+                    readonly property bool keep: modelData.key === "keep"
+                    readonly property bool on: keep !== view.onceFirst
                     width: (parent.width - 10) / 2
                     height: Math.max(78, wayCol.implicitHeight + 20)
                     radius: view.c.square ? 0 : 9
@@ -242,10 +246,11 @@ FocusScope {
                         x: 33; y: 10
                         width: parent.width - 43
                         spacing: 3
-                        Text { text: way.modelData.title; color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: way.modelData.title; color: view.c.text; font.family: view.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold }
+                        SuggestedChip { visible: !way.keep && view.onceFirst }
                         Text { width: parent.width; wrapMode: Text.Wrap; text: way.modelData.text; color: view.c.muted; font.family: view.t.font; font.pixelSize: Theme.fs(11.5) }
                     }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: way.on ? view.askRequested() : view.onceRequested() }
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: way.keep ? view.askRequested() : view.onceRequested() }
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.title
                 }
@@ -267,8 +272,9 @@ FocusScope {
                 anchors.right: parent.right
                 spacing: 8
                 PushButton { text: qsTr("Close"); onClicked: view.closeRequested() }
-                PushButton { visible: view.single; text: qsTr("Open once"); enabled: view.info.checked === true; onClicked: view.onceRequested() }
-                PushButton { text: view.single ? qsTr("Keep in Apps") : qsTr("Install…"); primary: true; onClicked: view.askRequested() }
+                PushButton { visible: !view.onceFirst && Installer.onceOffered; text: qsTr("Open just this once"); onClicked: view.onceRequested() }
+                PushButton { text: view.single ? qsTr("Keep in Apps") : qsTr("Install…"); primary: !view.onceFirst; onClicked: view.askRequested() }
+                PushButton { visible: view.onceFirst; text: qsTr("Open just this once"); primary: true; onClicked: view.onceRequested() }
             }
         }
     }

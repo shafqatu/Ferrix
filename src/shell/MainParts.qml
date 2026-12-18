@@ -38,6 +38,10 @@ Item {
     // The camera and microphone capsule's panel: who uses them now, Stop, today (PrivacyPanel.qml)
     Popup { id: p40; name: "privacy"; edge: "right"; margin: 160; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p40); PrivacyPanel {} }
     Popup { id: p31; name: "clouds";  edge: "right"; margin: 200; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p31); CloudsPanel {} }
+    // Open it just this once: the list under the bar's pill (OnceList.qml), which moves with what else is in the bar
+    Popup { id: p41; name: "once";    edge: "right"; margin: 200; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p41)
+        onOpenChanged: if (open && Once.pill.width > 0) Layer.setMargins(p41, 4, Math.max(6, Math.min(Math.round(bar.width - Once.pill.x - Once.pill.width), bar.width - width - 6)), 0, 0)
+        OnceList {} }
     // Ferrix Clocks: the timers' panel under the bar's pill (TimersPanel.qml), a timer
     // that's done (TimerBanner.qml), and an alarm ringing, over everything (AlarmCard.qml)
     Popup { id: p32; name: "timers";  edge: "right"; margin: 220; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p32); TimersPanel {} }

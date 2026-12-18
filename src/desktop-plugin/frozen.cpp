@@ -378,6 +378,11 @@ void ferrix_frozen::tell(const app_t& app, const std::string& kind)
 {
     nlohmann::json ev = describe(app);
     ev["kind"] = kind;
+    tell_watchers(ev);
+}
+
+void ferrix_frozen::tell_watchers(const nlohmann::json& ev)
+{
     for (auto client : watchers)
     {
         client->send_json(ev);

@@ -802,6 +802,7 @@ void Engine::onUpload(HttpRequest *req)
         const QString platform = localsend::platformOf(s->from.deviceType, s->from.deviceModel);
         setAttr(target, "user.ferrix.via", QStringLiteral("nearby"));
         setAttr(target, "user.ferrix.from", platform.isEmpty() ? s->from.alias : QStringLiteral("%1 (%2)").arg(s->from.alias, platform));
+        setAttr(target, "user.ferrix.saved-by", QStringLiteral("Nearby Share"));   // what came from outside (src/once/CONTRACT.md)
         setAttr(target, "user.ferrix.downloaded", QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
         setAttr(target, "user.ferrix.key", s->fingerprint.isEmpty() ? QStringLiteral("not shown") : Identity::shortForm(s->fingerprint));
         if (!f->offer.sha256.isEmpty()) setAttr(target, "user.ferrix.checksum", QStringLiteral("sha256 match"));

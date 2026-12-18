@@ -445,6 +445,7 @@ Item {
                                 width: parent.width; wrapMode: Text.Wrap
                                 text: !Boxes.x11Available ? qsTr("Not in this copy of Ferrix: it has no X server for Linux boxes.")
                                     : parent.parent.adding ? qsTr("Adding Xwayland to the box…")
+                                    : !parent.parent.on && Boxes.addingX11.box === page.name && Boxes.addingX11.error ? Boxes.addingX11.error
                                     : parent.parent.on ? qsTr("KiCad, Vivado’s Java GUI, older Quartus and other X11-only apps open here, each in its own window. Their X server runs inside this box: other boxes and Ferrix’s own apps can’t reach it.")
                                     : qsTr("Off: apps that only draw with X11 (KiCad, Vivado’s Java GUI, older Quartus) don’t open. Ferrix itself has no X11.")
                                 color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)

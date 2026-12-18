@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Just this once
+Comment=Windows of files opened in a locker that is thrown away
+Exec=ferrix-once-window
+Icon=org.ferrix.Once
+NoDisplay=true
+Terminal=false
+StartupNotify=false

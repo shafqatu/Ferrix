@@ -258,13 +258,18 @@ void SecurityStatus::refresh()
         const bool sbOffWait = sealWait == QLatin1String("sb-off"), pinWait = sealWait == QLatin1String("pin");
         // Something was added to this start (PCR 12): rightly refused, nothing to set up
         const bool extra = sealWait == QLatin1String("extra");
+        // No chip and no password: it opens by itself (emptyKey), or that couldn't be checked
+        // (emptyKeyKnown false: too little free memory for the check at that moment)
+        const bool unchecked = !chip && !password && disk.value(QStringLiteral("emptyKeyKnown"), true).toBool() == false;
+        const bool open = !chip && !password && !unchecked;
         QString how = extra ? tr("Something was added to this start, so the chip didn’t unlock it. A normal start unlocks by itself.")
                     : sbOffWait ? tr("Secure Boot is off, so the chip won’t unlock this computer by itself until it’s back on.")
                     : pinWait ? tr("Secure Boot’s settings changed: set the chip up again with your PIN.")
                     : chipFailed ? tr("The chip didn’t unlock it at this start.")
                     : chip ? (pin ? tr("The chip and your PIN unlock it.") : tr("The security chip unlocks it."))
                     : password ? tr("Your start-up password unlocks it.")
-                               : tr("It opens without a password.");
+                    : unchecked ? tr("Ferrix couldn’t check how it unlocks: too little memory was free. Close some apps, then look again.")
+                               : tr("It opens without a password, so anyone with this computer can read your files.");
         if (chip && sealWait.isEmpty() && !chipFailed && disk.value(QStringLiteral("resealed")).toBool())
             how = tr("Sealed to the chip again by itself: Secure Boot’s settings had changed.");
         // Without Secure Boot the chip alone is the weaker lock: a PIN (Strict) keeps the disk shut
@@ -275,13 +280,14 @@ void SecurityStatus::refresh()
         const QString kind = (chipFailed || !sealWait.isEmpty() || !keyMade || (!chip && !password)) ? QStringLiteral("warn") : QStringLiteral("ok");
         // What can be done there, the most needed first (the tile shows two)
         QVariantList actions;
+        if (open) actions << QVariantMap{{"id", "setpassword"}, {"text", tr("Set a start-up password…")}};
         if (sbOffWait) actions << QVariantMap{{"id", "chip"}, {"text", tr("Set up anyway…")}};
         else if (chipFailed || pinWait) actions << QVariantMap{{"id", "chip"}, {"text", tr("Set up the chip…")}};
         if (!keyMade) actions << QVariantMap{{"id", "recoverykey"}, {"text", tr("Make a recovery key…")}};
         if (chip && pin && !chipFailed && sealWait.isEmpty()) actions << QVariantMap{{"id", "pin"}, {"text", tr("Change PIN…")}};
         if (!chip && password) actions << QVariantMap{{"id", "password"}, {"text", tr("Change password…")}};
         items << QVariantMap{{"key", key}, {"title", tr("Disk encryption")}, {"detail", how + QLatin1Char(' ') + keyText},
-                             {"value", sbOffWait ? tr("Waiting") : chipFailed || pinWait ? tr("Set up") : !chip && !password ? tr("Open") : keyMade ? tr("On") : tr("No key")}, {"kind", kind},
+                             {"value", sbOffWait ? tr("Waiting") : chipFailed || pinWait ? tr("Set up") : unchecked ? tr("Not checked") : open ? tr("Open") : keyMade ? tr("On") : tr("No key")}, {"kind", kind},
                              {"actions", actions.mid(0, 2)},
                              {"unlocks", chip ? (pin ? "chip+pin" : "chip") : password ? "password" : "none"}, {"keyMade", keyMade}};
         if (kind == QLatin1String("warn")) ++warns;

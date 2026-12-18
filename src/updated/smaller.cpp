@@ -20,7 +20,13 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
+#include <QTimer>
 #include <QVersionNumber>
+
+#include <cerrno>
+#include <cstring>
+#include <memory>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -157,12 +163,11 @@ bool Updates::piecesWorth(const QString &addon, const QString &version, const QS
 
 bool Updates::startPieces(const QString &version)
 {
-    m_fallback.clear();
+    // Pieces from this computer that didn't check out before: this time
+    // everything comes from the server (still checked piece by piece)
     const QJsonObject wholeOnly = m_state.value(QLatin1String("wholeOnly")).toObject();
-    if (wholeOnly.contains(version)) {
-        m_fallback = wholeOnly.value(version).toString();
-        return false;
-    }
+    const bool fresh = wholeOnly.contains(version);
+    m_fallback = fresh ? wholeOnly.value(version).toString() : QString();
     const QString v = QRegularExpression::escape(version), a = QRegularExpression::escape(archName());
     const QRegularExpression usrRe(QStringLiteral("^ferrix_%1\\.usr-%2\\.[0-9a-fA-F-]+\\.raw$").arg(v, a));
     const QRegularExpression verRe(QStringLiteral("^ferrix_%1\\.usr-%2-verity\\.[0-9a-fA-F-]+\\.raw\\.xz$").arg(v, a));
@@ -174,9 +179,12 @@ bool Updates::startPieces(const QString &version)
         else if (sigRe.match(it.key()).hasMatch()) sig = it.key();
     }
     const QString efi = QStringLiteral("ferrix_%1.efi").arg(version);
+    // Every update is put together here, never downloaded by systemd-sysupdate
+    // itself: /usr comes plain only from the version after the stepping stone
+    // on (scripts/release.conf), and stops at its last piece that isn't zeros,
+    // which only the pieces here add back
     if (usr.isEmpty() || verity.isEmpty() || sig.isEmpty() || !m_sums.contains(efi) || !m_sums.contains(efi + QStringLiteral(".pieces")))
-        return false;   // (a channel without piece lists: the whole update, as before)
-    if (!piecesWorth(QString(), version, m_current)) return false;
+        return false;   // (not all its files in the channel's list yet)
 
     // Older versions' folders go (an update that was overtaken)
     for (const QString &d : QDir(kStaging).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
@@ -187,6 +195,7 @@ bool Updates::startPieces(const QString &version)
     m_pc.usr = usr;
     m_pc.efi = efi;
     m_pc.resumed = QFileInfo::exists(m_pc.dir + QStringLiteral("/lists/") + usr + QStringLiteral(".state"));
+    m_pc.fresh = fresh;
     m_pc.whole = {usr + QStringLiteral(".pieces"), efi + QStringLiteral(".pieces"), verity, sig};
     m_pc.step = QStringLiteral("lists");
     m_pieced = true;
@@ -196,7 +205,8 @@ bool Updates::startPieces(const QString &version)
     for (const QString &f : QDir(m_pc.dir).entryList({QStringLiteral("*.pieces"), QStringLiteral("*.state"), QStringLiteral("*.meta")}, QDir::Files))
         QFile::remove(m_pc.dir + QLatin1Char('/') + f);
     QFile::setPermissions(kStaging, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-    qInfo("ferrix-updated: Ferrix %s in pieces%s", qPrintable(version), m_pc.resumed ? " (carrying on)" : "");
+    qInfo("ferrix-updated: Ferrix %s in pieces%s%s", qPrintable(version), m_pc.resumed ? " (carrying on)" : "",
+          fresh ? " (all from the server)" : "");
     fetchWholeFiles(0);
     emit Changed();
     return true;
@@ -298,12 +308,18 @@ void Updates::piecesJobs()
         qWarning("ferrix-updated: %lld MB free for putting %s together, %lld MB needed", freeBytes(m_pc.dir) >> 20, qPrintable(m_pc.version), need >> 20);
         delete uki;
         delete usr;
+        m_pc.need = need;
         piecesFailed(QStringLiteral("space"));
         return;
     }
     rescan();
-    uki->setSources(ukiSources());
-    usr->setSources(usrSources());
+    // (a server that sends the whole file for a byte range: taken whole)
+    uki->setWholeAllowed(true);
+    usr->setWholeAllowed(true);
+    if (!m_pc.fresh) {
+        uki->setSources(ukiSources());
+        usr->setSources(usrSources());
+    }
     m_pc.jobs = {uki, usr};
     for (PieceJob *j : m_pc.jobs) {
         connect(j, &PieceJob::changed, this, [this] { noteProgress(); });
@@ -365,6 +381,8 @@ void Updates::stopPieces()
 void Updates::piecesFailed(const QString &why)
 {
     const QString version = m_pc.version;
+    const bool fresh = m_pc.fresh;
+    const qint64 need = m_pc.need;
     qWarning("ferrix-updated: Ferrix %s in pieces: %s", qPrintable(version), qPrintable(why));
     stopPieces();
     if (why == QLatin1String("brokeOff") || why == QLatin1String("unreachable")) {
@@ -373,21 +391,30 @@ void Updates::piecesFailed(const QString &why)
         finishDownload(1, why == QLatin1String("unreachable") ? QStringLiteral("Connection refused") : QStringLiteral("Download truncated"));
         return;
     }
-    // The whole update instead (as before smaller updates)
-    m_fallback = why;
-    if (why == QLatin1String("mismatch") || why == QLatin1String("noRanges")) {
+    QDir(stageDir(version)).removeRecursively();
+    m_progress = 0;
+    if ((why == QLatin1String("mismatch") || why == QLatin1String("noRanges")) && !fresh) {
+        // Once more, everything from the server (no pieces from this computer)
         QJsonObject wo = m_state.value(QLatin1String("wholeOnly")).toObject();
         wo[version] = why;
         m_state[QStringLiteral("wholeOnly")] = wo;
-        addHistory(version, QStringLiteral("whole"),
-                   why == QLatin1String("mismatch") ? QStringLiteral("The pieces didn't match, so Ferrix downloaded the whole update.")
-                                                    : QStringLiteral("The update server didn't send pieces, so Ferrix downloaded the whole update."));
+        addHistory(version, QStringLiteral("whole"), QStringLiteral("The pieces didn't match, so Ferrix downloaded the whole update."));
         save();
+        emit Changed();
+        if (startPieces(version)) return;
     }
-    QDir(stageDir(version)).removeRecursively();
-    m_progress = 0;
+    // Nothing more to try now; the next check tries again
+    m_fallback.clear();
+    m_phase = QStringLiteral("idle");
+    m_downloading.clear();
+    if (why == QLatin1String("space"))
+        setError(QStringLiteral("Ferrix %1 needs about %2 GB free on the disk to download. Make some room, and Ferrix tries again.")
+                     .arg(version, QString::number(double(need) / 1e9, 'f', 1)));
+    else if (why == QLatin1String("mismatch"))
+        setError(QStringLiteral("The download didn't match what Ferrix signed, so it wasn't used. It tries again later."));
+    else
+        setError(QStringLiteral("Ferrix %1 couldn't be put together on this computer (%2). It tries again later.").arg(version, why));
     emit Changed();
-    launchSysupdate(version);
 }
 
 // systemd-sysupdate with transfer files whose source is the folder the pieces
@@ -557,11 +584,67 @@ QJsonArray Updates::downloadHistory() const
 // An add-on whose earlier version is here: its new version put together from
 // that one's pieces and the missing ones (scripts/build-addon.sh makes the
 // plain image and its list); an unchanged add-on downloads only its list.
+//
+// An add-on that didn't change at all since an earlier Ferrix (made with the
+// same compatibility level, os-release's SYSEXT_LEVEL) is published once:
+// scripts/publish.sh add carries it over, and the later versions'
+// addon-NAME_<version>.json name its files' version as "image". Here it
+// becomes a second name of the file already here (a hard link: no room, no
+// download); otherwise its files are downloaded under the image's name and
+// put in place under this version's (systemd-sysupdate's pattern).
+
+// The version in the names of the add-on's files for a Ferrix version
+QString Updates::addonImage(const QString &name, const QString &version) const
+{
+    static const QRegularExpression re(QStringLiteral("^[0-9][0-9.]*$"));
+    const QString i = m_state.value(QLatin1String("addonInfo")).toObject().value(name).toObject().value(version).toObject()
+                          .value(QLatin1String("image")).toString();
+    return re.match(i).hasMatch() ? i : version;
+}
+
+// The same add-on already here for another version: this version's name for
+// it too. Both names are whole files of their own as far as
+// ferrix-addons-link and systemd-sysupdate are concerned (one removing a name
+// leaves the other), and neither ever writes into one.
+bool Updates::linkCarriedAddon()
+{
+    const AddonJob job = m_addonJob;
+    const QString image = addonImage(job.name, job.version);
+    if (image == job.version) return false;
+    const QJsonObject per = m_state.value(QLatin1String("addonInfo")).toObject().value(job.name).toObject();
+    const QString sha = per.value(job.version).toObject().value(QLatin1String("rawSha256")).toString();
+    const QString dir = QStringLiteral("/var/lib/ferrix/addons/") + job.name;
+    const QString to = dir + QStringLiteral("/%1_%2.raw").arg(job.name, job.version);
+    QString from;
+    for (const QString &f : QDir(dir).entryList({job.name + QStringLiteral("_*.raw")}, QDir::Files)) {
+        const QString w = f.mid(job.name.size() + 1).chopped(4);
+        if (w == job.version) continue;
+        const QJsonObject o = per.value(w).toObject();
+        if (w == image || o.value(QLatin1String("image")).toString() == image
+            || (sha.size() == 64 && o.value(QLatin1String("rawSha256")).toString() == sha)) {
+            from = dir + QLatin1Char('/') + f;
+            break;
+        }
+    }
+    if (from.isEmpty()) return false;
+    if (::link(QFile::encodeName(from).constData(), QFile::encodeName(to).constData()) != 0 && errno != EEXIST) {
+        qWarning("ferrix-updated: add-on %s for %s: can't link %s (%s); downloading it", qPrintable(job.name), qPrintable(job.version),
+                 qPrintable(from), strerror(errno));
+        return false;
+    }
+    qInfo("ferrix-updated: add-on %s for %s is the one here for %s (unchanged: nothing downloaded)", qPrintable(job.name),
+          qPrintable(job.version), qPrintable(QFileInfo(from).fileName()));
+    addonJobDone(job, 0, QString(), false);
+    return true;
+}
 
 bool Updates::startAddonPieces(const QString &name, const QString &version)
 {
+    // (the image's files, staged under this version's name)
+    const QString image = addonImage(name, version);
+    const QString remote = QStringLiteral("addon-%1_%2.raw").arg(name, image);
     const QString file = QStringLiteral("addon-%1_%2.raw").arg(name, version);
-    if (!m_sums.contains(file) || !m_sums.contains(file + QStringLiteral(".pieces"))) return false;
+    if (!m_sums.contains(remote) || !m_sums.contains(remote + QStringLiteral(".pieces"))) return false;
     if (m_state.value(QLatin1String("wholeOnly")).toObject().contains(file)) return false;
     // The add-on's other versions here, newest first
     const QString dir = QStringLiteral("/var/lib/ferrix/addons/") + name;
@@ -577,10 +660,10 @@ bool Updates::startAddonPieces(const QString &name, const QString &version)
     QList<PieceJob::Source> sources;
     for (int i = 0; i < have.size(); ++i) sources << PieceJob::Source{dir + QLatin1Char('/') + have[i], -1, i == 0 ? 'a' : 'b'};
     // Its list first (whole, checked), then the pieces
-    const QString list = file + QStringLiteral(".pieces"), want = m_sums.value(list);
-    auto go = [this, name, version, file, stage, sources] {
-        auto *job = new PieceJob(&m_net, stage, file, sourceUrl() + file, this);
-        if (!job->load(m_sums.value(file)) || freeBytes(stage) < job->size() - allocated(job->path()) + 128LL * 1024 * 1024) {
+    const QString list = file + QStringLiteral(".pieces"), want = m_sums.value(remote + QStringLiteral(".pieces"));
+    auto go = [this, name, version, remote, file, stage, sources] {
+        auto *job = new PieceJob(&m_net, stage, file, sourceUrl() + remote, this);
+        if (!job->load(m_sums.value(remote)) || freeBytes(stage) < job->size() - allocated(job->path()) + 128LL * 1024 * 1024) {
             delete job;
             addonPiecesFailed(name, version, QStringLiteral("space"));
             return;
@@ -601,23 +684,7 @@ bool Updates::startAddonPieces(const QString &name, const QString &version)
             }
             qInfo("ferrix-updated: add-on %s for %s: %lld KB downloaded, the rest from the one here", qPrintable(name), qPrintable(version),
                   job->fetched() >> 10);
-            // systemd-sysupdate puts it in place from the folder
-            const QString defs = QStringLiteral("/run/ferrix-updated/local-addon-") + name + QStringLiteral(".d");
-            if (!writeLocalDefinitions(QStringLiteral("/usr/lib/sysupdate.addon-") + name + QStringLiteral(".d"), defs, stage)) {
-                addonPiecesFailed(name, version, QStringLiteral("local"));
-                return;
-            }
-            m_addonProc = new QProcess(this);
-            setSysupdate(m_addonProc, {QStringLiteral("--definitions=") + defs, QStringLiteral("--no-pager"), QStringLiteral("update"), version});
-            connect(m_addonProc, &QProcess::finished, this, [this, stage, name, version](int code, QProcess::ExitStatus st) {
-                QProcess *p = m_addonProc;
-                p->deleteLater();
-                m_addonProc = nullptr;
-                const int c = st == QProcess::NormalExit ? code : -1;
-                if (c == 0) QDir(stage).removeRecursively();
-                addonJobDone(m_addonJob, c, QString::fromUtf8(p->readAllStandardError()), false);
-            });
-            m_addonProc->start();
+            installStagedAddon(stage);
         });
         job->start();
         emit Changed();
@@ -626,7 +693,7 @@ bool Updates::startAddonPieces(const QString &name, const QString &version)
         QTimer::singleShot(0, this, go);
         return true;
     }
-    QNetworkRequest req{QUrl(sourceUrl() + list)};
+    QNetworkRequest req{QUrl(sourceUrl() + remote + QStringLiteral(".pieces"))};
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(60 * 1000);
     QNetworkReply *r = m_net.get(req);
@@ -647,6 +714,29 @@ bool Updates::startAddonPieces(const QString &name, const QString &version)
     return true;
 }
 
+// The add-on's file put together (or downloaded) in STAGE: systemd-sysupdate
+// puts it in place from the folder
+void Updates::installStagedAddon(const QString &stage)
+{
+    const AddonJob job = m_addonJob;
+    const QString defs = QStringLiteral("/run/ferrix-updated/local-addon-") + job.name + QStringLiteral(".d");
+    if (!writeLocalDefinitions(QStringLiteral("/usr/lib/sysupdate.addon-") + job.name + QStringLiteral(".d"), defs, stage)) {
+        addonPiecesFailed(job.name, job.version, QStringLiteral("local"));
+        return;
+    }
+    m_addonProc = new QProcess(this);
+    setSysupdate(m_addonProc, {QStringLiteral("--definitions=") + defs, QStringLiteral("--no-pager"), QStringLiteral("update"), job.version});
+    connect(m_addonProc, &QProcess::finished, this, [this, stage](int code, QProcess::ExitStatus st) {
+        QProcess *p = m_addonProc;
+        p->deleteLater();
+        m_addonProc = nullptr;
+        const int c = st == QProcess::NormalExit ? code : -1;
+        if (c == 0) QDir(stage).removeRecursively();
+        addonJobDone(m_addonJob, c, QString::fromUtf8(p->readAllStandardError()), false);
+    });
+    m_addonProc->start();
+}
+
 // The add-on's pieces didn't work out: the whole add-on, as before (a broken-off
 // one carries on in pieces with the next try)
 void Updates::addonPiecesFailed(const QString &name, const QString &version, const QString &why)
@@ -660,16 +750,125 @@ void Updates::addonPiecesFailed(const QString &name, const QString &version, con
         save();
         QDir(kStaging + QStringLiteral("/addon-%1_%2").arg(name, version)).removeRecursively();
     }
-    runAddonSysupdate(m_addonJob);
+    addonWhole();
 }
 
-bool Updates::addonBusy() const { return m_addonProc || m_addonPieces || m_addonListReply; }
+// The whole add-on: systemd-sysupdate downloads its own .xz; a carried-over
+// one's is the image's, downloaded here
+void Updates::addonWhole()
+{
+    const QString image = addonImage(m_addonJob.name, m_addonJob.version);
+    if (image != m_addonJob.version) fetchAddonWhole(image);
+    else runAddonSysupdate(m_addonJob);
+}
+
+void Updates::fetchAddonWhole(const QString &image)
+{
+    const AddonJob job = m_addonJob;
+    const QString remote = QStringLiteral("addon-%1_%2.raw.xz").arg(job.name, image);
+    const QString want = m_sums.value(remote);
+    if (want.isEmpty()) {
+        addonJobDone(job, 1, QString(), true);
+        return;
+    }
+    const QString stage = kStaging + QStringLiteral("/addon-%1_%2").arg(job.name, job.version);
+    const QString dest = stage + QStringLiteral("/addon-%1_%2.raw.xz").arg(job.name, job.version);
+    QDir().mkpath(stage);
+    if (QFileInfo::exists(dest) && shaOfFile(dest) == want) {   // (from an earlier try)
+        installStagedAddon(stage);
+        return;
+    }
+    const qint64 size = qint64(m_state.value(QLatin1String("addonInfo")).toObject().value(job.name).toObject().value(job.version).toObject()
+                                   .value(QLatin1String("size")).toDouble());
+    if (freeBytes(stage) < size + 128LL * 1024 * 1024) {
+        addonJobDone(job, 1, QStringLiteral("not enough free space"), false);
+        return;
+    }
+    auto file = std::make_shared<QFile>(dest + QStringLiteral(".part"));
+    auto hash = std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
+    if (!file->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        addonJobDone(job, 1, QStringLiteral("can't write in ") + stage, false);
+        return;
+    }
+    qInfo("ferrix-updated: add-on %s for %s: the whole one (%s)", qPrintable(job.name), qPrintable(job.version), qPrintable(remote));
+    QNetworkRequest req{QUrl(sourceUrl() + remote)};
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setTransferTimeout(60 * 1000);
+    QNetworkReply *r = m_net.get(req);
+    m_addonWholeReply = r;
+    auto failedWrite = std::make_shared<bool>(false);
+    connect(r, &QNetworkReply::readyRead, this, [r, file, hash, failedWrite] {
+        const QByteArray d = r->readAll();
+        hash->addData(d);
+        if (!*failedWrite && file->write(d) != d.size()) *failedWrite = true;
+    });
+    connect(r, &QNetworkReply::downloadProgress, this, [this](qint64 got, qint64 total) {
+        if (total > 0) m_addonProgress = uint(std::min<qint64>(99, got * 100 / total));
+        if (!m_progressTimer.isActive()) m_progressTimer.start(400);
+    });
+    connect(r, &QNetworkReply::finished, this, [this, r, file, hash, failedWrite, want, dest, stage, job] {
+        r->deleteLater();
+        if (m_addonWholeReply != r) return;   // (stopped)
+        m_addonWholeReply = nullptr;
+        const QByteArray d = r->readAll();
+        hash->addData(d);
+        if (!*failedWrite && file->write(d) != d.size()) *failedWrite = true;
+        file->close();
+        if (r->error() != QNetworkReply::NoError) {
+            const bool away = r->error() == QNetworkReply::ConnectionRefusedError || r->error() == QNetworkReply::HostNotFoundError;
+            addonJobDone(job, 1, away ? QStringLiteral("Connection refused") : QStringLiteral("Download truncated"), false);
+            return;
+        }
+        if (*failedWrite) {
+            QFile::remove(file->fileName());
+            addonJobDone(job, 1, QStringLiteral("No space left on the disk"), false);
+            return;
+        }
+        if (QString::fromLatin1(hash->result().toHex()) != want) {
+            QFile::remove(file->fileName());
+            addonJobDone(job, 1, QStringLiteral("DOWNLOAD INVALID"), false);
+            return;
+        }
+        QFile::remove(dest);
+        if (!QFile::rename(file->fileName(), dest)) {
+            addonJobDone(job, 1, QStringLiteral("can't write in ") + stage, false);
+            return;
+        }
+        installStagedAddon(stage);
+    });
+    emit Changed();
+}
+
+// Names of the add-on's images no Ferrix here can start any more (below the
+// running version, in neither copy of /usr nor among the start files, not
+// held): systemd-sysupdate removes them only when it puts a new one in place,
+// which a carried-over add-on doesn't
+void Updates::pruneAddonImages(const QString &name)
+{
+    QSet<QString> keep{m_current};
+    for (const Slot &s : m_slots) keep << s.version;
+    for (const Entry &e : m_entries) keep << e.version;
+    for (const QString &h : heldVersions()) keep << h;
+    const QString dir = QStringLiteral("/var/lib/ferrix/addons/") + name;
+    for (const QString &f : QDir(dir).entryList({name + QStringLiteral("_*.raw")}, QDir::Files)) {
+        const QString w = f.mid(name.size() + 1).chopped(4);
+        if (keep.contains(w) || QVersionNumber::compare(QVersionNumber::fromString(w), QVersionNumber::fromString(m_current)) >= 0) continue;
+        if (QFile::remove(dir + QLatin1Char('/') + f)) qInfo("ferrix-updated: add-on %s: %s removed (no Ferrix here starts it)", qPrintable(name), qPrintable(f));
+    }
+}
+
+bool Updates::addonBusy() const { return m_addonProc || m_addonPieces || m_addonListReply || m_addonWholeReply || m_addonInfoWait; }
 
 void Updates::stopAddonPieces()
 {
     if (m_addonListReply) {
         QNetworkReply *r = m_addonListReply;
         m_addonListReply = nullptr;
+        r->abort();
+    }
+    if (m_addonWholeReply) {
+        QNetworkReply *r = m_addonWholeReply;
+        m_addonWholeReply = nullptr;
         r->abort();
     }
     if (m_addonPieces) {

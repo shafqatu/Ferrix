@@ -42,6 +42,7 @@ qt_add_qml_module(ferrix-installer
         DoneView.qml
         LockedView.qml
         OriginLine.qml
+        SuggestedChip.qml
         WindowsView.qml
     SOURCES
         installer.cpp installer.h

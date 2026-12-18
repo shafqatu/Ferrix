@@ -62,6 +62,7 @@ struct client_info
     pid_t pid = 0;
     std::string exe;
     bool capture = false;   // may see ferrix_capture_manager_v1
+    bool once = false;      // opened just this once (src/once): gets nothing it could draw without its dashed edge
     std::unordered_set<std::string> allowed;   // the sensitive globals it may see
 };
 

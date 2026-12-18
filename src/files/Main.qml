@@ -189,6 +189,7 @@ Window {
 
     // ---- start: a folder, or a file to show in its folder ---------------------
     property string pendingSelect: ""
+    property bool showUnpacked: false     // go into what the archive had in it (--unpack)
     function start() {
         // Locked drives already here when Files opens aren't asked about;
         // ones plugged in from now on are
@@ -211,6 +212,12 @@ Window {
             pendingSelect = a
             folder.path = slash > 0 ? a.substring(0, slash) : "/"
             if (older) showVersions(a, "")
+            // An archive opened just this once (src/once): unpacked beside itself in its locker, and shown
+            else if (args.indexOf("--unpack") > 0 && FileOps.unpacksOnOpen(a)) Qt.callLater(() => {
+                const why = FileOps.unpack(a)
+                if (why) toast(why)
+                else showUnpacked = true
+            })
             return
         }
         folder.path = FileOps.homePath
@@ -525,6 +532,10 @@ Window {
         function onReveal(path) {
             const slash = path.lastIndexOf("/")
             if (path.substring(0, slash) !== folder.path) return
+            if (showUnpacked) {
+                showUnpacked = false
+                if (FileOps.isDir(path)) { folder.path = path; return }
+            }
             folder.refresh()
             pendingSelect = path
             const row = folder.indexOfPath(path)
@@ -718,6 +729,8 @@ Window {
         const list = [
             { id: "open", label: qsTr("Open"), shortcut: "Enter", enabled: one },
             { id: "quicklook", label: qsTr("Quick Look"), shortcut: "Space", enabled: one } ]
+        // (a file that's only at a cloud service would have to come down to tell what it is)
+        const once = one && item && !item.isDir && ["online", "fetching"].indexOf(item.cloud) < 0 && FileOps.canOpenOnce(selection[0])
         if (one && item && !item.isDir && hasVersions(selection[0])) list.push({ id: "versions", label: qsTr("Older Versions…") })
         if (one && item && item.where) list.push({ id: "reveal", label: qsTr("Show in Folder") })
         list.push({ id: "rename", label: one ? qsTr("Rename…") : qsTr("Rename %1 Items…").arg(selection.length), shortcut: "F2" })
@@ -734,6 +747,8 @@ Window {
         const archive = one && FileOps.isArchive(selection[0])
         if (archive) list.splice(1, 0, { id: "unpack", label: qsTr("Unpack") })
         if (!archive) list.push({ id: "compress", label: selection.length === 1 ? qsTr("Compress to Zip") : qsTr("Compress %1 Items to Zip").arg(selection.length), enabled: !FileOps.busy })
+        // Right under Open, whatever else came between
+        if (once) list.splice(1, 0, { id: "once", label: qsTr("Open just this once"), detail: qsTr("Thrown away when it closes"), icon: hourglass })
         if (picture) list.push({ id: "wallpaper", label: qsTr("Set as Wallpaper") })
         // Workflows ›: the ones that take these files (Ferrix Workflows), asked for now, filled in when known
         workflowFiles = FileWorkflows.filesFor(selection)
@@ -756,8 +771,8 @@ Window {
         }
         const trashItem = inCloud ? { id: "trash", label: cloudDrive.bin === "none" ? qsTr("Delete…") : qsTr("Delete (to %1’s Bin)…").arg(cloudDrive.label), shortcut: "Delete" }
                                   : { id: "trash", label: qsTr("Move to Trash"), shortcut: "Delete" }
-        menu.openAt(x, y, list.concat([
-            { separator: true },
+        const cameFrom = one && item && !item.isDir && FileOps.cameFrom(selection[0]).known ? [{ id: "origin", label: qsTr("Where it came from"), icon: globeMark }] : []
+        menu.openAt(x, y, list.concat([{ separator: true }], cameFrom, [
             { id: "copy", label: qsTr("Copy"), shortcut: "Ctrl+C" },
             { id: "cut", label: qsTr("Cut"), shortcut: "Ctrl+X" },
             { id: "copypath", label: selection.length === 1 ? qsTr("Copy Path") : qsTr("Copy Paths"), shortcut: "Ctrl+Shift+C" },
@@ -768,6 +783,11 @@ Window {
             { separator: true },
             trashItem ]))
     }
+    // "Open it just this once" (src/once)
+    readonly property string hourglass: "M7 3h10 M7 21h10 M8 3c0 4.5 8 4.5 8 9s-8 4.5-8 9 M16 3c0 4.5-8 4.5-8 9s8 4.5 8 9"
+    readonly property string globeMark: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M3 12h18 M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z"
+    // In Downloads, where files come from the internet all the time, the globe says what it means
+    readonly property bool inDownloads: FileOps.places.some(p => p.fx === "downloads" && p.path === folder.path)
     // ---- Workflows › (Ferrix Workflows that start from "Right-click in Files") ----
     readonly property string flowMark: "M3 5h7v5H3z M14 14h7v5h-7z M10 7.5c4 0 0 9 4 9"
     property var workflowFiles: []      // the files (no folders) the open menu's workflows would get
@@ -884,6 +904,9 @@ Window {
         if (id.startsWith("wf:")) { const why = FileWorkflows.run(id.slice(3), workflowFiles); if (why) toast(why); return }
         switch (id) {
         case "open": openRow(selectedRow); break
+        case "once": { const why = FileOps.openOnce(selection[0]); if (why) toast(why); break }
+        case "origin": if (selection.length === 1) originSheet.ask(selection[0], folder.itemAt(selectedRow)); break
+        case "menu": itemMenu(600, 90); break        // (for tests)
         case "reveal": showInFolder(selection[0]); break
         case "versions": showVersions(selection[0], ""); break
         case "versions:put": if (versionsView.item) versionsView.item.old.putBack(); break        // (these three for tests)
@@ -1139,6 +1162,18 @@ Window {
                     anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
                     visible: !folder.isTrash && win.volume.freeText !== undefined && !win.inCloud
+                    Row {   // what the globe on a file says
+                        visible: win.inDownloads && folder.webCount > 0 && contentPanel.width > 480
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+                        rightPadding: 10
+                        CloudBadge { state_: "web"; size: 16; anchors.verticalCenter: parent.verticalCenter }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("came from the internet")
+                            color: win.c.muted; font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                        }
+                    }
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 54; height: 5; radius: win.square ? 0 : 2.5
@@ -1377,6 +1412,7 @@ Window {
         ConnectDialog { id: connectDialog; onClosed: win.focusView(); onOpened: (path) => { toolbar.clearSearch(); folder.path = path } }
         RenameDialog { id: renameMany; onClosed: win.focusView(); onDone: (text) => { folder.refresh(); win.toast(text, true) } }
         ShareSheet { id: shareSheet; host: win }
+        OriginSheet { id: originSheet; host: win }
     }
     property alias dragCarrier: itemDrag
     property alias popupMenu: menu

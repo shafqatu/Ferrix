@@ -105,7 +105,12 @@ Item {
         }
         if (!trash) add(qsTr("Where"), info.where, count === 1 && item && item.where ? "reveal" : "")
         add(qsTr("Opens with"), info.opensWith)
-        if (count === 1) add(fm.receivedNearby(sel[0]) ? qsTr("Received") : qsTr("Downloaded"), fm.originOf(sel[0]).replace(/^From /, ""))
+        // Its marks (src/once): where from, which opens the whole story, and when
+        const from = count === 1 && !trash && item && !item.isDir ? FileOps.cameFrom(sel[0]) : ({ known: false })
+        if (from.known) {
+            add(qsTr("Came from"), from.line, "origin")
+            add(from.kind === "nearby" ? qsTr("Received") : qsTr("Saved"), [info.arrived, from.check].filter(x => !!x).join(" · "))
+        }
         add(qsTr("Links to"), info.linksTo)
         if (count === 0 && host.volume.freeText) add(qsTr("Free space"), qsTr("%1 of %2").arg(host.volume.freeText).arg(FileOps.sizeText(host.volume.total)))
         if (count === 1 && item && item.tags && item.tags.length)
@@ -145,6 +150,7 @@ Item {
         switch (id) {
         case "open": host.openRow(host.selectedRow); break
         case "reveal": host.showInFolder(sel[0]); break
+        case "origin": host.run("origin"); break
         case "rename": host.startRename(); break
         case "trash": host.trashSelection(); break
         case "restore": host.restoreSelection(); break
@@ -233,6 +239,7 @@ Item {
                     iconSource: pane.item ? pane.item.icon : ""
                     appId: pane.item ? pane.item.appId : ""
                     badge: pane.item ? pane.item.badge === true : false
+                    web: pane.item ? pane.item.web === true : false
                     glyph: pane.item && pane.item.isDir ? (pane.host.placeGlyphs[pane.item.path] || "") : ""
                 }
                 // Several: a small stack of the first three

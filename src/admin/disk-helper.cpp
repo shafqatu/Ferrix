@@ -27,6 +27,8 @@
 //       tpm: the computer has a security chip; chip: the disk's key is sealed to it; hasPin: the
 //       chip asks for a PIN at start (Strict); hasPassword: a start-up password (no chip);
 //       emptyKey: it still opens without one (a first start without a chip, before Welcome);
+//       emptyKeyKnown: false when that couldn't be checked (too little free memory for the key
+//       slots' check, three tries), so neither emptyKey nor hasPassword is known;
 //       chipFailed: at this start the chip didn't unlock the disk (a chip that was reset or
 //       replaced: someone typed the recovery key), so it wants setting up again (set-pin).
 //       Wrong PINs and the chip's lockout aren't the chip failing. managed: the management
@@ -109,6 +111,8 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <poll.h>
+#include <sys/file.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -164,6 +168,10 @@ struct Disk
 {
     bool encrypted = false, tpm = false, chip = false, hasPin = false, hasPassword = false, emptyKey = false,
          hasRecoveryKey = false, chipFailed = false, managed = false, resealed = false;
+    // The empty-key check could be made (false: libcryptsetup couldn't try a key slot, as when there
+    // isn't memory enough for its key derivation; then neither "opens without a password" nor "a
+    // password unlocks it" is known, and hasPassword stays false)
+    bool emptyKeyKnown = true;
     // The chip refused at this start because Secure Boot's settings changed (PCR 7), and the key
     // wasn't sealed again by itself: "sb-off" (Secure Boot is off now, or Ferrix's key isn't
     // trusted: sealing it then would be the weaker seal, so only "Set up anyway"), "pin" (Strict:
@@ -414,17 +422,37 @@ std::string luksUnder(const std::string &majMin)
     return under;
 }
 
+// libcryptsetup's messages: with no callback of its own it prints its warnings on standard
+// output, in front of `status`'s JSON (Welcome then read "Disk not checked": on a computer with
+// little free memory it warns "keyslot operation could fail as it requires more than available
+// memory"). They go to standard error (the journal), never into an answer.
+void libMessage(int level, const char *msg, void *)
+{
+    if (msg && level != 4) std::fprintf(stderr, "libcryptsetup: %s%s", msg, std::strchr(msg, '\n') ? "" : "\n");   // 4: CRYPT_LOG_DEBUG
+}
+
+void quietLibrary(void *lib)
+{
+    using SetLog = void (*)(void *, void (*)(int, const char *, void *), void *);
+    if (auto setLog = reinterpret_cast<SetLog>(dlsym(lib, "crypt_set_log_callback"))) setLog(nullptr, libMessage, nullptr);
+}
+
 // libcryptsetup (which systemd already brings), loaded only for a check: a
 // keyslot's check takes a second or two (that's the point of it), so only a
 // few are tried. The first of these keyslots that `key` opens (-1: none). No
 // name: only a check, nothing is opened. With `token`: that LUKS2 token is
 // added for the keyslot found (its JSON names the type and the keyslot).
+//
+// unsure (when given): set when a slot couldn't be tried at all (an answer other than "not this
+// key"), so "-1" doesn't mean "none of them" then.
 int keyslotOpenedBy(const std::string &device, const std::vector<int> &slots, const std::string &key,
-                    const std::string &token = {})
+                    const std::string &token = {}, bool *unsure = nullptr)
 {
+    if (unsure) *unsure = false;
     if (slots.empty()) return -1;
     void *lib = dlopen("libcryptsetup.so.12", RTLD_NOW | RTLD_LOCAL);
-    if (!lib) return -1;
+    if (!lib) { if (unsure) *unsure = true; return -1; }
+    quietLibrary(lib);
     using Init = int (*)(void **, const char *);
     using Load = int (*)(void *, const char *, void *);
     using Activate = int (*)(void *, const char *, int, const char *, size_t, uint32_t);
@@ -439,24 +467,40 @@ int keyslotOpenedBy(const std::string &device, const std::vector<int> &slots, co
     void *cd = nullptr;
     if (init && load && activate && tokenSet && release && init(&cd, device.c_str()) == 0) {
         if (load(cd, "LUKS2", nullptr) == 0) {
-            for (int slot : slots)
-                if (activate(cd, nullptr, slot, key.data(), key.size(), 0) >= 0) { found = slot; break; }
+            for (int slot : slots) {
+                const int r = activate(cd, nullptr, slot, key.data(), key.size(), 0);
+                if (r >= 0) { found = slot; break; }
+                // -EPERM: not this key; -ENOENT: an empty slot. Anything else (-ENOMEM…): not tried
+                if (r != -EPERM && r != -ENOENT && unsure) *unsure = true;
+            }
             if (found >= 0 && !token.empty()) {
                 const std::string json = "{\"type\":\"" + token + "\",\"keyslots\":[\"" + std::to_string(found) + "\"]}";
                 if (tokenSet(cd, -1, json.c_str()) < 0) found = -1;   // CRYPT_ANY_TOKEN: a new one
             }
         }
         release(cd);
+    } else if (unsure) {
+        *unsure = true;
     }
     dlclose(lib);
+    if (found >= 0 && unsure) *unsure = false;
     return found;
 }
 
 // Does the empty key still open one of these keyslots? (Only the password
-// slots are tried, and only on a disk without the chip.)
-bool emptyKeyOpens(const std::string &device, const std::vector<int> &slots)
+// slots are tried, and only on a disk without the chip.) known: false when a
+// slot couldn't be tried, after two more tries a few seconds apart (another
+// program may have had the memory a moment ago).
+bool emptyKeyOpens(const std::string &device, const std::vector<int> &slots, bool &known)
 {
-    return keyslotOpenedBy(device, slots, "") >= 0;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (attempt) sleep(3);
+        bool unsure = false;
+        if (keyslotOpenedBy(device, slots, "", {}, &unsure) >= 0) { known = true; return true; }
+        if (!unsure) { known = true; return false; }
+    }
+    known = false;
+    return false;
 }
 
 // Firmware-pass markers whose key slot is gone (libcryptsetup leaves a token with no slots when
@@ -472,6 +516,7 @@ void dropEmptyPassMarkers(const std::string &device)
     if (empty.empty()) return;
     void *lib = dlopen("libcryptsetup.so.12", RTLD_NOW | RTLD_LOCAL);
     if (!lib) return;
+    quietLibrary(lib);
     using Init = int (*)(void **, const char *);
     using Load = int (*)(void *, const char *, void *);
     using TokenSet = int (*)(void *, int, const char *);
@@ -682,8 +727,8 @@ Disk look(bool checkEmptyKey = true)
         const unsigned long long off = std::strtoull(segment["offset"].s.c_str(), nullptr, 10);
         if (off > 0 && (d.dataOffset == 0 || off < d.dataOffset)) d.dataOffset = off;
     }
-    if (!d.chip && checkEmptyKey) d.emptyKey = emptyKeyOpens(d.device, d.passwordSlots);
-    d.hasPassword = !d.passwordSlots.empty() && !d.emptyKey;
+    if (!d.chip && checkEmptyKey) d.emptyKey = emptyKeyOpens(d.device, d.passwordSlots, d.emptyKeyKnown);
+    d.hasPassword = !d.passwordSlots.empty() && !d.emptyKey && d.emptyKeyKnown;
     d.chipFailed = d.chip && d.tpm && chipFailedAtStart();
     d.resealed = access(kResealed, F_OK) == 0;
     // The chip refused because Secure Boot's settings changed: PCR 7 isn't what the key was sealed
@@ -731,6 +776,7 @@ std::string json(const Disk &d)
     auto b = [](bool v) { return v ? "true" : "false"; };
     return std::string("{\"encrypted\":") + b(d.encrypted) + ",\"tpm\":" + b(d.tpm) + ",\"chip\":" + b(d.chip)
          + ",\"hasPin\":" + b(d.hasPin) + ",\"hasPassword\":" + b(d.hasPassword) + ",\"emptyKey\":" + b(d.emptyKey)
+         + ",\"emptyKeyKnown\":" + b(d.emptyKeyKnown)
          + ",\"hasRecoveryKey\":" + b(d.hasRecoveryKey) + ",\"chipFailed\":" + b(d.chipFailed)
          + ",\"managed\":" + b(d.managed) + ",\"resealed\":" + b(d.resealed) + ",\"sealWait\":\"" + d.sealWait
          + "\",\"secureBoot\":" + b(secureBootOn()) + ",\"firmwarePass\":" + b(!d.passSlots.empty())
@@ -1236,6 +1282,12 @@ int main(int argc, char **argv)
     const std::vector<std::string> a(argv + 1, argv + argc);
     if (geteuid() != 0) return refuse("This helper runs only as root.", 2);
     umask(022);
+    // One at a time: at the first start Welcome and ferrix-disk-status.service both ask for the
+    // status, and two empty-key checks at once each want the key derivation's memory (on a 4 GB
+    // computer one of them may then not get it). Held until this process ends.
+    mkdir("/run/ferrix", 0755);
+    if (const int lock = open("/run/ferrix/disk-helper.lock", O_RDWR | O_CREAT | O_CLOEXEC, 0600); lock >= 0)
+        while (flock(lock, LOCK_EX) < 0 && errno == EINTR) {}
     if (a.size() == 1 && a[0] == "status") {
         const Disk d = look();
         keep(d);

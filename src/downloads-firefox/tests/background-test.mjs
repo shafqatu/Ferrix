@@ -5,7 +5,8 @@
 // unknown sizes, private windows, addresses that aren't http(s), downloads the
 // add-on started itself), what Downloads gets (name, size, referrer, page,
 // cookies from the right store, the checksum from the page), the panel and its
-// buttons, and that a failed hand-over restarts the download in Firefox. Then
+// buttons, that a failed hand-over leaves Firefox's copy alone, and that a
+// download Firefox kept is marked with where it came from once finished. Then
 // runs extension/checksum.js on every case in tests/checksum-test.html.
 import { readFileSync } from "node:fs";
 import { webcrypto } from "node:crypto";
@@ -151,7 +152,7 @@ function bridgeAnswer(m) {
 }
 
 // ---- 3. the stand-in browser --------------------------------------------------------------------------------
-const listeners = { created: [], message: [], clicked: [] };
+const listeners = { created: [], changed: [], message: [], clicked: [] };
 const items = new Map();   // id → download item
 let nextItem = 100;
 const calls = [];          // ["cancel", id], ["erase", id], ["download", options], ["executeScript", tabId, details], …
@@ -199,6 +200,7 @@ const browser = {
   },
   downloads: {
     onCreated: { addListener: (f) => listeners.created.push(f) },
+    onChanged: { addListener: (f) => listeners.changed.push(f) },
     async search(q) { return items.has(q.id) ? [clone(items.get(q.id))] : []; },
     async cancel(id) {
       calls.push(["cancel", id]);
@@ -497,6 +499,39 @@ await idle();
 browser.downloads.cancel = realCancel;
 check(sent("handOver").length === 1 && sent("takeBack").length === 1 && sent("takeBack")[0].download === "dl-1"
       && !calls.some((c) => c[0] === "download" || c[0] === "erase"), "it finished in Firefox meanwhile: Downloads lets go, nothing restarted", { calls, bridgeLog });
+
+// ---- a download Firefox kept is finished: marked with where it came from -------------------------------------------
+async function finish(props = {}, state = "complete") {
+  reset();
+  const it = start({ totalBytes: 2 * MB, ...props });
+  await idle();
+  bridgeLog.length = 0;
+  items.get(it).state = state;
+  listeners.changed.forEach((f) => f({ id: it, state: { previous: "in_progress", current: state } }));
+  await sleep(30);
+  return bridgeLog.slice();
+}
+let marked = await finish({ url: "https://tinytasks.example/get/Setup.exe?key=s3cr3t#top", filename: "/home/alex/Downloads/Setup.exe", referrer: PAGE_URL + "?session=s3cr3t" });
+check(marked.length === 1 && marked[0].type === "mark" && marked[0].v === 1 && marked[0].path === "/home/alex/Downloads/Setup.exe", "marked once it's finished", marked);
+check(marked[0] && marked[0].url === "https://tinytasks.example/get/Setup.exe" && marked[0].page === PAGE_URL, "with its address and page, without what's after the ?", marked);
+check(marked[0] && Object.keys(marked[0]).sort().join() === "id,page,path,type,url,v", "and nothing else", marked);
+marked = await finish({ url: "https://alex:secret@files.example/a.zip", referrer: "" });
+check(marked.length === 1 && marked[0].url === "https://files.example/a.zip" && !("page" in marked[0]), "a name and password in the address are left out", marked);
+marked = await finish({ url: "blob:https://www.example.org/6f1c", referrer: "" });
+check(marked.length === 1 && !("url" in marked[0]) && marked[0].page === "https://www.example.org/", "made by a page's script: its site", marked);
+marked = await finish({ url: "data:application/zip;base64,UEsDBA==", referrer: "" });
+check(marked.length === 1 && !("url" in marked[0]) && !("page" in marked[0]), "a data: download: from Firefox, no address", marked);
+check(!(await finish({ incognito: true })).length, "a private window's download isn't marked");
+check(!(await finish({ incognito: undefined })).length, "nor one that doesn't say");
+check(!(await finish({ url: "file:///home/alex/big.iso" })).length, "nor a file of this computer's");
+check(!(await finish({ exists: false })).length, "nor one that's gone already");
+check(!(await finish({ filename: "" })).length, "nor one without a path");
+check(!(await finish({}, "interrupted")).length, "nor one that was stopped");
+reset();
+listeners.changed.forEach((f) => f({ id: 1, filename: { current: "/home/alex/Downloads/x" } }));
+listeners.changed.forEach((f) => f({ id: 987654, state: { current: "complete" } }));
+await sleep(20);
+check(!bridgeLog.length, "other changes, and downloads Firefox doesn't know: nothing happens", bridgeLog);
 
 // ---- which page --------------------------------------------------------------------------------------------------
 reset();

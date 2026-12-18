@@ -74,6 +74,7 @@ Window {
                                  - (nextEventLight.width > 0 ? nextEventLight.width + 6 : 0)
                                  - (cloudsLight.width > 0 ? cloudsLight.width + 6 : 0)
                                  - (timerLight.width > 0 ? timerLight.width + 6 : 0)
+                                 - (onceLight.fullWidth > 0 ? onceLight.fullWidth + 6 : 0)
                                  - (professor.width > 0 ? professor.width + 5 : 0)
     readonly property int level: m0.implicitWidth <= room ? 0 : m1.implicitWidth <= room ? 1 : m2.implicitWidth <= room ? 2 : 3
 
@@ -264,6 +265,16 @@ Window {
                 }
             }
         }
+        // What's open just this once, in throwaway lockers (OnceLight.qml, once.h)
+        OnceLight {
+            id: onceLight
+            anchors { right: professor.left; rightMargin: width > 0 ? 6 : 0; verticalCenter: parent.verticalCenter }
+            sz: status.sz
+            compact: win.level >= 2
+            onAct: (action) => win.act(action)
+        }
+        // (its list and panel reach a little past its end, as drawn)
+        Binding { target: Once; property: "pill"; value: onceLight.width > 0 ? Qt.rect(onceLight.x, 0, onceLight.width + 136, win.barH) : Qt.rect(0, 0, 0, 0) }
         // The red light while something records or shares the screen, just
         // left of them (beside remote desktop's "Screen shared")
         // Sticky keys: the modifiers held for the next key, or locked on
@@ -271,7 +282,7 @@ Window {
         // A linked phone: the teal item with its battery and new texts (PhoneLight.qml, phone.h)
         PhoneLight {
             id: phoneLight
-            anchors { right: professor.left; rightMargin: width > 0 ? 5 : 0; verticalCenter: parent.verticalCenter }
+            anchors { right: onceLight.left; rightMargin: width > 0 ? 5 : 0; verticalCenter: parent.verticalCenter }
             sz: status.sz
             compact: win.level >= 2
             onAct: (action) => win.act(action)

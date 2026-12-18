@@ -4,36 +4,39 @@ import Ferrix.Ui
 
 // The Installer's tones for each theme: amber (who made it), the box's own
 // colour (the Debian apps box's red, the Fedora box's blue), good and bad,
-// teal for "the other way". Mono: black on white; dark themes: soft tints.
+// teal for "the other way". Mono: ink on paper (white on black at night); dark themes: soft tints.
 QtObject {
     readonly property var t: Theme.t
     readonly property var c: Theme.c
     readonly property bool mono: c.mono
     readonly property bool dark: t.dark === true
+    readonly property color ink: c.text      // Mono's two colours, swapped at night
+    readonly property color paper: c.bg
 
     function alpha(col, a) { const k = Qt.color(col); return Qt.rgba(k.r, k.g, k.b, a) }
     function mix(a, b, f) { const x = Qt.color(a), y = Qt.color(b); return Qt.rgba(x.r + (y.r - x.r) * f, x.g + (y.g - x.g) * f, x.b + (y.b - x.b) * f, 1) }
 
     // A hue as a soft card: { bg, border, ink, text }
     function hue(h) {
-        if (mono) return { bg: "#FFFFFF", border: "#000000", ink: "#000000", text: "#000000", solid: "#000000" }
+        if (mono) return { bg: c.bg, border: c.text, ink: c.text, text: c.text, solid: c.text }
         if (dark) return { bg: alpha(h, 0.14), border: alpha(mix(h, "#FFFFFF", 0.3), 0.4), ink: mix(h, "#FFFFFF", 0.35), text: mix(h, "#FFFFFF", 0.75), solid: h }
         return { bg: mix(h, "#FFFFFF", 0.93), border: mix(h, "#FFFFFF", 0.72), ink: h, text: mix(h, "#000000", 0.45), solid: h }
     }
-    readonly property var amber: mono ? { bg: "#FFFFFF", border: "#000000", ink: "#000000", text: "#000000" }
+    readonly property var amber: mono ? { bg: c.bg, border: c.text, ink: c.text, text: c.text }
                                : dark ? { bg: alpha("#FBBF24", 0.12), border: alpha("#FBBF24", 0.4), ink: "#FBBF24", text: "#FDE68A" }
                                : { bg: "#FEF3C7", border: "#FCD34D", ink: "#B45309", text: "#422006" }
-    readonly property color ok: mono ? "#000000" : dark ? "#4ADE80" : "#15803D"
-    readonly property color okFill: mono ? "#000000" : "#16A34A"
-    readonly property color bad: mono ? "#000000" : dark ? "#F87171" : "#DC2626"
-    readonly property color accent: mono ? "#000000" : c.accent
-    readonly property color accentSoft: mono ? "#FFFFFF" : alpha(c.accent, dark ? 0.16 : 0.08)
-    readonly property color ring: mono ? "#000000" : alpha(c.accent, 0.55)
+    readonly property color ok: mono ? c.text : dark ? "#4ADE80" : "#15803D"
+    readonly property color okFill: mono ? c.text : "#16A34A"
+    readonly property color bad: mono ? c.text : dark ? "#F87171" : "#DC2626"
+    readonly property color accent: mono ? c.text : c.accent
+    readonly property color accentSoft: mono ? c.bg : alpha(c.accent, dark ? 0.16 : 0.08)
+    readonly property color ring: mono ? c.text : alpha(c.accent, 0.55)
     readonly property color line: c.divider
-    readonly property color track: mono ? "#FFFFFF" : dark ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.08)
+    readonly property color track: mono ? c.bg : dark ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.08)
 
     readonly property var icons: ({
         check: "M5 12l5 5l9-10",
+        hourglass: "M7 3h10 M7 21h10 M8 3c0 4.5 8 4.5 8 9s-8 4.5-8 9 M16 3c0 4.5-8 4.5-8 9s8 4.5 8 9",
         cross: "M6 6l12 12 M18 6L6 18",
         warn: "M12 3l9.5 17h-19z M12 10v4.5 M12 17.5h.01",
         folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",

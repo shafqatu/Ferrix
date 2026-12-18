@@ -306,7 +306,7 @@ QUrl PieceJob::target() const { return m_resolved.isValid() ? m_resolved : m_url
 void PieceJob::pump()
 {
     if (!m_running) return;
-    while (!m_queue.empty() && m_active.size() < (m_resolved.isValid() ? kParallel : 1)) {
+    while (!m_queue.empty() && m_active.size() < (m_resolved.isValid() && !m_whole ? kParallel : 1)) {
         const Run r = m_queue.front();
         m_queue.pop_front();
         startRequest(r);
@@ -340,17 +340,31 @@ void PieceJob::readReply(Request *r, bool last)
 {
     QNetworkReply *reply = r->reply;
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (status == 200) {
+    if (status == 200 && !m_wholeAllowed) {
         // The whole file for a byte range: this server doesn't do pieces
         reply->readAll();
         QTimer::singleShot(0, this, [this] { finish(QStringLiteral("noRanges")); });
         return;
     }
-    if (status != 206) {
+    if (status == 200 && r->buf.isEmpty() && r->next == r->run.first) {
+        // The whole file for a byte range (allowed): read from its first
+        // piece, each checked as ever; the pieces already here are skipped.
+        // From now on one request at a time, and none of the planned ones.
+        if (!m_whole) {
+            qInfo("ferrix-updated: %s: the server sends the whole file; taking it whole", qPrintable(m_name));
+            m_whole = true;
+            m_queue.clear();
+            m_remaining = m_size;
+        }
+        r->run.first = 0;
+        r->run.count = m_pieces;
+        r->next = 0;
+    }
+    if (status != 206 && status != 200) {
         reply->readAll();
         return;
     }
-    if (r->buf.isEmpty() && r->next == r->run.first && !m_resolved.isValid()) {
+    if (status == 206 && r->buf.isEmpty() && r->next == r->run.first && !m_resolved.isValid()) {
         // Where the pieces really come from (after any redirect): ask there
         // from now on, a few at once
         m_resolved = reply->url();
@@ -403,7 +417,7 @@ void PieceJob::replyDone(QNetworkReply *reply)
     const auto error = reply->error();
     const QUrl asked = r->asked;
     delete r;
-    if (!m_running || status == 200) return;
+    if (!m_running || (status == 200 && !m_whole)) return;
 
     if (bad) {
         // A piece didn't match its fingerprint: once more, then it's the

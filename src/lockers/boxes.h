@@ -32,6 +32,7 @@
 #include <QObject>
 #include <functional>
 #include <QQmlEngine>
+#include <QTimer>
 #include <QVariantMap>
 
 namespace lockers
@@ -67,7 +68,7 @@ class Boxes : public QObject
     Q_PROPERTY(QStringList x11Boxes READ x11Boxes NOTIFY x11Changed)
     // This copy of Ferrix has the X server for boxes (xwayland-satellite)
     Q_PROPERTY(bool x11Available READ x11Available CONSTANT)
-    // A box's X11 being set up: { box, running }
+    // A box's X11 being set up: { box, running }, or why it wasn't: { box, error }
     Q_PROPERTY(QVariantMap addingX11 READ addingX11 NOTIFY x11Changed)
     // Boxes that stop by themselves: { minutes: { box: minutes }, boxes: { box:
     // { programs (the person's, running in it), terminals (open ones),
@@ -166,6 +167,7 @@ class Boxes : public QObject
     void writeSwitches(const QStringList &boxes);
     void askComputer(bool on, std::function<void(bool)> done);
     void readExported();
+    void watchApps(const QString &box);
     void exportApp(const QVariantMap &app, bool dock, bool search);
     void addAppCommands(const QString &box, const QString &appKey, const QString &exec);
     void removeAppCommands(const QString &box, const QString &appKey);
@@ -186,6 +188,11 @@ class Boxes : public QObject
     QVariantMap m_addingX11, m_idle;
     bool m_strict = false;
     QFileSystemWatcher m_hwWatch;
+    // The current box's app folders, so that apps added from its terminal show
+    // up, and when it was started (a box started again is looked at again)
+    QFileSystemWatcher m_appsWatch;
+    QTimer m_appsTimer;
+    double m_startedAt = 0;
     QHash<QString, QStringList> m_autoSearch;   // box → app names to put in search once it's scanned
 };
 }

@@ -7,6 +7,7 @@
 #include "folder.h"
 #include "packagekind.h"
 #include "archives.h"
+#include "origin.h"
 #include "recent.h"
 #include <QClipboard>
 #include <QDir>
@@ -68,7 +69,11 @@ bool copyRecursive(const QString &src, const QString &dst)
 {
     const QFileInfo info(src);
     if (info.isSymLink()) return QFile::link(info.symLinkTarget(), dst);
-    if (!info.isDir()) return QFile::copy(src, dst);
+    if (!info.isDir()) {
+        const bool ok = QFile::copy(src, dst);
+        if (ok) origin::Marks::of(src, true).put(dst);
+        return ok;
+    }
     if (!QDir().mkpath(dst)) return false;
     const QDir dir(src);
     for (const QFileInfo &e : dir.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System)) {
@@ -338,7 +343,7 @@ QString FileOps::undo()
             if (!QFileInfo::exists(p.first) && !QFileInfo(p.first).isSymLink()) continue;
             const QString dir = QFileInfo(p.second).path();
             const QString to = dir + "/" + jobs::uniqueIn(dir, QFileInfo(p.second).fileName());
-            if (QFile::rename(p.first, to)) ++back;
+            if (origin::move(p.first, to)) ++back;
             else across << p;
         }
         if (!across.isEmpty()) {
@@ -458,6 +463,52 @@ QString FileOps::open(const QString &path)
     return why;
 }
 
+bool FileOps::canOpenOnce(const QString &path) const
+{
+    return QFileInfo::exists(QString::fromLatin1(ferrix::once::kProgram)) && ferrix::once::canOpen(path);
+}
+
+QString FileOps::openOnce(const QString &path)
+{
+    if (!ferrix::once::canOpen(path)) return tr("“%1” can’t be opened that way.").arg(QFileInfo(path).fileName());
+    if (ferrix::launchDetached({QString::fromLatin1(ferrix::once::kProgram), "open", QFileInfo(path).absoluteFilePath(), "--from", "Files", "--say"}, "ferrix-once")) return {};
+    return tr("“%1” didn’t open.").arg(QFileInfo(path).fileName());
+}
+
+QVariantMap FileOps::cameFrom(const QString &path) const
+{
+    const origin::Facts f = origin::Facts::of(path);
+    if (!f.nearby && !f.mark.known()) return {{"known", false}};
+    QVariantMap m{{"known", true}, {"site", f.mark.site()}, {"url", f.mark.url}, {"page", f.mark.page}, {"by", f.by},
+                  {"from", f.nearby ? f.device : f.mark.mailFrom}, {"newSender", f.mark.newSender && !f.mark.mailFrom.isEmpty()}};
+    if (f.mark.when.isValid()) m.insert("when", FolderModel::whenText(f.mark.when.toLocalTime()));
+    const QString algo = f.checksum.startsWith("sha512") ? QStringLiteral("SHA-512") : QStringLiteral("SHA-256");
+    if (f.checksum.endsWith(" match")) m.insert("check", tr("%1 matches", "a checksum").arg(algo));
+    else if (f.checksum.endsWith(" kept")) m.insert("check", tr("%1 didn’t match, kept anyway").arg(algo));
+    const QString site = f.mark.site();
+    if (f.nearby) {
+        m.insert("kind", "nearby");
+        m.insert("line", tr("%1, with Nearby Share", "where a file came from: a phone or computer").arg(f.device));
+    } else if (!f.mark.mailFrom.isEmpty()) {
+        m.insert("kind", "mail");
+        m.insert("line", tr("%1, by mail", "where a file came from: a person").arg(f.mark.mailFrom));
+    } else if (!site.isEmpty()) {
+        m.insert("kind", "web");
+        m.insert("line", f.by.isEmpty() ? site : tr("%1, saved by %2", "where a file came from: a site, an app").arg(site, f.by));
+    } else {
+        // (made by a page's own script, or the app didn't say)
+        m.insert("kind", "");
+        m.insert("line", tr("The internet, saved by %1", "where a file came from").arg(f.by));
+    }
+    return m;
+}
+
+QString FileOps::forgetOrigin(const QString &path)
+{
+    if (origin::forget(path)) return {};
+    return tr("“%1” can’t be changed, so it still says where it came from.").arg(QFileInfo(path).fileName());
+}
+
 QString FileOps::newFolder(const QString &dir)
 {
     const QString name = uniqueIn(dir, tr("New folder"));
@@ -522,7 +573,7 @@ QString FileOps::restore(const QStringList &trashedPaths)
         const QString dir = QFileInfo(original).path();
         QDir().mkpath(dir);
         const QString target = dir + "/" + uniqueIn(dir, QFileInfo(original).fileName());
-        if (QFile::rename(p, target) || (copyRecursive(p, target) && removeAny(p))) QFile::remove(infoPath);
+        if (origin::move(p, target) || (copyRecursive(p, target) && removeAny(p))) QFile::remove(infoPath);
         else failed << name;
     }
     emit trashChanged();

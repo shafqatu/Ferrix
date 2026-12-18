@@ -27,7 +27,8 @@
 //                                          .deb → Debian apps box, .rpm → Fedora box, AppImage → kept in
 //                                          the Debian apps box. Asks for an administrator's password first
 //                                          (polkit org.ferrix.software.box), makes the box if needed.
-//   ferrix-apps-box open-once FILE         an AppImage, run once in the Debian apps box (no password)
+//   ferrix-apps-box once-image debian|fedora   the saved copy fresh boxes for "Open it just this once"
+//                                          (src/once) start from, made the first time: {"image": NAME}
 //   ferrix-apps-box remove DESKTOP-ID      takes the app out of its box, with the parts only it needed;
 //                                          the box goes with its last app (its home stays)
 //   ferrix-apps-box update [SYSTEM]        apt/dnf upgrade in each apps box (the daily user timer;
@@ -956,22 +957,82 @@ int keepAppImage(const QString &file, const QString &sha, const QString &nameIn)
     return 0;
 }
 
-int openOnce(const QString &file)
+// ---- "Open it just this once" (src/once) --------------------------------------------------
+// A fresh box in seconds needs a saved copy: the plain distribution with what
+// apps expect of a desktop (and an X server for those that only draw with
+// X11), and its package lists, so a package that needs nothing more goes in
+// without the internet. Nothing is ever installed into it afterwards: each
+// once-locker is a new container from it, thrown away when it closes.
+const QStringList kOnceFedora{
+    "gtk3", "nss", "alsa-lib", "mesa-libgbm", "mesa-libGL", "mesa-libEGL", "mesa-dri-drivers", "libxkbcommon", "fontconfig", "libX11-xcb",
+    "libXScrnSaver", "libsecret", "libnotify", "libwayland-client", "libwayland-egl", "libwayland-cursor", "dbus-libs", "glib2", "libXtst",
+    "libdrm", "cups-libs", "at-spi2-atk", "gdk-pixbuf2", "pulseaudio-libs", "librsvg2", "ca-certificates", "xorg-x11-server-Xwayland",
+    "xcb-util-cursor", "procps-ng", "findutils", "which"};
+constexpr int kOnceDays = 7;   // older copies are made again by the daily update (its Debian or Fedora has moved on)
+
+QString onceImage(const Kind &k) { return "localhost/ferrix-once/" + k.key + ":current"; }
+QString onceRecord(const Kind &k) { return QDir::homePath() + "/.local/share/ferrix/once/image-" + k.key + ".json"; }
+
+bool makeOnceImage(const Kind &k)
 {
-    const Kind &k = debian();
-    if (!ensureBox(k)) return 1;
-    if (!appImageBase(k)) return 1;
-    // A copy inside the box, so the file in your folder isn't changed (it
-    // needs to be a program); it unpacks itself each time it starts
-    const QString inside = "/tmp/ferrix-once/" + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8) + ".AppImage";
-    // (copies from earlier days go)
-    inBox(k, QStringLiteral("mkdir -p /tmp/ferrix-once && chmod 1777 /tmp/ferrix-once && find /tmp/ferrix-once -name '*.AppImage' -mmin +720 -delete"));
-    if (podman({"cp", file, k.box + ':' + inside}).code != 0) return fail(tr("Couldn’t put it in the box."));
-    inBox(k, "chown " + QString::number(getuid()) + ' ' + inside + " && chmod 0700 " + inside);
-    stage("apps", 0.9, tr("Starting it…"));
-    const bool ok = QProcess::startDetached("ferrix-box", {"run", k.box, "env", "APPIMAGE_EXTRACT_AND_RUN=1", inside});
-    if (!ok) return fail(tr("It didn’t start."));
-    say({{"done", true}, {"started", true}, {"box", k.box}});
+    if (!pullImage(k)) return false;
+    const QString name = "ferrix-once-make-" + k.key;
+    podman({"rm", "--force", "--ignore", name});
+    stage("package", 0.02, tr("Adding what apps expect…"));
+    const QString script = k.pm == "apt"
+        ? QStringLiteral("set -e; export DEBIAN_FRONTEND=noninteractive\n"
+                         "printf 'Dpkg::Options { \"--force-confdef\"; \"--force-confold\"; };\\nAPT::Get::Assume-Yes \"true\";\\n' > /etc/apt/apt.conf.d/50ferrix\n"
+                         "apt-get update -q >/dev/null\napt-get -y -q full-upgrade >/dev/null\n"
+                         "apt-get install -y -q --no-install-recommends -o APT::Status-Fd=3 ") + (QStringList(kAppImageBase) << "xwayland" << "libxcb-cursor0" << "procps").join(' ')
+              + " 3>&1 >/tmp/once.log 2>&1 || { tail -n 4 /tmp/once.log >&2; exit 1; }\napt-get clean; rm -f /tmp/once.log; mkdir -p /usr/local/libexec/ferrix"
+        : "set -e\ndnf -y -q --refresh upgrade >/dev/null\ndnf -y install --setopt=install_weak_deps=False " + kOnceFedora.join(' ')
+              + " 2>&1\ndnf clean packages >/dev/null 2>&1; mkdir -p /usr/local/libexec/ferrix";
+    QElapsedTimer lastSaid;
+    lastSaid.start();
+    double dl = 0, pm = 0;
+    QByteArray err;
+    static const QRegularExpression step("^\\[\\s*(\\d+)/(\\d+)\\]");
+    const int code = runLines("podman", {"run", "--name", name, "--pull", "never", k.image, "sh", "-c", script},
+                              [&](const QByteArray &line) {
+                                  const QList<QByteArray> f = line.split(':');
+                                  if (f.size() >= 4 && f.at(0) == "dlstatus") dl = f.at(2).toDouble() / 100;
+                                  else if (f.size() >= 4 && f.at(0) == "pmstatus") dl = 1, pm = f.at(2).toDouble() / 100;
+                                  else if (const auto m = step.match(QString::fromUtf8(line).trimmed()); m.hasMatch() && m.captured(2).toInt() > 0)
+                                      dl = 1, pm = m.captured(1).toDouble() / m.captured(2).toDouble();
+                                  if (lastSaid.elapsed() < 300) return;
+                                  lastSaid.restart();
+                                  stage("package", 0.05 + 0.4 * dl + 0.45 * pm, tr("Adding what apps expect…"));
+                              }, &err);
+    bool ok = code == 0;
+    if (ok) {
+        stage("walls", 0.92, tr("Saving the box for next time…"));
+        const QString old = QString::fromUtf8(podman({"image", "inspect", "--format", "{{.Id}}", onceImage(k)}).out).trimmed();
+        ok = podman({"commit", "--quiet", "--change", "CMD [\"sleep\",\"infinity\"]", name, onceImage(k)}, 30 * 60 * 1000).code == 0;
+        if (ok && !old.isEmpty()) podman({"rmi", old});   // (refused while a once-locker still runs from it; it goes next time)
+    }
+    podman({"rm", "--force", "--ignore", name});
+    if (!ok) { say({{"error", tr("The box couldn’t be made: %1").arg(lastWords(err, 2))}}); return false; }
+    QDir().mkpath(QFileInfo(onceRecord(k)).path());
+    QSaveFile f(onceRecord(k));
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(QJsonDocument(QJsonObject{{"made", QDateTime::currentDateTime().toString(Qt::ISODate)}, {"image", onceImage(k)}}).toJson());
+        f.commit();
+    }
+    return true;
+}
+
+int onceImageFor(const Kind &k)
+{
+    // One at a time: a second file opened meanwhile waits for the same copy
+    const QString lock = onceRecord(k) + ".lock";
+    QDir().mkpath(QFileInfo(lock).path());
+    const int fd = open(QFile::encodeName(lock).constData(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        stage("image", -1, tr("Getting %1…").arg(k.os));
+        flock(fd, LOCK_EX);
+    }
+    if (podman({"image", "exists", onceImage(k)}).code != 0 && !makeOnceImage(k)) return 1;
+    say({{"done", true}, {"image", onceImage(k)}});
     return 0;
 }
 
@@ -1118,6 +1179,19 @@ int update(const QString &only, bool anyway)
         if (!s.running && !boxUse(s.id).any()) podman({"stop", "--time", "3", k->box});
         done << QJsonObject{{"box", k->box}, {"count", count}, {"ok", r.code == 0}};
     }
+    // The saved copies once-lockers start from, made again now and then
+    for (const Kind *k : {&debian(), &fedora()}) {
+        QFile f(onceRecord(*k));
+        if (!only.isEmpty() || !f.open(QIODevice::ReadOnly)) continue;
+        const QDateTime made = QDateTime::fromString(QJsonDocument::fromJson(f.read(4096)).object().value("made").toString(), Qt::ISODate);
+        if (made.isValid() && made.daysTo(QDateTime::currentDateTime()) < kOnceDays) continue;
+        const int fd = open(QFile::encodeName(onceRecord(*k) + ".lock").constData(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) == 0) {
+            podman({"pull", "--quiet", "--policy", "newer", k->image}, 60 * 60 * 1000);
+            makeOnceImage(*k);
+        }
+        if (fd >= 0) close(fd);
+    }
     say({{"done", true}, {"boxes", done}});
     return 0;
 }
@@ -1234,7 +1308,7 @@ int walls(const Kind &k, bool mic)
 
 int usage()
 {
-    std::fputs("usage: ferrix-apps-box size SYSTEM | install FILE [--sha256 SUM] [--name NAME] | open-once FILE\n"
+    std::fputs("usage: ferrix-apps-box size SYSTEM | install FILE [--sha256 SUM] [--name NAME] | once-image SYSTEM\n"
                "       ferrix-apps-box remove DESKTOP-ID | update [SYSTEM] [--anyway] | list | walls SYSTEM --mic on|off\n",
                stderr);
     return 2;
@@ -1268,7 +1342,8 @@ int main(int argc, char *argv[])
         if (args.size() != 1 || !kindFor(args.first()) || (mic != "on" && mic != "off")) return usage();
         return walls(*kindFor(args.first()), mic == "on");
     }
-    if (cmd == "install" || cmd == "open-once") {
+    if (cmd == "once-image" && args.size() == 1 && kindFor(args.first())) return onceImageFor(*kindFor(args.first()));
+    if (cmd == "install") {
         const QString sha = option("--sha256");
         const QString name = option("--name");
         if (args.size() != 1) return usage();
@@ -1280,10 +1355,6 @@ int main(int argc, char *argv[])
         const bool deb = head.startsWith("!<arch>\n");
         const bool rpm = head.startsWith("\xed\xab\xee\xdb");
         const bool appimage = head.startsWith("\x7f" "ELF") && head.mid(8, 3) == QByteArray("AI\x02", 3);
-        if (cmd == "open-once") {
-            if (!appimage) return fail(tr("Only single-file apps can be opened once."));
-            return openOnce(file);
-        }
         if (!deb && !rpm && !appimage) return fail(tr("That isn’t a software package Ferrix can install."));
         const Kind &k = rpm ? fedora() : debian();
         if (!authorized(k.title)) return 1;

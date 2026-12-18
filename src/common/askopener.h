@@ -6,6 +6,7 @@
 // so an app needs no build change to use it.
 //
 //   askOpener({"url", url})               a web or email link
+//   askOpener({"url-from-new-sender", url})  a link in mail from someone never written to (it may ask first)
 //   askOpener({"file", path})             a document, in its default app
 //   askOpener({"folder", folder, item})   Files at a folder, the item selected
 //   askOpener({"versions", path})          Files at the file's older versions

@@ -95,8 +95,9 @@ curl -s "$H/config?sums=off" >/dev/null
 want=$(want_sha t10.bin 4000000)
 out=$("$F" "$H/f/t10.bin?size=4M" --checksum "sha256:$want" --home "$T/10")
 check "pasted checksum matched" "j['result']=='done' and j['checksum']=='match'" "$out"
-o=$(python3 -c "import os,sys; print(os.getxattr(sys.argv[1], 'user.xdg.origin.url').decode())" "$T/10/files/t10.bin" 2>/dev/null)
-[ "$o" = "$H/f/t10.bin?size=4M" ] && echo "PASS  where it came from is marked" || echo "INFO  origin mark: '$o'"
+# (without what's after the "?": signed links carry keys there)
+o=$(python3 -c "import os,sys; print(*(os.getxattr(sys.argv[1], 'user.' + n).decode() for n in ('xdg.origin.url', 'ferrix.saved-by')))" "$T/10/files/t10.bin" 2>/dev/null)
+[ "$o" = "$H/f/t10.bin Downloads" ] && echo "PASS  where it came from is marked" || echo "INFO  origin marks: '$o'"
 
 # 10. A speed limit
 out=$("$F" "$H/f/t11.bin?size=6M&rate=20" --limit 2 --home "$T/11")

@@ -169,7 +169,7 @@ try:
         bad = [p for p in [home + "/evil.sh", home + "/Downloads/evil.sh"] if os.path.exists(p)]
         check("a name with ../ can't leave the folder", not bad and os.path.exists(home + "/Downloads/Nearby/evil.sh") is False, bad)
         attrs = {a: os.getxattr(saved, a).decode() for a in os.listxattr(saved)}
-        check("marked with where it came from", attrs.get("user.ferrix.via") == "nearby" and "Sam" in attrs.get("user.ferrix.from", ""), attrs)
+        check("marked with where it came from", attrs.get("user.ferrix.via") == "nearby" and attrs.get("user.ferrix.saved-by") == "Nearby Share" and "Sam" in attrs.get("user.ferrix.from", ""), attrs)
         hist = wait(lambda: [h for h in status()["history"] if h["dir"] == "in" and h.get("status") == "done"])
         check("the history has it", bool(hist), status()["history"][-1:])
         check("kept as a device you know", any(k["fingerprint"] == peer.fingerprint for k in status()["known"]), status()["known"])

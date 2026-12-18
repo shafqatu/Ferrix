@@ -104,7 +104,12 @@ Boxes::Boxes(QObject *parent) : QObject(parent), m_apps(new ferrix::RowsModel(ap
 {
     connect(Engine::instance(), &Engine::itemsUpdated, this, [this] {
         // A box that went away
-        if (!m_current.isEmpty() && Engine::instance()->item(m_current).isEmpty()) { m_current.clear(); emit currentChanged(); }
+        if (!m_current.isEmpty() && Engine::instance()->item(m_current).isEmpty()) { m_current.clear(); watchApps({}); emit currentChanged(); }
+        // Started (again) while its page is open: its apps, and its folders to watch, are new
+        if (const QVariantMap it = Engine::instance()->item(m_current); !m_current.isEmpty() && it.value("running").toBool() && it.value("startedAt").toDouble() != m_startedAt) {
+            m_startedAt = it.value("startedAt").toDouble();
+            scan();
+        }
         // Boxes made with USB devices before the switch could change after
         // making: their switch is on, once (the person may turn it off)
         QFile sf(seenFile());
@@ -126,6 +131,12 @@ Boxes::Boxes(QObject *parent) : QObject(parent), m_apps(new ferrix::RowsModel(ap
             writeSwitches(on);
         }
     });
+    // Apps added or removed by someone else (apt in the box's terminal): looked
+    // for again once its folders have been quiet for a moment
+    m_appsTimer.setSingleShot(true);
+    m_appsTimer.setInterval(1500);
+    connect(&m_appsTimer, &QTimer::timeout, this, &Boxes::scan);
+    connect(&m_appsWatch, &QFileSystemWatcher::directoryChanged, this, [this] { m_appsTimer.start(); });
     // USB and serial devices: the agent's report, the switches and the computer's flag
     for (const QString &dir : {QFileInfo(hardwareStateFile()).path(), QFileInfo(switchesFile()).path(), QStringLiteral("/etc/ferrix")}) {
         QDir().mkpath(dir);
@@ -317,6 +328,32 @@ QStringList Boxes::x11Boxes() const
     return out;
 }
 
+// One thing is installed in a box at a time: Lockers adds X11 while you press
+// Install, or you use apt in the box's terminal. begin waits until the others
+// have finished, up to 10 minutes, then keeps the box's turn until the script
+// ends. apt's own locks aren't enough: toolbox images delete the downloaded
+// packages after every apt-get update (/etc/apt/apt.conf.d/docker-clean), also
+// those another apt-get is still downloading. Programs run through pm don't
+// inherit the turn, so a service one leaves running doesn't keep it.
+static QString takeTurns()
+{
+    return QStringLiteral(
+        "others() {\n"
+        "  for p in /proc/[0-9]*/comm; do\n"
+        "    case $(cat \"$p\" 2>/dev/null) in apt|apt-get|aptitude|dpkg|pacman|zypper|apk|dnf|dnf5) return 0 ;; esac\n"
+        "  done; return 1\n"
+        "}\n"
+        "turn() { if command -v flock >/dev/null; then flock -n 9; fi; }\n"
+        "begin() {\n"
+        "  exec 9>/run/ferrix-install.lock; bn=0\n"
+        "  until turn && ! others; do\n"
+        "    [ \"$bn\" != 0 ] || echo 'Something else is being installed in this box. Waiting for it to finish...'\n"
+        "    bn=$((bn+1)); [ \"$bn\" -lt 300 ] || break; sleep 2\n"
+        "  done\n"
+        "}\n"
+        "pm() { \"$@\" 9>&-; }\n");
+}
+
 void Boxes::setX11(const QString &name, bool on)
 {
     auto write = [this, name](bool add) {
@@ -355,17 +392,18 @@ void Boxes::setX11(const QString &name, bool on)
     // Xwayland 23.1 or newer: Debian 12 and Ubuntu 22.04 have 22.1, so they're
     // told so after the install (13 Dec 2026)
     const bool el9 = QFileInfo(QStringLiteral("/usr/libexec/ferrix/xwayland-satellite-el9")).isExecutable();
-    const QString script = QStringLiteral("el9=%1\n").arg(el9 ? 1 : 0) + QStringLiteral(
+    const QString script = takeTurns() + QStringLiteral("el9=%1\n").arg(el9 ? 1 : 0) + QStringLiteral(
         "v=$(getconf GNU_LIBC_VERSION 2>/dev/null | cut -d' ' -f2)\n"
         "maj=${v%%.*}; min=${v#*.}; min=${min%%.*}\n"
         "case \"$maj$min\" in ''|*[!0-9]*) maj=0; min=0 ;; esac\n"
         "need=2.39; [ \"$el9\" = 1 ] && need=2.34\n"
         "if [ \"$maj\" -lt 2 ] || { [ \"$maj\" -eq 2 ] && [ \"$min\" -lt \"${need#2.}\" ]; }; then\n"
         "  echo \"Its Linux is too old for Ferrix's X server (glibc ${v:-none}; $need or newer is needed).\" >&2; exit 4; fi\n"
-        "if command -v apt-get >/dev/null; then apt-get update -q >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends xwayland libxcb1 libxcb-cursor0 libegl1 libegl-mesa0 libgl1-mesa-dri\n"
-        "elif command -v dnf >/dev/null; then dnf install -y -q xorg-x11-server-Xwayland libxcb xcb-util-cursor mesa-libEGL mesa-dri-drivers\n"
-        "elif command -v pacman >/dev/null; then pacman -Sy --noconfirm --needed xorg-xwayland libxcb xcb-util-cursor mesa\n"
-        "elif command -v zypper >/dev/null; then zypper -n -q install xwayland libxcb1 libxcb-cursor0 Mesa-libEGL1 Mesa-dri\n"
+        "begin >/dev/null\n"
+        "if command -v apt-get >/dev/null; then export DEBIAN_FRONTEND=noninteractive; pm apt-get update -q >/dev/null 2>&1; pm apt-get install -y -q --no-install-recommends xwayland libxcb1 libxcb-cursor0 libegl1 libegl-mesa0 libgl1-mesa-dri\n"
+        "elif command -v dnf >/dev/null; then pm dnf install -y -q xorg-x11-server-Xwayland libxcb xcb-util-cursor mesa-libEGL mesa-dri-drivers\n"
+        "elif command -v pacman >/dev/null; then pm pacman -Sy --noconfirm --needed xorg-xwayland libxcb xcb-util-cursor mesa\n"
+        "elif command -v zypper >/dev/null; then pm zypper -n -q install xwayland libxcb1 libxcb-cursor0 Mesa-libEGL1 Mesa-dri\n"
         "else echo 'No package manager for Xwayland' >&2; exit 1; fi\n"
         // a failed install ends here with the package manager's own last words
         "st=$?; [ \"$st\" = 0 ] || exit \"$st\"\n"
@@ -380,8 +418,11 @@ void Boxes::setX11(const QString &name, bool on)
     Engine::instance()->run("podman", {"exec", "--user", "root", name, "sh", "-c", script}, [this, name, write](int code, QByteArray, QByteArray err) {
         m_addingX11 = {};
         if (code != 0) {
+            // Said on the switch too: the message goes away after a moment
+            const QString why = tr("Xwayland couldn’t be added to %1.").arg(name) + ' ' + QString::fromUtf8(err).trimmed().section('\n', -1);
+            m_addingX11 = {{"box", name}, {"error", why}};
             emit x11Changed();
-            emit message(tr("Xwayland couldn’t be added to %1.").arg(name) + ' ' + QString::fromUtf8(err).trimmed().section('\n', -1));
+            emit message(why);
             return;
         }
         write(true);
@@ -725,6 +766,9 @@ void Boxes::setCurrent(const QString &name)
     m_commands.clear();
     m_pm.clear();
     m_found.clear();
+    m_appsTimer.stop();
+    watchApps({});
+    m_startedAt = Engine::instance()->item(name).value("startedAt").toDouble();
     emit currentChanged();
     emit appsChanged();
     emit foundChanged();
@@ -757,6 +801,25 @@ static QHash<QString, QString> parseEntry(const QString &text)
     return kv;
 }
 
+// The folders where the box's apps and programs are, seen through its first
+// process. Nothing runs in the box for it, and a stopped box has none.
+void Boxes::watchApps(const QString &box)
+{
+    if (const QStringList old = m_appsWatch.directories(); !old.isEmpty()) m_appsWatch.removePaths(old);
+    if (box.isEmpty()) return;
+    Engine::instance()->run("podman", {"container", "inspect", "--format", "{{.State.Pid}}", box}, [this, box](int code, QByteArray out, QByteArray) {
+        const int pid = out.trimmed().toInt();
+        if (code != 0 || pid <= 0 || box != m_current) return;
+        const QString root = QStringLiteral("/proc/%1/root").arg(pid);
+        QStringList dirs;
+        for (const char *d : {"/usr/share/applications", "/usr/local/share/applications", "/var/lib/flatpak/exports/share/applications", "/usr/bin", "/usr/local/bin"})
+            if (QFileInfo(root + QLatin1String(d)).isDir()) dirs << root + QLatin1String(d);
+        // No app with a window in it yet: the folder comes with the first one
+        if (!dirs.contains(root + "/usr/share/applications")) dirs << root + "/usr/share";
+        m_appsWatch.addPaths(dirs);
+    });
+}
+
 void Boxes::scan()
 {
     if (m_current.isEmpty()) return;
@@ -785,6 +848,7 @@ void Boxes::scan()
     const int serial = ++m_scanSerial;
     m_scanning = true;
     emit appsChanged();
+    watchApps(box);
     // The box's own apps (its .desktop files) and which package manager it has
     const QString script = QStringLiteral(
         "for d in /usr/share/applications /usr/local/share/applications /var/lib/flatpak/exports/share/applications; do\n"
@@ -1114,25 +1178,30 @@ void Boxes::removeCommand(const QString &command)
 static QString pmScript(const QString &pm, const QString &what, const QString &arg)
 {
     if (what == "find") {
-        if (pm == "apt-get") return "[ -n \"$(ls /var/lib/apt/lists 2>/dev/null | grep -v lock)\" ] || apt-get update -q >/dev/null 2>&1; apt-cache search --names-only -- " + arg + " | head -n 30";
+        if (pm == "apt-get") return takeTurns() +
+            // Its package lists, unless another apt-get (Lockers adding X11) is about to bring them
+            "have() { ls /var/lib/apt/lists 2>/dev/null | grep -q _Packages; }\n"
+            "n=0; while ! have && others && [ $n -lt 120 ]; do n=$((n+1)); sleep 1; done\n"
+            "have || apt-get update -q >/dev/null 2>&1\n"
+            "apt-cache search --names-only -- " + arg + " | head -n 30";
         if (pm == "dnf") return "dnf -q search " + arg + " 2>/dev/null | head -n 30";
         if (pm == "pacman") return "pacman -Ss -- " + arg + " | head -n 60";
         if (pm == "zypper") return "zypper -q search -- " + arg + " | head -n 34";
         if (pm == "apk") return "apk search -d -- " + arg + " | head -n 30";
         return {};
     }
-    if (pm == "apt-get") return "apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -- " + arg;
+    if (pm == "apt-get") return takeTurns() + "begin; export DEBIAN_FRONTEND=noninteractive; pm apt-get update -q && pm apt-get install -y -- " + arg;
     // Fedora's emacs takes the text-only Emacs (emacs-nw) in a toolbox image
     // ("Suggests: emacs-nw if fedora-release-toolbx", the only such rule in
     // Fedora 45), so its icon did nothing from the dock ("standard input is not
     // a tty"). A box's apps have windows: the Wayland one, asked for together so
     // the text-only one never comes.
     if (pm == "dnf" && arg == "emacs")
-        return "if rpm -q fedora-release-toolbx >/dev/null 2>&1; then dnf install -y emacs emacs-pgtk; else dnf install -y emacs; fi";
-    if (pm == "dnf") return "dnf install -y " + arg;
-    if (pm == "pacman") return "pacman -Sy --noconfirm --needed -- " + arg;
-    if (pm == "zypper") return "zypper -n install -- " + arg;
-    if (pm == "apk") return "apk add -- " + arg;
+        return takeTurns() + "begin; if rpm -q fedora-release-toolbx >/dev/null 2>&1; then pm dnf install -y emacs emacs-pgtk; else pm dnf install -y emacs; fi";
+    if (pm == "dnf") return takeTurns() + "begin; pm dnf install -y " + arg;
+    if (pm == "pacman") return takeTurns() + "begin; pm pacman -Sy --noconfirm --needed -- " + arg;
+    if (pm == "zypper") return takeTurns() + "begin; pm zypper -n install -- " + arg;
+    if (pm == "apk") return takeTurns() + "begin; pm apk add -- " + arg;
     return {};
 }
 

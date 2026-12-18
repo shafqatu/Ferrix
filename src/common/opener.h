@@ -48,6 +48,8 @@ bool launchApp(const QString &id, const QStringList &args = {});
  *  the person's activation token (launchtoken.h) when there is one. */
 bool launchDetached(const QStringList &argv, const QString &unitHint);
 
-/** Open a document in its default app. Returns "" or a message for the person. */
-QString openDocument(const QString &path);
+/** Open a document in its default app. Returns "" or a message for the person.
+ *  A document with macros or from a new sender is asked about first (Just this
+ *  once, or normally: once.h), unless the person was just asked (@p asked). */
+QString openDocument(const QString &path, bool asked = false);
 }

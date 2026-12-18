@@ -23,6 +23,8 @@ qt_add_executable(ferrix-shell
     nearby.cpp nearby.h
     printjobs.cpp printjobs.h
     cast.cpp cast.h
+    # Open it just this once (src/once): what's open in throwaway lockers now
+    once.cpp once.h ${CMAKE_SOURCE_DIR}/common/once.h
     media.cpp media.h
     professoracts.cpp professoracts.h ${CMAKE_SOURCE_DIR}/common/professorchat.h
     ${CMAKE_SOURCE_DIR}/capture/trust.cpp ${CMAKE_SOURCE_DIR}/capture/trust.hpp
@@ -196,6 +198,10 @@ qt_add_qml_module(ferrix-shell
         # Cloud drives (src/clouds): the capsule while files go up or something needs you, and its panel
         CloudsLight.qml
         CloudsPanel.qml
+        # Open it just this once (src/once): the pill, its list, and the panel of one
+        OnceLight.qml
+        OnceList.qml
+        OncePanel.qml
         # Ferrix Weather: the clock panel's weather (weather.h)
         ClockPanelWeather.qml
         # Ferrix Clocks (src/clocks): the alarm card over everything, the timers' banner,

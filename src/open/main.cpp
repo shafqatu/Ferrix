@@ -2,7 +2,10 @@
 // other apps.
 //
 //   ferrix-open url URL             a web or email link, in its default app
-//   ferrix-open file PATH           a document, in its default app
+//   ferrix-open url-from-new-sender URL   the same, from a mail whose sender the person never wrote to:
+//                                   asked about first when Security Center says so (Just this once, or normally)
+//   ferrix-open file PATH           a document, in its default app; one with macros or from a new
+//                                   sender is asked about first (src/common/once.h)
 //   ferrix-open folder PATH [ITEM]  Files at a folder (with ITEM in it selected)
 //   ferrix-open versions PATH       Files at a document's older versions (src/versions)
 //   ferrix-open edit PATH           a text file, in Notes
@@ -53,6 +56,7 @@
 #include "launch.h"
 #include "relay.h"
 #include "launchtoken.h"
+#include "once.h"
 #include "opencheck.h"
 #include "opener.h"
 #include "packagekind.h"
@@ -119,7 +123,7 @@ void cleanEnvironment()
 
 Outcome usage()
 {
-    return say(WrongUse, QStringLiteral("usage: ferrix-open [--dry-run] url URL | file PATH | folder PATH [ITEM] | versions PATH | edit PATH | share PATH | with APP PATH | printers | language | wallpaper PATH | wifi CODE | contact VCARD | event ICS | privacy | help ABOUT"));
+    return say(WrongUse, QStringLiteral("usage: ferrix-open [--dry-run] url URL | url-from-new-sender URL | file PATH | folder PATH [ITEM] | versions PATH | edit PATH | share PATH | with APP PATH | printers | language | wallpaper PATH | wifi CODE | contact VCARD | event ICS | privacy | help ABOUT"));
 }
 
 QString programPath(const QString &program)
@@ -159,11 +163,14 @@ Outcome handle(QStringList args, const QString &activationToken)
     if (places.home.isEmpty()) return say(NotStarted, tr("Ferrix's opener can't tell where your home folder is."));
 
     QString appId, target, label, older;
-    if (what == QLatin1String("url") && args.size() == 2) {
+    bool askFirst = false;   // "Just this once, or normally?" comes before the app
+    if ((what == QLatin1String("url") || what == QLatin1String("url-from-new-sender")) && args.size() == 2) {
         const ferrixopen::Verdict v = ferrixopen::checkUrl(args.at(1));
         if (!v.ok()) return say(Refused, v.error);
         target = v.target;
         const QString scheme = QUrl(target).scheme().toLower();
+        askFirst = what != QLatin1String("url") && scheme != QLatin1String("mailto") && QFile::exists(QString::fromLatin1(ferrix::once::kProgram))
+                   && ferrix::once::Settings::load().askLinks;
         appId = ferrix::defaultAppForType("x-scheme-handler/" + scheme);
         if (appId.isEmpty() && scheme != QLatin1String("mailto"))
             appId = ferrix::defaultAppForTypes({scheme == QLatin1String("http") ? "x-scheme-handler/https" : "x-scheme-handler/http",
@@ -184,6 +191,7 @@ Outcome handle(QStringList args, const QString &activationToken)
             return say(Refused, ferrix::windowsProgramKind(target).isEmpty()
                                     ? tr("“%1” is a software package, so it isn't opened from here.").arg(label)
                                     : tr("“%1” is a Windows program, so it isn't opened from here.").arg(label));
+        askFirst = what == QLatin1String("file") && !ferrix::once::whyAsk(target).isEmpty();
     } else if (what == QLatin1String("share") && args.size() == 2) {
         // Ferrix Recorder's Share: one file, checked as a document is, handed to
         // Nearby Share, which still asks who it goes to (nothing is sent from here)
@@ -279,7 +287,12 @@ Outcome handle(QStringList args, const QString &activationToken)
     if (!older.isEmpty() && !command.isEmpty()) command << QStringLiteral("--older-versions") << older;
     if (what == QLatin1String("privacy") && !command.isEmpty()) command << QStringLiteral("--page") << QStringLiteral("privacy/camera");
     if (what == QLatin1String("help") && !command.isEmpty() && !args.at(1).isEmpty()) command << QStringLiteral("--for") << args.at(1);
-    const QString name = ferrix::appName(appId);
+    QString name = ferrix::appName(appId);
+    if (askFirst) {
+        command = {QString::fromLatin1(ferrix::once::kProgram), QStringLiteral("ask"), target};
+        appId = QStringLiteral("org.ferrix.Once");
+        name = tr("Just this once");
+    }
     if (command.isEmpty()) return say(NotStarted, tr("%1 isn't installed, or can't start.").arg(name));
     // The program by its full path (systemd wants one), found in the system's own folders
     const QString program = programPath(command.first());

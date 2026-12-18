@@ -17,7 +17,8 @@
 // Results (finished()): "" when the file is complete and checks out;
 // "mismatch" (pieces that didn't check out, twice: the caller downloads the
 // whole update instead), "noRanges" (the server sent the whole file for a
-// range), "brokeOff", "unreachable", "space", "local" (the folder can't be
+// range; never with setWholeAllowed: then the file is taken whole as it
+// comes), "brokeOff", "unreachable", "space", "local" (the folder can't be
 // written).
 #include <QByteArray>
 #include <QList>
@@ -52,6 +53,9 @@ public:
     // SHA-256 of the whole file isn't sha256Hex (from SHA256SUMS)
     bool load(const QString &sha256Hex);
     void setSources(const QList<Source> &sources) { m_sources = sources; }
+    // A server that answers a byte range with the whole file: read it whole
+    // (one request, each piece still checked) instead of giving up
+    void setWholeAllowed(bool on) { m_wholeAllowed = on; }
     // Compares with the sources (once), then downloads what's missing
     void start();
     // Stops downloading; what's done is kept for the next start()
@@ -129,6 +133,8 @@ private:
     std::deque<Run> m_queue;
     QList<Request *> m_active;
     int m_failures = 0;           // requests in a row that brought nothing
+    bool m_wholeAllowed = false;
+    bool m_whole = false;         // the server sends the whole file: one request at a time, from the start
     qint64 m_bytesA = 0, m_bytesB = 0, m_fetched = 0, m_remaining = 0;
     QTimer m_saveTimer;
     std::thread m_worker;

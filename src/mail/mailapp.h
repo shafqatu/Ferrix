@@ -15,6 +15,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QQmlEngine>
+#include <QSet>
 #include <QThreadPool>
 #include <QTimer>
 #include <QVariantMap>
@@ -90,7 +91,8 @@ class MailApp : public QObject
     Q_INVOKABLE void showPlain(bool plain);
     Q_INVOKABLE void openAttachment(int index);
     Q_INVOKABLE void saveAttachment(int index);
-    Q_INVOKABLE void openLink(const QString &url);
+    /** `inMessage`: a link in the open message, not one of Mail's own. */
+    Q_INVOKABLE void openLink(const QString &url, bool inMessage = false);
     Q_INVOKABLE void saveSignerCertificate();
     Q_INVOKABLE void openProtected();
 
@@ -227,6 +229,34 @@ class MailApp : public QObject
     void finishSignIn(const QVariantMap &settings, const mail::Tokens &tokens);
     void saveAccountsNow();
     void applyStartup();
+
+    // ---- is the sender new? ----
+    // Attachments and links from someone the person never wrote to may ask
+    // before they open (src/once/CONTRACT.md). Known are: the person's own
+    // addresses, whoever is in anything sent that Mail has seen (the newest of
+    // Sent, and what's sent from here; kept in written.json beside the account's
+    // cache) and whoever is in Contacts. Anyone else is new.
+    struct SenderQuestion
+    {
+        QString email;
+        bool answered = true;                       // Contacts has answered, or wasn't needed
+        QList<std::function<void()>> waiting;
+    };
+    QString writtenPath(const QString &accountId) const;
+    /** Whom this account wrote to (read from its file the first time). */
+    QSet<QString> &writtenBy(const QString &accountId);
+    void noteWritten(const QString &accountId, const QStringList &emails);
+    void learnFromSent(const QString &accountId, const QList<QVariantMap> &rows);
+    bool senderIsNew(const QString &email) const;
+    void askAboutSender();
+    /** `then(new sender?)` for the open message: at once, or when Contacts has answered (2 seconds at most). */
+    void withSender(std::function<void(bool)> then);
+    void openPart(const mail::mime::Part &part, const QString &from, bool newSender);
+    void savePart(const mail::mime::Part &part, const QString &from, bool newSender);
+    static void settle(const std::shared_ptr<SenderQuestion> &q);
+    QHash<QString, QSet<QString>> m_written;        // by account, lower case
+    QSet<QString> m_inContacts;                     // found there since Mail started
+    std::shared_ptr<SenderQuestion> m_sender;
     void setStatusFor(Account *a, const QString &problem, bool signIn);
 
     ferrix::RowsModel *m_rows;

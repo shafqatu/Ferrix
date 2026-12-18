@@ -37,9 +37,11 @@ Item {
     readonly property bool askCurrent: !managed && (mode === "pin" || mode === "password" || mode === "standard" || mode === "chip"
                                                     || (mode === "strict" && DiskKey.chipFailed))
     readonly property bool currentIsKey: !managed && (mode === "chip" || (mode === "strict" && DiskKey.chipFailed))
-    // A new PIN or password, typed twice
-    readonly property bool askNew: mode === "pin" || mode === "password" || mode === "strict" || (mode === "chip" && hasPin)
-    readonly property bool newIsPassword: mode === "password"
+    // A new PIN or password, typed twice. "setpassword": a disk without the chip that still opens
+    // without a password (left so by Ferrix 0.9.1 and 0.9.2 on computers with little memory): the
+    // first one, nothing to type before it
+    readonly property bool askNew: mode === "pin" || mode === "password" || mode === "setpassword" || mode === "strict" || (mode === "chip" && hasPin)
+    readonly property bool newIsPassword: mode === "password" || mode === "setpassword"
     readonly property string problem: {
         if (askCurrent && current.text === "") return currentIsKey ? qsTr("Type your recovery key.") : ""
         if (askNew) {
@@ -68,7 +70,7 @@ Item {
         if (DiskKey.busy || !ready) return
         const now = current.text, fresh = askNew ? first.text : ""
         if (mode === "pin") DiskKey.setPin(fresh, now)
-        else if (mode === "password") DiskKey.setPassword(fresh, now)
+        else if (mode === "password" || mode === "setpassword") DiskKey.setPassword(fresh, now)
         else if (mode === "chip") DiskKey.renewChip(now, fresh)
         else DiskKey.setLevel(mode, fresh, now)
     }
@@ -79,19 +81,23 @@ Item {
     }
 
     readonly property string titleText: finished ? ({ pin: qsTr("Your PIN is changed"), password: qsTr("Your start-up password is changed"),
+                                                      setpassword: qsTr("Your disk is locked now"),
                                                       strict: qsTr("This computer is Strict now"), standard: qsTr("This computer is Standard now"),
                                                       chip: qsTr("The security chip is set up again") })[mode]
                                                  : ({ pin: qsTr("Change your start-up PIN"), password: qsTr("Change your start-up password"),
+                                                      setpassword: qsTr("Set a start-up password"),
                                                       strict: qsTr("Strict: a PIN at every start"), standard: qsTr("Standard: no PIN at start"),
                                                       chip: dlg.sbOff ? qsTr("Set up the chip with Secure Boot off?") : qsTr("Set up the security chip again") })[mode]
     readonly property string subText: finished ? ({ pin: qsTr("Use the new one at the next start."),
                                                     password: qsTr("Use the new one at the next start."),
+                                                    setpassword: qsTr("Ferrix asks for it at the next start, before anything else."),
                                                     strict: qsTr("Your PIN is asked at every start, before Ferrix starts."),
                                                     standard: qsTr("The security chip unlocks the disk by itself, for Ferrix only."),
                                                     chip: dlg.hasPin ? qsTr("At the next start the chip unlocks the disk again, with your PIN.")
                                                                      : qsTr("At the next start the chip unlocks the disk by itself again.") })[mode]
                                                : ({ pin: qsTr("Asked at every start, before Ferrix starts."),
                                                     password: qsTr("This computer has no security chip, so Ferrix asks for it at every start."),
+                                                    setpassword: qsTr("This computer has no security chip, so Ferrix asks for it at every start."),
                                                     strict: qsTr("The security chip unlocks the disk only with your PIN."),
                                                     standard: qsTr("The security chip unlocks the disk by itself, for Ferrix only."),
                                                     chip: dlg.sbOff ? qsTr("Secure Boot is off, so the chip won’t unlock this computer by itself until it’s back on.")
@@ -100,6 +106,7 @@ Item {
     readonly property string bodyText: managed ? ({
         pin: qsTr("The PIN you use now isn’t asked, so this works even if you’ve forgotten it."),
         password: qsTr("The password you use now isn’t asked, so this works even if you’ve forgotten it."),
+        setpassword: qsTr("Right now the disk opens without a password, so anyone who has this computer, or takes its disk out, can read your files. Choose 8 or more characters and remember them. If you ever forget it, your recovery key opens the disk."),
         strict: qsTr("Strict asks before apps go online and new devices work, and for a PIN before Ferrix starts. Choose 6 to 32 digits and remember them: after too many wrong tries only your recovery key opens the disk."),
         standard: qsTr("The disk then opens by itself on this computer, as long as it’s Ferrix that starts. The PIN you use now isn’t asked."),
         chip: dlg.sbOff ? qsTr("With Secure Boot off the chip can’t tell Ferrix from a start-up program someone else made, so it would give the disk’s key to that too. Turn Secure Boot back on in the firmware settings if you can: then the chip is set up again by itself. Set it up anyway only if you keep Secure Boot off on purpose.")
@@ -108,6 +115,7 @@ Item {
         : ({
         pin: qsTr("Type the PIN you use now, then the new one twice: 6 to 32 digits. Forgotten it? Your recovery key works in its place."),
         password: qsTr("Type the password you use now, then the new one twice: 8 or more characters. Forgotten it? Your recovery key works in its place."),
+        setpassword: qsTr("Right now the disk opens without a password, so anyone who has this computer, or takes its disk out, can read your files. Choose 8 or more characters and remember them. If you ever forget it, your recovery key opens the disk."),
         strict: DiskKey.chipFailed
                 ? qsTr("Strict asks before apps go online and new devices work, and for a PIN before Ferrix starts. The chip didn’t unlock the disk at this start, so type your recovery key too.")
                 : qsTr("Strict asks before apps go online and new devices work, and for a PIN before Ferrix starts. Choose 6 to 32 digits and remember them: after too many wrong tries only your recovery key opens the disk."),
@@ -266,8 +274,8 @@ Item {
                     visible: !dlg.finished
                     primary: true
                     enabled: !DiskKey.busy
-                    text: DiskKey.busy ? qsTr("Changing it…")
-                          : ({ pin: qsTr("Change PIN"), password: qsTr("Change password"), strict: qsTr("Make it Strict"),
+                    text: DiskKey.busy ? (dlg.mode === "setpassword" ? qsTr("Locking the disk…") : qsTr("Changing it…"))
+                          : ({ pin: qsTr("Change PIN"), password: qsTr("Change password"), setpassword: qsTr("Set password"), strict: qsTr("Make it Strict"),
                                standard: qsTr("Make it Standard"), chip: dlg.sbOff ? qsTr("Set up anyway") : qsTr("Set up the chip") })[dlg.mode]
                     onClicked: dlg.go()
                 }

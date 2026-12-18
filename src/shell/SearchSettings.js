@@ -77,16 +77,17 @@ function find(text, limit, fold) {
         var s = Math.max(score(it.label, it.detail + " " + it.words, want), score(it.en.label, it.en.detail + " " + it.en.words, want))
         if (s > 0) out.push({ kind: "setting", id: it.id, label: it.label, detail: it.detail, page: it.page, where: it.where, inPlace: it.id, icon: it.icon, score: s + 4 })
     }
-    for (var p = 0; p < CpItems.items.length; ++p) {
-        var c = CpItems.items[p]
+    var pages = CpItems.items.concat(CpItems.parts)     // (parts: pages inside a page)
+    for (var p = 0; p < pages.length; ++p) {
+        var c = pages[p]
         var e = c.en || {}
-        var t = Math.max(score(c.label, c.desc + " " + (c.long || "") + " " + (CpItems.keywords[c.id] || ""), want),
-                         score(e.label || "", (e.desc || "") + " " + (e.long || "") + " " + (CpItems.keywordsEn[c.id] || ""), want))
+        var t = Math.max(score(c.label, c.desc + " " + (c.long || "") + " " + (CpItems.keywords[c.id] || c.words || ""), want),
+                         score(e.label || "", (e.desc || "") + " " + (e.long || "") + " " + (CpItems.keywordsEn[c.id] || e.words || ""), want))
         if (t > 0) out.push({ kind: "setting", id: c.id, label: c.label, detail: c.desc, page: c.app ? "" : c.id, app: c.app || "",
-                              where: qsTranslate("shell", "Control Panel › %1").arg(CpItems.groupName(c.group)), inPlace: "", icon: c.id, score: t })
+                              where: qsTranslate("shell", "Control Panel › %1").arg(CpItems.groupName(c.group)), inPlace: "", icon: c.id.split("/")[0], score: t })
     }
     out.sort(function (a, b) { return b.score - a.score })
     return out.slice(0, limit || 4)
 }
 
-function count() { return inPlace.length + CpItems.items.length }
+function count() { return inPlace.length + CpItems.items.length + CpItems.parts.length }

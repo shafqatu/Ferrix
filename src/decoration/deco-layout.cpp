@@ -66,7 +66,7 @@ decoration_layout_t::decoration_layout_t(const decoration_theme_t& th,
 // The person's first language is read from the right (Urdu, Pashto): Ferrix's
 // own windows are turned round then (src/language), with their buttons on the
 // right, so other apps' frames have them there too.
-static bool desktop_right_to_left()
+bool desktop_right_to_left()
 {
     static const bool rtl = [] {
         std::string first;

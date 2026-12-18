@@ -1,5 +1,6 @@
 #include "bridge.h"
 #include "imageversion.h"
+#include "once.h"
 
 #include <QDBusArgument>
 #include <QDBusConnectionInterface>
@@ -13,7 +14,13 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
+#include <cstdlib>
+#include <ctime>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 // The version the add-on is told: read from os-release, not compiled in
 // (imageversion.h); "0" where there is none
@@ -34,10 +41,12 @@ const QString kInterface = QStringLiteral("org.ferrix.Downloads");
 constexpr qsizetype kMaxUrl = 16 * 1024;
 constexpr qsizetype kMaxCookies = 200;
 constexpr qsizetype kMaxCookieText = 4096;
+constexpr qsizetype kMaxPath = 4096;
+constexpr time_t kJustWritten = 5 * 60;   // a download that finished is marked at once; older files are none of the add-on's business
 constexpr double kMaxWhole = 9007199254740991.0;   // 2^53 − 1, what JavaScript counts exactly
 
 // ---- what a request may hold --------------------------------------------------------------------
-enum class Kind { Url, OptionalUrl, FileName, Size, Mime, UserAgent, Cookies, Checksum, Download };
+enum class Kind { Url, OptionalUrl, FileName, Path, Size, Mime, UserAgent, Cookies, Checksum, Download };
 struct Field
 {
     const char *name;
@@ -63,6 +72,7 @@ const QHash<QString, QList<Field>> &requestTypes()
           {"checksum", Kind::Checksum, false}}},
         {"takeBack", {{"download", Kind::Download, true}}},
         {"show", {}},
+        {"mark", {{"path", Kind::Path, true}, {"url", Kind::OptionalUrl, false}, {"page", Kind::OptionalUrl, false}}},
     };
     return types;
 }
@@ -92,6 +102,13 @@ bool validFileName(const QString &s)
 {
     if (s.isEmpty() || s == QLatin1String(".") || s == QLatin1String("..") || s.toUtf8().size() > 255) return false;
     return std::none_of(s.cbegin(), s.cend(), [](QChar c) { return c == u'/' || isControl(c.unicode()) || isBidi(c.unicode()); });
+}
+
+/** A whole path to a file. Which file it may be is markable()'s to say. */
+bool validPath(const QString &s)
+{
+    return s.startsWith(u'/') && !s.endsWith(u'/') && s.toUtf8().size() <= kMaxPath
+           && std::none_of(s.cbegin(), s.cend(), [](QChar c) { return isControl(c.unicode()); });
 }
 
 bool validWhole(const QJsonValue &v, double min)
@@ -135,6 +152,7 @@ bool validField(const Field &f, const QJsonValue &v)
     case Kind::Url: return v.isString() && validUrl(v.toString());
     case Kind::OptionalUrl: return v.isString() && (v.toString().isEmpty() || validUrl(v.toString()));
     case Kind::FileName: return v.isString() && validFileName(v.toString());
+    case Kind::Path: return v.isString() && validPath(v.toString());
     case Kind::Size: return validWhole(v, -1);
     case Kind::Mime: return v.isString() && v.toString().size() <= 255 && asciiFrom(v.toString(), u' ');
     case Kind::UserAgent: return v.isString() && v.toString().size() <= 1024 && asciiFrom(v.toString(), u' ');
@@ -179,6 +197,30 @@ bool wholeOf(const QVariant &v, qint64 &out)
         return true;
     default: return false;
     }
+}
+
+/**
+ * A download that may be marked, opened (the caller closes it), or -1: a
+ * regular file of the person's own, written in the last few minutes, whose
+ * real place is inside their home and in no hidden folder. The checks are
+ * made on the open file, so it can't be swapped for another afterwards.
+ */
+int markable(const QString &path)
+{
+    char home[PATH_MAX], target[PATH_MAX];
+    if (!::realpath(QFile::encodeName(QDir::homePath()).constData(), home)) return -1;
+    const int fd = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return -1;
+    struct stat st{};
+    const time_t now = ::time(nullptr);
+    const ssize_t n = ::readlink(QByteArray("/proc/self/fd/" + QByteArray::number(fd)).constData(), target, sizeof target);
+    const QByteArray real(target, n > 0 ? n : 0), inside = QByteArray(home) + '/';
+    const bool good = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == ::getuid() && st.st_nlink == 1
+                      && st.st_mtime >= now - kJustWritten && st.st_mtime <= now + 60
+                      && n > 0 && n < ssize_t(sizeof target) && real.startsWith(inside) && !real.mid(inside.size() - 1).contains("/.");
+    if (good) return fd;
+    ::close(fd);
+    return -1;
 }
 }
 
@@ -280,6 +322,7 @@ void Bridge::handle(QByteArray &json)
     else if (type == "handOver") handOver(id, o);
     else if (type == "takeBack") takeBack(id, o.value("download").toString());
     else if (type == "show") show(id);
+    else if (type == "mark") mark(id, o);
     o = QJsonObject();   // drop the parsed copy (with the cookies) as early as possible
 }
 
@@ -431,6 +474,23 @@ void Bridge::takeBack(qint64 id, const QString &download)
         }
         ok(id, {{"taken", reply.arguments().value(0).toBool()}});
     });
+}
+
+// A download the browser kept is finished: where it came from is written on
+// the file itself, for Files and for the question before it's opened
+void Bridge::mark(qint64 id, const QJsonObject &request)
+{
+    const int fd = markable(request.value("path").toString());
+    if (fd >= 0) {
+        // (by the open file, not its name)
+        ferrix::once::markDownloaded(QStringLiteral("/proc/self/fd/%1").arg(fd), request.value("url").toString(),
+                                     request.value("page").toString(), m_browser);
+        const bool kept = ferrix::once::readMark(QStringLiteral("/proc/self/fd/%1").arg(fd), ferrix::once::kMarkSavedBy) == m_browser;
+        ::close(fd);
+        ok(id, {{"marked", kept}});   // (false on a disk that can't keep them)
+        return;
+    }
+    ok(id, {{"marked", false}});
 }
 
 void Bridge::speakFor(int socketFd)

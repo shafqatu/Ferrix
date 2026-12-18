@@ -22,6 +22,7 @@ qt_add_library(ferrix-downloads-engine STATIC
     otherapps.cpp otherapps.h
 )
 target_include_directories(ferrix-downloads-engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ferrix-downloads-engine PRIVATE ${CMAKE_SOURCE_DIR}/common)   # once.h: where a file came from
 target_link_libraries(ferrix-downloads-engine PUBLIC Qt6::Core Qt6::Network Qt6::Concurrent)
 target_compile_options(ferrix-downloads-engine PRIVATE -Wall -Wextra)
 

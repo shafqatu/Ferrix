@@ -73,13 +73,13 @@ QString pkceChallenge(const QString &verifier)
     return QString::fromLatin1(base64url(QCryptographicHash::hash(verifier.toLatin1(), QCryptographicHash::Sha256)));
 }
 
-bool openInBrowser(const QString &url)
+bool openInBrowser(const QString &url, bool fromNewSender)
 {
     const QUrl u(url);
     if (!u.isValid() || (u.scheme() != "https" && u.scheme() != "http")) return false;
     // The person's web browser, started by ferrix-open (Mail's profile lets it
     // run that and nothing else)
-    return ferrix::askOpener({QStringLiteral("url"), url}).isEmpty();
+    return ferrix::askOpener({fromNewSender ? QStringLiteral("url-from-new-sender") : QStringLiteral("url"), url}).isEmpty();
 }
 
 OAuthFlow::OAuthFlow(const OAuthClient &client, const QString &email, QObject *parent)

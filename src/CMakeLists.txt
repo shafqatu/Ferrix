@@ -124,6 +124,9 @@ set(FERRIX_PROGRAMS
                     # Windows apps: ferrix-windows (install, keep, open, run, remove) and each
                     # app's walls (ferrix-windows-wall); the runtime is its own package (mkosi/wine)
                     windows
+                    # Open it just this once: any file or link in a locker that's thrown away when
+                    # it closes (ferrix-once, its walls, its windows)
+                    once
                     # Ferrix for Mac: ferrix-mac, the link to the Mac app (mac/) in Apple's
                     # virtual machines; the shell's side is src/shell/maclink.cpp
                     mac)
@@ -150,7 +153,7 @@ endforeach()
 # would fail to link, which is how a mix-up shows.)
 set(FERRIX_WINDOWLESS ferrix-apps-box ferrix-backup ferrix-clocks-agent ferrix-clouds ferrix-crontab
                       ferrix-health-notices ferrix-job-run ferrix-jobs-agent ferrix-jobs-helper ferrix-keyring
-                      ferrix-lockers-copy ferrix-nearby-bridge ferrix-office-ai ferrix-open ferrix-passwords-bridge
+                      ferrix-lockers-copy ferrix-nearby-bridge ferrix-office-ai ferrix-once ferrix-open ferrix-passwords-bridge
                       ferrix-phone-engine ferrix-pim ferrix-search ferrix-securityd ferrix-updated ferrix-weather-fetch
                       ferrix-windows ferrix-workflow-run ferrix-workflows-agent)
 foreach(program IN LISTS FERRIX_WINDOWLESS)

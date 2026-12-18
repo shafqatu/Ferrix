@@ -4,15 +4,31 @@ pkg_check_modules(WAYFIRE REQUIRED IMPORTED_TARGET wayfire)
 pkg_get_variable(WAYFIRE_PLUGIN_DIR wayfire plugindir)
 pkg_get_variable(WAYFIRE_METADATA_DIR wayfire metadatadir)
 
+# deco-subsurface.cpp asks where a window begins on its surface: wlroots' header for
+# that needs the protocol's own (as in src/desktop-plugin)
+pkg_get_variable(FXDECO_PROTOCOLS wayland-protocols pkgdatadir)
+pkg_get_variable(FXDECO_SCANNER wayland-scanner wayland_scanner)
+if(NOT FXDECO_SCANNER)
+    find_program(FXDECO_SCANNER wayland-scanner REQUIRED)
+endif()
+set(FXDECO_GEN ${CMAKE_CURRENT_BINARY_DIR}/protocol)
+file(MAKE_DIRECTORY ${FXDECO_GEN})
+add_custom_command(OUTPUT ${FXDECO_GEN}/xdg-shell-protocol.h
+    COMMAND ${FXDECO_SCANNER} server-header ${FXDECO_PROTOCOLS}/stable/xdg-shell/xdg-shell.xml ${FXDECO_GEN}/xdg-shell-protocol.h
+    DEPENDS ${FXDECO_PROTOCOLS}/stable/xdg-shell/xdg-shell.xml
+    COMMENT "wayland-scanner xdg-shell")
+
 add_library(ferrix-decoration MODULE
     decoration.cpp
     deco-subsurface.cpp deco-subsurface.hpp
     deco-layout.cpp deco-layout.hpp
     deco-button.cpp deco-button.hpp
     deco-theme.cpp deco-theme.hpp
+    deco-once.cpp deco-once.hpp once.hpp ../once/onceclient.hpp ${FXDECO_GEN}/xdg-shell-protocol.h
 )
 set_target_properties(ferrix-decoration PROPERTIES AUTOMOC OFF PREFIX "lib")
 target_compile_definitions(ferrix-decoration PRIVATE WLR_USE_UNSTABLE WAYFIRE_PLUGIN)
+target_include_directories(ferrix-decoration PRIVATE ${FXDECO_GEN})
 target_link_libraries(ferrix-decoration PRIVATE PkgConfig::WAYFIRE)
 
 install(TARGETS ferrix-decoration LIBRARY DESTINATION ${WAYFIRE_PLUGIN_DIR})

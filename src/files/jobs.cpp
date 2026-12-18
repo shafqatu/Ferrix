@@ -1,5 +1,6 @@
 #include "jobs.h"
 #include "folder.h"
+#include "origin.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -41,6 +42,7 @@ bool copyFile(const QString &from, const QString &to, JobState *s, qint64 &since
         if (sinceSync >= kSyncEvery) { out.flush(); ::fdatasync(out.handle()); sinceSync = 0; }
     }
     out.flush();
+    origin::Marks::of(from, true).put(to);  // where it came from goes along (before it can become read-only)
     out.setPermissions(in.permissions());   // (FAT and exFAT don't keep them)
     out.setFileTime(in.fileTime(QFileDevice::FileModificationTime), QFileDevice::FileModificationTime);
     return true;
@@ -142,7 +144,7 @@ JobResult transfer(const QStringList &sources, const QString &dir, TransferMode 
         if (mode != TransferMode::Copy && sameDir) { ++s->itemsDone; continue; }
         const QString name = sameDir ? uniqueIn(target, info.fileName(), tr(" (copy)")) : uniqueIn(target, info.fileName());
         const QString to = target + "/" + name;
-        if (mode != TransferMode::Copy && QFile::rename(from, to)) {
+        if (mode != TransferMode::Copy && origin::move(from, to)) {
             result.moved << qMakePair(to, from);
             if (from.startsWith(QDir::cleanPath(trash) + "/")) QFile::remove(trashInfo + info.fileName() + ".trashinfo");
             ++s->itemsDone;
@@ -222,7 +224,7 @@ JobResult moveBack(const QList<QPair<QString, QString>> &pairs, JobState *s)
         const QString dir = QFileInfo(p.second).path();
         QDir().mkpath(dir);
         const QString to = dir + "/" + uniqueIn(dir, QFileInfo(p.second).fileName());
-        if (QFile::rename(p.first, to) || (copyTree(p.first, to, s) && removeAny(p.first))) ++s->itemsDone;
+        if (origin::move(p.first, to) || (copyTree(p.first, to, s) && removeAny(p.first))) ++s->itemsDone;
         else if (!s->cancel) failed << QFileInfo(p.first).fileName();
     }
     result.stopped = s->cancel;

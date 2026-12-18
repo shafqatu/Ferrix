@@ -1,5 +1,6 @@
-# Ferrix's desktop plugin for Wayfire: zoom, inverted colours, hot corners and
-# apps that stop answering (C++, no Qt).
+# Ferrix's desktop plugin for Wayfire: zoom, inverted colours, hot corners,
+# apps that stop answering, and what a window opened just this once may not
+# hand out (C++, no Qt).
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(WAYFIRE REQUIRED IMPORTED_TARGET wayfire)
 pkg_get_variable(WAYFIRE_PLUGIN_DIR wayfire plugindir)
@@ -19,7 +20,8 @@ add_custom_command(OUTPUT ${FXDESKTOP_GEN}/xdg-shell-protocol.h
     DEPENDS ${FXDESKTOP_PROTOCOLS}/stable/xdg-shell/xdg-shell.xml
     COMMENT "wayland-scanner xdg-shell")
 
-add_library(ferrix-desktop MODULE desktop.cpp frozen.cpp frozen.hpp ${FXDESKTOP_GEN}/xdg-shell-protocol.h)
+add_library(ferrix-desktop MODULE desktop.cpp frozen.cpp frozen.hpp copyout.cpp copyout.hpp
+    ../decoration/once.hpp ../once/onceclient.hpp ${FXDESKTOP_GEN}/xdg-shell-protocol.h)
 set_target_properties(ferrix-desktop PROPERTIES AUTOMOC OFF PREFIX "lib")
 target_compile_definitions(ferrix-desktop PRIVATE WLR_USE_UNSTABLE WAYFIRE_PLUGIN)
 target_include_directories(ferrix-desktop PRIVATE ${FXDESKTOP_GEN})

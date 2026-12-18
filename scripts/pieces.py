@@ -19,7 +19,25 @@ SHA256SUMS like every other file; ferrix-updated reads it (src/updated/pieces.cp
                                    add-on) in a channel folder costs to download
                                    from each earlier one there
     pieces.py check DIR            every list in DIR matches its plain file, and
-                                   every plain file is its .xz uncompressed
+                                   every plain file is its .xz uncompressed; every
+                                   add-on's .json has its image's .xz there, and
+                                   every add-on file belongs to a .json
+    pieces.py carry DIR VERSION STONE SMALL
+                                   VERSION's add-ons in a channel folder (just
+                                   added): one that came out byte for byte the
+                                   same as the version before's (its .json's
+                                   rawSha256, made with the same compatibility
+                                   level) is carried over: its .json names the
+                                   earlier files ("image") and its own go. Never
+                                   for STONE or older (scripts/release.conf's
+                                   SteppingStone). Add-ons whose .xz is under
+                                   SMALL bytes keep only the .xz (no plain image
+                                   and piece list: pieces aren't worth it)
+    pieces.py withdraw DIR VERSION take VERSION and its add-ons out of the folder,
+                                   but not add-on files a later version's .json
+                                   still names as its image
+    pieces.py keep DIR N STONE     withdraw every version but the N newest and STONE
+    pieces.py tidy DIR             take out add-on files no .json names
     pieces.py compare OLD[,OLD2] NEW
                                    how much of NEW a computer holding OLD (and
                                    OLD2) downloads: for checking that two builds
@@ -171,11 +189,99 @@ def vkey(v):
     return [int(x) for x in v.split(".")]
 
 
+ADDON_JSON = re.compile(r"^addon-(?P<n>[a-z0-9-]+)_(?P<v>[0-9.]+)\.json$")
+ADDON_FILE = re.compile(r"^addon-(?P<n>[a-z0-9-]+)_(?P<v>[0-9.]+)\.raw(\.xz|\.pieces)?$")
+VERSION = re.compile(r"^[0-9]+(\.[0-9]+)*$")
+
+
+def addon_jsons(d, names=None):
+    """{name: {version: its .json, with "image" always set}}"""
+    out = {}
+    for n in sorted(os.listdir(d)) if names is None else names:
+        m = ADDON_JSON.match(n)
+        if not m:
+            continue
+        with open(os.path.join(d, n)) as f:
+            j = json.load(f)
+        if not VERSION.match(str(j.get("image") or m.group("v"))):
+            raise ValueError(f"{n}: its image isn't a version")
+        j["image"] = str(j.get("image") or m.group("v"))
+        out.setdefault(m.group("n"), {})[m.group("v")] = j
+    return out
+
+
+def write_json(path, j):
+    with open(path + ".new", "w") as f:
+        json.dump(j, f, separators=(",", ":"))
+    os.replace(path + ".new", path)
+
+
+def carry(d, version, stone, small):
+    stone_k = vkey(stone) if stone else None
+    jsons = addon_jsons(d)
+    names = set(os.listdir(d))
+    for name, vs in sorted(jsons.items()):
+        j = vs.get(version)
+        if j is None:
+            continue
+        own = f"addon-{name}_{version}.raw"
+        earlier = sorted((v for v in vs if vkey(v) < vkey(version)), key=vkey)
+        if earlier and (stone_k is None or vkey(version) > stone_k):
+            pv = earlier[-1]
+            pj = vs[pv]
+            img = pj["image"]
+            if (j.get("level") and pj.get("level") == j.get("level") and j.get("rawSha256")
+                    and pj.get("rawSha256") == j["rawSha256"] and f"addon-{name}_{img}.raw.xz" in names):
+                for ext in (".xz", "", ".pieces"):
+                    if own + ext in names:
+                        os.remove(os.path.join(d, own + ext))
+                        names.discard(own + ext)
+                j["image"] = img
+                write_json(os.path.join(d, f"addon-{name}_{version}.json"), j)
+                print(f"  {name}: the same as {pv}'s, carried over (files of {img})")
+                continue
+        if own + ".xz" in names and os.path.getsize(os.path.join(d, own + ".xz")) < small:
+            for ext in ("", ".pieces"):
+                if own + ext in names:
+                    os.remove(os.path.join(d, own + ext))
+                    names.discard(own + ext)
+
+
+FERRIX_FILE = re.compile(r"^ferrix_(?P<v>[0-9]+(?:\.[0-9]+)*)\.[a-z]")
+
+
+def withdraw(d, version):
+    """VERSION's files out of D (none: only the rest), and every add-on file
+    no .json left names (an earlier version's that only VERSION still used);
+    not add-on files another version's .json names"""
+    jsons = addon_jsons(d)
+    used = {(name, j["image"]) for name, vs in jsons.items() for v, j in vs.items() if v != version}
+    gone = 0
+    for n in sorted(os.listdir(d)):
+        m = ADDON_FILE.match(n)
+        j = ADDON_JSON.match(n)
+        f = FERRIX_FILE.match(n)
+        if (f and f.group("v") == version) or (j and j.group("v") == version) or (m and (m.group("n"), m.group("v")) not in used):
+            os.remove(os.path.join(d, n))
+            gone += 1
+    return gone
+
+
+def keep(d, n, stone):
+    versions = sorted({m.group(1) for m in (re.match(r"^ferrix_([0-9.]+)\.efi\.xz$", f) for f in os.listdir(d)) if m}, key=vkey)
+    newest = set(versions[-n:]) if n > 0 else set()
+    for v in versions:
+        if v in newest or v == stone:
+            continue
+        withdraw(d, v)
+        print(f"  {v} withdrawn (two releases are kept, and the stepping stone {stone})" if stone else f"  {v} withdrawn")
+
+
 def sizes(d):
     names = sorted(os.listdir(d))
     size = lambda n: os.path.getsize(os.path.join(d, n))
     out = {"format": 1, "pieceSize": PIECE, "ferrix": {}, "addons": {}}
-    # Ferrix itself: the whole download (every .xz) and, from each earlier
+    # Ferrix itself: the whole download (every .xz, or /usr plain) and, from each earlier
     # version, the missing pieces of /usr and the start file plus what always
     # comes whole (the lists, the verity data and its signature)
     versions = {}
@@ -188,6 +294,10 @@ def sizes(d):
         files = [n for n in names if n.startswith(f"ferrix_{v}.")]
         whole = sum(size(n) for n in files if n.endswith(".xz"))
         usr = [n for n in files if USR.match(n) and n + ".pieces" in names]
+        # (after the stepping stone /usr comes plain only: then the whole
+        # download takes the plain file)
+        if usr and usr[0] + ".xz" not in names:
+            whole += size(usr[0])
         efi = f"ferrix_{v}.efi"
         if usr and efi in names and efi + ".pieces" in names:
             extra = sum(size(n) for n in files if n.endswith(".pieces") or "-verity" in n and n.endswith(".xz"))
@@ -203,22 +313,27 @@ def sizes(d):
                 frm[f] = missing([lists[f][0]], usr_new) + missing([lists[f][1]], efi_new) + extra
         versions[v]["from"] = frm
     out["ferrix"] = versions
-    # Add-ons: each version's image from each earlier version's
-    addons = {}
-    for n in names:
-        m = ADDON.match(n)
-        if m and n + ".xz" in names:
-            addons.setdefault(m.group("n"), {})[m.group("v")] = n
-    for name, vs in addons.items():
+    # Add-ons: each version's (by its .json: its image's files, the version's
+    # own or an earlier one's it was carried over from) from each earlier
+    # version's; one with the same image costs nothing (ferrix-updated gives
+    # the file here a second name)
+    for name, vs in addon_jsons(d, names).items():
         entry = {}
-        for v, n in vs.items():
-            e = {"whole": size(n + ".xz")}
-            if n + ".pieces" in names:
-                new = read(os.path.join(d, n + ".pieces"))
-                frm = {}
-                for f, fn in vs.items():
-                    if vkey(f) < vkey(v) and fn + ".pieces" in names:
-                        frm[f] = missing([read(os.path.join(d, fn + ".pieces"))], new) + size(n + ".pieces")
+        for v, j in vs.items():
+            base = f"addon-{name}_{j['image']}.raw"
+            if base + ".xz" not in names:
+                continue
+            e = {"whole": size(base + ".xz")}
+            frm = {}
+            for f, fj in vs.items():
+                if vkey(f) >= vkey(v):
+                    continue
+                fbase = f"addon-{name}_{fj['image']}.raw"
+                if fj["image"] == j["image"]:
+                    frm[f] = 0
+                elif base + ".pieces" in names and fbase + ".pieces" in names:
+                    frm[f] = missing([read(os.path.join(d, fbase + ".pieces"))], read(os.path.join(d, base + ".pieces"))) + size(base + ".pieces")
+            if frm or base + ".pieces" in names:
                 e["from"] = frm
             entry[v] = e
         out["addons"][name] = entry
@@ -274,6 +389,26 @@ def check(d):
         if (USR.match(n) or ADDON.match(n) or re.match(r"^ferrix_[0-9.]+\.efi$", n)) and n + ".pieces" not in names:
             print(f"  REFUSED: {n} has no piece list", file=sys.stderr)
             bad = 1
+    # Add-ons: each .json's image is there, and each file belongs to a .json
+    try:
+        jsons = addon_jsons(d, names)
+    except (ValueError, OSError, json.JSONDecodeError) as e:
+        print(f"  REFUSED: {e}", file=sys.stderr)
+        return 1
+    used = set()
+    for name, vs in jsons.items():
+        for v, j in vs.items():
+            used.add((name, j["image"]))
+            if f"addon-{name}_{j['image']}.raw.xz" not in names:
+                print(f"  REFUSED: addon-{name}_{v}.json names {j['image']}'s files, which aren't there", file=sys.stderr)
+                bad = 1
+            elif j["image"] != v:
+                print(f"  addon-{name}_{v}: carried over, the files of {j['image']}")
+    for n in names:
+        m = ADDON_FILE.match(n)
+        if m and (m.group("n"), m.group("v")) not in used:
+            print(f"  REFUSED: {n} belongs to no add-on's .json", file=sys.stderr)
+            bad = 1
     return bad
 
 
@@ -301,6 +436,14 @@ def main(argv):
         print(sizes(argv[1]))
     elif len(argv) == 2 and argv[0] == "check":
         return check(argv[1])
+    elif len(argv) == 5 and argv[0] == "carry":
+        carry(argv[1], argv[2], argv[3], int(argv[4]))
+    elif len(argv) == 3 and argv[0] == "withdraw":
+        print(f"{withdraw(argv[1], argv[2])} files of {argv[2]} out")
+    elif len(argv) == 2 and argv[0] == "tidy":
+        print(f"{withdraw(argv[1], None)} add-on files no .json names out")
+    elif len(argv) == 4 and argv[0] == "keep":
+        keep(argv[1], int(argv[2]), argv[3])
     elif len(argv) == 3 and argv[0] == "compare":
         compare(argv[1], argv[2])
     elif len(argv) >= 3 and argv[0] == "cost":

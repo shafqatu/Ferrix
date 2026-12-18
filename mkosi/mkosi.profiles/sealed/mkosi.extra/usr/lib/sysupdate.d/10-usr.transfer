@@ -10,10 +10,17 @@ ProtectVersion=%A
 # (/usr/lib/systemd/import-pubring.gpg)
 Verify=yes
 
+# The plain file (with its piece list beside it): ferrix-updated puts it
+# together in its folder on the data partition, adds the zeros back after
+# its last piece and has systemd-sysupdate write it from there (the local
+# copies it makes of these files, /run/ferrix-updated); systemd-sysupdate
+# never downloads /usr itself. Up to 0.9.3 (the stepping stone,
+# scripts/release.conf) the channel also has it as .raw.xz, the only file
+# 0.9.2 and older look for.
 [Source]
 Type=url-file
 Path=@URL@
-MatchPattern=ferrix_@v.usr-%a.@u.raw.xz
+MatchPattern=ferrix_@v.usr-%a.@u.raw
 
 [Target]
 Type=partition

@@ -83,8 +83,8 @@ FocusScope {
                         spacing: 8
                         Rectangle {
                             width: 26; height: 26; radius: view.c.square ? 0 : 7
-                            color: Look.mono ? "#FFFFFF" : Look.alpha(Look.accent, 0.14)
-                            border.width: Look.mono ? 1 : 0; border.color: "#000000"
+                            color: Look.mono ? Look.paper : Look.alpha(Look.accent, 0.14)
+                            border.width: Look.mono ? 1 : 0; border.color: Look.ink
                             PathIcon { anchors.centerIn: parent; size: 15; lineWidth: 2; path: Look.icons.shield; color: Look.accent }
                         }
                         Column {

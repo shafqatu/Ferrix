@@ -549,6 +549,30 @@ function canvasOf(size) {
   return new OffscreenCanvas(size, size);
 }
 
+// ---- a Firefox opened just this once (src/once) -------------------------------------------------------------
+// Nothing is filled or saved there. What its window's chip says ("share-files.example asks for a password")
+// comes from here: whether the page in front has a password field a person can see, looked at now and then.
+const ONCE_LOOK = "!!(typeof FerrixForms !== 'undefined' && Array.from(document.querySelectorAll('input[type=password]')).some((e) => " +
+  "{ const r = e.getBoundingClientRect(); return r.width >= 4 && r.height >= 4 && getComputedStyle(e).visibility === 'visible'; }))";
+let onceTimer = null;
+let onceSaid = "";
+function watchOnce() {
+  if (onceTimer) return;
+  onceTimer = setInterval(async () => {
+    try {
+      const [tab] = await api.tabs.query({ active: true, lastFocusedWindow: true });
+      const u = tab && tab.url ? new URL(tab.url) : null;
+      if (!u || (u.protocol !== "https:" && u.protocol !== "http:")) return;
+      const found = await api.tabs.executeScript(tab.id, { code: ONCE_LOOK, allFrames: true }).catch(() => []);
+      const password = (found || []).some((x) => x === true);
+      const said = u.origin + (password ? "|password" : "");
+      if (said === onceSaid) return;
+      await bridge("page", { origin: u.origin, password });
+      onceSaid = said;
+    } catch (e) { /* the next look may do better */ }
+  }, 1500);
+}
+
 // ---- the toolbar button -----------------------------------------------------------------------------------
 function drawIcon(size, pending) {
   const tk = FerrixLook.tokens(look);
@@ -612,6 +636,7 @@ function hello() {
   return bridge("hello").then((r) => {
     helperIs("on");
     setLook(r.look);
+    if (r.once === true) watchOnce();
   }, () => { if (helper !== "off") helperIs("lost"); });
 }
 

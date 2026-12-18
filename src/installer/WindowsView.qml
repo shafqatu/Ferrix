@@ -7,8 +7,9 @@ import Ferrix.Installer
 // and version, read from the file), who signed it, and what fits it as
 // cards to pick from: Install (an installer: it runs in a C: drive of its
 // own, its apps go into Applications), Keep as an app (a program that needs
-// no installing) or Open once (nothing stays). Install and Keep ask for an
-// administrator's password next; Open once doesn't. An unsigned program gets
+// no installing) or Open just this once (in a locker that sees only this file
+// and is thrown away when it closes: src/once). Install and Keep ask for an
+// administrator's password next; just this once doesn't. An unsigned program gets
 // a calm line, not a warning screen.
 FocusScope {
     id: view
@@ -47,7 +48,8 @@ FocusScope {
     readonly property var cards: ({
         install: { d: Look.icons.down, title: qsTr("Install"), text: qsTr("Runs its installer in a C: drive of its own, then puts its apps in Applications."), pass: true },
         keep: { d: Look.icons.apps, title: qsTr("Keep as an app"), text: qsTr("Copies it into a drive of its own and puts it in Applications, search and the dock."), pass: true },
-        once: { d: Look.icons.arrow, title: qsTr("Open once"), text: qsTr("Runs it now. Nothing stays when it closes."), pass: false },
+        once: { d: Look.icons.hourglass, title: qsTr("Open just this once"), text: qsTr("In a locker of its own: no internet, no other files of yours. Gone when you close it."), pass: false },
+        start: { d: Look.icons.arrow, title: qsTr("Open once"), text: qsTr("Runs it now. Nothing stays when it closes."), pass: false },
         run: { d: Look.icons.window, title: qsTr("Open %1").arg((w.shortcutApp || {}).name || view.exeName), text: qsTr("It’s installed here: the shortcut opens it."), pass: false }
     })
     readonly property string kindLine: {
@@ -71,17 +73,17 @@ FocusScope {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 108; height: 108
                 radius: view.c.square ? 0 : 24
-                color: Look.mono ? "#FFFFFF" : view.t.dark ? Qt.rgba(1, 1, 1, 0.06) : Look.alpha(view.c.accent, 0.07)
-                border.width: 1; border.color: Look.mono ? "#000000" : view.c.cardBorder
+                color: Look.mono ? Look.paper : view.t.dark ? Qt.rgba(1, 1, 1, 0.06) : Look.alpha(view.c.accent, 0.07)
+                border.width: 1; border.color: Look.mono ? Look.ink : view.c.cardBorder
                 PackageIcon { anchors.centerIn: parent; size: 84; source: view.info.icon || "" }
                 // Who signed it, as a seal on the corner
                 Rectangle {
                     visible: view.sigState === "good"
                     x: parent.width - 26; y: parent.height - 26
                     width: 30; height: 30; radius: view.c.square ? 0 : 15
-                    color: Look.mono ? "#FFFFFF" : Look.okFill
-                    border.width: 2; border.color: Look.mono ? "#000000" : view.c.bg
-                    PathIcon { anchors.centerIn: parent; size: 15; lineWidth: 2.6; path: Look.icons.check; color: Look.mono ? "#000000" : "#FFFFFF" }
+                    color: Look.mono ? Look.paper : Look.okFill
+                    border.width: 2; border.color: Look.mono ? Look.ink : view.c.bg
+                    PathIcon { anchors.centerIn: parent; size: 15; lineWidth: 2.6; path: Look.icons.check; color: Look.mono ? Look.ink : "#FFFFFF" }
                 }
             }
         }
@@ -111,7 +113,7 @@ FocusScope {
                 width: kindRow.implicitWidth + 16; height: 20
                 radius: view.c.square ? 0 : 10
                 color: Look.accentSoft
-                border.width: Look.mono ? 1 : 0; border.color: "#000000"
+                border.width: Look.mono ? 1 : 0; border.color: Look.ink
                 Row {
                     id: kindRow
                     anchors.centerIn: parent
@@ -120,7 +122,7 @@ FocusScope {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: view.kindLine
-                        color: Look.mono ? "#000000" : Look.accent
+                        color: Look.mono ? Look.ink : Look.accent
                         font.family: view.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.DemiBold
                     }
                 }
@@ -153,7 +155,7 @@ FocusScope {
                                                                          : qsTr("Signed, but Ferrix can’t check that signature here"))
                         : view.w.kind === "lnk" || view.w.kind === "bat" ? qsTr("Not signed: Ferrix can’t tell who made it")
                         : qsTr("Not signed: Ferrix can’t tell who made it. Use it only if you trust where it came from.")
-                    color: view.sigState === "none" ? (Look.mono ? "#000000" : Look.amber.ink) : view.sigState === "good" ? Look.ok : view.c.muted
+                    color: view.sigState === "none" ? (Look.mono ? Look.ink : Look.amber.ink) : view.sigState === "good" ? Look.ok : view.c.muted
                     font.family: view.t.font; font.pixelSize: Theme.fs(12); font.weight: view.sigState === "good" ? Font.DemiBold : Font.Normal
                 }
             }
@@ -234,13 +236,13 @@ FocusScope {
                             spacing: 8
                             Rectangle {
                                 width: 26; height: 26; radius: view.c.square ? 0 : 7
-                                color: Look.mono ? "#FFFFFF" : card.on ? Look.alpha(Look.accent, 0.16) : Look.alpha(view.c.muted, 0.12)
-                                border.width: Look.mono ? 1 : 0; border.color: "#000000"
+                                color: Look.mono ? Look.paper : card.on ? Look.alpha(Look.accent, 0.16) : Look.alpha(view.c.muted, 0.12)
+                                border.width: Look.mono ? 1 : 0; border.color: Look.ink
                                 PathIcon { anchors.centerIn: parent; size: 15; lineWidth: 2.2; path: card.info.d || Look.icons.window; color: card.on ? Look.accent : view.c.muted }
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: cardCol.width - 34; elide: Text.ElideRight
+                                width: cardCol.width - 34; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                                 text: card.info.title || ""
                                 color: view.c.text
                                 font.family: view.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
@@ -252,6 +254,7 @@ FocusScope {
                             color: view.c.muted
                             font.family: view.t.font; font.pixelSize: Theme.fs(11.5)
                         }
+                        SuggestedChip { visible: card.modelData === "once" && Installer.onceSuggested }
                         Row {
                             spacing: 5
                             PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 11; lineWidth: 2.2; path: card.info.pass ? Look.icons.lock : Look.icons.check; color: card.info.pass ? view.c.muted : Look.ok }
@@ -282,7 +285,8 @@ FocusScope {
         TickRow {
             visible: view.choices.length > 0 && view.choice !== "run"
             path: Look.icons.shield; ink: view.c.muted; fontSize: 11.5
-            text: view.choice === "once" ? qsTr("Walled: it sees your visible folders, never your hidden settings or other apps.")
+            text: view.choice === "once" ? qsTr("Walled: it sees only this file. What it makes is offered to you when it closes.")
+                : view.choice === "start" ? qsTr("Walled: it sees your visible folders, never your hidden settings or other apps.")
                                          : qsTr("Walled in its own C: drive: it sees your visible folders, never your hidden settings or other apps. Only for %1.").arg(Installer.userName || qsTr("you"))
         }
         Text {

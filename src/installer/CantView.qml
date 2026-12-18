@@ -165,15 +165,15 @@ FocusScope {
                 width: 142; height: 54
                 radius: view.c.square ? 0 : 9
                 gradient: Gradient {
-                    GradientStop { position: 0; color: Look.mono ? "#000000" : view.t.dark ? "#3F3F46" : "#475569" }
-                    GradientStop { position: 1; color: Look.mono ? "#000000" : view.t.dark ? "#27272A" : "#1E293B" }
+                    GradientStop { position: 0; color: Look.mono ? Look.ink : view.t.dark ? "#3F3F46" : "#475569" }
+                    GradientStop { position: 1; color: Look.mono ? Look.ink : view.t.dark ? "#27272A" : "#1E293B" }
                 }
-                PathIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 17; lineWidth: 2; path: view.winPiece ? Look.icons.window : Look.icons.lock; color: "#FFFFFF" }
+                PathIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 17; lineWidth: 2; path: view.winPiece ? Look.icons.window : Look.icons.lock; color: Look.mono ? Look.paper : "#FFFFFF" }
                 Column {
                     x: 34; anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - 42
-                    Text { text: view.winPiece ? view.winPiece.sys : qsTr("Ferrix’s system"); color: "#FFFFFF"; font.family: view.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold }
-                    Text { width: parent.width; wrapMode: Text.Wrap; text: view.winPiece ? view.winPiece.sub : qsTr("Sealed and checked at every start"); color: Qt.rgba(1, 1, 1, 0.75); font.family: view.t.font; font.pixelSize: Theme.fs(10) }
+                    Text { text: view.winPiece ? view.winPiece.sys : qsTr("Ferrix’s system"); color: Look.mono ? Look.paper : "#FFFFFF"; font.family: view.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold }
+                    Text { width: parent.width; wrapMode: Text.Wrap; text: view.winPiece ? view.winPiece.sub : qsTr("Sealed and checked at every start"); color: Look.mono ? Look.paper : Qt.rgba(1, 1, 1, 0.75); font.family: view.t.font; font.pixelSize: Theme.fs(10) }
                 }
             }
         }
@@ -191,8 +191,8 @@ FocusScope {
                 id: wayIcon
                 x: 12; y: 12
                 width: 32; height: 32; radius: view.c.square ? 0 : 8
-                color: Look.mono ? "#FFFFFF" : Look.alpha("#0E7490", 0.16)
-                border.width: Look.mono ? 1 : 0; border.color: "#000000"
+                color: Look.mono ? Look.paper : Look.alpha("#0E7490", 0.16)
+                border.width: Look.mono ? 1 : 0; border.color: Look.ink
                 PathIcon { anchors.centerIn: parent; size: 18; lineWidth: 2; path: view.chosen.d; color: parent.parent.tone.ink }
             }
             Column {

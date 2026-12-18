@@ -9,10 +9,12 @@ show, from where it already lives in the repository, so nothing is kept
 twice:
   - screenshots, look buttons and wallpapers from usb-maker/ui/look/ (as
     WebP, made smaller: needs cwebp and webpmux, Debian/Homebrew "webp");
+  - the top's screenshot from website/pictures/ (a Windows program in its
+    locker: Frosted by day, Glass at night; it's the link preview too);
   - the professor from branding/professor/ (moving, and a still for
     people who ask for less motion);
   - app icons from branding/icons/ (Frosted by day, Glass at night);
-  - the logo from branding/;
+  - the logo from branding/ (flat, and steel on the lockers band);
   - fonts from usb-maker/ui/fonts/ and website/fonts/ (cut down to the
     letters the site uses, as WOFF2, when Python has fontTools and brotli;
     otherwise as they are);
@@ -42,6 +44,7 @@ PICTURES = [(f"{LOOK}/shot-{n}.jpg", f"shot-{n}.webp", None) for n in
              "passwords", "online", "help", "pictures", "network", "whiteboard")]
 PICTURES += [(f"{LOOK}/look-{n}.jpg", f"look-{n}.webp", None) for n in
              ("frosted", "glass", "gel", "unix", "gray", "mono")]
+PICTURES += [(f"{HERE}/pictures/locker-{n}.jpg", f"locker-{n}.webp", None) for n in ("day", "night")]
 PICTURES += [(f"{LOOK}/wall-frosted.jpg", "wall-frosted.webp", 1600),
              (f"{LOOK}/wall-glass.jpg", "wall-glass.webp", 1600)]
 PROFESSOR = [("hello-ink.webp", "professor"), ("waiting-ink.webp", "professor-wait")]
@@ -97,8 +100,9 @@ def pictures(out):
         shutil.copyfile(path, os.path.join(img, name + ".webp"))
         # The still: the drawing's first frame, for less motion
         run(webpmux, "-get", "frame", "1", path, "-o", os.path.join(img, name + "-still.webp"))
-    shutil.copyfile(os.path.join(LOOK, "shot-hello.jpg"), os.path.join(img, "og.jpg"))
+    shutil.copyfile(os.path.join(HERE, "pictures/locker-day.jpg"), os.path.join(img, "og.jpg"))
     shutil.copyfile(os.path.join(ROOT, "branding/ferrix-mark-flat.svg"), os.path.join(img, "mark.svg"))
+    shutil.copyfile(os.path.join(ROOT, "branding/ferrix-mark-metal.svg"), os.path.join(img, "mark-metal.svg"))
     shutil.copyfile(os.path.join(ROOT, "branding/ferrix-mark-flat-small.svg"), os.path.join(out, "favicon.svg"))
     for look, name in (("frosted", "icons"), ("glass", "icons-night")):
         shutil.copytree(os.path.join(ROOT, "branding/icons", look), os.path.join(img, name), dirs_exist_ok=True)

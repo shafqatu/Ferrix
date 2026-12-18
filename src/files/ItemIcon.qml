@@ -18,6 +18,7 @@ Item {
     property bool large: false          // the details pane: a bigger shadow
     property string glyph: ""           // a special folder's line drawing (Documents, Pictures…), pressed into its front
     property string cloud: ""           // in a cloud drive: kept, here, online, uploading, fetching, needs (CloudBadge)
+    property bool web: false            // it came from the internet: a globe in the same corner
     readonly property var t: Theme.t
     readonly property bool mono: t.style === "mono"
     readonly property real drawScale: Math.min(width / 68, height / 56)
@@ -165,10 +166,11 @@ Item {
             color: icon.mono ? "#000000" : "#B45309"
         }
     }
-    // In a cloud drive: where the file is, on its bottom right corner
+    // In a cloud drive: where the file is, on its bottom right corner; or
+    // that it came from the internet
     CloudBadge {
-        state_: icon.cloud
-        size: Math.max(10, Math.min(20, Math.round(Math.min(icon.width, icon.height) * 0.27)))
+        state_: icon.cloud !== "" ? icon.cloud : icon.web ? "web" : ""
+        size: Math.max(state_ === "web" ? 13 : 10, Math.min(20, Math.round(Math.min(icon.width, icon.height) * 0.27)))
         x: Math.round(icon.width / 2 + Math.min(icon.width, icon.height * 1.2) * 0.32 - size / 2)
         y: Math.round(icon.height - size * 0.95)
     }

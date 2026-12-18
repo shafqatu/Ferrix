@@ -199,8 +199,14 @@ files and updates come from local files only (`override_update_url`).
 - The extension ids come from the signing keys in `FERRIX_CRX_KEY_DIR` (by
   default `<build>/browser-helpers-keys`, created on first build). If the keys
   change, the ids change, and installed copies are replaced by new ones. Release
-  builds must use one stable key. The keys don't need to be secret, because the
-  id comes from the public key.
+  builds must use one stable key: `scripts/build.sh` copies the keys kept in
+  `out/browser-helper-keys/ARCH/` (the ones Ferrix 0.9.2 shipped: arm64
+  passwords `bonfbpiojbffgionpggjmgaoonkeeeap`, downloads
+  `efmaobglbibcciliikemeddoflegfoml`; x86-64 passwords
+  `dkhengipdccjgoedhbaapfjhcednjkan`, downloads `kplgcgpgaaogfnggjodoedkaolampbml`)
+  into every build folder, and a release build refuses to start without them.
+  They aren't in the repository: anyone holding them could make an extension
+  with Ferrix's ids. Keep a copy with the release keys.
 - A Chrome-type browser keeps its extension's service worker alive only while a
   native port is open. Whenever no bridge is connected (off, or just turned off
   and its bridge stopped), a once-a-minute alarm wakes it to ask again. So

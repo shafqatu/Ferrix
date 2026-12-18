@@ -12,7 +12,7 @@
 
 #include <linux/input-event-codes.h>
 
-#include <wayfire/nonstd/wlroots.hpp>
+#include <wayfire/nonstd/wlroots-full.hpp>
 #include <wayfire/output.hpp>
 #include <wayfire/opengl.hpp>
 #include <wayfire/core.hpp>
@@ -22,9 +22,11 @@
 #include "deco-subsurface.hpp"
 #include "deco-layout.hpp"
 #include "deco-theme.hpp"
+#include "deco-once.hpp"
 #include <wayfire/window-manager.hpp>
 
 #include <wayfire/plugins/common/cairo-util.hpp>
+#include <wayfire/unstable/wlr-surface-node.hpp>
 
 #include <cairo.h>
 
@@ -48,14 +50,16 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
             int target_width  = width * scale;
             int target_height = height * scale;
             if ((title_texture.tex.width != target_width) || (title_texture.tex.height != target_height) ||
-                (title_texture.current_text != view->get_title()) || (title_texture.active != active))
+                (title_texture.current_text != view->get_title()) || (title_texture.active != active) ||
+                (title_texture.end_room != end_room))
             {
                 auto surface = theme.render_titlebar(view->get_title(), target_width, target_height,
-                    scale, active);
+                    scale, active, end_room);
                 cairo_surface_upload_to_texture(surface, title_texture.tex);
                 cairo_surface_destroy(surface);
                 title_texture.current_text = view->get_title();
                 title_texture.active = active;
+                title_texture.end_room = end_room;
             }
         }
     }
@@ -65,7 +69,27 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
         wf::simple_texture_t tex;
         std::string current_text = "";
         bool active = true;
+        int end_room = 0;
     } title_texture;
+
+    // A once-window ("Open it just this once", deco-once.hpp): the ring in the
+    // resize margin, and the chip, which is a node of its own. Nobody else's
+    // window has either.
+    struct
+    {
+        bool is = false;
+        wf::decor::once_look_t look;
+        wf::decor::once_ring_t ring;
+        std::shared_ptr<wf::decor::once_chip_node_t> chip;
+        std::shared_ptr<wf::decor::once_edge_node_t> edge;      // in full screen, the ring over its edge
+    } once;
+    int end_room = 0;       // what the title leaves free for the chip
+    // Where the frame is drawn: cached_region, and for the ring the corners
+    // behind a window that rounds its own
+    wf::region_t drawn_region;
+    // From the chip to the title bar's end, and the title bar of Ferrix's own
+    // apps (src/ui/TitleBar.qml)
+    static constexpr int CHIP_INSET = 10, OWN_TITLE_HEIGHT = 40;
 
   public:
     wf::decor::decoration_theme_t theme;
@@ -79,6 +103,11 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
     int current_top  = 0;
     /** Invisible resize margin in use (none for tiled windows) */
     int current_pad  = 0;
+    /**
+     * Where the window begins on its own surface: other apps that draw their own
+     * title bar (GTK's) paint their shadow on it too, left of and above the window.
+     */
+    wf::point_t shadow{0, 0};
 
     simple_decoration_node_t(wayfire_toplevel_view view) :
         node_t(false),
@@ -102,9 +131,93 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
         update_decoration_size();
     }
 
+    void set_once(std::shared_ptr<wf::decor::once_chip_node_t> chip,
+        std::shared_ptr<wf::decor::once_edge_node_t> edge, const wf::decor::once_look_t& look)
+    {
+        once.edge = edge;
+        once.is   = true;
+        once.look = look;
+        once.chip = chip;
+        place_chip();
+        update_drawn_region();
+    }
+
+    bool is_once() const
+    {
+        return once.is;
+    }
+
+    /** The chip goes at the end of the title bar, whoever draws that. */
+    void place_chip()
+    {
+        auto view = _view.lock();
+        if (!once.chip || !view)
+        {
+            return;
+        }
+
+        // From the window's contents: its title bar is above them, or their
+        // own top. Another app's own title bar has its buttons there, so it
+        // gets no chip: the ring stays round it instead (has_own_title()).
+        const int width = size.width - 2 * current_left;
+        wf::geometry_t bar{0, 0, 0, 0};
+        if (!view->toplevel()->current().fullscreen && (width > 0))
+        {
+            if (theme.get_title_height() > 0)
+            {
+                bar = {0, -theme.get_title_height(), width, theme.get_title_height()};
+            } else if (!has_own_title())
+            {
+                bar = {0, 0, width, OWN_TITLE_HEIGHT};
+            }
+        }
+
+        once.chip->place(bar, CHIP_INSET);
+        once.edge->place(view->toplevel()->current().fullscreen ?
+            wf::construct_box({0, 0}, wf::dimensions(view->get_geometry())) : wf::geometry_t{0, 0, 0, 0});
+        const int chip_width = once.chip->get_box().width;
+        end_room = chip_width > 0 ? CHIP_INSET + chip_width + 10 : 0;
+    }
+
+    /** The app draws a title bar that isn't Ferrix's. */
+    bool has_own_title()
+    {
+        auto view = _view.lock();
+        return theme.is_frame_only() && !(view && (view->get_app_id().rfind("org.ferrix.", 0) == 0));
+    }
+
+    /** Radius of the corners that the window rounds itself; 0 when the frame's title bar is on top. */
+    int own_corners()
+    {
+        if (!theme.is_frame_only() || (theme.get_outline() > 0))
+        {
+            return 0;
+        }
+
+        // Ferrix's apps (Theme.qml, appRadius); others are rounder at most,
+        // and what's behind the window then doesn't show
+        return has_own_title() ? 14 : (theme.style().name == "Frosted") ? 6 : 8;
+    }
+
+    void update_drawn_region()
+    {
+        drawn_region = cached_region;
+        const int pad = current_pad, notch = own_corners();
+        if (once.is && (pad > 0) && (notch > 0) && !cached_region.empty())
+        {
+            for (int x : {pad, size.width - pad - notch})
+            {
+                for (int y : {pad, size.height - pad - notch})
+                {
+                    drawn_region |= wf::geometry_t{x, y, notch, notch};
+                }
+            }
+        }
+    }
+
     wf::point_t get_offset()
     {
-        return {-current_left, -current_top};
+        return {shadow.x - current_left, shadow.y - current_top};
     }
 
     void render_title(const wf::render_target_t& fb,
@@ -132,7 +245,16 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
         // The visible frame sits inside the invisible resize margin.
         const int pad = current_pad;
         wf::geometry_t visible{origin.x + pad, origin.y + pad, size.width - 2 * pad, size.height - 2 * pad};
-        theme.render_frame(fb, visible, scissor, activated, pad > 0);
+        if (once.is && (pad > 0))
+        {
+            // The ring has the margin to itself: no hard shadow there
+            OpenGL::render_begin(fb);
+            fb.logic_scissor(scissor);
+            once.ring.render(fb, once.look, wf::construct_box(origin, size), theme.get_outline(), own_corners());
+            OpenGL::render_end();
+        }
+
+        theme.render_frame(fb, visible, scissor, activated, (pad > 0) && !once.is);
 
         // Title bar first, then the buttons on top of it
         auto renderables = layout.get_renderable_areas();
@@ -205,7 +327,7 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
         void schedule_instructions(std::vector<wf::scene::render_instruction_t>& instructions,
             const wf::render_target_t& target, wf::region_t& damage) override
         {
-            auto our_region = self->cached_region + self->get_offset();
+            auto our_region = self->drawn_region + self->get_offset();
             wf::region_t our_damage = damage & our_region;
             if (!our_damage.empty())
             {
@@ -333,6 +455,8 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
                 this->cached_region = layout.calculate_region();
             }
 
+            place_chip();
+            update_drawn_region();
             view->damage();
         }
     }
@@ -350,6 +474,16 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
         current_left = m.left;
         current_top  = m.top;
         current_pad  = std::max(0, m.left - theme.get_outline());
+
+        wlr_surface *surface = view->get_wlr_surface();
+        wlr_xdg_surface *xdg = surface ? wlr_xdg_surface_try_from_wlr_surface(surface) : nullptr;
+        wlr_box box{0, 0, 0, 0};
+        if (xdg)
+        {
+            wlr_xdg_surface_get_geometry(xdg, &box);
+        }
+
+        shadow = {box.x, box.y};
     }
 
     void update_decoration_size()
@@ -364,13 +498,37 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
         {
             this->cached_region = layout.calculate_region();
         }
+
+        place_chip();
+        update_drawn_region();
     }
 };
+
+wl_client *wf::client_of(wayfire_toplevel_view view)
+{
+    if (auto client = view->get_client())
+    {
+        return client;
+    }
+
+    // Being mapped: the view doesn't say yet, but its contents are in place
+    for (auto& child : view->get_surface_root_node()->get_children())
+    {
+        auto contents = dynamic_cast<wf::scene::wlr_surface_node_t*>(child.get());
+        if (contents && contents->get_surface())
+        {
+            return wl_resource_get_client(contents->get_surface()->resource);
+        }
+    }
+
+    return nullptr;
+}
 
 wf::simple_decorator_t::simple_decorator_t(wayfire_toplevel_view view)
 {
     this->view = view;
     deco = std::make_shared<simple_decoration_node_t>(view);
+    look_for_once();
     deco->resize(wf::dimensions(view->get_pending_geometry()));
     wf::scene::add_back(view->get_surface_root_node(), deco);
 
@@ -411,12 +569,52 @@ wf::simple_decorator_t::simple_decorator_t(wayfire_toplevel_view view)
         {
             deco->resize(wf::dimensions(this->view->get_geometry()));
         }
+
+        // The contents were put in front when they came
+        if (chip)
+        {
+            wf::scene::raise_to_front(edge);
+            wf::scene::raise_to_front(chip);
+        }
     };
 }
 
 wf::simple_decorator_t::~simple_decorator_t()
 {
     wf::scene::remove_child(deco);
+    if (chip)
+    {
+        wf::scene::remove_child(edge);
+        wf::scene::remove_child(chip);
+    }
+}
+
+void wf::simple_decorator_t::look_for_once()
+{
+    if (chip)
+    {
+        return;
+    }
+
+    if (const auto id = once_clients->find(client_of(view)))
+    {
+        const auto look = wf::decor::once_look_for(deco->theme.style());
+        chip = std::make_shared<wf::decor::once_chip_node_t>(view, look, *id);
+        edge = std::make_shared<wf::decor::once_edge_node_t>(look);
+        deco->set_once(chip, edge, look);
+        wf::scene::add_front(view->get_surface_root_node(), edge);
+        wf::scene::add_front(view->get_surface_root_node(), chip);
+    }
+}
+
+void wf::simple_decorator_t::relabel_once()
+{
+    if (chip)
+    {
+        chip->set_label(wf::decor::once_label());
+        deco->place_chip();
+        view->damage();
+    }
 }
 
 void wf::simple_decorator_t::resize_frame(wf::dimensions_t size)
@@ -434,7 +632,10 @@ wf::decoration_margins_t wf::simple_decorator_t::get_margins(const wf::toplevel_
     // Floating windows get an invisible margin around the frame that takes
     // resize drags (and holds the hard shadow of the classic themes). Tiled
     // and maximized windows sit flush against the screen edges and each other.
-    const int pad  = state.tiled_edges ? 0 : wf::decor::RESIZE_MARGIN;
+    // (A once-window with another app's own title bar has no chip, so it keeps
+    // its ring then: it's never without a mark.)
+    const bool ring = deco->is_once() && deco->has_own_title();
+    const int pad   = (state.tiled_edges && !ring) ? 0 : wf::decor::RESIZE_MARGIN;
     const int side = pad + deco->theme.get_outline();
     return wf::decoration_margins_t{
         .left   = side,

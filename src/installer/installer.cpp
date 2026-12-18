@@ -5,6 +5,7 @@
 #include "activation.h"
 #include "launch.h"
 #include "launchtoken.h"
+#include "once.h"
 #include "opener.h"
 #include "packageinfo.h"
 #include "packagekind.h"
@@ -187,7 +188,11 @@ Installer::Installer(QObject *parent) : QObject(parent)
         m_box = {{"system", "windows"}};
         addWindowsChoices();
     }
-    if (!s_show.isEmpty() && qEnvironmentVariableIsSet("FERRIX_INSTALLER_SAMPLE")) {
+    const bool isSample = !s_show.isEmpty() && qEnvironmentVariableIsSet("FERRIX_INSTALLER_SAMPLE");
+    m_onceOffered = ferrix::once::canOpen(m_path) && (isSample || QFile::exists(QString::fromLatin1(ferrix::once::kProgram)));
+    m_onceSuggested = isSample ? ferrix::once::originOf(m_path).known() : ferrix::once::whyAsk(m_path) == QLatin1String("program");
+    addWindowsChoices();
+    if (isSample) {
         sample(s_show);
         return;
     }
@@ -497,14 +502,12 @@ void Installer::install()
 
 void Installer::openOnce()
 {
-    if (m_info.value(QStringLiteral("kind")).toString() == QStringLiteral("windows")) {
-        runWindows(QStringLiteral("once"));
-        return;
-    }
-    if (m_info.value(QStringLiteral("kind")).toString() != QStringLiteral("appimage") || !m_info.value(QStringLiteral("canInstall")).toBool()) return;
-    m_once = true;
-    m_windowsAction.clear();
-    runBox({QStringLiteral("open-once"), m_path});
+    if (!m_onceOffered || m_process) return;
+    // Its own "Opening…" window takes over; --say: what goes wrong is a notification, not only a line
+    const QString why = ferrixopen::startApp({QString::fromLatin1(ferrix::once::kProgram), QStringLiteral("open"), m_path, QStringLiteral("--from"), QStringLiteral("Installer"), QStringLiteral("--say")},
+                                             QStringLiteral("org.ferrix.Once"), m_info.value(QStringLiteral("name")).toString(), QDir::homePath(), ferrix::launchToken());
+    if (why.isEmpty()) QCoreApplication::quit();
+    else setState(m_state, why);
 }
 
 bool Installer::getFromStore()
@@ -643,7 +646,8 @@ bool Installer::openApp()
 
 // ---- Windows programs ------------------------------------------------------------------
 // What the card offers, and which first: installers install, portable programs
-// are kept, batch files run once; a shortcut opens the program it points to
+// are kept, batch files run once (what came from the internet: just this once first,
+// when Security Center says to ask); a shortcut opens the program it points to
 // when that's installed here (or next to it)
 void Installer::addWindowsChoices()
 {
@@ -654,13 +658,13 @@ void Installer::addWindowsChoices()
     QString choice;
     if (kind == QStringLiteral("lnk")) {
         if (!m_shortcutApp.isEmpty()) choices = {QStringLiteral("run")};
-        else if (!m_runPath.isEmpty()) choices = {QStringLiteral("once")};
+        else if (!m_runPath.isEmpty()) choices = {QStringLiteral("start")};   // (it needs the files beside it)
         w.insert(QStringLiteral("shortcutApp"), m_shortcutApp);
         w.insert(QStringLiteral("shortcutLocal"), m_runPath);
     } else if (kind == QStringLiteral("bat")) {
         choices = {QStringLiteral("once")};
     } else if (isInstallerEngine(installer)) {
-        choices = {QStringLiteral("install")};
+        choices = {QStringLiteral("install"), QStringLiteral("once")};
     } else if (installer == QStringLiteral("7zip")) {
         choices = {QStringLiteral("install"), QStringLiteral("once")};
     } else if (installer == QStringLiteral("portable")) {
@@ -669,6 +673,8 @@ void Installer::addWindowsChoices()
         choices = {QStringLiteral("install"), QStringLiteral("keep"), QStringLiteral("once")};
         choice = w.value(QStringLiteral("setupLike")).toBool() ? QStringLiteral("install") : QStringLiteral("keep");
     }
+    if (!m_onceOffered) choices.removeAll(QStringLiteral("once"));
+    if (m_onceSuggested && choices.contains(QStringLiteral("once"))) choice = QStringLiteral("once");
     if (choice.isEmpty() && !choices.isEmpty()) choice = choices.first();
     w.insert(QStringLiteral("choices"), choices);
     w.insert(QStringLiteral("choice"), choice);
@@ -731,6 +737,7 @@ void Installer::runWindows(const QString &action)
     const QString name = m_info.value(QStringLiteral("name")).toString();
     m_error.clear();
     m_failCode.clear();
+    if (action == QStringLiteral("once")) return openOnce();
     if (action == QStringLiteral("run")) {   // a shortcut to an app installed here
         const QString id = m_shortcutApp.value(QStringLiteral("id")).toString();
         static const QRegularExpression valid(QStringLiteral("^[a-z0-9-]{1,40}$"));
@@ -747,7 +754,7 @@ void Installer::runWindows(const QString &action)
         return;
     }
     m_windowsAction = action;
-    m_once = action == QStringLiteral("once");
+    m_once = action == QStringLiteral("start");
     m_windowsReady = false;
     m_hidden = false;
     m_making = false;
@@ -766,7 +773,7 @@ void Installer::runWindows(const QString &action)
                                              {"sub", action == QStringLiteral("install") ? tr("Finish it in its window") : tr("Copied to its drive")}, {"state", "wait"}},
                                  QVariantMap{{"key", "apps"}, {"label", tr("Into Apps")}, {"sub", tr("Search and the dock")}, {"state", "wait"}}};
     setState(QStringLiteral("busy"));
-    // Install and keep ask for the password themselves (polkit); Open once first makes
+    // Install and keep ask for the password themselves (polkit); a shortcut's program first makes
     // sure the account's Windows drive is ready (the first time), then starts it apart
     QStringList args;
     if (m_once) {
@@ -948,7 +955,7 @@ void Installer::sampleWindows(const QString &show)
     const QString choice = m_info.value(QStringLiteral("windows")).toMap().value(QStringLiteral("choice")).toString();
     if (m_state == QStringLiteral("busy")) {
         m_windowsAction = choice.isEmpty() ? QStringLiteral("install") : choice;
-        m_once = m_windowsAction == QStringLiteral("once");
+        m_once = m_windowsAction == QStringLiteral("start");
         const bool install = m_windowsAction == QStringLiteral("install");
         m_stages = {QVariantMap{{"key", "first"}, {"label", tr("Windows apps")}, {"sub", tr("Only the first time")}, {"state", m_making ? "now" : "done"}},
                     QVariantMap{{"key", "drive"}, {"label", tr("Its drive")}, {"sub", tr("Its own C: drive")}, {"state", m_making ? "wait" : "done"}},

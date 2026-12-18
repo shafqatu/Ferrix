@@ -51,6 +51,12 @@ var items = [
     { id: "ai", group: "Security & Privacy", label: "Professor", desc: "The AI on this computer, no internet", long: "The professor: Ferrix Help and an AI that runs on this computer, with no internet. He answers, and does what you ask with an Undo.", bg: "#F3E8FF", fg: "#7E22CE", page: true, d: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" }
 ]
 
+// Pages inside a page that searching finds by themselves (words: what people
+// may type for them); the grid and the sidebar show only the page they're in
+var parts = [
+    { id: "security/once", group: "Security & Privacy", label: "Just this once", desc: "Open files in a throwaway locker", long: "Anything opened just this once runs in a locker that sees only it, and is thrown away when it closes.", words: "open it just this once throwaway throw away disposable temporary sandbox sandboxed isolate isolated container macro macros suspicious suspect untrusted unknown unsafe risky attachment attachments exe installer virus malware quarantine test try", bg: "#DBEAFE", fg: "#1D4ED8", page: true, d: "M7 3h10 M7 21h10 M8 3c0 4.5 8 4.5 8 9s-8 4.5-8 9 M16 3c0 4.5-8 4.5-8 9s8 4.5 8 9" }
+]
+
 // Everyday words that should find an item ("ram" finds Task Manager)
 var keywords = {
     tasks: "processes ram memory cpu monitor performance kill services", console: "logs journal crash errors events",
@@ -79,12 +85,13 @@ var searchWords = "help search words"
 function tr(text, meaning) { return text ? (meaning ? qsTranslate("controlpanel", text, meaning) : qsTranslate("controlpanel", text)) : text }
 function groupName(g) { return tr(g) }
 var keywordsEn = {}
-items.forEach(function (it) {
-    it.en = { label: it.label, desc: it.desc, long: it.long || "", plan: it.plan || [] }
+items.concat(parts).forEach(function (it) {
+    it.en = { label: it.label, desc: it.desc, long: it.long || "", plan: it.plan || [], words: it.words || "" }
     it.label = tr(it.label)
     it.desc = tr(it.desc)
     if (it.long) it.long = tr(it.long)
     if (it.plan) it.plan = it.plan.map(function (p) { return tr(p) })
+    if (it.words) it.words = tr(it.words, searchWords)
 })
 for (var kw in keywords) { keywordsEn[kw] = keywords[kw]; keywords[kw] = tr(keywords[kw], searchWords) }
 
@@ -106,14 +113,15 @@ function matches(it, query) {
     var want = words(query)
     if (!want.length) return true
     var e = it.en || {}
-    var have = words(it.label + " " + it.desc + " " + (it.long || "") + " " + (it.plan || []).join(" ") + " " + (keywords[it.id] || "") + " "
-                     + (e.label || "") + " " + (e.desc || "") + " " + (e.long || "") + " " + (e.plan || []).join(" ") + " " + (keywordsEn[it.id] || ""))
+    var have = words(it.label + " " + it.desc + " " + (it.long || "") + " " + (it.plan || []).join(" ") + " " + (keywords[it.id] || it.words || "") + " "
+                     + (e.label || "") + " " + (e.desc || "") + " " + (e.long || "") + " " + (e.plan || []).join(" ") + " " + (keywordsEn[it.id] || e.words || ""))
     return want.every(function (w) { return have.some(function (h) { return begins(h, w) }) })
 }
 function grouped(query) {
     var out = []
+    var all = words(query || "").length ? items.concat(parts) : items
     for (var g = 0; g < groups.length; ++g) {
-        var list = items.filter(function (it) { return it.group === groups[g] && matches(it, query || "") })
+        var list = all.filter(function (it) { return it.group === groups[g] && matches(it, query || "") })
         if (list.length) out.push({ label: groups[g], name: groupName(groups[g]), items: list })
     }
     return out

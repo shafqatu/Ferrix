@@ -34,6 +34,13 @@ the panel looks like the Passwords panels.
 The switch and the limit are Downloads' own (`FirefoxSettings()`), asked when
 a download's size is known and kept for 30 s.
 
+Whatever Firefox keeps is **marked** once it's finished (`downloads.onChanged`):
+the bridge writes where it came from on the file itself, as extended
+attributes (`../once/CONTRACT.md`), so Files shows a globe and the address, and
+Ferrix can ask before a program from the internet is opened. A page's own
+script may have made the file (`blob:`): then only the page's site is known.
+Private windows' downloads aren't marked: the add-on isn't there.
+
 Handing over: while Firefox's copy carries on, the bridge sends Downloads the
 address (and the final one after redirects, if different), the file name,
 size, type, referrer, the page it came from, Firefox's user agent, the cookies
@@ -100,19 +107,29 @@ are `badRequest` (nothing reaches Downloads); a different `v` is `badVersion`.
 | `handOver` | `url`, `filename`, `size`; optional `finalUrl`, `mime`, `referrer`, `page`, `userAgent`, `cookies`, `checksum` | `status`: `"accepted"` with `download` (Downloads' id), or `"declined"` | `HandOver(a{sv}) → (ss)` |
 | `takeBack` | `download` | `taken` (bool) | `TakeBack(s) → b` |
 | `show` | – | – | `Show()` |
+| `mark` | `path`; optional `url`, `page` | `marked` (bool) | none (the bridge marks the file itself) |
 
 Event from the bridge: `{"v": 1, "event": "theme", "look": {theme, accent, uiFont, textSize, reduceMotion}}`
 when `~/.config/ferrix/shell.json` changes.
 
 Field rules:
 
-* `url` (required), `finalUrl`, `referrer`, `page`: `http://` or `https://`
+* `url` (required; optional in `mark`), `finalUrl`, `referrer`, `page`: `http://` or `https://`
   (lower case, as the browser writes them), printable ASCII without spaces, a
   host, no user name or password, at most 16384 characters; the optional ones
   may be `""`.
 * `filename`: one name, 1–255 UTF-8 bytes, no `/`, not `.` or `..`, no control
   characters, no text-direction characters (U+202A–202E, U+2066–2069,
   U+200E/F, U+061C); the add-on replaces those with `_`.
+* `path` (mark): a whole path to a file, at most 4096 UTF-8 bytes, no control
+  characters. The bridge opens it without following a link and marks it only
+  when it's a regular file of the person's own with no other name (hard
+  link), written in the last 5 minutes, whose real place is inside their home
+  and in no hidden folder; anything else answers `marked: false`, as does a
+  disk that can't keep attributes. The addresses are written without what's
+  after the `?` (signed links carry keys there), and who saved it is the
+  browser the bridge was started for ("Firefox", "Microsoft Edge"…), not
+  something a message can say.
 * `size`: a whole number from −1 (unknown) to 2^53−1.
 * `mime`: at most 255 printable ASCII characters. `userAgent`: at most 1024.
 * `checksum`: `""`, `sha256:` + 64 or `sha512:` + 128 lower-case hex digits.
@@ -172,6 +189,11 @@ bridge, passed to Downloads and nowhere else. The bridge logs nothing
 (Firefox shows a host's stderr in its console), makes no core files, and
 wipes the bytes of every message once handled.
 
+**Marking files.** A message can only put a "came from the internet" note on a
+file just written in the home folder, which at worst makes Ferrix ask before
+opening it. Nothing can be taken off a file or written into it, and nothing is
+read from it.
+
 **Private windows.** Their downloads are never touched, their tabs never
 read, and the add-on isn't allowed in them (`private_browsing: false`).
 
@@ -202,7 +224,11 @@ add-on is unchanged. In those browsers the bridge runs with `--browser <id>
 <origin>` on a socket, started by `ferrix-browser-host`, and tells Downloads which
 browser it speaks for. See `../browser-helpers/README.md`. When the shared
 files change, raise `manifest.chrome.json`'s version (Chrome updates only to a
-higher one).
+higher one). The Firefox add-on's version (`manifest.json`) too: Firefox
+installs the .xpi again only when its version isn't the one it has. `mark`
+came with 1.1 (1.1.0 there); an older bridge answers it with `unknownType`,
+and the file just isn't marked. Chrome-type browsers write
+`user.xdg.origin.url` themselves; `mark` adds the rest.
 
 ## Building and testing
 

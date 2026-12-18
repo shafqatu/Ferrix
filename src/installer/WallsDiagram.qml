@@ -34,7 +34,7 @@ Item {
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
-            strokeColor: Look.mono ? "#000000" : Look.alpha(Look.ok, 0.7)
+            strokeColor: Look.mono ? Look.ink : Look.alpha(Look.ok, 0.7)
             strokeWidth: 1.5
             fillColor: "transparent"
             strokeStyle: ShapePath.DashLine
@@ -48,7 +48,7 @@ Item {
             }
         }
         ShapePath {
-            strokeColor: Look.mono ? "#000000" : Look.alpha(Look.bad, 0.55)
+            strokeColor: Look.mono ? Look.ink : Look.alpha(Look.bad, 0.55)
             strokeWidth: 1.5
             fillColor: "transparent"
             strokeStyle: ShapePath.DashLine
@@ -81,8 +81,8 @@ Item {
         x: walls.roomX; y: walls.roomY
         width: walls.roomW; height: walls.roomH
         radius: walls.c.square ? 0 : 14
-        color: Look.mono ? "#FFFFFF" : walls.c.card
-        border.width: 2; border.color: Look.mono ? "#000000" : Look.alpha(walls.hue, 0.7)
+        color: Look.mono ? Look.paper : walls.c.card
+        border.width: 2; border.color: Look.mono ? Look.ink : Look.alpha(walls.hue, 0.7)
         Rectangle {
             visible: !Look.mono
             anchors.fill: parent; anchors.margins: 4
@@ -117,8 +117,8 @@ Item {
         Rectangle {
             x: 7; anchors.verticalCenter: parent.verticalCenter
             width: 18; height: 18; radius: walls.c.square ? 0 : 9
-            color: Look.mono ? "#FFFFFF" : Look.alpha(tag.ok ? Look.ok : Look.bad, 0.14)
-            border.width: Look.mono ? 1 : 0; border.color: "#000000"
+            color: Look.mono ? Look.paper : Look.alpha(tag.ok ? Look.ok : Look.bad, 0.14)
+            border.width: Look.mono ? 1 : 0; border.color: Look.ink
             PathIcon { anchors.centerIn: parent; size: 11; lineWidth: 2.6; path: tag.ok ? Look.icons.check : Look.icons.cross; color: tag.ok ? Look.ok : Look.bad }
         }
         Column {

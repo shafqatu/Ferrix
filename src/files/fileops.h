@@ -125,6 +125,16 @@ class FileOps : public QObject
     Q_INVOKABLE QString setAsWallpaper(const QString &path);
     /** Open a file with its app. Returns a message for the person, or "". */
     Q_INVOKABLE QString open(const QString &path);
+    /** A choice in the menu: this file in a locker of its own, thrown away when it closes
+        (src/once)? Reads a little of it, so only for the one that's chosen. */
+    Q_INVOKABLE bool canOpenOnce(const QString &path) const;
+    /** Open it just this once (ferrix-once shows what happens from there); "" or why not. */
+    Q_INVOKABLE QString openOnce(const QString &path);
+    /** Where a file came from, by its marks (origin.h): { known, kind: "web" | "mail" | "nearby" | "",
+        site, url, page, by, when, check, from, newSender, line: "tinytasks.example, saved by Firefox" } */
+    Q_INVOKABLE QVariantMap cameFrom(const QString &path) const;
+    /** Take those marks off it; "" or why not. */
+    Q_INVOKABLE QString forgetOrigin(const QString &path);
     /** Make "New folder" (or "New folder 2"…) in @dir; returns its name, or "" on failure. */
     Q_INVOKABLE QString newFolder(const QString &dir);
     /** Rename; returns an error message, or "". */

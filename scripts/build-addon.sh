@@ -57,6 +57,10 @@
 #                                (and don't sign a folder)
 #   FERRIX_ADDON_KEEP=1          keep the build folder in the VM (debugging)
 #   FERRIX_ADDON_SIMULATE=1      only show what apt would install (no lock taken)
+#   FERRIX_ADDON_LEVEL=<level>   make it with this compatibility level (tests
+#                                with an image from before os-release had one)
+#   FERRIX_ADDON_TEST_MARK=<a-z0-9>  the test add-on only: a line that makes it
+#                                differ from the last one built (update tests)
 # Like scripts/build.sh it takes the build lock (one build at a time in the
 # VM); scripts/build.sh calls it with the lock held (FERRIX_BUILD_LOCK_HELD=1).
 set -euo pipefail
@@ -168,6 +172,7 @@ if [ "$IN_VM" = no ]; then
     limactl shell "$VM" -- sudo env FERRIX_ADDON_KEY="${FERRIX_ADDON_KEY:-}" FERRIX_ADDON_CERT="${FERRIX_ADDON_CERT:-}" \
         FERRIX_ADDON_OUT="${FERRIX_ADDON_OUT:-}" FERRIX_ADDON_KEEP="${FERRIX_ADDON_KEEP:-0}" FERRIX_ADDON_SIMULATE="${FERRIX_ADDON_SIMULATE:-0}" \
         FERRIX_ADDON_MLDSA_KEY="${FERRIX_ADDON_MLDSA_KEY:-}" FERRIX_RELEASE_VMDIR="${FERRIX_RELEASE_VMDIR:-}" FERRIX_KERNEL="${FERRIX_KERNEL:-}" \
+        FERRIX_ADDON_LEVEL="${FERRIX_ADDON_LEVEL:-}" FERRIX_ADDON_TEST_MARK="${FERRIX_ADDON_TEST_MARK:-}" \
         bash "$ROOT/scripts/build-addon.sh" --in-vm "$TARGET" "$NAME" "$VERSION" || rc=$?
     exit $rc
 fi
@@ -258,6 +263,12 @@ else
 fi
 KVER=$(ls "$W/base-usr/lib/modules" | head -n 1)
 [ -n "$KVER" ] || { echo "No kernel in /usr/lib/modules of $VERSION" >&2; exit 1; }
+# Its compatibility level (os-release's SYSEXT_LEVEL, Ferrix from 0.9.3 on):
+# an add-on made with it fits every version with the same level, so one
+# whose files didn't change carries over to the next version unchanged
+# (scripts/publish.sh add); without one (0.9.2 and older) only this version
+# (FERRIX_ADDON_LEVEL: another, for tests with an image made before levels)
+LEVEL=${FERRIX_ADDON_LEVEL:-$(sed -n 's/^SYSEXT_LEVEL=//p' "$W/base-usr/lib/os-release" | tr -d "\"'" | tail -n 1)}
 echo "Add-on $NAME for Ferrix $VERSION ($TARGET, kernel $KVER)"
 
 # apt, the VM's own, for the image's architecture: its lists and downloads are
@@ -569,13 +580,15 @@ fi
 
 # Ferrix's own files for the add-on
 [ -d "$ADD/extra" ] && cp -a "$ADD/extra/." "$W/tree/"
-# What it is, and the only Ferrix it fits: systemd-sysext merges it only when
-# ID and VERSION_ID match the running system's os-release (sealed Ferrix's
-# VERSION_ID is its version)
+# What it is, and which Ferrix it fits: systemd-sysext merges it only when ID
+# matches and then, when both say one, SYSEXT_LEVEL (Ferrix from 0.9.3 on);
+# otherwise VERSION_ID (sealed Ferrix's VERSION_ID is its version). Nothing
+# in it names the version or the time it was made (only its .json does), so
+# an add-on whose files didn't change comes out byte for byte the same.
 mkdir -p "$W/tree/usr/lib/extension-release.d"
 {
     echo "ID=ferrix"
-    echo "VERSION_ID=$VERSION"
+    if [ -n "$LEVEL" ]; then echo "SYSEXT_LEVEL=$LEVEL"; else echo "VERSION_ID=$VERSION"; fi
     echo "ARCHITECTURE=$ARCH"
     echo "SYSEXT_SCOPE=system"
     [ "$RELOAD_MANAGER" = 1 ] && echo "EXTENSION_RELOAD_MANAGER=1"
@@ -583,10 +596,34 @@ mkdir -p "$W/tree/usr/lib/extension-release.d"
     echo "FERRIX_ADDON_TITLE=\"$TITLE\""
     echo "FERRIX_ADDON_DRIVER=$DRIVER_VERSION"
     [ -n "$GPU_LIST" ] && echo "FERRIX_ADDON_GPUS=$GPU_LIST"
-    echo "FERRIX_ADDON_KERNEL=$KVER"
-    echo "FERRIX_ADDON_BUILT=$(date -u +%Y-%m-%dT%H:%MZ)"
+    # (tests: a test add-on that differs from the last one built)
+    [ "$NAME" = test ] && [ -n "${FERRIX_ADDON_TEST_MARK:-}" ] && echo "FERRIX_ADDON_TEST_MARK=${FERRIX_ADDON_TEST_MARK//[^a-z0-9]/}"
+    # (kernel modules fit only this kernel)
+    [ -n "$DKMS_PACKAGES" ] && echo "FERRIX_ADDON_KERNEL=$KVER"
+    [ -n "$LEVEL" ] || echo "FERRIX_ADDON_BUILT=$(date -u +%Y-%m-%dT%H:%MZ)"
 } > "$W/tree/usr/lib/extension-release.d/extension-release.$NAME"
 chown -R root:root "$W/tree"
+# Without overlayfs's own notes (trusted.overlay.*: the throwaway roots'
+# overlays leave them on the folders, among them a new random overlay.uuid
+# each build); they mean nothing in an add-on
+python3 -I - "$W/tree" <<'PY'
+import os, sys
+for root, dirs, files in os.walk(sys.argv[1]):
+    for p in [root] + [os.path.join(root, n) for n in dirs + files]:
+        try:
+            names = os.listxattr(p, follow_symlinks=False)
+        except OSError:
+            continue
+        for x in names:
+            if x.startswith("trusted.overlay."):
+                os.removexattr(p, x, follow_symlinks=False)
+PY
+# Every file's time the same (what the packages say, or this build's time
+# for what was made here, would differ from build to build); erofs keeps them
+if [ -n "$LEVEL" ]; then
+    export SOURCE_DATE_EPOCH=1767225600   # 2026-01-01
+    find "$W/tree" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+fi
 
 # ---- The image: erofs, dm-verity, the signed root hash ------------------------
 RAW="$W/$NAME.raw"
@@ -601,8 +638,7 @@ systemd-repart --empty=create --size=auto --dry-run=no --offline=yes --architect
 # The post-quantum signature: ML-DSA-65 over the same root hash, added to
 # the signature partition's JSON (16 KiB, room to spare) beside systemd's
 # PKCS#7 one ("ferrixMlDsa65"; systemd reads only its own fields)
-if [ "$MLKEY" != none ]; then
-    python3 -I - "$RAW" "$MLKEY" "$W/roothash" <<'PY'
+python3 -I - "$RAW" "$MLKEY" "$W/roothash" <<'PY'
 import base64, json, subprocess, sys
 raw, key, rhfile = sys.argv[1:4]
 SIG_TYPES = {"6db69de6-29f4-4758-a7a5-962190f00ce3", "41092b05-9fc8-4523-994f-2def0408b176",   # root-verity-sig arm64, x86-64
@@ -618,6 +654,8 @@ with open(raw, "r+b") as f:
     j = json.loads(f.read(size).rstrip(b"\0"))
     with open(rhfile, "w") as h:
         h.write(j["rootHash"])
+    if key == "none":
+        sys.exit(0)
     # (deterministic, FIPS 204's other mode: the same root hash gets the same
     # signature, so an unchanged add-on stays byte for byte the same)
     sig = subprocess.run(["openssl", "pkeyutl", "-sign", "-inkey", key, "-rawin", "-in", rhfile,
@@ -631,7 +669,6 @@ with open(raw, "r+b") as f:
     f.write(out + b"\0" * (size - len(out)))
 print("  ML-DSA-65 signature added (%d bytes)" % len(sig))
 PY
-fi
 systemd-dissect --no-pager "$RAW" 2>/dev/null | sed -n '1,/^$/p' | sed 's/^/  /' || true
 rawsize=$(stat -c %s "$RAW")
 xz -T0 -6 -c --check=crc64 "$RAW" > "$DEST/addon-${NAME}_$VERSION.raw.xz"
@@ -644,11 +681,17 @@ signer=$(openssl x509 -in "$CRT" -noout -subject -nameopt multiline | sed -n 's/
 [ "$MLKEY" = none ] || signer="$signer + ML-DSA-65"
 # What the add-on is, for ferrix-updated (Control Panel shows the size before
 # installing; "gpuList" and "gpus" say which cards it's for)
-python3 -I - "$DEST/addon-${NAME}_$VERSION.json" "$GPUS" "$NAME" "$TITLE" "$VERSION" "$DRIVER_VERSION" "$KVER" "$size" "$rawsize" "$signer" "$GPU_LIST" <<'PY'
+# ("rootHash": what its files are; "rawSha256": the image, signatures and
+# all; "image": the version in its file names, which a later version's .json
+# names when scripts/publish.sh carries this one over because it came out
+# byte for byte the same; "level": the compatibility level it was made with)
+python3 -I - "$DEST/addon-${NAME}_$VERSION.json" "$GPUS" "$NAME" "$TITLE" "$VERSION" "$DRIVER_VERSION" "$KVER" "$size" "$rawsize" "$signer" "$GPU_LIST" "$(cat "$W/roothash")" "$LEVEL" "$(sha256sum "$RAW" | cut -d' ' -f1)" <<'PY'
 import json, sys, time
-out, gpus, name, title, version, driver, kver, size, rawsize, signer, gpulist = sys.argv[1:12]
-o = {"name": name, "title": title, "version": version, "driver": driver, "kernel": kver, "size": int(size),
-     "installedSize": int(rawsize), "signer": signer, "built": int(time.time())}
+out, gpus, name, title, version, driver, kver, size, rawsize, signer, gpulist, roothash, level, rawsha = sys.argv[1:15]
+o = {"name": name, "title": title, "version": version, "image": version, "driver": driver, "kernel": kver, "size": int(size),
+     "installedSize": int(rawsize), "signer": signer, "built": int(time.time()), "rootHash": roothash, "rawSha256": rawsha}
+if level:
+    o["level"] = level
 if gpulist:
     o["gpuList"] = gpulist
     o["gpus"] = json.load(open(gpus))

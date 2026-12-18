@@ -101,20 +101,28 @@ make)
     dest="$UPDATES/$version"
     rm -rf "$dest"; mkdir -p "$dest"
     n=0
+    # /usr also as .xz only up to the stepping stone (scripts/release.conf;
+    # FERRIX_USR_XZ=0 or 1 decides instead): computers on 0.9.2 and older
+    # find a new version by that file alone. Later ones take /usr plain.
+    stone=$(sed -n 's/^SteppingStone=[[:space:]]*//p' "$ROOT/scripts/release.conf" 2> /dev/null | tail -n 1 | tr -d '[:space:]')
+    usr_xz=1
+    if [ -n "${FERRIX_USR_XZ:-}" ]; then
+        usr_xz=$FERRIX_USR_XZ
+    elif [ -n "$stone" ] && [ "$(printf '%s\n%s\n' "$version" "$stone" | sort -V | tail -n 1)" != "$stone" ]; then
+        usr_xz=0
+    fi
     # The partition files: ferrix_<version>.usr-<arch>[-verity[-sig]].<uuid>.raw
     # (repart's SplitName=%t.%U); the UUID in the name is the partition's,
     # which sysupdate gives the partition it writes.
     for f in "$OUTPUT/ferrix_$version".usr-*.raw; do
         [ -f "$f" ] || continue
-        xz -T0 -3 -c "$f" > "$dest/$(basename "$f").xz"
         n=$((n + 1))
+        case "$f" in *-verity.*|*-verity-sig.*) ;; *) [ "$usr_xz" = 1 ] || continue ;; esac
+        xz -T0 -3 -c "$f" > "$dest/$(basename "$f").xz"
     done
     [ "$n" = 3 ] || { echo "Expected 3 partition files for $version in $OUTPUT, found $n" >&2; exit 1; }
     [ -f "$OUTPUT/ferrix_$version.efi" ] || { echo "No UKI ferrix_$version.efi in $OUTPUT" >&2; exit 1; }
     xz -T0 -3 -c --check=crc64 "$OUTPUT/ferrix_$version.efi" > "$dest/ferrix_$version.efi.xz"
-    # (the whole download, every .xz: what a computer far behind, or one whose
-    # pieces didn't check out, downloads; and what an install starts from)
-    size=$(du -cb "$dest"/*.xz | tail -1 | cut -f1)
     # Smaller updates: /usr and the start file plain too, each with its piece
     # list (the verity data and its signature always come whole). /usr's
     # partition is 4 GiB and its erofs about 1.5 GB: the plain file stops at
@@ -129,6 +137,16 @@ make)
                      python3 -I "$ROOT/scripts/pieces.py" make "$dest/$(basename "$f")" > /dev/null ;;
         esac
     done
+    # The whole download, for Control Panel: every .xz, and /usr plain when
+    # it doesn't come as .xz (what a computer whose pieces didn't check out
+    # downloads)
+    size=$(du -cb "$dest"/*.xz | tail -1 | cut -f1)
+    if [ "$usr_xz" != 1 ]; then
+        for f in "$dest/ferrix_$version".usr-*.raw; do
+            case "$f" in *-verity.*|*-verity-sig.*) continue ;; esac
+            size=$((size + $(stat -c %s "$f")))
+        done
+    fi
     # The start file's SHA-256 as it lands on the ESP (uncompressed): with it
     # in this signed list ferrix-updated checks the start file systemd-sysupdate
     # wrote against both signatures (it pins /usr through usrhash=)
@@ -160,7 +178,9 @@ withdraw-addon)
     case "$channel" in stable|beta) ;; *) echo "Channel: stable or beta" >&2; exit 1 ;; esac
     [[ "$name" =~ ^[a-z0-9-]+$ ]] || { echo "Add-on name: lower-case letters, digits and -" >&2; exit 1; }
     dir="$UPDATES/$channel"
-    rm -f "$dir/addon-${name}_$version".*
+    rm -f "$dir/addon-${name}_$version".json
+    # (its files too, unless a later version's .json still names them)
+    python3 -I "$ROOT/scripts/pieces.py" tidy "$dir" > /dev/null
     python3 -I "$ROOT/scripts/pieces.py" sizes "$dir" > /dev/null
     sign_folder "$dir"
     echo "$channel no longer offers the add-on $name for $version"
@@ -170,13 +190,18 @@ publish|withdraw)
     case "$channel" in stable|beta) ;; *) echo "Channel: stable or beta" >&2; exit 1 ;; esac
     dir="$UPDATES/$channel"
     mkdir -p "$dir"
-    rm -f "$dir/ferrix_$version".* "$dir"/addon-*_"$version".*
+    # (add-on files a later version's .json still names stay: scripts/pieces.py)
+    python3 -I "$ROOT/scripts/pieces.py" withdraw "$dir" "$version" > /dev/null
     if [ "$cmd" = publish ]; then
         [ -d "$UPDATES/$version" ] || { echo "No update set $version (update-set.sh make first)" >&2; exit 1; }
         for f in "$UPDATES/$version"/ferrix_* "$UPDATES/$version"/addon-*; do
             [ -f "$f" ] || continue
+            rm -f "$dir/$(basename "$f")"
             ln "$f" "$dir/" 2>/dev/null || cp "$f" "$dir/"
         done
+        # As scripts/publish.sh add: unchanged add-ons carried over, small ones .xz only
+        stone=$(sed -n 's/^SteppingStone=[[:space:]]*//p' "$ROOT/scripts/release.conf" 2> /dev/null | tail -n 1 | tr -d '[:space:]')
+        python3 -I "$ROOT/scripts/pieces.py" carry "$dir" "$version" "$stone" 20000000
     fi
     # What each version costs to download from each earlier one in the channel
     # (Control Panel shows it before downloading, also on a metered connection)

@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "once.h"
 #include "conditions.h"
 #include "httputil.h"
 #include "settings.h"
@@ -780,10 +781,9 @@ void Engine::place(Download *d, const QString &result)
         return;
     }
     const QByteArray f = QFile::encodeName(final);
-    // Where it came from, for Files (the freedesktop.org names, and Ferrix's own)
-    setAttr(final, "user.xdg.origin.url", d->url.toString(QUrl::RemoveUserInfo));
-    setAttr(final, "user.xdg.referrer.url", (d->page.isEmpty() ? d->referrer : d->page));
-    setAttr(final, "user.ferrix.downloaded", QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+    // Where it came from, for Files and the question before it's opened (the
+    // freedesktop.org names, and Ferrix's own: src/once/CONTRACT.md)
+    ferrix::once::markDownloaded(final, d->url.toString(), d->page.isEmpty() ? d->referrer : d->page, QStringLiteral("Downloads"));
     // Files says "by <this>": a Chrome-type browser by its name
     setAttr(final, "user.ferrix.via", d->via.startsWith(QLatin1String("browser:")) ? d->appName : d->via);
     if (!result.isEmpty()) setAttr(final, "user.ferrix.checksum", d->sumAlgo + u' ' + result);
@@ -1155,7 +1155,9 @@ void Engine::markOther(Download *d, const QString &result)
 {
     const QString path = d->finalPath;
     // Where it came from, for Files and the Installer, as Downloads marks its own
-    setAttr(path, "user.ferrix.downloaded", QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+    // (its address the app wrote itself, if it did)
+    ferrix::once::setMark(path, ferrix::once::kMarkSavedBy, d->appName);
+    ferrix::once::markWhen(path);
     setAttr(path, "user.ferrix.via", d->appName);
     if (!result.isEmpty()) setAttr(path, "user.ferrix.checksum", d->sumAlgo + u' ' + result);
     bool locked = false;

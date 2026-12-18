@@ -14,7 +14,8 @@ import "AiPaint.js" as AiPaint
 // online, the USB devices USBGuard knows, and what happened lately. The
 // assistant's engine is a guard too (the board AIRecords): its tile, the
 // engine drawn in its walls, what was handed to it lately, and its own page,
-// the AI log (security/ailog, AiLogView.qml).
+// the AI log (security/ailog, AiLogView.qml). Throwaway lockers have one too:
+// Just this once (security/once, OncePage.qml), reached by its card.
 Column {
     id: page
     property var host
@@ -38,21 +39,45 @@ Column {
                                  : { key: "ai", title: qsTr("Professor’s AI"), value: qsTr("Walled off"), kind: "ok", detail: qsTr("No internet · %1").arg(aiModel.name) }
     readonly property var allGuards: guards.concat([aiGuard])
 
-    // Security Center's own pages: "" (this one) or "ailog"
+    // Security Center's own pages: "" (this one), "ailog" or "once" (and --page security/startpassword
+    // opens "Set a start-up password" over this one)
     property string view: ""
-    function go(v) {
+    readonly property var views: ["ailog", "once"]
+    function show(v) {
         view = v || ""
         let p = page.parent
         while (p && p.contentY === undefined) p = p.parent
         if (p) p.contentY = 0
     }
-    // --page security/ailog; "…@600" scrolls down that far (pictures of the lower half)
-    onHostChanged: {
-        if (!host || !host.subPage) return
-        let sub = host.subPage
+    // To one of them through the window's own places, so Back on the title bar
+    // comes back here; "Security Center ›" at its top is Back when that's where
+    // we came from
+    function go(v) {
+        const to = v ? "security/" + v : "security"
+        if (!host || host.place === to) show(v)
+        else if (!v && host.trail.length > 0 && host.trail[host.trail.length - 1] === to) host.back()
+        else host.open(to)
+    }
+    // The place the window says: "ailog", "once", "once/settings", "once/" and a
+    // once-locker's id (its row, opened); "…@600" scrolls down that far
+    // (pictures of the lower half)
+    function follow(place) {
+        let sub = place || ""
         const down = sub.match(/@(\d+)$/)
-        if (down) { sub = sub.slice(0, down.index); scrollLater.y = parseInt(down[1]); scrollLater.restart() }
-        if (sub === "ailog") Qt.callLater(() => page.go("ailog"))
+        if (down) sub = sub.slice(0, down.index)
+        const at = sub.split("/")
+        show(views.indexOf(at[0]) >= 0 ? at[0] : "")
+        if (down) { scrollLater.y = parseInt(down[1]); scrollLater.restart() }
+        if (at[0] === "once" && at[1]) { oncePart.part = at[1]; oncePart.restart() }
+        return sub
+    }
+    onHostChanged: {
+        // The professor's card about a disk that opens without a password
+        if (host && follow(host.subPage) === "startpassword") Qt.callLater(() => page.diskAction("setpassword"))
+    }
+    Connections {
+        target: page.host || null
+        function onSubPageChanged() { if (page.host.page === "security") page.follow(page.host.subPage) }
     }
     Timer {
         id: scrollLater
@@ -64,11 +89,14 @@ Column {
             if (p) p.contentY = Math.max(0, Math.min(p.contentHeight - p.height, y))
         }
     }
+    Timer { id: oncePart; property string part; interval: 250; onTriggered: if (onceLoader.item) onceLoader.item.showPart(part) }   // once the page is laid out
+    // Asked for again while it's open (the window itself goes to the page: Main.qml)
     Connections {
         target: ControlPanel
         function onPageRequested(p) {
-            if (p === "security") page.go("")
-            else if (p === "security/ailog") page.go("ailog")
+            if (p === "security") page.show("")
+            // The professor's card about a disk that opens without a password (the shell)
+            else if (p === "security/startpassword") { page.show(""); Qt.callLater(() => page.diskAction("setpassword")) }
         }
     }
     // The disk tile's links
@@ -407,6 +435,13 @@ Column {
         }
     }
 
+    // Files and links opened in a locker that's thrown away: this week, and the way to its page
+    OnceSummary {
+        visible: page.view === ""
+        width: parent.width
+        onOpened: page.go("once")
+    }
+
     // The assistant's engine in its walls, and what was handed to it lately
     AiSecurity {
         visible: page.view === "" && Ai.present
@@ -654,6 +689,15 @@ Column {
         visible: active
         width: parent.width
         source: "AiLogView.qml"
+        onLoaded: { item.page = page; item.host = page.host }
+    }
+    // Just this once, another
+    Loader {
+        id: onceLoader
+        active: page.view === "once"
+        visible: active
+        width: parent.width
+        source: "OncePage.qml"
         onLoaded: { item.page = page; item.host = page.host }
     }
 

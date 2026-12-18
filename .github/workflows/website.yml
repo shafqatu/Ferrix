@@ -21,6 +21,7 @@ on:
       - 'branding/icons/**'
       - 'branding/professor/*.webp'
       - 'branding/ferrix-mark-flat*.svg'
+      - 'branding/ferrix-mark-metal.svg'
       - 'keys/release/FINGERPRINTS'
       - '.github/workflows/website.yml'
   release:
