@@ -5,17 +5,39 @@
 # ISC…) ask that their words go along with it. Every Debian package a part
 # comes from has them in its copyright file.
 #   notices.sh GO PACKAGE OUTPUT      (the environment as for "go build")
+# Which package a file is from is read in dpkg's own file lists: while an image
+# is built, dpkg-query doesn't know the packages that are only there to compile.
 set -eu
 go=$1 package=$2 out=$3
-parts=$("$go" list -deps -f '{{if not .Standard}}{{.Dir}}{{end}}' "$package")
-debs=$(for d in $parts; do case "$d" in */ferrix.local/*) ;; *) readlink -f "$d" ;; esac; done |
-    sort -u | while read -r d; do dpkg-query -S "$d" | head -1 | sed 's/:.*//; s/,.*//'; done | sort -u)
-[ -n "$debs" ]
-go_deb=$(dpkg-query -S "$(readlink -f "$(command -v "$go")")" | sed 's/:.*//')
+lists=/var/lib/dpkg/info
+files=$(mktemp)
+trap 'rm -f "$files" "$files.known"' EXIT
+
+# The packages of the files named in $1, one per line
+owners() { grep -lxF -f "$1" "$lists"/*.list | sed 's|.*/||; s/\.list$//; s/:.*//' | sort -u; }
+
+"$go" list -deps -f '{{if not .Standard}}{{$d := .Dir}}{{range .GoFiles}}{{$d}} {{.}}
+{{end}}{{range .SFiles}}{{$d}} {{.}}
+{{end}}{{end}}' "$package" > "$files.known"
+while read -r dir name; do
+    case "$dir" in '' | */ferrix.local/*) ;; *) echo "$(readlink -f "$dir")/$name" ;; esac
+done < "$files.known" | sort -u > "$files"
+[ -s "$files" ]
+# Every one of them has to be some package's, or a licence would be missing
+grep -hxF -f "$files" "$lists"/*.list | sort -u > "$files.known"
+if ! cmp -s "$files" "$files.known"; then
+    echo "notices.sh: no Debian package has these files:" >&2
+    comm -23 "$files" "$files.known" >&2
+    exit 1
+fi
+debs=$(owners "$files")
+readlink -f "$(command -v "$go")" > "$files"
+go_deb=$(owners "$files")
+[ -n "$debs" ] && [ -n "$go_deb" ]
 {
     echo "$(basename "$package") is Ferrix's own (GPL-3.0-or-later). Linked into it, from Debian's packages:"
     for p in $go_deb $debs; do
-        printf '\n\n======== %s %s ========\n\n' "$p" "$(dpkg-query -W -f '${Version}' "$p")"
+        printf '\n\n======== %s ========\n\n' "$p"
         cat "/usr/share/doc/$p/copyright"
     done
 } > "$out.new"
