@@ -72,3 +72,13 @@ id_ed25519*
 *~
 .idea/
 .vscode/
+
+# Screenshots taken while developing stay on this computer: they go in /out/,
+# and one left in the project's top folder by mistake is never committed.
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/*.gif
+/*.ppm
+/docs/images/
