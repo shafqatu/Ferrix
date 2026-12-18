@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "V tej mapi na napravi %1 ni varnostne kopije.",
  "There’s no room left on %1.": "Na pogonu %1 ni več prostora.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Ta računalnik še ne pozna naprave %1. Enkrat se povežite nanjo v Terminalu (ssh %1), da preverite in sprejmete njen ključ.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Potujete: geslo za varnostno kopijo čaka doma, zato varnostnega kopiranja ni, dokler ne razpakirate.",
  "restic stopped with an error (%1).": "restic se je ustavil z napako (%1).",
  "restic stopped: %1": "restic se je ustavil: %1",
  "restic, which makes the backups, isn’t installed.": "restic, ki izdeluje varnostne kopije, ni nameščen."

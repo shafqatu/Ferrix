@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "%1 上的该文件夹中没有备份。",
  "There’s no room left on %1.": "%1 上已没有空间。",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "本机还不认识 %1。请先在终端中连接一次（ssh %1），以核对并接受其密钥。",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "你正在旅行：备份的密码留在家里，解包之前不会备份。",
  "restic stopped with an error (%1).": "restic 因错误而停止（%1）。",
  "restic stopped: %1": "restic 已停止：%1",
  "restic, which makes the backups, isn’t installed.": "制作备份的 restic 未安装。"

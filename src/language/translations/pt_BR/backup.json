@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "Não há backup nessa pasta em %1.",
  "There’s no room left on %1.": "Não há mais espaço em %1.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Este computador ainda não conhece %1. Conecte-se a ele uma vez no Terminal (ssh %1) para verificar e aceitar a chave.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Você está viajando: a senha do backup fica em casa, então não há backup até você desfazer as malas.",
  "restic stopped with an error (%1).": "O restic parou com um erro (%1).",
  "restic stopped: %1": "O restic parou: %1",
  "restic, which makes the backups, isn’t installed.": "O restic, que faz os backups, não está instalado."

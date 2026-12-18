@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "Selles kaustas serveris %1 pole varundust.",
  "There’s no room left on %1.": "Seadmel %1 pole enam ruumi.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "See arvuti ei tunne veel serverit %1. Ühendage sellega korra terminalis (ssh %1), et selle võtit kontrollida ja vastu võtta.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Olete reisil: varunduse parool ootab kodus, nii et varundust ei tehta enne lahtipakkimist.",
  "restic stopped with an error (%1).": "restic peatus veaga (%1).",
  "restic stopped: %1": "restic peatus: %1",
  "restic, which makes the backups, isn’t installed.": "restic, mis varundusi teeb, pole installitud."

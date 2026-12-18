@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "Er staat geen back-up in die map op %1.",
  "There’s no room left on %1.": "Er is geen ruimte meer op %1.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Deze computer kent %1 nog niet. Maak één keer verbinding in de Terminal (ssh %1) om de sleutel te controleren en te accepteren.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Je bent op reis: het wachtwoord van de back-up ligt thuis, dus er is geen back-up totdat je hebt uitgepakt.",
  "restic stopped with an error (%1).": "restic is gestopt met een fout (%1).",
  "restic stopped: %1": "restic is gestopt: %1",
  "restic, which makes the backups, isn’t installed.": "restic, het programma dat de back-ups maakt, is niet geïnstalleerd."

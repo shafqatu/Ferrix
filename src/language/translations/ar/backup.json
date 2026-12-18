@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "لا نسخة احتياطية في ذلك المجلد على %1.",
  "There’s no room left on %1.": "لا مساحة متبقية على %1.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "لا يعرف هذا الكمبيوتر %1 بعد. اتصل به مرة واحدة في الطرفية (ssh %1) لتفحص مفتاحه وتقبله.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "أنت مسافر: كلمة مرور النسخ الاحتياطي تنتظر في البيت، فلا نسخ احتياطي حتى تفك أمتعتك.",
  "restic stopped with an error (%1).": "توقف restic بخطأ (%1).",
  "restic stopped: %1": "توقف restic: %1",
  "restic, which makes the backups, isn’t installed.": "restic، الذي ينشئ النسخ الاحتياطية، غير مثبت."

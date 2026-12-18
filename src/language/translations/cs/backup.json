@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "V této složce na serveru %1 není žádná záloha.",
  "There’s no room left on %1.": "Na jednotce %1 nezbývá místo.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Tento počítač zatím nezná server %1. Jednou se k němu připojte v Terminálu (ssh %1), abyste zkontrolovali a přijali jeho klíč.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Cestujete: heslo zálohy čeká doma, takže záloha neproběhne, dokud věci nerozbalíte.",
  "restic stopped with an error (%1).": "Program restic skončil s chybou (%1).",
  "restic stopped: %1": "Program restic se zastavil: %1",
  "restic, which makes the backups, isn’t installed.": "Program restic, který zálohy vytváří, není nainstalován."

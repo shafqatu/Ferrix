@@ -1,0 +1,370 @@
+{
+ "%1 are free.@@room on the disk": "%1 szabad.",
+ "%1 goes to %Ln new places@@an app": [
+  "A(z) %1 %Ln új helyre megy"
+ ],
+ "%1 goes to a new place@@an app": "A(z) %1 új helyre megy",
+ "%1 is blocked for this app.@@a site": "A(z) %1 le van tiltva ennél az alkalmazásnál.",
+ "%1 is let through again.@@a site": "A(z) %1 újra át van engedve.",
+ "%1 less than last week@@data on a disk": "%1-tal kevesebb, mint múlt héten",
+ "%1 listened to the microphone for the first time": "A(z) %1 először hallgatta a mikrofont",
+ "%1 more than last week@@data on a disk": "%1-tal több, mint múlt héten",
+ "%1 sent@@data": "Elküldve: %1",
+ "%1 stopped by itself %Ln times": [
+  "A(z) %1 magától leállt %Ln alkalommal"
+ ],
+ "%1 stopped by itself %Ln times.": [
+  "A(z) %1 magától leállt %Ln alkalommal."
+ ],
+ "%1 stopped by itself once": "A(z) %1 egyszer leállt magától",
+ "%1 used the camera for the first time": "A(z) %1 először használta a kamerát",
+ "%1 went online@@how much data": "Az internetre ment: %1",
+ "%1 · once a week@@Week 52 · …": "%1 · hetente egyszer",
+ "%1 · only on Mondays@@Week 52 · …": "%1 · csak hétfőn",
+ "%1 — Ask Professor@@a window's title: what it shows, and the app": "%1 – Kérdezze a Professzort",
+ "%1, %2, since %3@@a company; in a country; a day": "%1, %2, ettől: %3",
+ "%1, in %Ln countries@@data": [
+  "%1, %Ln országban"
+ ],
+ "%1, in 1 country@@data": "%1, 1 országban",
+ "%1, since %2.@@In Singapore, since Tuesday.": "%1, ettől: %2.",
+ "%1, since %2@@a company; a day": "%1, ettől: %2",
+ "%Ln ad and tracking companies": [
+  "%Ln hirdető és követő cég"
+ ],
+ "%Ln apps stopped by themselves": [
+  "%Ln alkalmazás állt le magától"
+ ],
+ "%Ln apps went online.": [
+  "%Ln alkalmazás ment az internetre."
+ ],
+ "%Ln apps went online@@a short title": [
+  "%Ln alkalmazás ment az internetre"
+ ],
+ "%Ln apps were updated.": [
+  "%Ln alkalmazás frissült."
+ ],
+ "%Ln apps were updated@@a short title": [
+  "%Ln alkalmazás frissült"
+ ],
+ "%Ln days of 7": [
+  "a 7 napból %Ln"
+ ],
+ "%Ln new places@@that an app went to": [
+  "%Ln új hely"
+ ],
+ "%Ln of the others aren’t known, and got %1.@@places": [
+  "A többi közül %Ln ismeretlen, és ezt kapták: %1."
+ ],
+ "%Ln of the others aren’t known.@@places": [
+  "A többi közül %Ln ismeretlen."
+ ],
+ "%Ln older versions kept.": [
+  "%Ln régebbi verzió megőrizve."
+ ],
+ "%Ln tries stopped": [
+  "%Ln próbálkozás megállítva"
+ ],
+ "%Ln tries to follow you were stopped.": [
+  "%Ln követési kísérlet lett megállítva."
+ ],
+ "%Ln went to new places.@@a number of apps": [
+  "%Ln új helyekre ment."
+ ],
+ "%Ln were stopped.@@places": [
+  "%Ln lett megállítva."
+ ],
+ "1 ad or tracking company": "1 hirdető vagy követő cég",
+ "1 app was updated.": "1 alkalmazás frissült.",
+ "1 app was updated@@a short title": "1 alkalmazás frissült",
+ "1 app went online.": "1 alkalmazás ment az internetre.",
+ "1 app went online@@a short title": "1 alkalmazás ment az internetre",
+ "1 new place@@that an app went to": "1 új hely",
+ "1 older version kept.": "1 régebbi verzió megőrizve.",
+ "1 try stopped": "1 próbálkozás megállítva",
+ "1 try to follow you was stopped.": "1 követési kísérlet lett megállítva.",
+ "A call in %1 on %2, %3.@@an app, a day, how long": "Hívás ebben: %1, %2, %3.",
+ "A calm week, with one thing to look at": "Nyugodt hét, egy megnézendő dologgal",
+ "A place no longer named": "Egy hely, amelynek nevét már nem őrizzük",
+ "A quiet week": "Csendes hét",
+ "A week with %Ln things to look at": [
+  "Egy hét %Ln megnézendő dologgal"
+ ],
+ "A year of weeks": "Egy évnyi hét",
+ "About week %1": "A(z) %1. hétről",
+ "Adds it up": "Összead",
+ "An address without a name": "Egy cím név nélkül",
+ "An update on %1 didn’t start, so the version before came back.": "A(z) %1 frissítése nem indult el, ezért a korábbi verzió tért vissza.",
+ "An update to Ferrix didn’t start": "A Ferrix egyik frissítése nem indult el",
+ "An update went back": "Egy frissítés visszalépett",
+ "And %Ln more.@@uses of the camera or the microphone": [
+  "És még %Ln."
+ ],
+ "And one more.@@use of the camera or the microphone": "És még egy.",
+ "Ask about it…": "Kérdezés róla…",
+ "Back up what matters today. Its page says what was found.": "Ma mentse el a fontos dolgokat. Az oldala megmondja, mit találtunk.",
+ "Backed up": "Lementve",
+ "Backed up %Ln days of 7.": [
+  "A 7 napból %Ln napon készült mentés."
+ ],
+ "Backed up every day.": "Minden nap készült mentés.",
+ "Backup history": "Mentési előzmények",
+ "Backups and older versions": "Mentések és régebbi verziók",
+ "Block that one place": "Tiltsa le ezt az egy helyet",
+ "Blocking one place doesn’t stop the app. You can lift it any time.": "Egy hely letiltása nem állítja le az alkalmazást. Bármikor feloldhatja.",
+ "But when %1 sends %2 somewhere new, it’s worth a question.@@an app; how much data": "De amikor a(z) %1 új helyre küld valamit (%2), érdemes rákérdezni.",
+ "Camera and microphone log": "Kamera- és mikrofonnapló",
+ "Camera, %1@@how long it was on": "Kamera, %1",
+ "Camera, microphone, screen": "Kamera, mikrofon, képernyő",
+ "Companies and countries, and what’s new": "Cégek és országok, és ami új",
+ "Compares@@the professor compares this week": "Összehasonlít",
+ "Console has what Ferrix wrote down each time.": "A Konzolban van, mit írt fel a Ferrix minden alkalommal.",
+ "Counted on this computer, for you only.": "Ezen a számítógépen számolva, csak Önnek.",
+ "Disk %1% full": "A lemez %1%-ig tele",
+ "Disk health and crashes": "Lemezállapot és összeomlások",
+ "Earlier weeks": "Korábbi hetek",
+ "Every week": "Minden héten",
+ "Ferrix Backup isn’t set up": "A Ferrix Biztonsági mentés nincs beállítva",
+ "Ferrix Backup isn’t set up.": "A Ferrix Biztonsági mentés nincs beállítva.",
+ "Ferrix and %Ln apps": [
+  "A Ferrix és %Ln alkalmazás"
+ ],
+ "Ferrix and 1 app": "A Ferrix és 1 alkalmazás",
+ "Ferrix doesn’t know whose it is.@@a site": "A Ferrix nem tudja, kié.",
+ "Ferrix had nothing to install": "A Ferrixnek nem volt mit telepítenie",
+ "Ferrix updated itself.": "A Ferrix magát frissítette.",
+ "Ferrix’s firewall didn’t answer.": "A Ferrix tűzfala nem válaszolt.",
+ "Ferrix’s firewall didn’t take it.": "A Ferrix tűzfala nem fogadta el.",
+ "Find what’s big…": "Mi foglal sokat…",
+ "Fine. He won’t bring it up again.@@the professor, about an app": "Rendben. Többé nem hozza fel.",
+ "Firewall log": "Tűzfalnapló",
+ "Five small records on this computer, added up once a week.": "Öt kis feljegyzés ezen a számítógépen, hetente egyszer összeadva.",
+ "Four lines at the top right. The whole report if you want it.": "Négy sor a jobb felső sarokban. Az egész jelentés, ha kéri.",
+ "From Backup@@where a record comes from: Ferrix Backup": "A Biztonsági mentésből",
+ "From Console and the diary@@where a record comes from: the app Console, and the diary of apps in lockers": "A Konzolból és a naplóból",
+ "Good afternoon.": "Jó napot kívánok.",
+ "Good evening.": "Jó estét kívánok.",
+ "Good morning.": "Jó reggelt kívánok.",
+ "Had something to look at@@a week": "Volt mit megnézni",
+ "He writes only when something is new. Control Panel › Notifications changes it back.": "Csak akkor ír, ha van újdonság. A Vezérlőpult › Értesítések visszaállítja.",
+ "Health, space, what stopped": "Állapot, hely, mi állt le",
+ "Here is last week on this computer, in four lines.": "Íme a múlt hét ezen a számítógépen, négy sorban.",
+ "Here is last week on this computer, in one line.": "Íme a múlt hét ezen a számítógépen, egy sorban.",
+ "Here is last week on this computer, in three lines.": "Íme a múlt hét ezen a számítógépen, három sorban.",
+ "Here is last week on this computer, in two lines.": "Íme a múlt hét ezen a számítógépen, két sorban.",
+ "His Mondays…@@a button to the settings of the professor's weekly report": "A hétfői jelentései…",
+ "How he counts": "Hogyan számol",
+ "How long you worked or played": "Mennyi ideig dolgozott vagy játszott",
+ "How the report is made": "Hogyan készül a jelentés",
+ "I don’t know whose place this is. That alone isn’t proof of harm.": "Nem tudom, kié ez a hely. Ez önmagában nem bizonyítéka a kárnak.",
+ "I don’t know whose places these are. That alone isn’t proof of harm.": "Nem tudom, kiké ezek a helyek. Ez önmagában nem bizonyítéka a kárnak.",
+ "I know these companies, and many apps go to them.": "Ismerem ezeket a cégeket, és sok alkalmazás megy hozzájuk.",
+ "It may fail soon@@a disk": "Hamarosan meghibásodhat",
+ "It only helps if you ask him about the report.": "Csak akkor segít, ha rákérdez nála a jelentésre.",
+ "It shows its age@@a disk": "Meglátszik rajta a kor",
+ "It still works. Its page says what was found.": "Még működik. Az oldala megmondja, mit találtunk.",
+ "It went to %Ln a day, until %1.@@places, a day": [
+  "Naponta %Ln helyre ment, eddig: %1."
+ ],
+ "It went to %Ln a day, until its update on %1.@@places": [
+  "Naponta %Ln helyre ment, a frissítéséig (%1)."
+ ],
+ "It went to 1, until %1.@@1 place, a day": "1 helyre ment, eddig: %1.",
+ "It went to 1, until its update on %1.@@1 place": "1 helyre ment, a frissítéséig (%1).",
+ "Its counts go for good. The other weeks stay, and so does what Ferrix itself keeps: the firewall’s log and your backups.": "A számai végleg eltűnnek. A többi hét megmarad, és az is, amit a Ferrix maga őriz: a tűzfal naplója és a mentései.",
+ "Its diary says when, and what else it did.@@an app's": "A naplója megmondja, mikor, és mit csinált még.",
+ "Its maker": "A készítője",
+ "Its maker, like the ones from before": "A készítője, mint a korábbiaké",
+ "Its name isn’t kept any more@@a site": "A nevét már nem őrizzük",
+ "Its own site@@a web app's": "Saját webhelye",
+ "It’s fine": "Rendben van",
+ "It’s fine, don’t bring it up again": "Rendben van, ne hozza fel újra",
+ "It’s new since %1.@@that an app goes there": "%1 óta új.",
+ "Kept 30 days": "30 napig őrizve",
+ "Kept 8 days": "8 napig őrizve",
+ "Kept for a year, in your home folder. After 30 days the names of sites go and the counts stay.": "Egy évig őrizzük, a saját mappájában. 30 nap után a webhelyek nevei törlődnek, a számok megmaradnak.",
+ "Let it through again@@a site that's blocked": "Újra átengedés",
+ "Let through@@a site": "Átengedés",
+ "Look at the disk…": "Lemez megtekintése…",
+ "Look…@@a button: look at this": "Megtekintés…",
+ "Made from what Ferrix writes down anyway": "Abból készül, amit a Ferrix úgyis felír",
+ "Made here, read here. Nobody else gets one.@@the weekly report": "Itt készül, itt olvassák. Senki más nem kap belőle.",
+ "Microphone, %1@@how long it was on": "Mikrofon, %1",
+ "Mondays, the first time you sign in": "Hétfőn, az első bejelentkezéskor",
+ "Never in it@@the weekly report": "Soha nincs benne",
+ "Never switched off": "Soha nem kapcsolták ki",
+ "New, let through@@places": "Új, átengedve",
+ "New, stopped@@places": "Új, megállítva",
+ "No AI needed": "Nincs szükség MI-re",
+ "No app went online this week.": "Ezen a héten egy alkalmazás sem ment az internetre.",
+ "No app went online.": "Egy alkalmazás sem ment az internetre.",
+ "No app went online@@a short title": "Egy alkalmazás sem ment az internetre",
+ "No backup for %Ln days": [
+  "%Ln napja nincs biztonsági mentés"
+ ],
+ "No backup for %Ln days.": [
+  "%Ln napja nincs biztonsági mentés."
+ ],
+ "No backups": "Nincs mentés",
+ "No guessing: sums and counts": "Nincs találgatás: összegek és számok",
+ "No updates came.": "Nem érkezett frissítés.",
+ "Nobody here knows whose it is, and it got %1.@@a place": "Itt senki sem tudja, kié, és ezt kapta: %1.",
+ "Nobody here knows whose it is.@@a place": "Itt senki sem tudja, kié.",
+ "None of them was ever on.@@the camera, the microphone, the screen": "Egyik sem volt soha bekapcsolva.",
+ "None was stopped.@@places": "Egy sem lett megállítva.",
+ "None went anywhere unusual.@@apps": "Egy sem ment szokatlan helyre.",
+ "Not backed up on any day.": "Egyetlen napon sem készült mentés.",
+ "Nothing broke.": "Semmi sem romlott el.",
+ "Nothing had to be stopped.": "Semmit sem kellett megállítani.",
+ "Nothing had to be stopped@@a short title": "Semmit sem kellett megállítani",
+ "Nothing is counted for the report now. The weeks you have stay until they’re a year old.": "Most semmit sem számol a jelentéshez. A meglévő hetek egy éves korukig maradnak.",
+ "Nothing leaves": "Semmi sem távozik",
+ "Nothing new, nothing odd, nothing to do.": "Semmi új, semmi furcsa, semmi tennivaló.",
+ "Nothing stopped": "Semmi sem lett megállítva",
+ "Nothing stopped by itself": "Semmi sem állt le magától",
+ "On %1 it didn’t work.@@the backup": "Nem sikerült ekkor: %1.",
+ "On %1 the drive wasn’t plugged in.": "A meghajtó nem volt csatlakoztatva ekkor: %1.",
+ "On %1 the version before came back by itself. Your files weren’t touched.": "Ekkor: %1 az előző verzió magától visszatért. A fájljaihoz nem nyúltunk.",
+ "On %1 you were travelling.@@so there was no backup": "Úton volt ekkor: %1.",
+ "On %1, for %2.@@a day, and how long": "%1, %2 időtartamra.",
+ "On %Ln days it didn’t work.@@the backup": [
+  "%Ln napon nem sikerült."
+ ],
+ "On %Ln days the drive wasn’t plugged in.": [
+  "%Ln napon a meghajtó nem volt csatlakoztatva."
+ ],
+ "On %Ln days you were travelling.@@so there was no backup": [
+  "%Ln napon úton volt."
+ ],
+ "On the list that came with Ferrix": "A Ferrixszel jött listán",
+ "One of the others isn’t known, and got %1.@@a place": "A többi közül egy ismeretlen, és ezt kapta: %1.",
+ "One of the others isn’t known.@@a place": "A többi közül egy ismeretlen.",
+ "One page, in your home folder": "Egy oldal, a saját mappájában",
+ "One was stopped.@@a place": "Egy lett megállítva.",
+ "One went to new places.@@one app": "Egy új helyekre ment.",
+ "Only when something’s new": "Csak ha van újdonság",
+ "Only write when something’s new": "Csak akkor írjon, ha van újdonság",
+ "Open Backup…": "Biztonsági mentés megnyitása…",
+ "Open Console…": "Konzol megnyitása…",
+ "Open Network Monitor…": "Hálózatfigyelő megnyitása…",
+ "Open Updates…": "Frissítések megnyitása…",
+ "Open week %1": "A(z) %1. hét megnyitása",
+ "Personal › Notifications": "Személyes › Értesítések",
+ "Picks the words": "Kiválasztja a szavakat",
+ "Places each day": "Helyek naponta",
+ "Places you chose": "Az Ön által választott helyek",
+ "Put it back to %1…@@an app; how it was on a day": "Visszaállítás erre: %1…",
+ "Read it@@the professor's weekly report": "Elolvasás",
+ "Screen, %1@@how long it was recorded": "Képernyő, %1",
+ "See its diary": "A napló megtekintése",
+ "See its diary@@a button; an app's": "A napló megtekintése",
+ "Set up backups…": "Biztonsági mentés beállítása…",
+ "Show me last week’s": "A múlt heti megjelenítése",
+ "Since %1, %2 goes to %Ln new places": [
+  "%1 óta a(z) %2 %Ln új helyre megy"
+ ],
+ "Since %1, %2 goes to a new place": "%1 óta a(z) %2 új helyre megy",
+ "Since %1.@@a day": "Ettől: %1.",
+ "Since its update on %1, %2 goes to %Ln new places": [
+  "A(z) %2 a frissítése óta (%1) %Ln új helyre megy"
+ ],
+ "Since its update on %1, %2 goes to a new place": "A(z) %2 a frissítése óta (%1) új helyre megy",
+ "Site names go after 30 days. The counts stay.": "A webhelyek nevei 30 nap után törlődnek. A számok megmaradnak.",
+ "Sites you opened": "Megnyitott webhelyek",
+ "Sites you opened in a browser": "Böngészőben megnyitott webhelyek",
+ "Space, disk health, apps that stopped": "Hely, lemezállapot, leállt alkalmazások",
+ "Started %Ln times@@the computer": [
+  "%Ln alkalommal indították el"
+ ],
+ "Started once@@the computer": "Egyszer indították el",
+ "Tell me about it again": "Mesélj róla újra",
+ "That place has no name to block.": "Ennek a helynek nincs letiltható neve.",
+ "The Norwegian weather office": "A norvég meteorológiai intézet",
+ "The camera and the microphone were never on.": "A kamera és a mikrofon soha nem volt bekapcsolva.",
+ "The camera was on %Ln times, always in %1.": [
+  "A kamera %Ln alkalommal volt bekapcsolva, mindig ebben: %1."
+ ],
+ "The camera was on %Ln times, in %1 apps.": [
+  "A kamera %Ln alkalommal volt bekapcsolva, ezekben az alkalmazásokban: %1."
+ ],
+ "The camera was on once: %1.": "A kamera egyszer volt bekapcsolva: %1.",
+ "The computer": "A számítógép",
+ "The computer was off on the others.@@days": "A többi napon a számítógép ki volt kapcsolva.",
+ "The disk": "A lemez",
+ "The disk is %1% full": "A lemez %1%-ig megtelt",
+ "The disk is %1% full.": "A lemez %1%-ig megtelt.",
+ "The first report comes on %1, after one whole week.@@a date": "Az első jelentés ekkor jön: %1, egy teljes hét után.",
+ "The last 100@@updates": "Az utolsó 100",
+ "The microphone was on %Ln times. The camera never was.": [
+  "A mikrofon %Ln alkalommal volt bekapcsolva. A kamera soha."
+ ],
+ "The microphone was on once: %1.": "A mikrofon egyszer volt bekapcsolva: %1.",
+ "The next one came on %1.@@a backup": "A következő ekkor készült: %1.",
+ "The professor doesn’t write at the moment.": "A Professzor jelenleg nem ír.",
+ "The same company as the ones from before": "Ugyanaz a cég, mint a korábbiak",
+ "The taller the notebook, the more went online.": "Minél magasabb a jegyzetfüzet, annál több ment az internetre.",
+ "The version before is in use": "Az előző verzió van használatban",
+ "The week %1 first listened to the microphone@@an app": "A hét, amikor a(z) %1 először hallgatta a mikrofont",
+ "The week %1 first used the camera@@an app": "A hét, amikor a(z) %1 először használta a kamerát",
+ "The week %1 kept stopping@@an app": "A hét, amikor a(z) %1 folyton leállt",
+ "The week %1 went to new places@@an app": "A hét, amikor a(z) %1 új helyekre ment",
+ "The week an update went back": "A hét, amikor egy frissítés visszalépett",
+ "The week the backup drive stayed in the drawer": "A hét, amikor a mentési meghajtó a fiókban maradt",
+ "The week the disk filled up": "A hét, amikor a lemez megtelt",
+ "The week the disk showed its age": "A hét, amikor a lemezen meglátszott a kor",
+ "The week without a backup": "A hét mentés nélkül",
+ "The whole report": "A teljes jelentés",
+ "There still hasn’t been one.@@a backup": "Azóta sem volt újabb.",
+ "They’re new for %1, that’s all I can say.@@an app": "A(z) %1 számára újak, ennyit mondhatok.",
+ "This computer’s disk may fail soon.": "Ennek a számítógépnek a lemeze hamarosan meghibásodhat.",
+ "This computer’s disk shows its age": "Ennek a számítógépnek a lemezén meglátszik a kor",
+ "This computer’s disk shows its age.": "Ennek a számítógépnek a lemezén meglátszik a kor.",
+ "Trackers, ads, and places you blocked": "Követők, hirdetések és a letiltott helyek",
+ "Turn one off and it isn’t counted for the report at all.": "Ha egyet kikapcsol, azt egyáltalán nem számolja a jelentéshez.",
+ "Update history": "Frissítési előzmények",
+ "Updated on %1@@a day": "Frissítve: %1",
+ "Was more stopped than usual?": "Több lett megállítva a szokásosnál?",
+ "What came, what went back": "Mi érkezett, mi ment vissza",
+ "What changed, and if anything went back": "Mi változott, és ment-e vissza valami",
+ "What is odd about %1?@@an app": "Mi a furcsa a(z) %1 alkalmazásban?",
+ "What others on this computer did": "Amit mások csináltak ezen a számítógépen",
+ "What was stopped": "Mi lett megállítva",
+ "What you wrote, typed or said": "Amit írt, gépelt vagy mondott",
+ "When was the microphone on?": "Mikor volt bekapcsolva a mikrofon?",
+ "When, and if it worked@@a backup": "Mikor, és sikerült-e",
+ "Where it always went": "Ahová mindig ment",
+ "Where your apps went": "Hová mentek az alkalmazásai",
+ "Which app, when, how long": "Melyik alkalmazás, mikor, mennyi ideig",
+ "Which app, where, how much": "Melyik alkalmazás, hová, mennyit",
+ "Which app, which day, how long": "Melyik alkalmazás, melyik nap, mennyi ideig",
+ "Why was it %1 in %2?@@how much data; an app": "Miért volt ennyi: %1, ebben: %2?",
+ "You know better than I do what %1 is for.@@an app": "Ön jobban tudja nálam, mire való a(z) %1.",
+ "You said these are fine": "Ezeket rendben lévőnek mondta",
+ "Your cloud drive": "Az Ön felhőtárhelye",
+ "Your mail server": "Az Ön levelezőkiszolgálója",
+ "a call on %1@@what the camera was on for": "hívás ebben: %1",
+ "about as many as ever": "nagyjából annyi, mint mindig",
+ "and %Ln more apps": [
+  "és még %Ln alkalmazás"
+ ],
+ "and 1 more app": "és még 1 alkalmazás",
+ "and went to the usual places": "és a szokásos helyekre ment",
+ "as full as last week@@a disk": "éppen olyan tele, mint múlt héten",
+ "by %Ln apps": [
+  "%Ln alkalmazás által"
+ ],
+ "by 1 app": "1 alkalmazás által",
+ "by Ferrix’s lists": "a Ferrix listái szerint",
+ "by Ferrix’s lists and by you": "a Ferrix listái és Ön szerint",
+ "fewer than usual": "a szokásosnál kevesebb",
+ "less than a minute": "egy percnél kevesebb",
+ "more than usual": "a szokásosnál több",
+ "most of them by you": "többségét Ön",
+ "not known, %1@@whose a site is; %1 = in Singapore": "ismeretlen, %1",
+ "not named here, on purpose": "szándékosan nincs itt megnevezve",
+ "not once@@they were used": "egyszer sem",
+ "nothing to install": "nincs mit telepíteni",
+ "ready sentences, in your language": "kész mondatok, az Ön nyelvén",
+ "where Ferrix’s updates are": "ahol a Ferrix frissítései vannak",
+ "with the four weeks before": "az előző négy héttel"
+}

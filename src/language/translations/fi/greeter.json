@@ -5,7 +5,12 @@
  "At Strict, a finger works only on the lock screen.": "Tiukalla tasolla sormenjälki toimii vain lukitusnäytössä.",
  "Getting your desktop ready…": "Valmistellaan työpöytääsi…",
  "Opening the login screen…": "Avataan kirjautumisnäyttöä…",
+ "Sign out now?": "Kirjaudutaanko ulos nyt?",
  "Snooze 9 min": "Torkku 9 min",
  "Starting Ferrix…": "Käynnistetään Ferrixiä…",
+ "The desktop keeps stopping.": "Työpöytä pysähtyy toistuvasti.",
+ "What you haven’t saved is lost.": "Tallentamaton menetetään.",
+ "While you’re travelling, only your password opens this.": "Kun olet matkalla, tämän avaa vain salasanasi.",
+ "Your open apps are still here. Save your work in them, then restart the computer.": "Avoimet sovelluksesi ovat yhä tallella. Tallenna työsi niissä ja käynnistä sitten tietokone uudelleen.",
  "test account enabled": "testitili käytössä"
 }

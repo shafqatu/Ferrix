@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "Palvelimen %1 kyseisessä kansiossa ei ole varmuuskopiota.",
  "There’s no room left on %1.": "Asemalla %1 ei ole enää tilaa.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Tämä tietokone ei vielä tunne palvelinta %1. Yhdistä siihen kerran Päätteessä (ssh %1) tarkistaaksesi ja hyväksyäksesi sen avaimen.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Olet matkalla: varmuuskopion salasana odottaa kotona, joten varmuuskopiota ei tehdä, ennen kuin olet purkanut kamppeet.",
  "restic stopped with an error (%1).": "restic pysähtyi virheeseen (%1).",
  "restic stopped: %1": "restic pysähtyi: %1",
  "restic, which makes the backups, isn’t installed.": "Varmuuskopiot tekevää restic-ohjelmaa ei ole asennettu."

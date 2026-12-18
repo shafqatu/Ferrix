@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "%1 پر اس فولڈر میں کوئی بیک اپ نہیں ہے۔",
  "There’s no room left on %1.": "%1 پر جگہ نہیں بچی۔",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "یہ کمپیوٹر ابھی %1 کو نہیں پہچانتا۔ ٹرمینل میں ایک بار اس سے جڑیں (ssh %1) تاکہ اس کی کلید دیکھ کر قبول کی جا سکے۔",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "آپ سفر میں ہیں: بیک اپ کا پاس ورڈ گھر پر رہ گیا ہے، اس لیے سامان کھولنے تک بیک اپ نہیں ہوگا۔",
  "restic stopped with an error (%1).": "restic ایک خرابی کی وجہ سے رک گیا (%1)۔",
  "restic stopped: %1": "restic رک گیا: %1",
  "restic, which makes the backups, isn’t installed.": "restic انسٹال نہیں ہے، جو بیک اپ بناتا ہے۔",

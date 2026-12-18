@@ -5,7 +5,12 @@
  "At Strict, a finger works only on the lock screen.": "عند المستوى «صارم»، لا تعمل البصمة إلا في شاشة القفل.",
  "Getting your desktop ready…": "جارٍ تجهيز سطح المكتب…",
  "Opening the login screen…": "جارٍ فتح شاشة تسجيل الدخول…",
+ "Sign out now?": "هل تريد تسجيل الخروج الآن؟",
  "Snooze 9 min": "غفوة 9 دقائق",
  "Starting Ferrix…": "جارٍ تشغيل Ferrix…",
+ "The desktop keeps stopping.": "سطح المكتب يتوقف باستمرار.",
+ "What you haven’t saved is lost.": "ما لم تحفظه سيضيع.",
+ "While you’re travelling, only your password opens this.": "أثناء سفرك، لا يفتح هذا سوى كلمة مرورك.",
+ "Your open apps are still here. Save your work in them, then restart the computer.": "تطبيقاتك المفتوحة ما زالت هنا. احفظ عملك فيها، ثم أعد تشغيل الكمبيوتر.",
  "test account enabled": "الحساب التجريبي مفعل"
 }

@@ -5,7 +5,12 @@
  "At Strict, a finger works only on the lock screen.": "Pri prísnej úrovni funguje odtlačok prsta len na uzamknutej obrazovke.",
  "Getting your desktop ready…": "Pripravuje sa vaša plocha…",
  "Opening the login screen…": "Otvára sa prihlasovacia obrazovka…",
+ "Sign out now?": "Odhlásiť sa teraz?",
  "Snooze 9 min": "Odložiť o 9 min",
  "Starting Ferrix…": "Spúšťa sa Ferrix…",
+ "The desktop keeps stopping.": "Plocha sa stále zastavuje.",
+ "What you haven’t saved is lost.": "To, čo ste neuložili, sa stratí.",
+ "While you’re travelling, only your password opens this.": "Na cestách to otvorí len vaše heslo.",
+ "Your open apps are still here. Save your work in them, then restart the computer.": "Vaše otvorené aplikácie tu stále sú. Uložte v nich prácu a potom počítač reštartujte.",
  "test account enabled": "testovací účet je zapnutý"
 }

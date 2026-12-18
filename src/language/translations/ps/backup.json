@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "په %1 کښې په هغه فولډر کښې هيڅ بېک اپ نشته.",
  "There’s no room left on %1.": "په %1 کښې ځاے نۀ دے پاتې.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "دا کمپيوټر %1 لا نۀ پېژني. يو ځل ورسره په ټرمينل کښې کنېکټ شئ (ssh %1)، چې کۍ ئې چېک او قبوله کړئ.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "تاسو په سفر کښې ياست: د بېک اپ پاس ورډ په کور کښې انتظار باسي، نو تر هغې بېک اپ نشته چې سامان خلاص کړئ.",
  "restic stopped with an error (%1).": "restic د يوې خرابۍ سره بند شو (%1).",
  "restic stopped: %1": "restic بند شو: %1",
  "restic, which makes the backups, isn’t installed.": "restic انسټال نۀ دے، چې بېک اپ جوړوي.",

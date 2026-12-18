@@ -5,7 +5,12 @@
  "At Strict, a finger works only on the lock screen.": "Szigorú szinten az ujjlenyomat csak a zárolási képernyőn működik.",
  "Getting your desktop ready…": "Az asztal előkészítése…",
  "Opening the login screen…": "A bejelentkezési képernyő megnyitása…",
+ "Sign out now?": "Kijelentkezik most?",
  "Snooze 9 min": "Szundi 9 percre",
  "Starting Ferrix…": "A Ferrix indítása…",
+ "The desktop keeps stopping.": "Az asztal folyton leáll.",
+ "What you haven’t saved is lost.": "Ami nincs elmentve, elvész.",
+ "While you’re travelling, only your password opens this.": "Utazás közben csak az Ön jelszava nyitja meg.",
+ "Your open apps are still here. Save your work in them, then restart the computer.": "A megnyitott alkalmazásai még itt vannak. Mentse bennük a munkáját, majd indítsa újra a számítógépet.",
  "test account enabled": "tesztfiók engedélyezve"
 }

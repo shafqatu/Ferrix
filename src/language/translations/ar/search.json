@@ -1,3 +1,7 @@
 {
+ "Search is off": "البحث متوقف",
+ "Search’s index can’t be opened.": "تعذر فتح فهرس البحث.",
+ "That isn’t a file or folder search can forget.": "هذا ليس ملفا أو مجلدا يستطيع البحث نسيانه.",
+ "The list of recent files couldn’t be changed.": "تعذر تغيير قائمة الملفات الحديثة.",
  "Whiteboard": "السبورة البيضاء"
 }

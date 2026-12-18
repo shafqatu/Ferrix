@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "Šajā mapē ierīcē %1 nav dublējuma.",
  "There’s no room left on %1.": "Diskā %1 vairs nav vietas.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Šis dators vēl nepazīst %1. Vienreiz pievienojieties tam Terminālī (ssh %1), lai pārbaudītu un pieņemtu tā atslēgu.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Jūs ceļojat: dublējuma parole gaida mājās, tāpēc dublēšana nenotiks, kamēr neesat izpakojuši.",
  "restic stopped with an error (%1).": "restic apstājās ar kļūdu (%1).",
  "restic stopped: %1": "restic apstājās: %1",
  "restic, which makes the backups, isn’t installed.": "restic, kas veido dublējumus, nav instalēts."

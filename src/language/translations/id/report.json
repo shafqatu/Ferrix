@@ -1,0 +1,370 @@
+{
+ "%1 are free.@@room on the disk": "%1 masih kosong.",
+ "%1 goes to %Ln new places@@an app": [
+  "%1 menuju %Ln tempat baru"
+ ],
+ "%1 goes to a new place@@an app": "%1 menuju satu tempat baru",
+ "%1 is blocked for this app.@@a site": "%1 diblokir untuk aplikasi ini.",
+ "%1 is let through again.@@a site": "%1 dibiarkan lewat lagi.",
+ "%1 less than last week@@data on a disk": "%1 lebih sedikit dari minggu lalu",
+ "%1 listened to the microphone for the first time": "%1 mendengarkan mikrofon untuk pertama kali",
+ "%1 more than last week@@data on a disk": "%1 lebih banyak dari minggu lalu",
+ "%1 sent@@data": "%1 terkirim",
+ "%1 stopped by itself %Ln times": [
+  "%1 berhenti sendiri %Ln kali"
+ ],
+ "%1 stopped by itself %Ln times.": [
+  "%1 berhenti sendiri %Ln kali."
+ ],
+ "%1 stopped by itself once": "%1 berhenti sendiri sekali",
+ "%1 used the camera for the first time": "%1 memakai kamera untuk pertama kali",
+ "%1 went online@@how much data": "%1 online",
+ "%1 · once a week@@Week 52 · …": "%1 · seminggu sekali",
+ "%1 · only on Mondays@@Week 52 · …": "%1 · hanya hari Senin",
+ "%1 — Ask Professor@@a window's title: what it shows, and the app": "%1 — Tanya Profesor",
+ "%1, %2, since %3@@a company; in a country; a day": "%1, %2, sejak %3",
+ "%1, in %Ln countries@@data": [
+  "%1, di %Ln negara"
+ ],
+ "%1, in 1 country@@data": "%1, di 1 negara",
+ "%1, since %2.@@In Singapore, since Tuesday.": "%1, sejak %2.",
+ "%1, since %2@@a company; a day": "%1, sejak %2",
+ "%Ln ad and tracking companies": [
+  "%Ln perusahaan iklan dan pelacakan"
+ ],
+ "%Ln apps stopped by themselves": [
+  "%Ln aplikasi berhenti sendiri"
+ ],
+ "%Ln apps went online.": [
+  "%Ln aplikasi online."
+ ],
+ "%Ln apps went online@@a short title": [
+  "%Ln aplikasi online"
+ ],
+ "%Ln apps were updated.": [
+  "%Ln aplikasi diperbarui."
+ ],
+ "%Ln apps were updated@@a short title": [
+  "%Ln aplikasi diperbarui"
+ ],
+ "%Ln days of 7": [
+  "%Ln hari dari 7"
+ ],
+ "%Ln new places@@that an app went to": [
+  "%Ln tempat baru"
+ ],
+ "%Ln of the others aren’t known, and got %1.@@places": [
+  "%Ln dari yang lain tidak dikenal, dan menerima %1."
+ ],
+ "%Ln of the others aren’t known.@@places": [
+  "%Ln dari yang lain tidak dikenal."
+ ],
+ "%Ln older versions kept.": [
+  "%Ln versi lama disimpan."
+ ],
+ "%Ln tries stopped": [
+  "%Ln upaya dihentikan"
+ ],
+ "%Ln tries to follow you were stopped.": [
+  "%Ln upaya melacak Anda dihentikan."
+ ],
+ "%Ln went to new places.@@a number of apps": [
+  "%Ln menuju tempat baru."
+ ],
+ "%Ln were stopped.@@places": [
+  "%Ln dihentikan."
+ ],
+ "1 ad or tracking company": "1 perusahaan iklan atau pelacakan",
+ "1 app was updated.": "1 aplikasi diperbarui.",
+ "1 app was updated@@a short title": "1 aplikasi diperbarui",
+ "1 app went online.": "1 aplikasi online.",
+ "1 app went online@@a short title": "1 aplikasi online",
+ "1 new place@@that an app went to": "1 tempat baru",
+ "1 older version kept.": "1 versi lama disimpan.",
+ "1 try stopped": "1 upaya dihentikan",
+ "1 try to follow you was stopped.": "1 upaya melacak Anda dihentikan.",
+ "A call in %1 on %2, %3.@@an app, a day, how long": "Panggilan di %1 pada %2, %3.",
+ "A calm week, with one thing to look at": "Minggu yang tenang, dengan satu hal untuk dilihat",
+ "A place no longer named": "Tempat yang namanya sudah tidak disimpan",
+ "A quiet week": "Minggu yang sepi",
+ "A week with %Ln things to look at": [
+  "Minggu dengan %Ln hal untuk dilihat"
+ ],
+ "A year of weeks": "Minggu-minggu selama setahun",
+ "About week %1": "Tentang minggu %1",
+ "Adds it up": "Menjumlahkan",
+ "An address without a name": "Alamat tanpa nama",
+ "An update on %1 didn’t start, so the version before came back.": "Pembaruan pada %1 tidak bisa dimulai, jadi versi sebelumnya kembali.",
+ "An update to Ferrix didn’t start": "Pembaruan Ferrix tidak bisa dimulai",
+ "An update went back": "Pembaruan dikembalikan",
+ "And %Ln more.@@uses of the camera or the microphone": [
+  "Dan %Ln lagi."
+ ],
+ "And one more.@@use of the camera or the microphone": "Dan satu lagi.",
+ "Ask about it…": "Tanyakan tentangnya…",
+ "Back up what matters today. Its page says what was found.": "Cadangkan yang penting hari ini. Halamannya menjelaskan apa yang ditemukan.",
+ "Backed up": "Dicadangkan",
+ "Backed up %Ln days of 7.": [
+  "Dicadangkan %Ln hari dari 7."
+ ],
+ "Backed up every day.": "Dicadangkan setiap hari.",
+ "Backup history": "Riwayat pencadangan",
+ "Backups and older versions": "Pencadangan dan versi lama",
+ "Block that one place": "Blokir satu tempat itu",
+ "Blocking one place doesn’t stop the app. You can lift it any time.": "Memblokir satu tempat tidak menghentikan aplikasinya. Anda dapat mencabutnya kapan saja.",
+ "But when %1 sends %2 somewhere new, it’s worth a question.@@an app; how much data": "Tetapi saat %1 mengirim %2 ke tempat baru, itu layak ditanyakan.",
+ "Camera and microphone log": "Log kamera dan mikrofon",
+ "Camera, %1@@how long it was on": "Kamera, %1",
+ "Camera, microphone, screen": "Kamera, mikrofon, layar",
+ "Companies and countries, and what’s new": "Perusahaan dan negara, serta yang baru",
+ "Compares@@the professor compares this week": "Membandingkan",
+ "Console has what Ferrix wrote down each time.": "Konsol berisi apa yang dicatat Ferrix setiap kali.",
+ "Counted on this computer, for you only.": "Dihitung di komputer ini, hanya untuk Anda.",
+ "Disk %1% full": "Disk terisi %1%",
+ "Disk health and crashes": "Kesehatan disk dan aplikasi mogok",
+ "Earlier weeks": "Minggu-minggu sebelumnya",
+ "Every week": "Setiap minggu",
+ "Ferrix Backup isn’t set up": "Ferrix Pencadangan belum disiapkan",
+ "Ferrix Backup isn’t set up.": "Ferrix Pencadangan belum disiapkan.",
+ "Ferrix and %Ln apps": [
+  "Ferrix dan %Ln aplikasi"
+ ],
+ "Ferrix and 1 app": "Ferrix dan 1 aplikasi",
+ "Ferrix doesn’t know whose it is.@@a site": "Ferrix tidak tahu milik siapa.",
+ "Ferrix had nothing to install": "Ferrix tidak punya yang perlu diinstal",
+ "Ferrix updated itself.": "Ferrix memperbarui dirinya sendiri.",
+ "Ferrix’s firewall didn’t answer.": "Firewall Ferrix tidak menjawab.",
+ "Ferrix’s firewall didn’t take it.": "Firewall Ferrix tidak menerimanya.",
+ "Find what’s big…": "Cari yang besar…",
+ "Fine. He won’t bring it up again.@@the professor, about an app": "Baik. Profesor tidak akan membahasnya lagi.",
+ "Firewall log": "Log firewall",
+ "Five small records on this computer, added up once a week.": "Lima catatan kecil di komputer ini, dijumlahkan seminggu sekali.",
+ "Four lines at the top right. The whole report if you want it.": "Empat baris di kanan atas. Seluruh laporan jika Anda mau.",
+ "From Backup@@where a record comes from: Ferrix Backup": "Dari Pencadangan",
+ "From Console and the diary@@where a record comes from: the app Console, and the diary of apps in lockers": "Dari Konsol dan buku harian",
+ "Good afternoon.": "Selamat sore.",
+ "Good evening.": "Selamat malam.",
+ "Good morning.": "Selamat pagi.",
+ "Had something to look at@@a week": "Ada yang perlu dilihat",
+ "He writes only when something is new. Control Panel › Notifications changes it back.": "Profesor menulis hanya bila ada yang baru. Panel Kontrol › Notifikasi mengubahnya kembali.",
+ "Health, space, what stopped": "Kesehatan, ruang, yang berhenti",
+ "Here is last week on this computer, in four lines.": "Ini minggu lalu di komputer ini, dalam empat baris.",
+ "Here is last week on this computer, in one line.": "Ini minggu lalu di komputer ini, dalam satu baris.",
+ "Here is last week on this computer, in three lines.": "Ini minggu lalu di komputer ini, dalam tiga baris.",
+ "Here is last week on this computer, in two lines.": "Ini minggu lalu di komputer ini, dalam dua baris.",
+ "His Mondays…@@a button to the settings of the professor's weekly report": "Hari Seninnya…",
+ "How he counts": "Cara Profesor menghitung",
+ "How long you worked or played": "Berapa lama Anda bekerja atau bermain",
+ "How the report is made": "Cara laporan dibuat",
+ "I don’t know whose place this is. That alone isn’t proof of harm.": "Saya tidak tahu tempat ini milik siapa. Itu saja bukan bukti bahaya.",
+ "I don’t know whose places these are. That alone isn’t proof of harm.": "Saya tidak tahu tempat-tempat ini milik siapa. Itu saja bukan bukti bahaya.",
+ "I know these companies, and many apps go to them.": "Saya kenal perusahaan-perusahaan ini, dan banyak aplikasi menuju ke sana.",
+ "It may fail soon@@a disk": "Mungkin segera rusak",
+ "It only helps if you ask him about the report.": "Hanya membantu jika Anda bertanya kepada Profesor tentang laporan.",
+ "It shows its age@@a disk": "Menunjukkan usianya",
+ "It still works. Its page says what was found.": "Masih berfungsi. Halamannya menjelaskan apa yang ditemukan.",
+ "It went to %Ln a day, until %1.@@places, a day": [
+  "Sebelumnya menuju %Ln tempat sehari, sampai %1."
+ ],
+ "It went to %Ln a day, until its update on %1.@@places": [
+  "Sebelumnya menuju %Ln tempat sehari, sampai pembaruannya pada %1."
+ ],
+ "It went to 1, until %1.@@1 place, a day": "Sebelumnya hanya menuju 1 tempat, sampai %1.",
+ "It went to 1, until its update on %1.@@1 place": "Sebelumnya hanya menuju 1 tempat, sampai pembaruannya pada %1.",
+ "Its counts go for good. The other weeks stay, and so does what Ferrix itself keeps: the firewall’s log and your backups.": "Hitungannya hilang selamanya. Minggu lainnya tetap, begitu juga yang disimpan Ferrix sendiri: log firewall dan pencadangan Anda.",
+ "Its diary says when, and what else it did.@@an app's": "Buku hariannya menyebut kapan, dan apa lagi yang dilakukannya.",
+ "Its maker": "Pembuatnya",
+ "Its maker, like the ones from before": "Pembuatnya, seperti yang sebelumnya",
+ "Its name isn’t kept any more@@a site": "Namanya sudah tidak disimpan",
+ "Its own site@@a web app's": "Situsnya sendiri",
+ "It’s fine": "Tidak apa-apa",
+ "It’s fine, don’t bring it up again": "Tidak apa-apa, jangan bahas lagi",
+ "It’s new since %1.@@that an app goes there": "Baru sejak %1.",
+ "Kept 30 days": "Disimpan 30 hari",
+ "Kept 8 days": "Disimpan 8 hari",
+ "Kept for a year, in your home folder. After 30 days the names of sites go and the counts stay.": "Disimpan setahun, di folder Beranda Anda. Setelah 30 hari nama situs dihapus dan hitungannya tetap.",
+ "Let it through again@@a site that's blocked": "Biarkan lewat lagi",
+ "Let through@@a site": "Biarkan lewat",
+ "Look at the disk…": "Lihat disk…",
+ "Look…@@a button: look at this": "Lihat…",
+ "Made from what Ferrix writes down anyway": "Dibuat dari apa yang memang dicatat Ferrix",
+ "Made here, read here. Nobody else gets one.@@the weekly report": "Dibuat di sini, dibaca di sini. Tidak ada orang lain yang mendapatkannya.",
+ "Microphone, %1@@how long it was on": "Mikrofon, %1",
+ "Mondays, the first time you sign in": "Hari Senin, saat pertama kali Anda masuk",
+ "Never in it@@the weekly report": "Tidak pernah ada di dalamnya",
+ "Never switched off": "Tidak pernah dimatikan",
+ "New, let through@@places": "Baru, dibiarkan lewat",
+ "New, stopped@@places": "Baru, dihentikan",
+ "No AI needed": "Tanpa AI",
+ "No app went online this week.": "Tidak ada aplikasi yang online minggu ini.",
+ "No app went online.": "Tidak ada aplikasi yang online.",
+ "No app went online@@a short title": "Tidak ada aplikasi online",
+ "No backup for %Ln days": [
+  "Tidak ada pencadangan selama %Ln hari"
+ ],
+ "No backup for %Ln days.": [
+  "Tidak ada pencadangan selama %Ln hari."
+ ],
+ "No backups": "Tanpa pencadangan",
+ "No guessing: sums and counts": "Tanpa menebak: jumlah dan hitungan",
+ "No updates came.": "Tidak ada pembaruan.",
+ "Nobody here knows whose it is, and it got %1.@@a place": "Di sini tidak ada yang tahu milik siapa, dan tempat itu menerima %1.",
+ "Nobody here knows whose it is.@@a place": "Di sini tidak ada yang tahu milik siapa.",
+ "None of them was ever on.@@the camera, the microphone, the screen": "Tidak satu pun pernah menyala.",
+ "None was stopped.@@places": "Tidak ada yang dihentikan.",
+ "None went anywhere unusual.@@apps": "Tidak ada yang menuju tempat tak biasa.",
+ "Not backed up on any day.": "Tidak dicadangkan pada hari mana pun.",
+ "Nothing broke.": "Tidak ada yang rusak.",
+ "Nothing had to be stopped.": "Tidak ada yang perlu dihentikan.",
+ "Nothing had to be stopped@@a short title": "Tidak ada yang perlu dihentikan",
+ "Nothing is counted for the report now. The weeks you have stay until they’re a year old.": "Sekarang tidak ada yang dihitung untuk laporan. Minggu yang sudah ada tetap sampai berumur setahun.",
+ "Nothing leaves": "Tidak ada yang keluar",
+ "Nothing new, nothing odd, nothing to do.": "Tidak ada yang baru, tidak ada yang aneh, tidak ada yang perlu dilakukan.",
+ "Nothing stopped": "Tidak ada yang dihentikan",
+ "Nothing stopped by itself": "Tidak ada yang berhenti sendiri",
+ "On %1 it didn’t work.@@the backup": "Pada %1 tidak berhasil.",
+ "On %1 the drive wasn’t plugged in.": "Pada %1 drive tidak terpasang.",
+ "On %1 the version before came back by itself. Your files weren’t touched.": "Pada %1 versi sebelumnya kembali sendiri. File Anda tidak disentuh.",
+ "On %1 you were travelling.@@so there was no backup": "Pada %1 Anda sedang bepergian.",
+ "On %1, for %2.@@a day, and how long": "Pada %1, selama %2.",
+ "On %Ln days it didn’t work.@@the backup": [
+  "Pada %Ln hari tidak berhasil."
+ ],
+ "On %Ln days the drive wasn’t plugged in.": [
+  "Pada %Ln hari drive tidak terpasang."
+ ],
+ "On %Ln days you were travelling.@@so there was no backup": [
+  "Pada %Ln hari Anda sedang bepergian."
+ ],
+ "On the list that came with Ferrix": "Ada di daftar bawaan Ferrix",
+ "One of the others isn’t known, and got %1.@@a place": "Satu dari yang lain tidak dikenal, dan menerima %1.",
+ "One of the others isn’t known.@@a place": "Satu dari yang lain tidak dikenal.",
+ "One page, in your home folder": "Satu halaman, di folder Beranda Anda",
+ "One was stopped.@@a place": "Satu dihentikan.",
+ "One went to new places.@@one app": "Satu menuju tempat baru.",
+ "Only when something’s new": "Hanya bila ada yang baru",
+ "Only write when something’s new": "Tulis hanya bila ada yang baru",
+ "Open Backup…": "Buka Pencadangan…",
+ "Open Console…": "Buka Konsol…",
+ "Open Network Monitor…": "Buka Pemantau Jaringan…",
+ "Open Updates…": "Buka Pembaruan…",
+ "Open week %1": "Buka minggu %1",
+ "Personal › Notifications": "Pribadi › Notifikasi",
+ "Picks the words": "Memilih kata-katanya",
+ "Places each day": "Tempat setiap hari",
+ "Places you chose": "Tempat yang Anda pilih",
+ "Put it back to %1…@@an app; how it was on a day": "Kembalikan ke %1…",
+ "Read it@@the professor's weekly report": "Baca",
+ "Screen, %1@@how long it was recorded": "Layar, %1",
+ "See its diary": "Lihat buku hariannya",
+ "See its diary@@a button; an app's": "Lihat buku hariannya",
+ "Set up backups…": "Siapkan pencadangan…",
+ "Show me last week’s": "Tampilkan laporan minggu lalu",
+ "Since %1, %2 goes to %Ln new places": [
+  "Sejak %1, %2 menuju %Ln tempat baru"
+ ],
+ "Since %1, %2 goes to a new place": "Sejak %1, %2 menuju satu tempat baru",
+ "Since %1.@@a day": "Sejak %1.",
+ "Since its update on %1, %2 goes to %Ln new places": [
+  "Sejak pembaruannya pada %1, %2 menuju %Ln tempat baru"
+ ],
+ "Since its update on %1, %2 goes to a new place": "Sejak pembaruannya pada %1, %2 menuju satu tempat baru",
+ "Site names go after 30 days. The counts stay.": "Nama situs dihapus setelah 30 hari. Hitungannya tetap.",
+ "Sites you opened": "Situs yang Anda buka",
+ "Sites you opened in a browser": "Situs yang Anda buka di browser",
+ "Space, disk health, apps that stopped": "Ruang, kesehatan disk, aplikasi yang berhenti",
+ "Started %Ln times@@the computer": [
+  "Dinyalakan %Ln kali"
+ ],
+ "Started once@@the computer": "Dinyalakan sekali",
+ "Tell me about it again": "Beri tahu saya lagi",
+ "That place has no name to block.": "Tempat itu tidak punya nama untuk diblokir.",
+ "The Norwegian weather office": "Kantor cuaca Norwegia",
+ "The camera and the microphone were never on.": "Kamera dan mikrofon tidak pernah menyala.",
+ "The camera was on %Ln times, always in %1.": [
+  "Kamera menyala %Ln kali, selalu di %1."
+ ],
+ "The camera was on %Ln times, in %1 apps.": [
+  "Kamera menyala %Ln kali, di %1 aplikasi."
+ ],
+ "The camera was on once: %1.": "Kamera menyala sekali: %1.",
+ "The computer": "Komputer",
+ "The computer was off on the others.@@days": "Komputer mati pada hari lainnya.",
+ "The disk": "Disk",
+ "The disk is %1% full": "Disk terisi %1%",
+ "The disk is %1% full.": "Disk terisi %1%.",
+ "The first report comes on %1, after one whole week.@@a date": "Laporan pertama datang pada %1, setelah satu minggu penuh.",
+ "The last 100@@updates": "100 terakhir",
+ "The microphone was on %Ln times. The camera never was.": [
+  "Mikrofon menyala %Ln kali. Kamera tidak pernah."
+ ],
+ "The microphone was on once: %1.": "Mikrofon menyala sekali: %1.",
+ "The next one came on %1.@@a backup": "Yang berikutnya terjadi pada %1.",
+ "The professor doesn’t write at the moment.": "Profesor sedang tidak menulis.",
+ "The same company as the ones from before": "Perusahaan yang sama dengan yang sebelumnya",
+ "The taller the notebook, the more went online.": "Makin tinggi bukunya, makin banyak yang online.",
+ "The version before is in use": "Versi sebelumnya sedang dipakai",
+ "The week %1 first listened to the microphone@@an app": "Minggu %1 pertama kali mendengarkan mikrofon",
+ "The week %1 first used the camera@@an app": "Minggu %1 pertama kali memakai kamera",
+ "The week %1 kept stopping@@an app": "Minggu %1 terus berhenti",
+ "The week %1 went to new places@@an app": "Minggu %1 menuju tempat baru",
+ "The week an update went back": "Minggu ketika pembaruan dikembalikan",
+ "The week the backup drive stayed in the drawer": "Minggu ketika drive pencadangan tertinggal di laci",
+ "The week the disk filled up": "Minggu ketika disk penuh",
+ "The week the disk showed its age": "Minggu ketika disk menunjukkan usianya",
+ "The week without a backup": "Minggu tanpa pencadangan",
+ "The whole report": "Seluruh laporan",
+ "There still hasn’t been one.@@a backup": "Sampai sekarang belum ada.",
+ "They’re new for %1, that’s all I can say.@@an app": "Bagi %1 ini baru, hanya itu yang bisa saya katakan.",
+ "This computer’s disk may fail soon.": "Disk komputer ini mungkin segera rusak.",
+ "This computer’s disk shows its age": "Disk komputer ini menunjukkan usianya",
+ "This computer’s disk shows its age.": "Disk komputer ini menunjukkan usianya.",
+ "Trackers, ads, and places you blocked": "Pelacak, iklan, dan tempat yang Anda blokir",
+ "Turn one off and it isn’t counted for the report at all.": "Nonaktifkan salah satunya dan tidak dihitung sama sekali untuk laporan.",
+ "Update history": "Riwayat pembaruan",
+ "Updated on %1@@a day": "Diperbarui pada %1",
+ "Was more stopped than usual?": "Apakah lebih banyak yang dihentikan dari biasanya?",
+ "What came, what went back": "Yang datang, yang dikembalikan",
+ "What changed, and if anything went back": "Yang berubah, dan apakah ada yang dikembalikan",
+ "What is odd about %1?@@an app": "Apa yang aneh pada %1?",
+ "What others on this computer did": "Yang dilakukan orang lain di komputer ini",
+ "What was stopped": "Yang dihentikan",
+ "What you wrote, typed or said": "Yang Anda tulis, ketik, atau ucapkan",
+ "When was the microphone on?": "Kapan mikrofon menyala?",
+ "When, and if it worked@@a backup": "Kapan, dan apakah berhasil",
+ "Where it always went": "Yang selalu dituju",
+ "Where your apps went": "Ke mana aplikasi Anda menuju",
+ "Which app, when, how long": "Aplikasi mana, kapan, berapa lama",
+ "Which app, where, how much": "Aplikasi mana, ke mana, berapa banyak",
+ "Which app, which day, how long": "Aplikasi mana, hari apa, berapa lama",
+ "Why was it %1 in %2?@@how much data; an app": "Mengapa %1 di %2?",
+ "You know better than I do what %1 is for.@@an app": "Anda lebih tahu daripada saya untuk apa %1.",
+ "You said these are fine": "Yang Anda nyatakan tidak apa-apa",
+ "Your cloud drive": "Drive cloud Anda",
+ "Your mail server": "Server email Anda",
+ "a call on %1@@what the camera was on for": "panggilan di %1",
+ "about as many as ever": "kurang lebih sebanyak biasanya",
+ "and %Ln more apps": [
+  "dan %Ln aplikasi lagi"
+ ],
+ "and 1 more app": "dan 1 aplikasi lagi",
+ "and went to the usual places": "dan menuju tempat yang biasa",
+ "as full as last week@@a disk": "sama penuhnya dengan minggu lalu",
+ "by %Ln apps": [
+  "oleh %Ln aplikasi"
+ ],
+ "by 1 app": "oleh 1 aplikasi",
+ "by Ferrix’s lists": "oleh daftar Ferrix",
+ "by Ferrix’s lists and by you": "oleh daftar Ferrix dan oleh Anda",
+ "fewer than usual": "lebih sedikit dari biasanya",
+ "less than a minute": "kurang dari semenit",
+ "more than usual": "lebih banyak dari biasanya",
+ "most of them by you": "sebagian besar oleh Anda",
+ "not known, %1@@whose a site is; %1 = in Singapore": "tidak dikenal, %1",
+ "not named here, on purpose": "sengaja tidak disebut di sini",
+ "not once@@they were used": "tidak sekali pun",
+ "nothing to install": "tidak ada yang perlu diinstal",
+ "ready sentences, in your language": "kalimat siap pakai, dalam bahasa Anda",
+ "where Ferrix’s updates are": "tempat pembaruan Ferrix",
+ "with the four weeks before": "dengan empat minggu sebelumnya"
+}

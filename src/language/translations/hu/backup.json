@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "Nincs biztonsági mentés abban a mappában itt: %1.",
  "There’s no room left on %1.": "Nincs több hely itt: %1.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Ez a számítógép még nem ismeri ezt: %1. Csatlakozzon hozzá egyszer a Terminálban (ssh %1), hogy ellenőrizze és elfogadja a kulcsát.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Úton van: a biztonsági mentés jelszava otthon vár, így nem lesz mentés, amíg ki nem bontja a csomagot.",
  "restic stopped with an error (%1).": "A restic hibával leállt (%1).",
  "restic stopped: %1": "A restic leállt: %1",
  "restic, which makes the backups, isn’t installed.": "A mentéseket készítő restic nincs telepítve."

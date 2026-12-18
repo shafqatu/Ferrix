@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "Tame aplanke (%1) atsarginės kopijos nėra.",
  "There’s no room left on %1.": "Diske %1 vietos neliko.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Šis kompiuteris dar nepažįsta: %1. Vieną kartą prisijunkite Terminale (ssh %1), kad patikrintumėte ir priimtumėte jo raktą.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Keliaujate: atsarginės kopijos slaptažodis laukia namuose, todėl kopijų nebus, kol neišpakuosite.",
  "restic stopped with an error (%1).": "restic sustojo dėl klaidos (%1).",
  "restic stopped: %1": "restic sustojo: %1",
  "restic, which makes the backups, isn’t installed.": "restic, kuri kuria atsargines kopijas, neįdiegta."

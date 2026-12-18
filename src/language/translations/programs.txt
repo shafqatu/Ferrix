@@ -91,3 +91,10 @@ ferrix-once-window ur ps sv da nb fi de nl fr es ca it pt pt_BR pl cs sk hu ro h
 # 18 Dec 2026: Check for viruses (src/viruscheck)
 ferrix-viruscheck ur ps sv da nb fi de nl fr es ca it pt pt_BR pl cs sk hu ro hr sl et lv lt tr id ms vi fil sw af zh_CN ar hi
 ferrix-virusd ur ps sv da nb fi de nl fr es ca it pt pt_BR pl cs sk hu ro hr sl et lv lt tr id ms vi fil sw af zh_CN ar hi
+#
+# 18 Dec 2026: the five of 0.9.3 (src/report, src/diary, src/travel, src/friend; search by meaning is in programs above)
+ferrix-report de ur af ar ca cs da es et fi fil fr hi hr hu id it lt lv ms nb nl pl ps pt pt_BR ro sk sl sv sw tr vi zh_CN
+ferrix-diary de ur af ar ca cs da es et fi fil fr hi hr hu id it lt lv ms nb nl pl ps pt pt_BR ro sk sl sv sw tr vi zh_CN
+ferrix-travel de ur af ar ca cs da es et fi fil fr hi hr hu id it lt lv ms nb nl pl ps pt pt_BR ro sk sl sv sw tr vi zh_CN
+ferrix-travel-engine de ur af ar ca cs da es et fi fil fr hi hr hu id it lt lv ms nb nl pl ps pt pt_BR ro sk sl sv sw tr vi zh_CN
+ferrix-friend af ar ca cs da de es et fi fil fr hi hr hu id it lt lv ms nb nl pl ps pt pt_BR ro sk sl sv sw tr ur vi zh_CN

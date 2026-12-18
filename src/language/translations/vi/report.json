@@ -1,0 +1,370 @@
+{
+ "%1 are free.@@room on the disk": "Còn trống %1.",
+ "%1 goes to %Ln new places@@an app": [
+  "%1 truy cập %Ln nơi mới"
+ ],
+ "%1 goes to a new place@@an app": "%1 truy cập một nơi mới",
+ "%1 is blocked for this app.@@a site": "%1 bị chặn với ứng dụng này.",
+ "%1 is let through again.@@a site": "%1 đã được cho qua lại.",
+ "%1 less than last week@@data on a disk": "Ít hơn tuần trước %1",
+ "%1 listened to the microphone for the first time": "%1 đã nghe micrô lần đầu tiên",
+ "%1 more than last week@@data on a disk": "Nhiều hơn tuần trước %1",
+ "%1 sent@@data": "%1 đã gửi",
+ "%1 stopped by itself %Ln times": [
+  "%1 tự dừng %Ln lần"
+ ],
+ "%1 stopped by itself %Ln times.": [
+  "%1 tự dừng %Ln lần."
+ ],
+ "%1 stopped by itself once": "%1 tự dừng một lần",
+ "%1 used the camera for the first time": "%1 đã dùng camera lần đầu tiên",
+ "%1 went online@@how much data": "%1 đã lên mạng",
+ "%1 · once a week@@Week 52 · …": "%1 · mỗi tuần một lần",
+ "%1 · only on Mondays@@Week 52 · …": "%1 · chỉ vào thứ Hai",
+ "%1 — Ask Professor@@a window's title: what it shows, and the app": "%1 — Hỏi Giáo sư",
+ "%1, %2, since %3@@a company; in a country; a day": "%1, %2, từ %3",
+ "%1, in %Ln countries@@data": [
+  "%1, ở %Ln quốc gia"
+ ],
+ "%1, in 1 country@@data": "%1, ở 1 quốc gia",
+ "%1, since %2.@@In Singapore, since Tuesday.": "%1, từ %2.",
+ "%1, since %2@@a company; a day": "%1, từ %2",
+ "%Ln ad and tracking companies": [
+  "%Ln công ty quảng cáo và theo dõi"
+ ],
+ "%Ln apps stopped by themselves": [
+  "%Ln ứng dụng tự dừng"
+ ],
+ "%Ln apps went online.": [
+  "%Ln ứng dụng đã trực tuyến."
+ ],
+ "%Ln apps went online@@a short title": [
+  "%Ln ứng dụng đã trực tuyến"
+ ],
+ "%Ln apps were updated.": [
+  "%Ln ứng dụng đã được cập nhật."
+ ],
+ "%Ln apps were updated@@a short title": [
+  "%Ln ứng dụng đã được cập nhật"
+ ],
+ "%Ln days of 7": [
+  "%Ln ngày trên 7"
+ ],
+ "%Ln new places@@that an app went to": [
+  "%Ln nơi mới"
+ ],
+ "%Ln of the others aren’t known, and got %1.@@places": [
+  "%Ln trong những nơi còn lại chưa rõ, và đã nhận %1."
+ ],
+ "%Ln of the others aren’t known.@@places": [
+  "%Ln trong những nơi còn lại chưa rõ."
+ ],
+ "%Ln older versions kept.": [
+  "Giữ %Ln phiên bản cũ."
+ ],
+ "%Ln tries stopped": [
+  "%Ln lần đã bị chặn"
+ ],
+ "%Ln tries to follow you were stopped.": [
+  "%Ln lần theo dõi bạn đã bị chặn."
+ ],
+ "%Ln went to new places.@@a number of apps": [
+  "%Ln cái đã đến những nơi mới."
+ ],
+ "%Ln were stopped.@@places": [
+  "%Ln nơi đã bị chặn."
+ ],
+ "1 ad or tracking company": "1 công ty quảng cáo hoặc theo dõi",
+ "1 app was updated.": "1 ứng dụng đã được cập nhật.",
+ "1 app was updated@@a short title": "1 ứng dụng đã được cập nhật",
+ "1 app went online.": "1 ứng dụng đã trực tuyến.",
+ "1 app went online@@a short title": "1 ứng dụng đã trực tuyến",
+ "1 new place@@that an app went to": "1 nơi mới",
+ "1 older version kept.": "Giữ 1 phiên bản cũ.",
+ "1 try stopped": "1 lần đã bị chặn",
+ "1 try to follow you was stopped.": "1 lần theo dõi bạn đã bị chặn.",
+ "A call in %1 on %2, %3.@@an app, a day, how long": "Một cuộc gọi trong %1 vào %2, %3.",
+ "A calm week, with one thing to look at": "Một tuần yên ả, có một điều cần xem",
+ "A place no longer named": "Một nơi không còn tên",
+ "A quiet week": "Một tuần yên tĩnh",
+ "A week with %Ln things to look at": [
+  "Một tuần có %Ln điều cần xem"
+ ],
+ "A year of weeks": "Một năm các tuần",
+ "About week %1": "Khoảng tuần %1",
+ "Adds it up": "Cộng lại",
+ "An address without a name": "Một địa chỉ không có tên",
+ "An update on %1 didn’t start, so the version before came back.": "Một bản cập nhật vào %1 không khởi động, nên phiên bản trước đã quay lại.",
+ "An update to Ferrix didn’t start": "Một bản cập nhật Ferrix không khởi động",
+ "An update went back": "Một bản cập nhật đã quay lui",
+ "And %Ln more.@@uses of the camera or the microphone": [
+  "Và %Ln lần nữa."
+ ],
+ "And one more.@@use of the camera or the microphone": "Và một lần nữa.",
+ "Ask about it…": "Hỏi về nó…",
+ "Back up what matters today. Its page says what was found.": "Hãy sao lưu những gì quan trọng hôm nay. Trang của nó cho biết đã tìm thấy gì.",
+ "Backed up": "Đã sao lưu",
+ "Backed up %Ln days of 7.": [
+  "Đã sao lưu %Ln ngày trong 7."
+ ],
+ "Backed up every day.": "Đã sao lưu mỗi ngày.",
+ "Backup history": "Lịch sử sao lưu",
+ "Backups and older versions": "Sao lưu và phiên bản cũ",
+ "Block that one place": "Chặn nơi đó",
+ "Blocking one place doesn’t stop the app. You can lift it any time.": "Chặn một nơi không làm ứng dụng dừng. Bạn có thể bỏ chặn bất cứ lúc nào.",
+ "But when %1 sends %2 somewhere new, it’s worth a question.@@an app; how much data": "Nhưng khi %1 gửi %2 đến một nơi mới, đáng để hỏi.",
+ "Camera and microphone log": "Nhật ký camera và micrô",
+ "Camera, %1@@how long it was on": "Camera, %1",
+ "Camera, microphone, screen": "Camera, micrô, màn hình",
+ "Companies and countries, and what’s new": "Công ty và quốc gia, và điều gì mới",
+ "Compares@@the professor compares this week": "So sánh",
+ "Console has what Ferrix wrote down each time.": "Console có những gì Ferrix đã ghi lại mỗi lần.",
+ "Counted on this computer, for you only.": "Được đếm ngay trên máy tính này, chỉ cho riêng bạn.",
+ "Disk %1% full": "Đĩa đầy %1%",
+ "Disk health and crashes": "Tình trạng đĩa và sự cố",
+ "Earlier weeks": "Các tuần trước",
+ "Every week": "Mỗi tuần",
+ "Ferrix Backup isn’t set up": "Ferrix Sao lưu chưa được thiết lập",
+ "Ferrix Backup isn’t set up.": "Ferrix Sao lưu chưa được thiết lập.",
+ "Ferrix and %Ln apps": [
+  "Ferrix và %Ln ứng dụng"
+ ],
+ "Ferrix and 1 app": "Ferrix và 1 ứng dụng",
+ "Ferrix doesn’t know whose it is.@@a site": "Ferrix không biết nó của ai.",
+ "Ferrix had nothing to install": "Ferrix không có gì để cài đặt",
+ "Ferrix updated itself.": "Ferrix đã tự cập nhật.",
+ "Ferrix’s firewall didn’t answer.": "Tường lửa của Ferrix không trả lời.",
+ "Ferrix’s firewall didn’t take it.": "Tường lửa của Ferrix không nhận.",
+ "Find what’s big…": "Tìm những gì lớn…",
+ "Fine. He won’t bring it up again.@@the professor, about an app": "Được. Ông ấy sẽ không nhắc lại nữa.",
+ "Firewall log": "Nhật ký tường lửa",
+ "Five small records on this computer, added up once a week.": "Năm bản ghi nhỏ trên máy tính này, cộng lại mỗi tuần một lần.",
+ "Four lines at the top right. The whole report if you want it.": "Bốn dòng ở góc trên bên phải. Cả báo cáo nếu bạn muốn.",
+ "From Backup@@where a record comes from: Ferrix Backup": "Từ Sao lưu",
+ "From Console and the diary@@where a record comes from: the app Console, and the diary of apps in lockers": "Từ Console và nhật ký",
+ "Good afternoon.": "Chào buổi chiều.",
+ "Good evening.": "Chào buổi tối.",
+ "Good morning.": "Chào buổi sáng.",
+ "Had something to look at@@a week": "Có điều cần xem",
+ "He writes only when something is new. Control Panel › Notifications changes it back.": "Ông ấy chỉ viết khi có gì mới. Bảng điều khiển › Thông báo đổi lại được.",
+ "Health, space, what stopped": "Tình trạng, dung lượng, cái đã dừng",
+ "Here is last week on this computer, in four lines.": "Đây là tuần trước trên máy tính này, trong bốn dòng.",
+ "Here is last week on this computer, in one line.": "Đây là tuần trước trên máy tính này, trong một dòng.",
+ "Here is last week on this computer, in three lines.": "Đây là tuần trước trên máy tính này, trong ba dòng.",
+ "Here is last week on this computer, in two lines.": "Đây là tuần trước trên máy tính này, trong hai dòng.",
+ "His Mondays…@@a button to the settings of the professor's weekly report": "Các thứ Hai của ông ấy…",
+ "How he counts": "Ông ấy đếm thế nào",
+ "How long you worked or played": "Bạn làm việc hay chơi bao lâu",
+ "How the report is made": "Báo cáo được làm thế nào",
+ "I don’t know whose place this is. That alone isn’t proof of harm.": "Tôi không biết nơi này của ai. Chỉ riêng điều đó chưa phải bằng chứng có hại.",
+ "I don’t know whose places these are. That alone isn’t proof of harm.": "Tôi không biết những nơi này của ai. Chỉ riêng điều đó chưa phải bằng chứng có hại.",
+ "I know these companies, and many apps go to them.": "Tôi biết những công ty này, và nhiều ứng dụng truy cập chúng.",
+ "It may fail soon@@a disk": "Có thể sớm hỏng",
+ "It only helps if you ask him about the report.": "Chỉ có ích nếu bạn hỏi ông ấy về báo cáo.",
+ "It shows its age@@a disk": "Đã cũ",
+ "It still works. Its page says what was found.": "Nó vẫn chạy. Trang của nó cho biết đã tìm thấy gì.",
+ "It went to %Ln a day, until %1.@@places, a day": [
+  "Mỗi ngày nó đến %Ln nơi, cho đến %1."
+ ],
+ "It went to %Ln a day, until its update on %1.@@places": [
+  "Mỗi ngày nó đến %Ln nơi, cho đến lần cập nhật ngày %1."
+ ],
+ "It went to 1, until %1.@@1 place, a day": "Nó đến 1 nơi, cho đến %1.",
+ "It went to 1, until its update on %1.@@1 place": "Nó đến 1 nơi, cho đến lần cập nhật ngày %1.",
+ "Its counts go for good. The other weeks stay, and so does what Ferrix itself keeps: the firewall’s log and your backups.": "Số đếm của nó mất vĩnh viễn. Các tuần khác vẫn còn, và cả những gì Ferrix tự giữ: nhật ký tường lửa và các bản sao lưu của bạn.",
+ "Its diary says when, and what else it did.@@an app's": "Nhật ký của nó cho biết khi nào, và nó còn làm gì nữa.",
+ "Its maker": "Nhà sản xuất của nó",
+ "Its maker, like the ones from before": "Nhà sản xuất của nó, như những cái trước",
+ "Its name isn’t kept any more@@a site": "Tên của nó không còn được giữ",
+ "Its own site@@a web app's": "Trang riêng của nó",
+ "It’s fine": "Không sao",
+ "It’s fine, don’t bring it up again": "Không sao, đừng nhắc lại nữa",
+ "It’s new since %1.@@that an app goes there": "Mới từ %1.",
+ "Kept 30 days": "Giữ 30 ngày",
+ "Kept 8 days": "Giữ 8 ngày",
+ "Kept for a year, in your home folder. After 30 days the names of sites go and the counts stay.": "Giữ một năm, trong thư mục cá nhân của bạn. Sau 30 ngày, tên trang web mất và số đếm vẫn còn.",
+ "Let it through again@@a site that's blocked": "Cho qua lại",
+ "Let through@@a site": "Cho qua",
+ "Look at the disk…": "Xem đĩa…",
+ "Look…@@a button: look at this": "Xem…",
+ "Made from what Ferrix writes down anyway": "Làm từ những gì Ferrix vẫn ghi lại",
+ "Made here, read here. Nobody else gets one.@@the weekly report": "Tạo ở đây, đọc ở đây. Không ai khác có bản.",
+ "Microphone, %1@@how long it was on": "Micrô, %1",
+ "Mondays, the first time you sign in": "Thứ Hai, lần đăng nhập đầu tiên",
+ "Never in it@@the weekly report": "Không bao giờ có trong đó",
+ "Never switched off": "Chưa bao giờ tắt",
+ "New, let through@@places": "Mới, đã cho qua",
+ "New, stopped@@places": "Mới, đã chặn",
+ "No AI needed": "Không cần AI",
+ "No app went online this week.": "Không ứng dụng nào trực tuyến tuần này.",
+ "No app went online.": "Không ứng dụng nào trực tuyến.",
+ "No app went online@@a short title": "Không ứng dụng nào trực tuyến",
+ "No backup for %Ln days": [
+  "Không sao lưu trong %Ln ngày"
+ ],
+ "No backup for %Ln days.": [
+  "Không sao lưu trong %Ln ngày."
+ ],
+ "No backups": "Không có bản sao lưu",
+ "No guessing: sums and counts": "Không đoán: chỉ có tổng và số đếm",
+ "No updates came.": "Không có bản cập nhật nào.",
+ "Nobody here knows whose it is, and it got %1.@@a place": "Ở đây không ai biết nó của ai, và nó đã nhận %1.",
+ "Nobody here knows whose it is.@@a place": "Ở đây không ai biết nó của ai.",
+ "None of them was ever on.@@the camera, the microphone, the screen": "Không cái nào từng bật.",
+ "None was stopped.@@places": "Không nơi nào bị chặn.",
+ "None went anywhere unusual.@@apps": "Không cái nào đến nơi bất thường.",
+ "Not backed up on any day.": "Không sao lưu ngày nào.",
+ "Nothing broke.": "Không có gì hỏng.",
+ "Nothing had to be stopped.": "Không có gì phải chặn.",
+ "Nothing had to be stopped@@a short title": "Không có gì phải chặn",
+ "Nothing is counted for the report now. The weeks you have stay until they’re a year old.": "Hiện không đếm gì cho báo cáo. Các tuần đang có được giữ đến khi tròn một năm.",
+ "Nothing leaves": "Không gì rời đi",
+ "Nothing new, nothing odd, nothing to do.": "Không có gì mới, không có gì lạ, không có gì phải làm.",
+ "Nothing stopped": "Không có gì bị chặn",
+ "Nothing stopped by itself": "Không có gì tự dừng",
+ "On %1 it didn’t work.@@the backup": "Vào %1 không chạy được.",
+ "On %1 the drive wasn’t plugged in.": "Vào %1 ổ chưa được cắm.",
+ "On %1 the version before came back by itself. Your files weren’t touched.": "Vào %1, phiên bản trước đã tự quay lại. Tệp của bạn không bị đụng đến.",
+ "On %1 you were travelling.@@so there was no backup": "Vào %1 bạn đang đi xa.",
+ "On %1, for %2.@@a day, and how long": "Vào %1, trong %2.",
+ "On %Ln days it didn’t work.@@the backup": [
+  "Vào %Ln ngày không chạy được."
+ ],
+ "On %Ln days the drive wasn’t plugged in.": [
+  "Vào %Ln ngày ổ chưa được cắm."
+ ],
+ "On %Ln days you were travelling.@@so there was no backup": [
+  "Vào %Ln ngày bạn đang đi xa."
+ ],
+ "On the list that came with Ferrix": "Có trong danh sách đi kèm Ferrix",
+ "One of the others isn’t known, and got %1.@@a place": "Một trong những nơi còn lại chưa rõ, và đã nhận %1.",
+ "One of the others isn’t known.@@a place": "Một trong những nơi còn lại chưa rõ.",
+ "One page, in your home folder": "Một trang, trong thư mục cá nhân của bạn",
+ "One was stopped.@@a place": "Một nơi đã bị chặn.",
+ "One went to new places.@@one app": "Một cái đã đến những nơi mới.",
+ "Only when something’s new": "Chỉ khi có gì mới",
+ "Only write when something’s new": "Chỉ viết khi có gì mới",
+ "Open Backup…": "Mở Sao lưu…",
+ "Open Console…": "Mở Console…",
+ "Open Network Monitor…": "Mở Giám sát mạng…",
+ "Open Updates…": "Mở Bản cập nhật…",
+ "Open week %1": "Mở tuần %1",
+ "Personal › Notifications": "Cá nhân › Thông báo",
+ "Picks the words": "Chọn lời",
+ "Places each day": "Nơi đến mỗi ngày",
+ "Places you chose": "Nơi bạn đã chọn",
+ "Put it back to %1…@@an app; how it was on a day": "Đưa về %1…",
+ "Read it@@the professor's weekly report": "Đọc",
+ "Screen, %1@@how long it was recorded": "Màn hình, %1",
+ "See its diary": "Xem nhật ký của nó",
+ "See its diary@@a button; an app's": "Xem nhật ký của nó",
+ "Set up backups…": "Thiết lập sao lưu…",
+ "Show me last week’s": "Cho tôi xem tuần trước",
+ "Since %1, %2 goes to %Ln new places": [
+  "Từ %1, %2 truy cập %Ln nơi mới"
+ ],
+ "Since %1, %2 goes to a new place": "Từ %1, %2 truy cập một nơi mới",
+ "Since %1.@@a day": "Từ %1.",
+ "Since its update on %1, %2 goes to %Ln new places": [
+  "Từ lần cập nhật ngày %1, %2 truy cập %Ln nơi mới"
+ ],
+ "Since its update on %1, %2 goes to a new place": "Từ lần cập nhật ngày %1, %2 truy cập một nơi mới",
+ "Site names go after 30 days. The counts stay.": "Tên trang web mất sau 30 ngày. Số đếm vẫn còn.",
+ "Sites you opened": "Trang web bạn đã mở",
+ "Sites you opened in a browser": "Trang web bạn mở trong trình duyệt",
+ "Space, disk health, apps that stopped": "Dung lượng, tình trạng đĩa, ứng dụng đã dừng",
+ "Started %Ln times@@the computer": [
+  "Đã khởi động %Ln lần"
+ ],
+ "Started once@@the computer": "Đã khởi động một lần",
+ "Tell me about it again": "Kể lại cho tôi về nó",
+ "That place has no name to block.": "Nơi đó không có tên để chặn.",
+ "The Norwegian weather office": "Cơ quan thời tiết Na Uy",
+ "The camera and the microphone were never on.": "Camera và micrô chưa bao giờ bật.",
+ "The camera was on %Ln times, always in %1.": [
+  "Camera đã bật %Ln lần, luôn trong %1."
+ ],
+ "The camera was on %Ln times, in %1 apps.": [
+  "Camera đã bật %Ln lần, trong %1 ứng dụng."
+ ],
+ "The camera was on once: %1.": "Camera đã bật một lần: %1.",
+ "The computer": "Máy tính",
+ "The computer was off on the others.@@days": "Những ngày còn lại máy tính tắt.",
+ "The disk": "Đĩa",
+ "The disk is %1% full": "Đĩa đã đầy %1%",
+ "The disk is %1% full.": "Đĩa đã đầy %1%.",
+ "The first report comes on %1, after one whole week.@@a date": "Báo cáo đầu tiên đến vào %1, sau trọn một tuần.",
+ "The last 100@@updates": "100 bản gần nhất",
+ "The microphone was on %Ln times. The camera never was.": [
+  "Micrô đã bật %Ln lần. Camera thì chưa lần nào."
+ ],
+ "The microphone was on once: %1.": "Micrô đã bật một lần: %1.",
+ "The next one came on %1.@@a backup": "Lần tiếp theo diễn ra vào %1.",
+ "The professor doesn’t write at the moment.": "Hiện Giáo sư không viết.",
+ "The same company as the ones from before": "Cùng công ty với những cái trước",
+ "The taller the notebook, the more went online.": "Sổ càng cao, càng nhiều thứ lên mạng.",
+ "The version before is in use": "Đang dùng phiên bản trước",
+ "The week %1 first listened to the microphone@@an app": "Tuần %1 lần đầu nghe micrô",
+ "The week %1 first used the camera@@an app": "Tuần %1 lần đầu dùng camera",
+ "The week %1 kept stopping@@an app": "Tuần %1 cứ dừng liên tục",
+ "The week %1 went to new places@@an app": "Tuần %1 đến những nơi mới",
+ "The week an update went back": "Tuần một bản cập nhật quay lui",
+ "The week the backup drive stayed in the drawer": "Tuần ổ sao lưu nằm yên trong ngăn kéo",
+ "The week the disk filled up": "Tuần đĩa đầy",
+ "The week the disk showed its age": "Tuần đĩa lộ vẻ cũ",
+ "The week without a backup": "Tuần không sao lưu",
+ "The whole report": "Toàn bộ báo cáo",
+ "There still hasn’t been one.@@a backup": "Vẫn chưa có lần nào.",
+ "They’re new for %1, that’s all I can say.@@an app": "Chúng mới với %1, tôi chỉ nói được vậy.",
+ "This computer’s disk may fail soon.": "Đĩa của máy tính này có thể sớm hỏng.",
+ "This computer’s disk shows its age": "Đĩa của máy tính này đã cũ",
+ "This computer’s disk shows its age.": "Đĩa của máy tính này đã cũ.",
+ "Trackers, ads, and places you blocked": "Trình theo dõi, quảng cáo, và những nơi bạn đã chặn",
+ "Turn one off and it isn’t counted for the report at all.": "Tắt một mục thì mục đó hoàn toàn không được đếm cho báo cáo.",
+ "Update history": "Lịch sử cập nhật",
+ "Updated on %1@@a day": "Cập nhật ngày %1",
+ "Was more stopped than usual?": "Có nhiều thứ bị chặn hơn thường lệ không?",
+ "What came, what went back": "Cái gì đã đến, cái gì đã quay lui",
+ "What changed, and if anything went back": "Điều gì đã đổi, và có gì quay lui không",
+ "What is odd about %1?@@an app": "Có gì lạ về %1?",
+ "What others on this computer did": "Những gì người khác trên máy tính này đã làm",
+ "What was stopped": "Những gì đã bị chặn",
+ "What you wrote, typed or said": "Những gì bạn viết, gõ hay nói",
+ "When was the microphone on?": "Micrô bật lúc nào?",
+ "When, and if it worked@@a backup": "Khi nào, và có chạy được không",
+ "Where it always went": "Nơi nó luôn đến",
+ "Where your apps went": "Ứng dụng của bạn đã đến đâu",
+ "Which app, when, how long": "Ứng dụng nào, khi nào, bao lâu",
+ "Which app, where, how much": "Ứng dụng nào, đi đâu, bao nhiêu",
+ "Which app, which day, how long": "Ứng dụng nào, ngày nào, bao lâu",
+ "Why was it %1 in %2?@@how much data; an app": "Vì sao %1 là %2?",
+ "You know better than I do what %1 is for.@@an app": "Bạn biết rõ hơn tôi %1 dùng để làm gì.",
+ "You said these are fine": "Bạn đã nói những thứ này không sao",
+ "Your cloud drive": "Ổ đám mây của bạn",
+ "Your mail server": "Máy chủ thư của bạn",
+ "a call on %1@@what the camera was on for": "một cuộc gọi trên %1",
+ "about as many as ever": "nhiều như mọi khi",
+ "and %Ln more apps": [
+  "và %Ln ứng dụng khác"
+ ],
+ "and 1 more app": "và 1 ứng dụng khác",
+ "and went to the usual places": "và đến những nơi quen thuộc",
+ "as full as last week@@a disk": "đầy như tuần trước",
+ "by %Ln apps": [
+  "bởi %Ln ứng dụng"
+ ],
+ "by 1 app": "bởi 1 ứng dụng",
+ "by Ferrix’s lists": "theo danh sách của Ferrix",
+ "by Ferrix’s lists and by you": "theo danh sách của Ferrix và của bạn",
+ "fewer than usual": "ít hơn thường lệ",
+ "less than a minute": "chưa đến một phút",
+ "more than usual": "nhiều hơn thường lệ",
+ "most of them by you": "phần lớn do bạn",
+ "not known, %1@@whose a site is; %1 = in Singapore": "chưa rõ, %1",
+ "not named here, on purpose": "không nêu tên ở đây, có chủ ý",
+ "not once@@they were used": "không lần nào",
+ "nothing to install": "không có gì để cài đặt",
+ "ready sentences, in your language": "câu có sẵn, bằng ngôn ngữ của bạn",
+ "where Ferrix’s updates are": "nơi có các bản cập nhật của Ferrix",
+ "with the four weeks before": "với bốn tuần trước"
+}

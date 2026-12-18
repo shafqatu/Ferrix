@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "Nu există nicio copie de rezervă în acel dosar de pe %1.",
  "There’s no room left on %1.": "Nu mai este loc pe %1.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Acest computer nu cunoaște încă %1. Conectați-vă o dată la el în Terminal (ssh %1) pentru a verifica și accepta cheia lui.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Sunteți în călătorie: parola copiei de rezervă așteaptă acasă, deci nu se face nicio copie până nu despachetați.",
  "restic stopped with an error (%1).": "restic s-a oprit cu o eroare (%1).",
  "restic stopped: %1": "restic s-a oprit: %1",
  "restic, which makes the backups, isn’t installed.": "restic, programul care face copiile de rezervă, nu este instalat."

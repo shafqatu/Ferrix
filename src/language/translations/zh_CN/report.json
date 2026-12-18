@@ -1,0 +1,370 @@
+{
+ "%1 are free.@@room on the disk": "还有 %1 可用。",
+ "%1 goes to %Ln new places@@an app": [
+  "%1 连到了 %Ln 个新去向"
+ ],
+ "%1 goes to a new place@@an app": "%1 连到了一个新去向",
+ "%1 is blocked for this app.@@a site": "%1 已对这个应用阻止。",
+ "%1 is let through again.@@a site": "%1 已再次放行。",
+ "%1 less than last week@@data on a disk": "比上周少 %1",
+ "%1 listened to the microphone for the first time": "%1 第一次监听了麦克风",
+ "%1 more than last week@@data on a disk": "比上周多 %1",
+ "%1 sent@@data": "发送了 %1",
+ "%1 stopped by itself %Ln times": [
+  "%1 自己停止了 %Ln 次"
+ ],
+ "%1 stopped by itself %Ln times.": [
+  "%1 自己停止了 %Ln 次。"
+ ],
+ "%1 stopped by itself once": "%1 自己停止了一次",
+ "%1 used the camera for the first time": "%1 第一次使用了摄像头",
+ "%1 went online@@how much data": "联网共 %1",
+ "%1 · once a week@@Week 52 · …": "%1 · 每周一次",
+ "%1 · only on Mondays@@Week 52 · …": "%1 · 仅在周一",
+ "%1 — Ask Professor@@a window's title: what it shows, and the app": "%1 — 问问教授",
+ "%1, %2, since %3@@a company; in a country; a day": "%1，%2，自 %3 起",
+ "%1, in %Ln countries@@data": [
+  "%1，分布在 %Ln 个国家"
+ ],
+ "%1, in 1 country@@data": "%1，分布在 1 个国家",
+ "%1, since %2.@@In Singapore, since Tuesday.": "%1，自 %2 起。",
+ "%1, since %2@@a company; a day": "%1，自 %2 起",
+ "%Ln ad and tracking companies": [
+  "%Ln 家广告和追踪公司"
+ ],
+ "%Ln apps stopped by themselves": [
+  "%Ln 个应用自己停止了"
+ ],
+ "%Ln apps went online.": [
+  "%Ln 个应用联网了。"
+ ],
+ "%Ln apps went online@@a short title": [
+  "%Ln 个应用联网了"
+ ],
+ "%Ln apps were updated.": [
+  "有 %Ln 个应用更新了。"
+ ],
+ "%Ln apps were updated@@a short title": [
+  "%Ln 个应用更新了"
+ ],
+ "%Ln days of 7": [
+  "7 天中 %Ln 天"
+ ],
+ "%Ln new places@@that an app went to": [
+  "%Ln 个新去向"
+ ],
+ "%Ln of the others aren’t known, and got %1.@@places": [
+  "其他的有 %Ln 个不知是谁的，它们收到了 %1。"
+ ],
+ "%Ln of the others aren’t known.@@places": [
+  "其他的有 %Ln 个不知是谁的。"
+ ],
+ "%Ln older versions kept.": [
+  "保留了 %Ln 个旧版本。"
+ ],
+ "%Ln tries stopped": [
+  "拦下 %Ln 次尝试"
+ ],
+ "%Ln tries to follow you were stopped.": [
+  "有 %Ln 次追踪你的尝试被拦下了。"
+ ],
+ "%Ln went to new places.@@a number of apps": [
+  "有 %Ln 个连到了新去向。"
+ ],
+ "%Ln were stopped.@@places": [
+  "有 %Ln 个被拦下了。"
+ ],
+ "1 ad or tracking company": "1 家广告或追踪公司",
+ "1 app was updated.": "有 1 个应用更新了。",
+ "1 app was updated@@a short title": "1 个应用更新了",
+ "1 app went online.": "有 1 个应用联网了。",
+ "1 app went online@@a short title": "1 个应用联网了",
+ "1 new place@@that an app went to": "1 个新去向",
+ "1 older version kept.": "保留了 1 个旧版本。",
+ "1 try stopped": "拦下 1 次尝试",
+ "1 try to follow you was stopped.": "有 1 次追踪你的尝试被拦下了。",
+ "A call in %1 on %2, %3.@@an app, a day, how long": "%2 在 %1 中通话，%3。",
+ "A calm week, with one thing to look at": "平静的一周，只有一件事可看",
+ "A place no longer named": "不再列出名称的去向",
+ "A quiet week": "安静的一周",
+ "A week with %Ln things to look at": [
+  "有 %Ln 件事可看的一周"
+ ],
+ "A year of weeks": "一年的周数",
+ "About week %1": "大约第 %1 周",
+ "Adds it up": "汇总",
+ "An address without a name": "没有名称的地址",
+ "An update on %1 didn’t start, so the version before came back.": "%1 的一次更新没有启动，所以回到了之前的版本。",
+ "An update to Ferrix didn’t start": "Ferrix 的一次更新没有启动",
+ "An update went back": "一次更新回退了",
+ "And %Ln more.@@uses of the camera or the microphone": [
+  "另外还有 %Ln 次。"
+ ],
+ "And one more.@@use of the camera or the microphone": "另外还有一次。",
+ "Ask about it…": "问问这件事…",
+ "Back up what matters today. Its page says what was found.": "现在就备份重要的东西。详情见它的页面。",
+ "Backed up": "已备份",
+ "Backed up %Ln days of 7.": [
+  "7 天里备份了 %Ln 天。"
+ ],
+ "Backed up every day.": "每天都备份了。",
+ "Backup history": "备份历史",
+ "Backups and older versions": "备份和旧版本",
+ "Block that one place": "阻止这个去向",
+ "Blocking one place doesn’t stop the app. You can lift it any time.": "阻止一个去向并不会让应用停下。你随时可以解除。",
+ "But when %1 sends %2 somewhere new, it’s worth a question.@@an app; how much data": "但是当 %1 把 %2 发到新的地方，就值得问一问。",
+ "Camera and microphone log": "摄像头和麦克风日志",
+ "Camera, %1@@how long it was on": "摄像头，%1",
+ "Camera, microphone, screen": "摄像头、麦克风、屏幕",
+ "Companies and countries, and what’s new": "公司和国家，以及新出现的",
+ "Compares@@the professor compares this week": "对比",
+ "Console has what Ferrix wrote down each time.": "“控制台”里有 Ferrix 每次写下的记录。",
+ "Counted on this computer, for you only.": "只在这台电脑上统计，只给你看。",
+ "Disk %1% full": "磁盘已用 %1%",
+ "Disk health and crashes": "磁盘健康和崩溃",
+ "Earlier weeks": "更早的几周",
+ "Every week": "每周",
+ "Ferrix Backup isn’t set up": "Ferrix 备份尚未设置",
+ "Ferrix Backup isn’t set up.": "Ferrix 备份尚未设置。",
+ "Ferrix and %Ln apps": [
+  "Ferrix 和 %Ln 个应用"
+ ],
+ "Ferrix and 1 app": "Ferrix 和 1 个应用",
+ "Ferrix doesn’t know whose it is.@@a site": "Ferrix 不知道它是谁的。",
+ "Ferrix had nothing to install": "Ferrix 没有要安装的",
+ "Ferrix updated itself.": "Ferrix 自己更新了。",
+ "Ferrix’s firewall didn’t answer.": "Ferrix 的防火墙没有回应。",
+ "Ferrix’s firewall didn’t take it.": "Ferrix 的防火墙没有接受。",
+ "Find what’s big…": "找出占地方的…",
+ "Fine. He won’t bring it up again.@@the professor, about an app": "好。他不会再提了。",
+ "Firewall log": "防火墙日志",
+ "Five small records on this computer, added up once a week.": "这台电脑上的五份小记录，每周汇总一次。",
+ "Four lines at the top right. The whole report if you want it.": "右上角四行话。想看的话还有完整报告。",
+ "From Backup@@where a record comes from: Ferrix Backup": "来自“备份”",
+ "From Console and the diary@@where a record comes from: the app Console, and the diary of apps in lockers": "来自“控制台”和日记",
+ "Good afternoon.": "下午好。",
+ "Good evening.": "晚上好。",
+ "Good morning.": "早上好。",
+ "Had something to look at@@a week": "有值得看的东西",
+ "He writes only when something is new. Control Panel › Notifications changes it back.": "他只在有新内容时才写。在“控制面板” › “通知”里可以改回来。",
+ "Health, space, what stopped": "健康、空间、什么停止了",
+ "Here is last week on this computer, in four lines.": "这是这台电脑上周的情况，四句话说完。",
+ "Here is last week on this computer, in one line.": "这是这台电脑上周的情况，一句话说完。",
+ "Here is last week on this computer, in three lines.": "这是这台电脑上周的情况，三句话说完。",
+ "Here is last week on this computer, in two lines.": "这是这台电脑上周的情况，两句话说完。",
+ "His Mondays…@@a button to the settings of the professor's weekly report": "他的周一…",
+ "How he counts": "他怎么统计",
+ "How long you worked or played": "你工作或玩了多久",
+ "How the report is made": "报告是怎么做出来的",
+ "I don’t know whose place this is. That alone isn’t proof of harm.": "我不知道这个去向是谁的。光凭这一点不能证明有害。",
+ "I don’t know whose places these are. That alone isn’t proof of harm.": "我不知道这些去向是谁的。光凭这一点不能证明有害。",
+ "I know these companies, and many apps go to them.": "这些公司我认识，很多应用都会连到它们。",
+ "It may fail soon@@a disk": "可能很快出故障",
+ "It only helps if you ask him about the report.": "只有当你向他询问报告时才有用。",
+ "It shows its age@@a disk": "已显老态",
+ "It still works. Its page says what was found.": "它还能用。详情见它的页面。",
+ "It went to %Ln a day, until %1.@@places, a day": [
+  "它每天连 %Ln 个，直到 %1。"
+ ],
+ "It went to %Ln a day, until its update on %1.@@places": [
+  "它每天连 %Ln 个，直到 %1 更新。"
+ ],
+ "It went to 1, until %1.@@1 place, a day": "它连 1 个，直到 %1。",
+ "It went to 1, until its update on %1.@@1 place": "它连 1 个，直到 %1 更新。",
+ "Its counts go for good. The other weeks stay, and so does what Ferrix itself keeps: the firewall’s log and your backups.": "它的统计数据会彻底清除。其他几周保留，Ferrix 自己保存的内容也保留：防火墙的日志和你的备份。",
+ "Its diary says when, and what else it did.@@an app's": "它的日记里写着是什么时候，以及它还做了什么。",
+ "Its maker": "它的开发者",
+ "Its maker, like the ones from before": "它的开发者，和之前的那些一样",
+ "Its name isn’t kept any more@@a site": "它的名称不再保留",
+ "Its own site@@a web app's": "它自己的网站",
+ "It’s fine": "没问题",
+ "It’s fine, don’t bring it up again": "没问题，别再提了",
+ "It’s new since %1.@@that an app goes there": "自 %1 起是新的。",
+ "Kept 30 days": "保留 30 天",
+ "Kept 8 days": "保留 8 天",
+ "Kept for a year, in your home folder. After 30 days the names of sites go and the counts stay.": "保留一年，在你的主文件夹里。30 天后网站名称清除，统计数保留。",
+ "Let it through again@@a site that's blocked": "再次放行",
+ "Let through@@a site": "放行",
+ "Look at the disk…": "查看磁盘…",
+ "Look…@@a button: look at this": "查看…",
+ "Made from what Ferrix writes down anyway": "由 Ferrix 本来就会记下的内容生成",
+ "Made here, read here. Nobody else gets one.@@the weekly report": "在这里生成，在这里阅读。别人拿不到。",
+ "Microphone, %1@@how long it was on": "麦克风，%1",
+ "Mondays, the first time you sign in": "每周一，你第一次登录时",
+ "Never in it@@the weekly report": "绝不会出现在报告里",
+ "Never switched off": "从未关机",
+ "New, let through@@places": "新的，已放行",
+ "New, stopped@@places": "新的，已拦下",
+ "No AI needed": "不需要 AI",
+ "No app went online this week.": "本周没有应用联网。",
+ "No app went online.": "没有应用联网。",
+ "No app went online@@a short title": "没有应用联网",
+ "No backup for %Ln days": [
+  "已有 %Ln 天没有备份"
+ ],
+ "No backup for %Ln days.": [
+  "已有 %Ln 天没有备份。"
+ ],
+ "No backups": "没有备份",
+ "No guessing: sums and counts": "不靠猜：只有求和与计数",
+ "No updates came.": "没有更新。",
+ "Nobody here knows whose it is, and it got %1.@@a place": "这里没有人知道它是谁的，它收到了 %1。",
+ "Nobody here knows whose it is.@@a place": "这里没有人知道它是谁的。",
+ "None of them was ever on.@@the camera, the microphone, the screen": "它们都从未开过。",
+ "None was stopped.@@places": "没有被拦下的。",
+ "None went anywhere unusual.@@apps": "没有连到异常的去向。",
+ "Not backed up on any day.": "没有哪一天备份过。",
+ "Nothing broke.": "没有出过故障。",
+ "Nothing had to be stopped.": "没有什么需要拦的。",
+ "Nothing had to be stopped@@a short title": "没有什么需要拦的",
+ "Nothing is counted for the report now. The weeks you have stay until they’re a year old.": "现在不再为报告统计任何内容。已有的几周保留到满一年。",
+ "Nothing leaves": "不会有任何东西离开",
+ "Nothing new, nothing odd, nothing to do.": "没有新情况，没有异常，不用做什么。",
+ "Nothing stopped": "没有拦截",
+ "Nothing stopped by itself": "没有自己停止的",
+ "On %1 it didn’t work.@@the backup": "%1 没有成功。",
+ "On %1 the drive wasn’t plugged in.": "%1 驱动器没有插上。",
+ "On %1 the version before came back by itself. Your files weren’t touched.": "%1 之前的版本自动回来了。你的文件没有被动过。",
+ "On %1 you were travelling.@@so there was no backup": "%1 你在旅行。",
+ "On %1, for %2.@@a day, and how long": "%1，共 %2。",
+ "On %Ln days it didn’t work.@@the backup": [
+  "有 %Ln 天没有成功。"
+ ],
+ "On %Ln days the drive wasn’t plugged in.": [
+  "有 %Ln 天驱动器没有插上。"
+ ],
+ "On %Ln days you were travelling.@@so there was no backup": [
+  "有 %Ln 天你在旅行。"
+ ],
+ "On the list that came with Ferrix": "在 Ferrix 自带的名单上",
+ "One of the others isn’t known, and got %1.@@a place": "其他的有一个不知是谁的，它收到了 %1。",
+ "One of the others isn’t known.@@a place": "其他的有一个不知是谁的。",
+ "One page, in your home folder": "一页，在你的主文件夹里",
+ "One was stopped.@@a place": "有一个被拦下了。",
+ "One went to new places.@@one app": "有一个连到了新去向。",
+ "Only when something’s new": "仅在有新内容时",
+ "Only write when something’s new": "仅在有新内容时才写",
+ "Open Backup…": "打开“备份”…",
+ "Open Console…": "打开“控制台”…",
+ "Open Network Monitor…": "打开“网络监视器”…",
+ "Open Updates…": "打开“更新”…",
+ "Open week %1": "打开第 %1 周",
+ "Personal › Notifications": "个人 › 通知",
+ "Picks the words": "挑选措辞",
+ "Places each day": "每天的去向",
+ "Places you chose": "你选的去向",
+ "Put it back to %1…@@an app; how it was on a day": "放回到 %1…",
+ "Read it@@the professor's weekly report": "阅读",
+ "Screen, %1@@how long it was recorded": "屏幕，%1",
+ "See its diary": "查看它的日记",
+ "See its diary@@a button; an app's": "查看它的日记",
+ "Set up backups…": "设置备份…",
+ "Show me last week’s": "给我看看上周的",
+ "Since %1, %2 goes to %Ln new places": [
+  "自 %1 起，%2 连到了 %Ln 个新去向"
+ ],
+ "Since %1, %2 goes to a new place": "自 %1 起，%2 连到了一个新去向",
+ "Since %1.@@a day": "自 %1 起。",
+ "Since its update on %1, %2 goes to %Ln new places": [
+  "自 %1 更新后，%2 连到了 %Ln 个新去向"
+ ],
+ "Since its update on %1, %2 goes to a new place": "自 %1 更新后，%2 连到了一个新去向",
+ "Site names go after 30 days. The counts stay.": "网站名称 30 天后清除，统计数保留。",
+ "Sites you opened": "你打开过的网站",
+ "Sites you opened in a browser": "你在浏览器里打开的网站",
+ "Space, disk health, apps that stopped": "空间、磁盘健康、停止的应用",
+ "Started %Ln times@@the computer": [
+  "启动了 %Ln 次"
+ ],
+ "Started once@@the computer": "启动了一次",
+ "Tell me about it again": "再给我讲讲",
+ "That place has no name to block.": "那个去向没有可以阻止的名称。",
+ "The Norwegian weather office": "挪威气象局",
+ "The camera and the microphone were never on.": "摄像头和麦克风都从未开过。",
+ "The camera was on %Ln times, always in %1.": [
+  "摄像头开过 %Ln 次，每次都在 %1 中。"
+ ],
+ "The camera was on %Ln times, in %1 apps.": [
+  "摄像头开过 %Ln 次，在 %1 个应用中。"
+ ],
+ "The camera was on once: %1.": "摄像头开过一次：%1。",
+ "The computer": "电脑",
+ "The computer was off on the others.@@days": "其余几天电脑是关着的。",
+ "The disk": "磁盘",
+ "The disk is %1% full": "磁盘已用 %1%",
+ "The disk is %1% full.": "磁盘已用 %1%。",
+ "The first report comes on %1, after one whole week.@@a date": "第一份报告在 %1 出来，满一整周之后。",
+ "The last 100@@updates": "最近 100 次",
+ "The microphone was on %Ln times. The camera never was.": [
+  "麦克风开过 %Ln 次。摄像头从未开过。"
+ ],
+ "The microphone was on once: %1.": "麦克风开过一次：%1。",
+ "The next one came on %1.@@a backup": "下一次备份在 %1。",
+ "The professor doesn’t write at the moment.": "教授现在不写报告。",
+ "The same company as the ones from before": "和之前的那些是同一家公司",
+ "The taller the notebook, the more went online.": "笔记本越高，联网越多。",
+ "The version before is in use": "正在使用之前的版本",
+ "The week %1 first listened to the microphone@@an app": "%1 第一次监听麦克风的那一周",
+ "The week %1 first used the camera@@an app": "%1 第一次使用摄像头的那一周",
+ "The week %1 kept stopping@@an app": "%1 一直停止的那一周",
+ "The week %1 went to new places@@an app": "%1 连到新去向的那一周",
+ "The week an update went back": "更新回退的那一周",
+ "The week the backup drive stayed in the drawer": "备份驱动器没插上的那一周",
+ "The week the disk filled up": "磁盘用满的那一周",
+ "The week the disk showed its age": "磁盘显出老态的那一周",
+ "The week without a backup": "没有备份的那一周",
+ "The whole report": "完整报告",
+ "There still hasn’t been one.@@a backup": "至今还没有备份过。",
+ "They’re new for %1, that’s all I can say.@@an app": "它们对 %1 来说是新的，我只能说这么多。",
+ "This computer’s disk may fail soon.": "这台电脑的磁盘可能很快会出故障。",
+ "This computer’s disk shows its age": "这台电脑的磁盘已显老态",
+ "This computer’s disk shows its age.": "这台电脑的磁盘已显老态。",
+ "Trackers, ads, and places you blocked": "追踪器、广告，以及你阻止过的去向",
+ "Turn one off and it isn’t counted for the report at all.": "关掉其中一项，报告里就完全不会统计它。",
+ "Update history": "更新历史",
+ "Updated on %1@@a day": "%1 更新",
+ "Was more stopped than usual?": "拦截的比平时多吗？",
+ "What came, what went back": "有哪些更新，有哪些回退",
+ "What changed, and if anything went back": "有什么变化，有没有回退",
+ "What is odd about %1?@@an app": "%1 有什么异常？",
+ "What others on this computer did": "这台电脑上其他人做了什么",
+ "What was stopped": "被拦下的",
+ "What you wrote, typed or said": "你写下、输入或说过的内容",
+ "When was the microphone on?": "麦克风什么时候开过？",
+ "When, and if it worked@@a backup": "什么时候，成功没有",
+ "Where it always went": "它一直去的地方",
+ "Where your apps went": "你的应用去了哪里",
+ "Which app, when, how long": "哪个应用、什么时候、多久",
+ "Which app, where, how much": "哪个应用、去哪里、多少",
+ "Which app, which day, how long": "哪个应用、哪一天、多久",
+ "Why was it %1 in %2?@@how much data; an app": "为什么 %2 用了 %1？",
+ "You know better than I do what %1 is for.@@an app": "%1 是做什么用的，你比我更清楚。",
+ "You said these are fine": "你说过这些没问题",
+ "Your cloud drive": "你的云盘",
+ "Your mail server": "你的邮件服务器",
+ "a call on %1@@what the camera was on for": "%1 上的一次通话",
+ "about as many as ever": "和往常差不多",
+ "and %Ln more apps": [
+  "还有 %Ln 个应用"
+ ],
+ "and 1 more app": "还有 1 个应用",
+ "and went to the usual places": "并且去了常去的地方",
+ "as full as last week@@a disk": "和上周一样满",
+ "by %Ln apps": [
+  "来自 %Ln 个应用"
+ ],
+ "by 1 app": "来自 1 个应用",
+ "by Ferrix’s lists": "按 Ferrix 的名单",
+ "by Ferrix’s lists and by you": "按 Ferrix 的名单和你的设置",
+ "fewer than usual": "比平时少",
+ "less than a minute": "不到一分钟",
+ "more than usual": "比平时多",
+ "most of them by you": "大多数按你的设置",
+ "not known, %1@@whose a site is; %1 = in Singapore": "不详，%1",
+ "not named here, on purpose": "特意不在这里列出名称",
+ "not once@@they were used": "一次也没有",
+ "nothing to install": "没有要安装的",
+ "ready sentences, in your language": "现成的句子，用你的语言",
+ "where Ferrix’s updates are": "Ferrix 更新所在的地方",
+ "with the four weeks before": "与之前四周相比"
+}

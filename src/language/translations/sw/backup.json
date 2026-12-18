@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "Hakuna nakala rudufu kwenye folda hiyo ndani ya %1.",
  "There’s no room left on %1.": "Hakuna nafasi iliyobaki kwenye %1.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Kompyuta hii haijui %1 bado. Unganisha nayo mara moja kwenye Terminali (ssh %1) ili kukagua na kukubali ufunguo wake.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Uko safarini: nenosiri la nakala rudufu liko nyumbani, kwa hivyo hakuna nakala rudufu hadi utakapofungua mizigo.",
  "restic stopped with an error (%1).": "restic ilisimama kwa hitilafu (%1).",
  "restic stopped: %1": "restic ilisimama: %1",
  "restic, which makes the backups, isn’t installed.": "restic, inayotengeneza nakala rudufu, haijasakinishwa."

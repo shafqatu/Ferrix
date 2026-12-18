@@ -1,0 +1,370 @@
+{
+ "%1 are free.@@room on the disk": "%1 boş.",
+ "%1 goes to %Ln new places@@an app": [
+  "%1 %Ln yeni yere gidiyor"
+ ],
+ "%1 goes to a new place@@an app": "%1 yeni bir yere gidiyor",
+ "%1 is blocked for this app.@@a site": "%1 bu uygulama için engellendi.",
+ "%1 is let through again.@@a site": "%1 yeniden izin verildi.",
+ "%1 less than last week@@data on a disk": "Geçen haftadan %1 az",
+ "%1 listened to the microphone for the first time": "%1 mikrofonu ilk kez dinledi",
+ "%1 more than last week@@data on a disk": "Geçen haftadan %1 fazla",
+ "%1 sent@@data": "%1 gönderildi",
+ "%1 stopped by itself %Ln times": [
+  "%1 kendiliğinden %Ln kez durdu"
+ ],
+ "%1 stopped by itself %Ln times.": [
+  "%1 kendiliğinden %Ln kez durdu."
+ ],
+ "%1 stopped by itself once": "%1 kendiliğinden bir kez durdu",
+ "%1 used the camera for the first time": "%1 kamerayı ilk kez kullandı",
+ "%1 went online@@how much data": "%1 internete gitti",
+ "%1 · once a week@@Week 52 · …": "%1 · haftada bir",
+ "%1 · only on Mondays@@Week 52 · …": "%1 · yalnızca pazartesi günleri",
+ "%1 — Ask Professor@@a window's title: what it shows, and the app": "%1 — Profesör’e Sor",
+ "%1, %2, since %3@@a company; in a country; a day": "%1, %2, %3 tarihinden beri",
+ "%1, in %Ln countries@@data": [
+  "%1, %Ln ülkede"
+ ],
+ "%1, in 1 country@@data": "%1, 1 ülkede",
+ "%1, since %2.@@In Singapore, since Tuesday.": "%1, %2 tarihinden beri.",
+ "%1, since %2@@a company; a day": "%1, %2 tarihinden beri",
+ "%Ln ad and tracking companies": [
+  "%Ln reklam ve izleme şirketi"
+ ],
+ "%Ln apps stopped by themselves": [
+  "%Ln uygulama kendiliğinden durdu"
+ ],
+ "%Ln apps went online.": [
+  "%Ln uygulama çevrimiçi oldu."
+ ],
+ "%Ln apps went online@@a short title": [
+  "%Ln uygulama çevrimiçi oldu"
+ ],
+ "%Ln apps were updated.": [
+  "%Ln uygulama güncellendi."
+ ],
+ "%Ln apps were updated@@a short title": [
+  "%Ln uygulama güncellendi"
+ ],
+ "%Ln days of 7": [
+  "7 günün %Ln günü"
+ ],
+ "%Ln new places@@that an app went to": [
+  "%Ln yeni yer"
+ ],
+ "%Ln of the others aren’t known, and got %1.@@places": [
+  "Diğerlerinden %Ln tanesi bilinmiyor; onlara %1 gönderildi."
+ ],
+ "%Ln of the others aren’t known.@@places": [
+  "Diğerlerinden %Ln tanesi bilinmiyor."
+ ],
+ "%Ln older versions kept.": [
+  "%Ln eski sürüm saklandı."
+ ],
+ "%Ln tries stopped": [
+  "%Ln deneme durduruldu"
+ ],
+ "%Ln tries to follow you were stopped.": [
+  "Sizi izlemeye yönelik %Ln deneme durduruldu."
+ ],
+ "%Ln went to new places.@@a number of apps": [
+  "%Ln tanesi yeni yerlere gitti."
+ ],
+ "%Ln were stopped.@@places": [
+  "%Ln tanesi durduruldu."
+ ],
+ "1 ad or tracking company": "1 reklam veya izleme şirketi",
+ "1 app was updated.": "1 uygulama güncellendi.",
+ "1 app was updated@@a short title": "1 uygulama güncellendi",
+ "1 app went online.": "1 uygulama çevrimiçi oldu.",
+ "1 app went online@@a short title": "1 uygulama çevrimiçi oldu",
+ "1 new place@@that an app went to": "1 yeni yer",
+ "1 older version kept.": "1 eski sürüm saklandı.",
+ "1 try stopped": "1 deneme durduruldu",
+ "1 try to follow you was stopped.": "Sizi izlemeye yönelik 1 deneme durduruldu.",
+ "A call in %1 on %2, %3.@@an app, a day, how long": "%1 içinde bir görüşme, %2, %3.",
+ "A calm week, with one thing to look at": "Sakin bir hafta, bakılacak tek bir şeyle",
+ "A place no longer named": "Artık adlandırılmayan bir yer",
+ "A quiet week": "Sessiz bir hafta",
+ "A week with %Ln things to look at": [
+  "Bakılacak %Ln şey olan bir hafta"
+ ],
+ "A year of weeks": "Bir yıllık haftalar",
+ "About week %1": "%1. hafta hakkında",
+ "Adds it up": "Toplar",
+ "An address without a name": "Adı olmayan bir adres",
+ "An update on %1 didn’t start, so the version before came back.": "%1 tarihli bir güncelleme başlamadı; bu yüzden önceki sürüm geri geldi.",
+ "An update to Ferrix didn’t start": "Ferrix güncellemesi başlamadı",
+ "An update went back": "Bir güncelleme geri alındı",
+ "And %Ln more.@@uses of the camera or the microphone": [
+  "Ve %Ln tane daha."
+ ],
+ "And one more.@@use of the camera or the microphone": "Ve bir tane daha.",
+ "Ask about it…": "Bununla ilgili sor…",
+ "Back up what matters today. Its page says what was found.": "Önemli olanları bugün yedekleyin. Sayfası nelerin bulunduğunu söyler.",
+ "Backed up": "Yedeklendi",
+ "Backed up %Ln days of 7.": [
+  "7 günün %Ln gününde yedeklendi."
+ ],
+ "Backed up every day.": "Her gün yedeklendi.",
+ "Backup history": "Yedekleme geçmişi",
+ "Backups and older versions": "Yedekler ve eski sürümler",
+ "Block that one place": "O yeri engelle",
+ "Blocking one place doesn’t stop the app. You can lift it any time.": "Bir yeri engellemek uygulamayı durdurmaz. İstediğiniz zaman kaldırabilirsiniz.",
+ "But when %1 sends %2 somewhere new, it’s worth a question.@@an app; how much data": "Ama %1 yeni bir yere %2 gönderdiğinde bu bir soruyu hak eder.",
+ "Camera and microphone log": "Kamera ve mikrofon günlüğü",
+ "Camera, %1@@how long it was on": "Kamera, %1",
+ "Camera, microphone, screen": "Kamera, mikrofon, ekran",
+ "Companies and countries, and what’s new": "Şirketler ve ülkeler, ve yeni olanlar",
+ "Compares@@the professor compares this week": "Karşılaştırır",
+ "Console has what Ferrix wrote down each time.": "Konsol, Ferrix’in her seferinde not ettiklerini içerir.",
+ "Counted on this computer, for you only.": "Bu bilgisayarda, yalnızca sizin için sayıldı.",
+ "Disk %1% full": "Disk %%1 dolu",
+ "Disk health and crashes": "Disk sağlığı ve çökmeler",
+ "Earlier weeks": "Önceki haftalar",
+ "Every week": "Her hafta",
+ "Ferrix Backup isn’t set up": "Ferrix Yedekleme ayarlanmadı",
+ "Ferrix Backup isn’t set up.": "Ferrix Yedekleme ayarlanmadı.",
+ "Ferrix and %Ln apps": [
+  "Ferrix ve %Ln uygulama"
+ ],
+ "Ferrix and 1 app": "Ferrix ve 1 uygulama",
+ "Ferrix doesn’t know whose it is.@@a site": "Ferrix kime ait olduğunu bilmiyor.",
+ "Ferrix had nothing to install": "Ferrix’in kurulacak bir şeyi yoktu",
+ "Ferrix updated itself.": "Ferrix kendini güncelledi.",
+ "Ferrix’s firewall didn’t answer.": "Ferrix’in güvenlik duvarı yanıt vermedi.",
+ "Ferrix’s firewall didn’t take it.": "Ferrix’in güvenlik duvarı bunu kabul etmedi.",
+ "Find what’s big…": "Büyük olanları bul…",
+ "Fine. He won’t bring it up again.@@the professor, about an app": "Tamam. Bir daha açmayacak.",
+ "Firewall log": "Güvenlik duvarı günlüğü",
+ "Five small records on this computer, added up once a week.": "Bu bilgisayardaki beş küçük kayıt, haftada bir toplanır.",
+ "Four lines at the top right. The whole report if you want it.": "Sağ üstte dört satır. İsterseniz raporun tamamı.",
+ "From Backup@@where a record comes from: Ferrix Backup": "Yedekleme’den",
+ "From Console and the diary@@where a record comes from: the app Console, and the diary of apps in lockers": "Konsol’dan ve günlükten",
+ "Good afternoon.": "İyi günler.",
+ "Good evening.": "İyi akşamlar.",
+ "Good morning.": "Günaydın.",
+ "Had something to look at@@a week": "Bakılacak bir şey vardı",
+ "He writes only when something is new. Control Panel › Notifications changes it back.": "Yalnızca yeni bir şey olduğunda yazar. Denetim Masası › Bildirimler bunu geri değiştirir.",
+ "Health, space, what stopped": "Sağlık, alan, ne durdu",
+ "Here is last week on this computer, in four lines.": "İşte bu bilgisayarda geçen hafta, dört satırda.",
+ "Here is last week on this computer, in one line.": "İşte bu bilgisayarda geçen hafta, tek satırda.",
+ "Here is last week on this computer, in three lines.": "İşte bu bilgisayarda geçen hafta, üç satırda.",
+ "Here is last week on this computer, in two lines.": "İşte bu bilgisayarda geçen hafta, iki satırda.",
+ "His Mondays…@@a button to the settings of the professor's weekly report": "Pazartesileri…",
+ "How he counts": "Nasıl sayar",
+ "How long you worked or played": "Ne kadar çalıştığınız ya da oynadığınız",
+ "How the report is made": "Rapor nasıl yapılır",
+ "I don’t know whose place this is. That alone isn’t proof of harm.": "Bu yerin kime ait olduğunu bilmiyorum. Bu tek başına zarar kanıtı değil.",
+ "I don’t know whose places these are. That alone isn’t proof of harm.": "Bu yerlerin kime ait olduğunu bilmiyorum. Bu tek başına zarar kanıtı değil.",
+ "I know these companies, and many apps go to them.": "Bu şirketleri tanıyorum ve birçok uygulama onlara gidiyor.",
+ "It may fail soon@@a disk": "Yakında bozulabilir",
+ "It only helps if you ask him about the report.": "Yalnızca ona rapor hakkında sorarsanız yardımcı olur.",
+ "It shows its age@@a disk": "Yaşını gösteriyor",
+ "It still works. Its page says what was found.": "Hâlâ çalışıyor. Sayfası nelerin bulunduğunu söyler.",
+ "It went to %Ln a day, until %1.@@places, a day": [
+  "%1 tarihine kadar günde %Ln yere gidiyordu."
+ ],
+ "It went to %Ln a day, until its update on %1.@@places": [
+  "%1 tarihli güncellemesine kadar günde %Ln yere gidiyordu."
+ ],
+ "It went to 1, until %1.@@1 place, a day": "%1 tarihine kadar 1 yere gidiyordu.",
+ "It went to 1, until its update on %1.@@1 place": "%1 tarihli güncellemesine kadar 1 yere gidiyordu.",
+ "Its counts go for good. The other weeks stay, and so does what Ferrix itself keeps: the firewall’s log and your backups.": "Sayıları kalıcı olarak silinir. Diğer haftalar kalır, Ferrix’in kendi tuttukları da: güvenlik duvarının günlüğü ve yedekleriniz.",
+ "Its diary says when, and what else it did.@@an app's": "Günlüğü ne zaman olduğunu ve başka neler yaptığını söyler.",
+ "Its maker": "Yapımcısı",
+ "Its maker, like the ones from before": "Yapımcısı, öncekiler gibi",
+ "Its name isn’t kept any more@@a site": "Adı artık saklanmıyor",
+ "Its own site@@a web app's": "Kendi sitesi",
+ "It’s fine": "Sorun yok",
+ "It’s fine, don’t bring it up again": "Sorun yok, bir daha açma",
+ "It’s new since %1.@@that an app goes there": "%1 tarihinden beri yeni.",
+ "Kept 30 days": "30 gün saklanır",
+ "Kept 8 days": "8 gün saklanır",
+ "Kept for a year, in your home folder. After 30 days the names of sites go and the counts stay.": "Bir yıl boyunca, ev klasörünüzde saklanır. 30 gün sonra site adları silinir, sayılar kalır.",
+ "Let it through again@@a site that's blocked": "Yeniden izin ver",
+ "Let through@@a site": "İzin ver",
+ "Look at the disk…": "Diske bak…",
+ "Look…@@a button: look at this": "Bak…",
+ "Made from what Ferrix writes down anyway": "Ferrix’in zaten kaydettiklerinden yapılır",
+ "Made here, read here. Nobody else gets one.@@the weekly report": "Burada yapılır, burada okunur. Başka kimseye gitmez.",
+ "Microphone, %1@@how long it was on": "Mikrofon, %1",
+ "Mondays, the first time you sign in": "Pazartesi günleri, ilk oturum açışınızda",
+ "Never in it@@the weekly report": "Asla yer almayanlar",
+ "Never switched off": "Hiç kapatılmadı",
+ "New, let through@@places": "Yeni, izin verildi",
+ "New, stopped@@places": "Yeni, durduruldu",
+ "No AI needed": "Yapay zekâ gerekmez",
+ "No app went online this week.": "Bu hafta hiçbir uygulama çevrimiçi olmadı.",
+ "No app went online.": "Hiçbir uygulama çevrimiçi olmadı.",
+ "No app went online@@a short title": "Hiçbir uygulama çevrimiçi olmadı",
+ "No backup for %Ln days": [
+  "%Ln gündür yedek yok"
+ ],
+ "No backup for %Ln days.": [
+  "%Ln gündür yedek yok."
+ ],
+ "No backups": "Yedek yok",
+ "No guessing: sums and counts": "Tahmin yok: toplamlar ve sayılar",
+ "No updates came.": "Güncelleme gelmedi.",
+ "Nobody here knows whose it is, and it got %1.@@a place": "Burada kimse kimin olduğunu bilmiyor; ona %1 gönderildi.",
+ "Nobody here knows whose it is.@@a place": "Burada kimse kimin olduğunu bilmiyor.",
+ "None of them was ever on.@@the camera, the microphone, the screen": "Hiçbiri hiç açılmadı.",
+ "None was stopped.@@places": "Hiçbiri durdurulmadı.",
+ "None went anywhere unusual.@@apps": "Hiçbiri alışılmadık bir yere gitmedi.",
+ "Not backed up on any day.": "Hiçbir gün yedeklenmedi.",
+ "Nothing broke.": "Hiçbir şey bozulmadı.",
+ "Nothing had to be stopped.": "Hiçbir şey durdurulmak zorunda kalmadı.",
+ "Nothing had to be stopped@@a short title": "Hiçbir şey durdurulmak zorunda kalmadı",
+ "Nothing is counted for the report now. The weeks you have stay until they’re a year old.": "Şu an rapor için hiçbir şey sayılmıyor. Mevcut haftalar bir yaşına gelene kadar kalır.",
+ "Nothing leaves": "Hiçbir şey çıkmaz",
+ "Nothing new, nothing odd, nothing to do.": "Yeni bir şey yok, garip bir şey yok, yapılacak bir şey yok.",
+ "Nothing stopped": "Hiçbir şey durdurulmadı",
+ "Nothing stopped by itself": "Hiçbir şey kendiliğinden durmadı",
+ "On %1 it didn’t work.@@the backup": "%1 günü çalışmadı.",
+ "On %1 the drive wasn’t plugged in.": "%1 günü sürücü takılı değildi.",
+ "On %1 the version before came back by itself. Your files weren’t touched.": "%1 günü önceki sürüm kendiliğinden geri geldi. Dosyalarınıza dokunulmadı.",
+ "On %1 you were travelling.@@so there was no backup": "%1 günü seyahattaydınız.",
+ "On %1, for %2.@@a day, and how long": "%1, %2 boyunca.",
+ "On %Ln days it didn’t work.@@the backup": [
+  "%Ln gün çalışmadı."
+ ],
+ "On %Ln days the drive wasn’t plugged in.": [
+  "%Ln gün sürücü takılı değildi."
+ ],
+ "On %Ln days you were travelling.@@so there was no backup": [
+  "%Ln gün seyahattaydınız."
+ ],
+ "On the list that came with Ferrix": "Ferrix ile gelen listede",
+ "One of the others isn’t known, and got %1.@@a place": "Diğerlerinden biri bilinmiyor; ona %1 gönderildi.",
+ "One of the others isn’t known.@@a place": "Diğerlerinden biri bilinmiyor.",
+ "One page, in your home folder": "Bir sayfa, ev klasörünüzde",
+ "One was stopped.@@a place": "Biri durduruldu.",
+ "One went to new places.@@one app": "Biri yeni yerlere gitti.",
+ "Only when something’s new": "Yalnızca yeni bir şey olduğunda",
+ "Only write when something’s new": "Yalnızca yeni bir şey olduğunda yaz",
+ "Open Backup…": "Yedekleme’yi aç…",
+ "Open Console…": "Konsol’u aç…",
+ "Open Network Monitor…": "Ağ İzleyicisi’ni aç…",
+ "Open Updates…": "Güncellemeler’i aç…",
+ "Open week %1": "%1. haftayı aç",
+ "Personal › Notifications": "Kişisel › Bildirimler",
+ "Picks the words": "Sözcükleri seçer",
+ "Places each day": "Her günkü yerler",
+ "Places you chose": "Seçtiğiniz yerler",
+ "Put it back to %1…@@an app; how it was on a day": "%1 durumuna geri getir…",
+ "Read it@@the professor's weekly report": "Oku",
+ "Screen, %1@@how long it was recorded": "Ekran, %1",
+ "See its diary": "Günlüğüne bak",
+ "See its diary@@a button; an app's": "Günlüğüne bak",
+ "Set up backups…": "Yedeklemeyi ayarla…",
+ "Show me last week’s": "Geçen haftakini göster",
+ "Since %1, %2 goes to %Ln new places": [
+  "%1 tarihinden beri %2, %Ln yeni yere gidiyor"
+ ],
+ "Since %1, %2 goes to a new place": "%1 tarihinden beri %2 yeni bir yere gidiyor",
+ "Since %1.@@a day": "%1 tarihinden beri.",
+ "Since its update on %1, %2 goes to %Ln new places": [
+  "%1 tarihli güncellemesinden beri %2, %Ln yeni yere gidiyor"
+ ],
+ "Since its update on %1, %2 goes to a new place": "%1 tarihli güncellemesinden beri %2 yeni bir yere gidiyor",
+ "Site names go after 30 days. The counts stay.": "Site adları 30 gün sonra silinir. Sayılar kalır.",
+ "Sites you opened": "Açtığınız siteler",
+ "Sites you opened in a browser": "Tarayıcıda açtığınız siteler",
+ "Space, disk health, apps that stopped": "Alan, disk sağlığı, duran uygulamalar",
+ "Started %Ln times@@the computer": [
+  "%Ln kez başlatıldı"
+ ],
+ "Started once@@the computer": "Bir kez başlatıldı",
+ "Tell me about it again": "Yeniden anlat",
+ "That place has no name to block.": "O yerin engellenecek bir adı yok.",
+ "The Norwegian weather office": "Norveç meteoroloji ofisi",
+ "The camera and the microphone were never on.": "Kamera ve mikrofon hiç açılmadı.",
+ "The camera was on %Ln times, always in %1.": [
+  "Kamera %Ln kez açıldı, hep %1 içinde."
+ ],
+ "The camera was on %Ln times, in %1 apps.": [
+  "Kamera %Ln kez, %1 uygulamada açıldı."
+ ],
+ "The camera was on once: %1.": "Kamera bir kez açıldı: %1.",
+ "The computer": "Bilgisayar",
+ "The computer was off on the others.@@days": "Diğer günlerde bilgisayar kapalıydı.",
+ "The disk": "Disk",
+ "The disk is %1% full": "Disk %%1 dolu",
+ "The disk is %1% full.": "Disk %%1 dolu.",
+ "The first report comes on %1, after one whole week.@@a date": "İlk rapor, bir tam haftanın ardından %1 günü gelir.",
+ "The last 100@@updates": "Son 100",
+ "The microphone was on %Ln times. The camera never was.": [
+  "Mikrofon %Ln kez açıldı. Kamera hiç açılmadı."
+ ],
+ "The microphone was on once: %1.": "Mikrofon bir kez açıldı: %1.",
+ "The next one came on %1.@@a backup": "Bir sonraki: %1.",
+ "The professor doesn’t write at the moment.": "Profesör şu an yazmıyor.",
+ "The same company as the ones from before": "Öncekilerle aynı şirket",
+ "The taller the notebook, the more went online.": "Defter ne kadar uzunsa internete o kadar çok şey gitti.",
+ "The version before is in use": "Önceki sürüm kullanımda",
+ "The week %1 first listened to the microphone@@an app": "%1 uygulamasının mikrofonu ilk kez dinlediği hafta",
+ "The week %1 first used the camera@@an app": "%1 uygulamasının kamerayı ilk kez kullandığı hafta",
+ "The week %1 kept stopping@@an app": "%1 uygulamasının durup durduğu hafta",
+ "The week %1 went to new places@@an app": "%1 uygulamasının yeni yerlere gittiği hafta",
+ "The week an update went back": "Bir güncellemenin geri alındığı hafta",
+ "The week the backup drive stayed in the drawer": "Yedek sürücüsünün çekmecede kaldığı hafta",
+ "The week the disk filled up": "Diskin dolduğu hafta",
+ "The week the disk showed its age": "Diskin yaşını gösterdiği hafta",
+ "The week without a backup": "Yedeksiz hafta",
+ "The whole report": "Raporun tamamı",
+ "There still hasn’t been one.@@a backup": "Hâlâ olmadı.",
+ "They’re new for %1, that’s all I can say.@@an app": "%1 için yeniler, söyleyebileceğim tek şey bu.",
+ "This computer’s disk may fail soon.": "Bu bilgisayarın diski yakında bozulabilir.",
+ "This computer’s disk shows its age": "Bu bilgisayarın diski yaşını gösteriyor",
+ "This computer’s disk shows its age.": "Bu bilgisayarın diski yaşını gösteriyor.",
+ "Trackers, ads, and places you blocked": "İzleyiciler, reklamlar ve engellediğiniz yerler",
+ "Turn one off and it isn’t counted for the report at all.": "Birini kapatırsanız rapor için hiç sayılmaz.",
+ "Update history": "Güncelleme geçmişi",
+ "Updated on %1@@a day": "%1 günü güncellendi",
+ "Was more stopped than usual?": "Her zamankinden fazlası mı durduruldu?",
+ "What came, what went back": "Ne geldi, ne geri alındı",
+ "What changed, and if anything went back": "Ne değişti ve bir şey geri alındı mı",
+ "What is odd about %1?@@an app": "%1 uygulamasında garip olan ne?",
+ "What others on this computer did": "Bu bilgisayardaki diğer kişilerin yaptıkları",
+ "What was stopped": "Neler durduruldu",
+ "What you wrote, typed or said": "Yazdıklarınız, tuşladıklarınız ya da söyledikleriniz",
+ "When was the microphone on?": "Mikrofon ne zaman açıktı?",
+ "When, and if it worked@@a backup": "Ne zaman ve çalıştı mı",
+ "Where it always went": "Hep gittiği yerler",
+ "Where your apps went": "Uygulamalarınızın gittiği yerler",
+ "Which app, when, how long": "Hangi uygulama, ne zaman, ne kadar",
+ "Which app, where, how much": "Hangi uygulama, nereye, ne kadar",
+ "Which app, which day, how long": "Hangi uygulama, hangi gün, ne kadar",
+ "Why was it %1 in %2?@@how much data; an app": "%2 uygulamasında neden %1 oldu?",
+ "You know better than I do what %1 is for.@@an app": "%1 uygulamasının ne işe yaradığını siz benden daha iyi bilirsiniz.",
+ "You said these are fine": "Bunların sorun olmadığını söylediniz",
+ "Your cloud drive": "Bulut sürücünüz",
+ "Your mail server": "E-posta sunucunuz",
+ "a call on %1@@what the camera was on for": "%1 üzerinde bir görüşme",
+ "about as many as ever": "her zamanki kadar",
+ "and %Ln more apps": [
+  "ve %Ln uygulama daha"
+ ],
+ "and 1 more app": "ve 1 uygulama daha",
+ "and went to the usual places": "ve her zamanki yerlere gitti",
+ "as full as last week@@a disk": "geçen haftayla aynı doluluk",
+ "by %Ln apps": [
+  "%Ln uygulama tarafından"
+ ],
+ "by 1 app": "1 uygulama tarafından",
+ "by Ferrix’s lists": "Ferrix’in listelerine göre",
+ "by Ferrix’s lists and by you": "Ferrix’in listeleri ve sizin tarafınızdan",
+ "fewer than usual": "her zamankinden az",
+ "less than a minute": "bir dakikadan az",
+ "more than usual": "her zamankinden fazla",
+ "most of them by you": "çoğu sizin tarafınızdan",
+ "not known, %1@@whose a site is; %1 = in Singapore": "bilinmiyor, %1",
+ "not named here, on purpose": "burada kasten adlandırılmadı",
+ "not once@@they were used": "bir kez bile değil",
+ "nothing to install": "kurulacak bir şey yok",
+ "ready sentences, in your language": "hazır cümleler, kendi dilinizde",
+ "where Ferrix’s updates are": "Ferrix güncellemelerinin bulunduğu yer",
+ "with the four weeks before": "önceki dört haftayla"
+}

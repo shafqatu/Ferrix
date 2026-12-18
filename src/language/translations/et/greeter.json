@@ -5,7 +5,12 @@
  "At Strict, a finger works only on the lock screen.": "Režiimis Range töötab sõrmejälg ainult lukustuskuval.",
  "Getting your desktop ready…": "Töölaua ettevalmistamine…",
  "Opening the login screen…": "Sisselogimiskuva avatakse…",
+ "Sign out now?": "Kas logida nüüd välja?",
  "Snooze 9 min": "Lükka 9 min edasi",
  "Starting Ferrix…": "Ferrixi käivitamine…",
+ "The desktop keeps stopping.": "Töölaud peatub järjest.",
+ "What you haven’t saved is lost.": "See, mida pole salvestatud, läheb kaotsi.",
+ "While you’re travelling, only your password opens this.": "Reisil olles avab selle ainult teie parool.",
+ "Your open apps are still here. Save your work in them, then restart the computer.": "Teie avatud rakendused on endiselt siin. Salvestage neis oma töö ja taaskäivitage arvuti.",
  "test account enabled": "testkonto lubatud"
 }

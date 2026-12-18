@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "%1 üzerinde o klasörde yedek yok.",
  "There’s no room left on %1.": "%1 sürücüsünde yer kalmadı.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Bu bilgisayar %1 sunucusunu henüz tanımıyor. Anahtarını denetleyip kabul etmek için Terminal’de bir kez ona bağlanın (ssh %1).",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Seyahattesiniz: yedeğin parolası evde bekliyor, bu yüzden bavulu açana kadar yedek alınmaz.",
  "restic stopped with an error (%1).": "restic bir hatayla durdu (%1).",
  "restic stopped: %1": "restic durdu: %1",
  "restic, which makes the backups, isn’t installed.": "Yedekleri alan restic kurulu değil."

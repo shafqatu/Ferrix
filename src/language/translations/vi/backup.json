@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "Không có bản sao lưu nào trong thư mục đó trên %1.",
  "There’s no room left on %1.": "Không còn chỗ trên %1.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Máy tính này chưa biết %1. Hãy kết nối tới đó một lần trong Terminal (ssh %1) để kiểm tra và chấp nhận khóa của nó.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Bạn đang đi xa: mật khẩu của bản sao lưu để ở nhà, nên sẽ chưa sao lưu cho đến khi bạn mở gói.",
  "restic stopped with an error (%1).": "restic đã dừng do lỗi (%1).",
  "restic stopped: %1": "restic đã dừng: %1",
  "restic, which makes the backups, isn’t installed.": "restic, công cụ tạo bản sao lưu, chưa được cài đặt."

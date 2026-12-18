@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "Det finns ingen säkerhetskopia i den mappen på %1.",
  "There’s no room left on %1.": "Det finns inget utrymme kvar på %1.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Den här datorn känner inte till %1 än. Anslut till den en gång i Terminal (ssh %1) för att kontrollera och godkänna dess nyckel.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Du är på resa: säkerhetskopians lösenord väntar hemma, så det blir ingen säkerhetskopia förrän du har packat upp.",
  "restic stopped with an error (%1).": "restic stoppade med ett fel (%1).",
  "restic stopped: %1": "restic stoppade: %1",
  "restic, which makes the backups, isn’t installed.": "restic, som gör säkerhetskopiorna, är inte installerat."

@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "Daar is nie ’n rugsteun in daardie vouer op %1 nie.",
  "There’s no room left on %1.": "Daar is nie plek oor op %1 nie.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Hierdie rekenaar ken %1 nog nie. Koppel een keer in die Terminaal daaraan (ssh %1) om sy sleutel na te gaan en te aanvaar.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Jy is op reis: die rugsteun se wagwoord wag by die huis, so daar is nie ’n rugsteun voordat jy uitgepak het nie.",
  "restic stopped with an error (%1).": "restic het met ’n fout gestop (%1).",
  "restic stopped: %1": "restic het gestop: %1",
  "restic, which makes the backups, isn’t installed.": "restic, wat die rugsteune maak, is nie geïnstalleer nie."

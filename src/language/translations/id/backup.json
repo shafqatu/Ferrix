@@ -21,6 +21,7 @@
  "There’s no backup in that folder on %1.": "Tidak ada cadangan di folder itu pada %1.",
  "There’s no room left on %1.": "Tidak ada ruang tersisa di %1.",
  "This computer doesn’t know %1 yet. Connect to it once in the Terminal (ssh %1) to check and accept its key.": "Komputer ini belum mengenal %1. Hubungkan sekali di Terminal (ssh %1) untuk memeriksa dan menerima kuncinya.",
+ "You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.": "Anda sedang bepergian: kata sandi pencadangan menunggu di rumah, jadi tidak ada pencadangan sampai Anda membongkar bawaan.",
  "restic stopped with an error (%1).": "restic berhenti dengan kesalahan (%1).",
  "restic stopped: %1": "restic berhenti: %1",
  "restic, which makes the backups, isn’t installed.": "restic, yang membuat cadangan, tidak terinstal."
