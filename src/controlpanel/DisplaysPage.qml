@@ -785,7 +785,7 @@ Column {
                     if (!o) return []
                     const rot = { "normal": qsTr("Normal"), "90": qsTr("Turned right"), "180": qsTr("Upside down"), "270": qsTr("Turned left") }
                     return [
-                        { label: qsTr("Resolution"), value: o.current.width + " × " + o.current.height, sub: o.preferred && o.current.id === o.preferred.id ? qsTr("the screen's own") : qsTr("not its own"),
+                        { label: qsTr("Resolution"), value: o.current.width + " × " + o.current.height, sub: o.preferred && o.current.width === o.preferred.width && o.current.height === o.preferred.height ? qsTr("the screen's own") : qsTr("not its own"),
                           d: "M3 5h18v12H3z M8 21h8 M12 17v4", h: "#2563EB" },
                         { label: qsTr("Refresh rate"), value: page.hz(o.current.refresh || 0), sub: o.rates.length > 1 ? qsTr("%1 choices").arg(o.rates.length) : qsTr("the only one"),
                           d: "M3 12h3l3-7 4 14 3-7h5", h: "#7C3AED" },
@@ -897,6 +897,12 @@ Column {
                         Accessible.checked: on
                     }
                 }
+            }
+            Text {
+                visible: page.output !== null && (page.output.fasterPlugged || 0) > 0
+                width: parent.width; wrapMode: Text.Wrap
+                text: visible ? qsTr("Slower while on battery. Plugged in it’s %1 again; Power & Battery decides.").arg(page.hz(page.output.fasterPlugged)) : ""
+                color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
             }
         }
     }

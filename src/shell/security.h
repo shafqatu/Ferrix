@@ -94,4 +94,5 @@ private:
     bool m_sample = false;   // FERRIX_SECURITY_SAMPLE: made-up questions, for pictures
     QTimer m_unlockPoll;
     QString m_level;
+    bool m_soon = false;                // travelling: the screen locks after two minutes (src/travel)
 };

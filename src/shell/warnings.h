@@ -70,6 +70,8 @@ public:
     void batteryRead();
     // The disk opens without a password (ShellController's facts, each tick): a card once a day
     void diskLockRead(bool open);
+    // The desktop itself stopped (signal 0: it ended by itself) and was started again (ferrix-desktop-keeper)
+    void desktopCameBack(int signal);
     // A made-up card, for pictures (FERRIX_SHELL_PICTURE_WARNING) only
     void sample(const QString &what);
 

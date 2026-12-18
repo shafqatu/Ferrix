@@ -35,9 +35,11 @@
 #include <spa/utils/dict.h>
 
 #include <cerrno>
+#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -163,6 +165,7 @@ int connectEngine()
 
 int main(int argc, char **argv)
 {
+    const pid_t desktop = getppid();
     // The engine first, with the group; then the group goes, for good
     const int engineFd = connectEngine();
     const gid_t gid = getgid();
@@ -170,6 +173,10 @@ int main(int argc, char **argv)
         fprintf(stdout, "{\"error\":\"Couldn't give up the captions group.\"}\n");
         return 2;
     }
+    // The desktop stops by itself: nothing may go on listening then. Asked for here, and after
+    // the group went: the kernel forgets it both for a setgid program and when the group changes
+    prctl(PR_SET_PDEATHSIG, SIGTERM);
+    if (getppid() != desktop) return 0;
     QCoreApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("ferrix-captions-listen"));
     QCommandLineParser args;

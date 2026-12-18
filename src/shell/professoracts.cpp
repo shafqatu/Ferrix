@@ -2,6 +2,7 @@
 #include "clocks.h"
 #include "notifications.h"
 #include "shell.h"
+#include "weeklyclient.h"
 #include "../common/professorchat.h"
 
 #include <QDir>
@@ -297,6 +298,17 @@ void ProfessorActs::run(const QVariantMap &a, const std::function<void(const QVa
         c->closePanels();
         QTimer::singleShot(300, c, [c] { c->lock(); });
         then(result(true, tr("Locked the screen")));
+        return;
+    }
+    // From the weekly report: one place, for one app, in Ferrix's firewall (src/report/client)
+    if (what == QLatin1String("block") || what == QLatin1String("unblock")) {
+        const QString id = a.value(QStringLiteral("id")).toString(), key = id.section(u'|', 0, -2), host = id.section(u'|', -1);
+        const bool on = what == QLatin1String("block");
+        WeeklyClient::instance()->block(key, host, on, [then, id, host, on](bool ok, const QString &why) {
+            if (!ok) { then(failed(why)); return; }
+            then(result(true, on ? tr("%1 is blocked", "a site").arg(host) : tr("%1 is let through again", "a site").arg(host), on ? tr("For this app only. It still works.") : QString(),
+                        {{"do", on ? "unblock" : "block"}, {"id", id}}));
+        });
         return;
     }
     // Ends things or the session: the shell's own question asks once, with a minute's countdown

@@ -42,6 +42,10 @@ Item {
     Popup { id: p41; name: "once";    edge: "right"; margin: 200; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p41)
         onOpenChanged: if (open && Once.pill.width > 0) Layer.setMargins(p41, 4, Math.max(6, Math.min(Math.round(bar.width - Once.pill.x - Once.pill.width), bar.width - width - 6)), 0, 0)
         OnceList {} }
+    // Travel mode: the card under the bar's suitcase (TravelPanel.qml), which it stays under
+    Popup { id: p42; name: "travel";  edge: "right"; margin: 200; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p42)
+        onOpenChanged: if (open && TravelGuard.pill.width > 0) Layer.setMargins(p42, 4, Math.max(6, Math.min(Math.round(bar.width - TravelGuard.pill.x - TravelGuard.pill.width - 275), bar.width - width - 6)), 0, 0)
+        TravelPanel {} }
     // Ferrix Clocks: the timers' panel under the bar's pill (TimersPanel.qml), a timer
     // that's done (TimerBanner.qml), and an alarm ringing, over everything (AlarmCard.qml)
     Popup { id: p32; name: "timers";  edge: "right"; margin: 220; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(p32); TimersPanel {} }
@@ -81,6 +85,8 @@ Item {
     Lazy { when: guide.corner !== null; sourceComponent: Component { GuideCard { id: guideCorner; spot: "corner"; host: guide; atLeft: guide.cardLeft; screenWidth: guide.screenSize.width; card: guide.corner; onPressed: (key) => guide.pressed(key); screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(guideCorner) } } }
     Lazy { when: guide.up !== null; sourceComponent: Component { GuideCard { id: guideUp; spot: "up"; host: guide; card: guide.up; onPressed: (key) => guide.pressed(key); screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(guideUp) } } }
     Lazy { when: guide.aim !== null; sourceComponent: Component { GuideMark { id: guideMark; target: guide.aim ? guide.aim.rect : Qt.rect(0, 0, 0, 0); kind: guide.aim ? guide.aim.kind : "ring"; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(guideMark) } } }
+    // A friend who helps: the frame, the bar with Stop, what they point at and ask (src/friend)
+    Lazy { when: FriendHelp.live; sourceComponent: Component { FriendHost { host: parts.host } } }
     // Dialogs (uninstall, administrator's password) and the app menus, above everything
     Overlay { id: overlay; screen: parts.host.screen; x: parts.host.x; y: parts.host.y; transientParent: parts.host; Component.onCompleted: Shell.prepareWindow(overlay) }
 }

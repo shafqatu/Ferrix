@@ -11,6 +11,7 @@ var ic = {
       info: 'M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16z M12 11v5 M12 8h.01', sliders: 'M4 7h10 M18 7h2 M4 17h4 M12 17h8 M16 5v4 M10 15v4',
       more: 'M5 12h1 M11.5 12h1 M18 12h1', share: 'M12 4v11 M8 8l4-4 4 4 M5 14v5h14v-5',
       trash: 'M5 7h14 M9 7V5h6v2 M7 7l1 12h8l1-12', grid: 'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',
+      find: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13z M15.5 15.5L20 20',
       full: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5', unfull: 'M9 4v5H4 M20 9h-5V4 M15 20v-5h5 M4 15h5v5',
       print: 'M7 9V4h10v5 M7 16H5V9h14v7h-2 M7 13h10v7H7z', desk: 'M3 5h18v12H3z M8 21h8 M12 17v4',
       openWith: 'M14 4h6v6 M20 4l-9 9 M18 14v6H4V6h6', copy: 'M8 8h11v11H8z M5 16V5h11', rename: 'M4 20h4L19 9l-4-4L4 16z M13 7l4 4',

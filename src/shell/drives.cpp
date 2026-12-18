@@ -51,6 +51,20 @@ void DriveMounter::onInterfacesAdded(const QDBusMessage &message)
     QTimer::singleShot(400, this, [this, p] { mountIfWanted(p); });
 }
 
+void DriveMounter::mountNow(const QString &uuid)
+{
+    QDBusMessage m = QDBusMessage::createMethodCall(kService, QStringLiteral("/org/freedesktop/UDisks2/Manager"),
+                                                    QStringLiteral("org.freedesktop.UDisks2.Manager"), QStringLiteral("ResolveDevice"));
+    m << QVariantMap{{QStringLiteral("uuid"), uuid}} << QVariantMap{};
+    auto *watch = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m), this);
+    connect(watch, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+        const QDBusPendingReply<QList<QDBusObjectPath>> r = *w;
+        if (!r.isError())
+            for (const QDBusObjectPath &p : r.value()) mountIfWanted(p.path());
+        w->deleteLater();
+    });
+}
+
 void DriveMounter::mountIfWanted(const QString &path)
 {
     QDBusInterface block(kService, path, QStringLiteral("org.freedesktop.UDisks2.Block"), QDBusConnection::systemBus());

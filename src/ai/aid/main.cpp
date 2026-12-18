@@ -3,6 +3,7 @@
 // demand by the system bus (org.ferrix.AI) and at start-up when a download
 // waits (ferrix-aid-resume.service).
 #include "aid.h"
+#include "meaningservice.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -79,7 +80,11 @@ int main(int argc, char **argv)
 
     AiService service;
     if (!service.start()) return 1;
+    // Search by meaning's model, beside the professor's AI (src/meaning)
+    ferrix::meaning::MeaningService meaning;
+    meaning.start();
     const int rc = app.exec();
+    meaning.stop();
     service.stop();
     return rc;
 }

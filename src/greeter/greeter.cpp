@@ -57,11 +57,11 @@ Greeter::Greeter(QObject *parent) : QObject(parent)
     });
 
     tick();
-    m_clock.setInterval(1000);
-    connect(&m_clock, &QTimer::timeout, this, &Greeter::tick);
-    m_clock.start();
+    m_clock.start(this, [this] { tick(); });       // once a minute: no seconds are shown
     refreshFacts();
-    m_facts.setInterval(5000);
+    // The charger and the network as they change; everything every 30 s anyway
+    m_news.start(this, [this](const QString &) { refreshFacts(); });
+    m_facts.setInterval(30000);
     connect(&m_facts, &QTimer::timeout, this, &Greeter::refreshFacts);
     m_facts.start();
 }

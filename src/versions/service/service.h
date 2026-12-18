@@ -44,6 +44,12 @@ class Service : public QObject, protected QDBusContext
     /** Any of {on, days, left}. */
     Q_SCRIPTABLE void SetChoice(const QString &json);
     Q_SCRIPTABLE void DeleteAll();
+    // Travel mode (src/travel), for its engine alone: a folder's versions are packed with it,
+    // gone from here for good (written over first), and back when it's unpacked
+    /** {versions: [{id, path, time, kept, size}]} */
+    Q_SCRIPTABLE QString ListFolder(const QString &folder);
+    Q_SCRIPTABLE qlonglong PutBack(const QString &path, qlonglong time, qlonglong kept, const QDBusUnixFileDescriptor &bytes);
+    Q_SCRIPTABLE void ForgetFolder(const QString &folder);
 
   signals:
     Q_SCRIPTABLE void Changed(uint uid);
@@ -53,6 +59,7 @@ class Service : public QObject, protected QDBusContext
 
   private:
     bool caller(uint *uid);
+    bool travels(uint *uid);
     void authorize(const QString &action, const std::function<void()> &then);
     void look();        // at the disk, and the keeping rule
     void inhibit();

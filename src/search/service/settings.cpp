@@ -24,6 +24,7 @@ QJsonObject defaults()
         {"notBusy", true},
         {"pauseFullscreen", true},
         {"pausedUntil", 0},
+        {"meaning", QJsonObject{{"words", false}, {"pictures", false}, {"mains", true}, {"away", true}, {"paused", false}}},
     };
 }
 

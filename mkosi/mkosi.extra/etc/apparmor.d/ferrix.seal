@@ -65,6 +65,9 @@ profile ferrix-seal /usr/libexec/ferrix-seal {
   /usr/libexec/ferrix-dictionary-fetch px,
   # Ferrix Notes' pictures (src/notes/pictures), in their own profile
   /usr/libexec/ferrix-notes-pictures px,
+  # Help from a friend (src/friend): the line to the other computer, and its pictures
+  /usr/libexec/ferrix/ferrix-friend-line px,
+  /usr/libexec/ferrix/ferrix-friend-view px,
 
   # Ferrix Office's editor (LibreOffice) and its exact pages, each in its own profile
   /usr/libexec/ferrix-office-edit px,

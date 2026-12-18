@@ -328,6 +328,10 @@ Column {
         color: page.c.warn; font.family: page.t.font; font.pixelSize: Theme.fs(12)
     }
 
+    // ---- Help from a friend (src/friend): a code for one time, nothing that stays on ----
+    FriendSharing { id: friendCard; width: parent.width; host: page.host }
+    Timer { running: !!page.host && page.host.subPage === "help"; interval: 250; onTriggered: page.host.scrollToItem(friendCard) }   // once the page is laid out
+
     Text { text: qsTr("REMOTE ACCESS"); color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold; font.letterSpacing: 0.5 }
 
     // ---- Remote login ----

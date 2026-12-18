@@ -827,6 +827,91 @@ QByteArray FerrixApi::PasskeyGet(const QDBusObjectPath &path, const QByteArray &
 
 void FerrixApi::PasskeyCancel(const QString &token) { m_passkeys.cancel(who(), token); }
 
+// ---- Travel mode (src/travel/CONTRACT.md) -------------------------------------------------------------
+
+bool FerrixApi::fromTravel(const Caller &c)
+{
+    if (c.ferrix && c.exe == QLatin1String("/usr/libexec/ferrix/ferrix-travel-engine")) return true;
+    fail("AccessDenied", tr("Only Ferrix’s travel mode may do this"));
+    return false;
+}
+
+QVariantMap FerrixApi::TravelOut(const QDBusObjectPath &path, const QDBusUnixFileDescriptor &file, const QByteArray &sealedRequest)
+{
+    const Caller c = who();
+    if (!fromTravel(c)) return {};
+    QJsonObject request;
+    if (!unseal(path, sealedRequest, "TravelOut", &request)) return {};
+    if (!file.isValid() || (::fcntl(file.fileDescriptor(), F_GETFL) & O_ACCMODE) == O_RDONLY) {
+        fail("InvalidArgs", tr("Pass a file opened for writing"));
+        return {};
+    }
+    QString given = request.value("passphrase").toString();
+    QStringList come;
+    for (const QJsonValue &v : request.value("come").toArray()) come << v.toString();
+    QList<QMap<QString, QString>> apps;
+    for (const QJsonValue &v : request.value("apps").toArray()) {
+        QMap<QString, QString> m;
+        const QJsonObject o = v.toObject();
+        for (auto it = o.begin(); it != o.end(); ++it) m.insert(it.key(), it.value().toString());
+        apps << m;
+    }
+    ferrix::keyring::wipeJson(request);
+    if (given.isEmpty()) { fail("InvalidArgs", tr("No passphrase")); return {}; }
+    auto pass = std::make_shared<SecureBytes>(SecureBytes::fromUtf8(given));
+    const int fd = ::fcntl(file.fileDescriptor(), F_DUPFD_CLOEXEC, 3);
+    const Later l = later();
+    m_broker.reask(c, "travel", {}, [this, l, fd, pass, come, apps](bool ok) {
+        if (!ok) {
+            l.error(kErr + "Cancelled", tr("The passwords weren’t sealed"));
+        } else {
+            int home = 0, here = 0;
+            const QByteArray data = m_keyring.travelOut(*pass, come, apps, &home, &here);
+            if (data.isEmpty()) l.error(kErr + "Failed", m_keyring.lastError());
+            else if (!writeFd(fd, data)) l.error(kErr + "Failed", tr("The file couldn’t be written"));
+            else l.reply({QVariantMap{{"home", home}, {"here", here}}});
+        }
+        ::close(fd);
+    });
+    return {};
+}
+
+QVariantMap FerrixApi::TravelForget()
+{
+    if (!fromTravel(who()) || !needLogin()) return {};
+    int removed = 0, kept = 0;
+    if (!m_keyring.travelForget(&removed, &kept)) { fail("Failed", m_keyring.lastError()); return {}; }
+    emit ItemsChanged();
+    return {{"removed", removed}, {"kept", kept}};
+}
+
+QVariantMap FerrixApi::TravelBack(const QDBusObjectPath &path, const QDBusUnixFileDescriptor &file, const QByteArray &sealedPassphrase)
+{
+    const Caller c = who();
+    if (!fromTravel(c)) return {};
+    QJsonObject secrets;
+    if (!unseal(path, sealedPassphrase, "TravelBack", &secrets)) return {};
+    if (!file.isValid()) { fail("InvalidArgs", tr("Pass a file opened for reading")); return {}; }
+    QString given = secrets.value("passphrase").toString();
+    ferrix::keyring::wipeJson(secrets);
+    auto data = std::make_shared<QByteArray>(readFd(file.fileDescriptor(), 256 * 1024 * 1024));
+    if (data->isEmpty() || !data->contains("ferrix-keyring-export")) { fail("BadFile", tr("This isn’t a Ferrix passwords export")); return {}; }
+    auto pass = std::make_shared<SecureBytes>(SecureBytes::fromUtf8(given));
+    const Later l = later();
+    m_broker.reask(c, "travel-back", {}, [this, l, data, pass](bool ok) {
+        if (!ok) { l.error(kErr + "Cancelled", tr("The passwords weren’t put back")); return; }
+        int added = 0, skipped = 0;
+        const Keyring::Result r = m_keyring.travelBack(*data, *pass, &added, &skipped);
+        if (r == Keyring::Result::Ok) {
+            emit ItemsChanged();
+            l.reply({QVariantMap{{"added", added}, {"skipped", skipped}}});
+        } else {
+            l.error(kErr + (r == Keyring::Result::Failed ? "Failed" : "BadFile"), m_keyring.lastError());
+        }
+    });
+    return {};
+}
+
 QVariantMap FerrixApi::ImportCsv(const QDBusUnixFileDescriptor &file)
 {
     if (!file.isValid()) { fail("InvalidArgs", tr("Pass a file opened for reading")); return {}; }

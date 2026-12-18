@@ -10,11 +10,14 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRandomGenerator>
+#include <QScopeGuard>
 #include <QSet>
 
 #include <algorithm>
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace keyring
@@ -113,16 +116,33 @@ bool Keyring::load()
     return true;
 }
 
-bool Keyring::save(Collection *c)
+bool Keyring::save(Collection *c, bool scrub)
 {
     if (!makePrivateDir(m_dir)) { m_error = QStringLiteral("can't make %1").arg(m_dir); return false; }
     DirLock lock(m_dir);
     QString why;
     const QByteArray data = c->toJson(&why);
+    const QByteArray path = QFile::encodeName(m_dir + "/" + c->id + ".keyring");
+    const int old = scrub ? ::open(path.constData(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC) : -1;
+    const auto closeOld = qScopeGuard([old] { if (old >= 0) ::close(old); });
     if (data.isEmpty() || !writeFileAtomically(m_dir + "/" + c->id + ".keyring", data)) {
         m_error = why.isEmpty() ? QStringLiteral("can't write %1").arg(c->id) : why;
         qWarning("ferrix-keyring: saving %s failed: %s", qPrintable(c->id), qPrintable(m_error));
         return false;
+    }
+    if (old >= 0) {
+        // The replaced file has no name any more: its blocks get random bytes before they're given back
+        struct stat st;
+        if (::fstat(old, &st) == 0 && st.st_nlink == 0) {
+            QByteArray noise(64 * 1024, Qt::Uninitialized);
+            for (off_t at = 0; at < st.st_size;) {
+                QRandomGenerator::system()->fillRange(reinterpret_cast<quint32 *>(noise.data()), noise.size() / 4);
+                const ssize_t n = ::pwrite(old, noise.constData(), size_t(std::min<qint64>(noise.size(), st.st_size - at)), at);
+                if (n <= 0) break;
+                at += n;
+            }
+            ::fdatasync(old);
+        }
     }
     return true;
 }
@@ -805,7 +825,7 @@ QByteArray Keyring::fingerprint(const Collection *c, const Item &item) const
     return crypto::sha256(d);
 }
 
-QByteArray Keyring::exportFile(const SecureBytes &passphrase, int *count)
+QByteArray Keyring::exportFile(const SecureBytes &passphrase, int *count, const Take &take)
 {
     if (!isPasswordsOpen()) { m_error = QStringLiteral("the passwords are locked"); return {}; }
     int n = 0;
@@ -815,7 +835,7 @@ QByteArray Keyring::exportFile(const SecureBytes &passphrase, int *count)
         if (!c || !c->isMetaOpen() || !c->isSecretOpen()) continue;
         QJsonArray items;
         for (const Item &it : c->items) {
-            if (it.meta.value("deleted").toInteger() > 0) continue;   // Recently deleted stays behind
+            if (take ? !take(*c, it) : it.meta.value("deleted").toInteger() > 0) continue;   // Recently deleted stays behind
             QJsonObject secrets;
             for (auto f = it.secrets.cbegin(); f != it.secrets.cend(); ++f) {
                 SecureBytes s;
@@ -843,7 +863,7 @@ QByteArray Keyring::exportFile(const SecureBytes &passphrase, int *count)
         .toJson(QJsonDocument::Indented);
 }
 
-Keyring::Result Keyring::importFile(const QByteArray &file, const SecureBytes &passphrase, int *added, int *skipped)
+Keyring::Result Keyring::importFile(const QByteArray &file, const SecureBytes &passphrase, int *added, int *skipped, bool keepDeleted)
 {
     if (!isPasswordsOpen()) return fail(Result::Failed, QStringLiteral("the passwords are locked"));
     const QJsonObject envelope = QJsonDocument::fromJson(file).object();
@@ -892,14 +912,14 @@ Keyring::Result Keyring::importFile(const QByteArray &file, const SecureBytes &p
         }
         QSet<QByteArray> have;
         for (const Item &it : std::as_const(target->items))
-            if (it.meta.value("deleted").toInteger() == 0) have.insert(fingerprint(target, it));
+            if (keepDeleted || it.meta.value("deleted").toInteger() == 0) have.insert(fingerprint(target, it));
         for (const QJsonValue &iv : co.value("items").toArray()) {
             const QJsonObject io = iv.toObject();
             QMap<QString, QByteArray> secrets;
             const QJsonObject so = io.value("secrets").toObject();
             for (auto f = so.begin(); f != so.end(); ++f) secrets.insert(f.key(), unb64(f.value().toString()));
             QJsonObject meta = io.value("meta").toObject();
-            meta.insert("deleted", 0);
+            if (!keepDeleted) meta.insert("deleted", 0);
             // Fingerprint through a throwaway item sealed the same way.
             const QString id = insertItem(target, meta, secrets);
             Item *added = target->item(id);
@@ -929,6 +949,103 @@ Keyring::Result Keyring::importFile(const QByteArray &file, const SecureBytes &p
     if (skipped) *skipped = s;
     return ok ? Result::Ok : Result::Failed;
 }
+
+// ---- Travel mode ------------------------------------------------------------------------------------
+
+namespace
+{
+// An item's secrets as they're sealed here: another password in it, another digest. (Being used only changes its details.)
+QString sealedDigest(const Item &item)
+{
+    QByteArray d;
+    for (auto it = item.secrets.cbegin(); it != item.secrets.cend(); ++it) d += it.key().toUtf8() + '\n' + it.value().toUtf8() + '\n';
+    return QString::fromLatin1(crypto::sha256(d).toHex());
+}
+}
+
+QByteArray Keyring::travelOut(const SecureBytes &passphrase, const QStringList &come, const QList<QMap<QString, QString>> &apps, int *home, int *here)
+{
+    Collection *passwords = m_cols.value(kPasswords);
+    if (!passwords || !isPasswordsOpen()) { m_error = QStringLiteral("the passwords are locked"); return {}; }
+    int stays = 0, comes = 0;
+    const bool all = come.contains(QLatin1String("*"));      // none stays home
+    auto take = [&](const Collection &c, const Item &it) {
+        if (c.id == kPasswords) {
+            const bool along = all || come.contains(it.id);
+            if (it.meta.value("deleted").toInteger() == 0) ++(along ? comes : stays);
+            return !along;
+        }
+        if (c.id != kLogin) return false;
+        const QJsonObject a = it.meta.value("attributes").toObject();
+        return std::any_of(apps.cbegin(), apps.cend(), [&](const QMap<QString, QString> &want) {
+            if (want.isEmpty()) return false;
+            for (auto w = want.cbegin(); w != want.cend(); ++w) if (a.value(w.key()).toString() != w.value()) return false;
+            return true;
+        });
+    };
+    int count = 0;
+    const QByteArray out = exportFile(passphrase, &count, take);
+    if (out.isEmpty()) return {};
+    const int s = stays, c = comes;
+    QJsonObject handed;
+    for (const QString &id : {kLogin, kPasswords}) {
+        QJsonObject items;
+        if (const Collection *col = m_cols.value(id))
+            for (const Item &it : col->items) if (take(*col, it)) items.insert(it.id, sealedDigest(it));
+        handed.insert(id, items);
+    }
+    passwords->extra.insert("travel", QJsonObject{{"handed", handed}, {"home", s}, {"here", c}});
+    if (!save(passwords)) return {};
+    if (home) *home = s;
+    if (here) *here = c;
+    return out;
+}
+
+bool Keyring::travelForget(int *removed, int *kept)
+{
+    int gone = 0, stay = 0;
+    Collection *passwords = m_cols.value(kPasswords);
+    if (!passwords || !passwords->isMetaOpen()) { m_error = QStringLiteral("the keyring is locked"); return false; }
+    QJsonObject travel = passwords->extra.value("travel").toObject();
+    const QJsonObject handed = travel.value("handed").toObject();
+    // The passwords last: their index has the note of what was handed over
+    for (const QString &id : {kLogin, kPasswords}) {
+        Collection *c = m_cols.value(id);
+        const QJsonObject items = handed.value(id).toObject();
+        if (!c || !c->isMetaOpen()) { m_error = QStringLiteral("the keyring is locked"); return false; }
+        QStringList ids;
+        for (const Item &it : std::as_const(c->items)) {
+            if (!items.contains(it.id)) continue;
+            if (sealedDigest(it) == items.value(it.id).toString()) ids << it.id;
+            else ++stay;                                  // saved again since: that one isn't in the store
+        }
+        if (id == kPasswords) {
+            travel.remove("handed");
+            passwords->extra.insert("travel", travel);
+        }
+        if (ids.isEmpty() && id != kPasswords) continue;
+        c->items.removeIf([&](const Item &i) { return ids.contains(i.id); });
+        c->modified = now();
+        if (!save(c, true)) return false;
+        gone += int(ids.size());
+        for (const QString &i : std::as_const(ids)) emit itemDeleted(id, i);
+    }
+    if (removed) *removed = gone;
+    if (kept) *kept = stay;
+    return true;
+}
+
+Keyring::Result Keyring::travelBack(const QByteArray &file, const SecureBytes &passphrase, int *added, int *skipped)
+{
+    const Result r = importFile(file, passphrase, added, skipped, true);
+    if (r != Result::Ok) return r;
+    if (Collection *c = m_cols.value(kPasswords); c && c->extra.contains("travel")) {
+        c->extra.remove("travel");
+        if (!save(c)) return Result::Failed;
+    }
+    return Result::Ok;
+}
+
 
 bool Keyring::importRows(QList<csv::Row> &rows, int *added, int *skipped)
 {

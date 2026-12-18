@@ -5,6 +5,7 @@
 #include <QMetaProperty>
 #include <QQuickTransform>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QtQuick/private/qquickimagebase_p.h>
 #include <QtQuick/private/qquicktext_p.h>
 #include <QtQuick/private/qquicktext_p_p.h>
@@ -78,6 +79,48 @@ int uprightOf(const QQuickItem *item, QMetaProperty *property = nullptr)
     if (property) *property = p;
     const QVariant v = p.read(item);
     return v.typeId() == QMetaType::Bool ? (v.toBool() ? 1 : 0) : -1;
+}
+
+/** A tick drawn as a line ("M5 12l5 5 9-10", an icon's `path`), alone or with
+ *  a circle or a shield around it: mirrored it looks like a menu's arrow, so
+ *  it stays as it is. Three points, the middle one lowest and the arm on the
+ *  right longer (both the same is the arrow down). */
+bool isTick(const QString &path)
+{
+    if (!path.startsWith(u'M')) return false;
+    static const QRegularExpression part(QStringLiteral("([A-Za-z])([^A-Za-z]*)")), number(QStringLiteral("[-+]?(?:\\d*\\.\\d+|\\d+)"));
+    QList<QPointF> line;
+    bool straight = false;      // only lines since the last M
+    const auto tick = [&line, &straight] {
+        return straight && line.size() == 3 && line[0].x() < line[1].x() && line[1].y() > line[0].y() && line[1].y() > line[2].y()
+            && line[2].x() - line[1].x() > 1.2 * (line[1].x() - line[0].x());
+    };
+    for (auto parts = part.globalMatch(path); parts.hasNext();) {
+        const QRegularExpressionMatch m = parts.next();
+        const QChar c = m.captured(1).at(0);
+        QList<qreal> n;
+        for (auto numbers = number.globalMatch(m.captured(2)); numbers.hasNext();) n << numbers.next().captured(0).toDouble();
+        if (c.toLower() == u'm') {
+            if (tick()) return true;
+            line.clear();
+            straight = c == u'M' && n.size() == 2;   // (from a place of its own: what's drawn before doesn't matter)
+            if (straight) line << QPointF(n[0], n[1]);
+        } else if (c.toLower() == u'l' && n.size() % 2 == 0 && !line.isEmpty()) {
+            for (int i = 0; i + 1 < n.size(); i += 2)
+                line << (c == u'l' ? line.last() + QPointF(n[i], n[i + 1]) : QPointF(n[i], n[i + 1]));
+        } else {
+            straight = false;
+        }
+    }
+    return tick();
+}
+
+/** An item's `path`, when it has one that's written (PathIcon.qml). */
+QMetaProperty pathOf(const QQuickItem *item)
+{
+    const int i = item->metaObject()->indexOfProperty("path");
+    const QMetaProperty p = i < 0 ? QMetaProperty() : item->metaObject()->property(i);
+    return p.metaType().id() == QMetaType::QString ? p : QMetaProperty();
 }
 
 /** The part of the window with the keyboard reads and writes by itself, or is upright. */
@@ -159,6 +202,8 @@ void Turner::take(QQuickItem *item, Space outside)
     QMetaProperty p;
     const int own = uprightOf(item, &p);
     e.declares = p.isValid();
+    const QMetaProperty path = outside == Turned && own < 0 ? pathOf(item) : QMetaProperty();
+    e.tick = path.isValid() && isTick(path.read(item).toString());
     auto *text = qobject_cast<QQuickText *>(item);
     auto *input = qobject_cast<QQuickTextInput *>(item);
     auto *edit = qobject_cast<QQuickTextEdit *>(item);
@@ -175,7 +220,7 @@ void Turner::take(QQuickItem *item, Space outside)
         e.inside = text ? Straight : InText;
     } else if (own == 0) {          // (a text too: an arrow drawn as a letter, "‹", turns)
         e.inside = Bare;
-    } else if (outside == Turned && isPicture(item)) {
+    } else if (outside == Turned && (e.tick || isPicture(item))) {
         flip = true;
         e.inside = Straight;
     }
@@ -183,13 +228,17 @@ void Turner::take(QQuickItem *item, Space outside)
     if (flip || across) e.up = new Upright(item, across);
     e.heard = QQuickItemPrivate::ChangeTypes(QQuickItemPrivate::Destroyed | QQuickItemPrivate::Children);
     if (e.up) e.heard |= QQuickItemPrivate::Geometry;
-    const bool follow = e.inside != Straight || e.up || e.declares;
+    const bool follow = e.inside != Straight || e.up || e.declares || path.isValid();
     if (!follow) return;
     m_items.insert(item, e);
     QQuickItemPrivate::get(item)->addItemChangeListener(this, e.heard);
     if (e.declares && p.hasNotifySignal()) {
         static const QMetaMethod slot = staticMetaObject.method(staticMetaObject.indexOfSlot("uprightChanged()"));
         connect(item, p.notifySignal(), this, slot);
+    }
+    if (path.isValid() && path.hasNotifySignal()) {
+        static const QMetaMethod slot = staticMetaObject.method(staticMetaObject.indexOfSlot("pathChanged()"));
+        connect(item, path.notifySignal(), this, slot);
     }
     if (e.text) {
         align(item);
@@ -251,6 +300,17 @@ void Turner::uprightChanged()
     auto *item = qobject_cast<QQuickItem *>(sender());
     const auto it = m_items.constFind(item);
     if (it == m_items.constEnd()) return;
+    const Space outside = it->outside;
+    drop(item);
+    take(item, outside);
+}
+
+/** An icon that turns into a tick, or from one into something else. */
+void Turner::pathChanged()
+{
+    auto *item = qobject_cast<QQuickItem *>(sender());
+    const auto it = m_items.constFind(item);
+    if (it == m_items.constEnd() || isTick(pathOf(item).read(item).toString()) == it->tick) return;
     const Space outside = it->outside;
     drop(item);
     take(item, outside);

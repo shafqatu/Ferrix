@@ -148,6 +148,19 @@ inline Mode kernelPreferred(const QString &output)
     return {};
 }
 
+// On battery a laptop's fast panel runs at 60 pictures a second: the same
+// size at the rate nearest 60 (from 47; some panels offer 48 or 59.97). A
+// panel that has none, or runs no faster than 75 anyway, stays as it is.
+inline Mode batteryMode(const Output &o, const Mode &m)
+{
+    if (!o.builtIn() || m.refresh <= 75) return m;
+    Mode best;
+    for (const Mode &x : o.modes)
+        if (x.width == m.width && x.height == m.height && x.refresh >= 47 && x.refresh <= 75
+            && (!best.width || std::abs(x.refresh - 60) < std::abs(best.refresh - 60))) best = x;
+    return best.width ? best : m;
+}
+
 // wlr-randr's words for putting a screen in a mode: the fitted size goes as
 // a custom mode (wlroots lists it only while it's in use)
 inline QStringList modeArgs(const Output &o, const Mode &m)

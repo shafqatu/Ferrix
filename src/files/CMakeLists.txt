@@ -20,6 +20,8 @@ qt_add_qml_module(ferrix-files
         FileGrid.qml
         FileList.qml
         ItemIcon.qml
+        # What means the same as what's typed (src/meaning), above the status line
+        MeaningStrip.qml
         DetailsPane.qml
         GuidePane.qml
         EmptyState.qml
@@ -72,13 +74,15 @@ qt_add_qml_module(ferrix-files
         pdfpreview.cpp pdfpreview.h
         ${CMAKE_SOURCE_DIR}/common/officepeek.cpp ${CMAKE_SOURCE_DIR}/common/officepeek.h
         fileworkflows.cpp fileworkflows.h
+        # Search by meaning (the Meaning singleton asks ferrix-search)
+        ${CMAKE_SOURCE_DIR}/meaning/client/meaningclient.cpp ${CMAKE_SOURCE_DIR}/meaning/client/meaningclient.h
         # Older versions of a file (src/versions)
         oldfile.cpp oldfile.h
         olderversions.cpp olderversions.h
         ${CMAKE_SOURCE_DIR}/backup/backupcore.cpp ${CMAKE_SOURCE_DIR}/backup/backupcore.h
 )
 # (healthwords.h: each drive's health, from Ferrix's disk watcher)
-target_include_directories(ferrix-files PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/diskhealth ${CMAKE_SOURCE_DIR}/backup ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ferrix-files PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/diskhealth ${CMAKE_SOURCE_DIR}/backup ${CMAKE_SOURCE_DIR}/meaning/client ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ferrix-files PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::Concurrent Qt6::DBus
     ferrixuiplugin

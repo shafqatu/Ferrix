@@ -1,0 +1,238 @@
+# Get help from a friend
+
+Someone you trust sees your screen and shows you how. Both sides of it, and
+what each part may do. (Designed 18 Dec 2026: the boards HelpGet and HelpGive.)
+
+## The parts
+
+| Part | What it is | What it may do |
+| --- | --- | --- |
+| `ferrix-shell` (`shell/`, built in through `sources.cmake`) | Makes the code's pictures, starts everything below, draws the bar, the frame, the friend's pointer and notes, asks "May I", writes the visit down | Decides. Nothing of the screen leaves without it |
+| `/usr/bin/ferrix-friend` | The windows. Started by anyone it only asks the desktop to open "Get help from a friend", or is the window "Help a friend" | As any app |
+| `ferrix-friend --asked` | The window "Get help from a friend", started by the desktop with a private socket; its "Let Sam in" counts because the desktop started it | No network of its own |
+| `/usr/libexec/ferrix/ferrix-friend-line` (Go, `go/`) | The line between the two computers: meeting point, proof of the code, direct connection, one visit, then it ends. Both sides use it | The network. No files, no screen, no buses (`ferrix-seal`, spec `friend-line`) |
+| `/usr/libexec/ferrix/ferrix-friend-view` | Unpacks the friend's picture (VP8) on the side that helps | Nothing: no network, no files, no screen (spec `friend-view`) |
+| `ferrix-cast-mirror --format vp8` (`src/cast/mirror`, `mirror/vp8out.*`) | The picture of the screen or one window | Reads the screen; only the desktop can start it |
+| `plugin/`, inside Wayfire's `libferrix-capture.so` | The friend's mouse and keys, as devices of their own; where the covered windows are | Only the desktop can call it; it refuses protected places by itself (`rules.hpp`) |
+| `panel/`, in `ferrix-control-panel` | Sharing's card (the switch, the addresses, the name) and Security Center's visits | Reads the record; "Change back" is the desktop's (`HelpPutBack`) |
+| `website/help.html`, `website/help/` | The friend's side in any browser | A web page: nothing stored, no other site |
+
+What comes from the other side is a stranger's, whoever it is: the line reads
+it first (Go, memory-safe, walled off) and lets only the messages below
+through, with limits; the desktop checks each again (`friendwire.h`) before
+it does anything; the picture is unpacked in a walled-off program.
+
+## The code
+
+`42-teapot-lantern-anchor`: a number and three of the 256 pictures in
+`pictures/pictures.json`, by their ids (English words, the same in every
+language; people read and type the names in their own language). The desktop
+picks the three with the system's random numbers: 16.7 million codes, one try,
+ten minutes. The number is the meeting point's (its "nameplate"); without the
+meeting point this computer picks 1 to 99.
+
+- It is for one person, once. Whoever answers it first uses it up: a wrong
+  code, rubbish, or somebody who answers and then says nothing for 40 seconds (the public meeting point itself may take 20 for one message).
+- After ten minutes it is dead. After a visit it is dead.
+
+## The proof
+
+As Magic Wormhole does it, with its own formats (`go/proof`): SPAKE2
+(symmetric, Ed25519; Debian's `gospake2`) over the whole code with the
+application id below, keys for each message by HKDF-SHA256, notes sealed with
+NaCl's secretbox. Tried against Debian's `magic-wormhole` (`tests/interop.py`).
+
+Messages in the mailbox, one of each from each side:
+
+| Phase | What | Sealed |
+| --- | --- | --- |
+| `pake` | `{"pake_v1": hex}` | no: it tells nothing of the code |
+| `version` | `{"app_versions": {"ferrix-help": 1, "name": "Sam"}}` | yes |
+| `0` | `{"sdp": …}`: the connection's details with every address found; the one who is helped offers, the friend answers | yes |
+
+The details carry the fingerprint of each side's certificate for the direct
+connection (DTLS). They come through a sealed note that only the code opens,
+so the meeting point can neither listen in nor put itself in the middle: with
+another fingerprint the connection isn't made.
+
+## The meeting point
+
+Magic Wormhole's mailbox server. Address: `friend.json`, "meeting"; default
+`ws://relay.magic-wormhole.io:4000/v1` (from Debian's `magic-wormhole`
+0.18.0; it has no `wss` address). Application id:
+`shafqatu.github.io/Ferrix/help-v1`.
+
+Good manners (promised to the people who run it, each with a test in
+`go/mailbox` or `go/visit`):
+
+1. Our own application id.
+2. One mailbox per call for help, opened when a code is made, and only with
+   "Help between two homes" on.
+3. Closed as soon as the two computers have each other; on cancel, time-out, a
+   wrong code, no way through; when the line or the desktop crashes (the
+   line sees its parent go; the desktop has a crashed line's mailbox closed).
+4. Three messages from each side, 16 KB each at the very most; never the
+   screen, never the transit relay.
+5. An error in its welcome is its last word: no second try, and the window
+   says that the meeting point isn't available.
+6. No storms: five tries in all for one mailbox, 2, 6, 15 and 30 seconds apart.
+   It's a small server with slow moments: one answer may take 25 seconds before it counts
+   as lost, and the code waits up to 40 for its number as long as the server is there (the
+   window says so after 7). One that isn't there is given up after 9.
+
+It can know: the two internet addresses, when, and the number. Not the
+pictures, the names, or anything on the screen.
+
+To find the way between two homes, each computer also asks a STUN server for
+its own internet address ("finder" in `friend.json`, default
+`stun.cloudflare.com:3478`). The user chose Cloudflare's free one on 18 December 2026;
+it sees an internet address and a time, never the screen, the names or the code.
+
+### The same network
+
+Tried first, and all there is when "Help between two homes" is off. The line
+of the one who is helped answers, while its code lives, whoever asks this
+network for exactly its number (multicast DNS), and runs the same mailbox
+protocol itself on port 53319 (TCP), for one mailbox. The firewall opens 53319
+(TCP and UDP) while that program listens there, on any network (the person just
+asked for help there), and no longer (`Service::isFriendLine` in `src/securityd`).
+
+## The connection
+
+WebRTC (pion, Debian's packages; in a browser its own): one video track (VP8,
+from the one who is helped) and one ordered data channel, `ferrix-help`. When
+no direct way is found in 25 seconds the visit ends with "blocked": about one
+time in five a network won't allow it. Nothing is relayed, ever.
+
+## What the two may say
+
+JSON on the data channel, at most 4096 bytes, `"t"` says which; places are 0…1
+of the picture. Anything else is dropped; 20 such, more than 120 messages a
+second, or more bytes of a file than were announced end the visit.
+`go/wire/wire.go` and `friendwire.cpp` hold the rules, `website/help/help.js`
+keeps them.
+
+The friend:
+
+| | |
+| --- | --- |
+| `at` x y, `away` | the pointer (point, use) |
+| `draw` id p=[x,y,…] | more of a line, 1…64 points (point, use) |
+| `ring` id x y | a ring round a place (point, use); drawn 17% of the picture's width wide, 72 high for 240 wide |
+| `note` id x y s | a note, at most 280 characters, plain text (point, use) |
+| `clear` | lines, rings and notes away |
+| `ask`, `give` | may I use it? / no longer, thanks |
+| `move` x y, `button` n on, `wheel` x y, `key` n on [s] | mouse and keys (use only): n is 1 left, 2 middle, 3 right; a key is its evdev code and, when it types something, the character |
+| `file` id s len, bytes, `file-end` id, `file-off` id | a file; bytes only after `file-yes`, 16 KB a piece, 100 MB at most |
+| `look` | a fresh picture, please |
+| `bye` | |
+
+The one who is helped:
+
+| | |
+| --- | --- |
+| `hello` s may | let in: the name, and `see`, `point` or `use` |
+| `may` may [len] | changed: `see`, `point`, `use` (for len seconds); or `no` to an `ask`, which changes nothing |
+| `paused` on | nothing is shown for now: paused, or the one window that was shared is closed |
+| `covered` r=[x,y,w,h,…] | windows that are covered just now, at most 8 |
+| `size` x y | the picture's size in its own dots |
+| `clear` | lines, rings and notes were taken away |
+| `file-yes` id, `file-no` id, `file-done` id | |
+| `bye` | |
+
+Before `hello` nothing of the friend's but `bye` is heard, and no picture goes.
+
+## What the friend never sees or reaches
+
+- Passwords, the keyring's and administrator questions, the lock screen,
+  notifications: black in the picture (`src/capture`), whatever is shared.
+- With "use it with you", the friend's mouse and keys don't reach any of
+  these, nor the desktop's questions, this feature's own windows, bar and
+  questions; nor keys that switch the console, turn the computer off or belong
+  to the desktop (Super). The Wayfire part decides that for itself
+  (`plugin/rules.hpp`), and stops for good when the person moves or clicks
+  their own mouse, the screen locks, or ten minutes are over. The person's own keys
+  go on working beside the friend's.
+- During a visit the desktop covers more than usual: `ferrix-security`,
+  `ferrix-clipboard`, `ferrix-phone-reply`, the Travel window (it shows the trip
+  password), `ferrix-keyboard` (the on-screen keyboard, with a password typed on it),
+  and `ferrix-panel` with the
+  notifications in it (the panels quick, look, appmenu, capture, cast, casting,
+  media, typing and timers stay to be seen). The picture starts only when all of
+  that has answered. The bar, frame, marks and questions are
+  `ferrix-capture-hidden-friend-…`: in no picture, and out of reach.
+- "One window" shows that window and nothing else; when it closes, the friend
+  sees nothing.
+- Only the person at the computer can answer "May I", "Let Sam in" or a file.
+
+- The person takes their mouse back by moving it, and stops everything with Stop
+  in the bar, in the red sign of the top bar, or Super+Esc (registered only
+  during a visit).
+- When the desktop itself stops (a crash), everything of the visit stops with it, without
+  being told: the Wayfire part lets go of the mouse and keys when the desktop's IPC
+  connection closes (and lifts what the friend held down), the line and the picture's
+  program get a signal from the kernel when their parent dies, the line says goodbye to
+  the friend first, and `ferrix-securityd` shuts the port as soon as
+  the line doesn't listen on it any more.
+
+## Pipes
+
+**Line and parent** (standard input and output): length (u32, little-endian,
+of what follows), a kind byte, the rest: `j` JSON, `v` a picture (u32
+milliseconds, VP8), `f` bytes of a file. First comes
+`{"do":"host","pictures":"teapot-lantern-anchor","name","meeting","finder","lan","port","seconds"}`
+or `{"do":"help","code","name","meeting","finder"}` or
+`{"do":"tidy","meeting","side","number","mailbox"}`; then `{"do":"say","m":{…}}`,
+`{"do":"file-yes","id","len"}`, `{"do":"end"}`. The line says `{"is":…}`:
+`mailbox` (number, side, mailbox: for `tidy`), `code` (number, far, why, near),
+`far` (false: the meeting point was lost), `knock`, `looking`, `proved` (name,
+near), `linked`, `said` (m), `key` (a whole picture is wanted), `rate` (kbps),
+`shaky`, `steady`, `over` (why: wrong, expired, blocked, lost, bye, nobody,
+used, refused, unreachable, rubbish, setup, end).
+
+**Window and desktop** (`ferrix-friend --asked`, a socket the desktop gives it):
+one JSON object a line. The desktop sends its whole state (`window/askedapp.h`);
+the window says what was clicked.
+
+**Desktop and Wayfire** (its IPC socket, the desktop only): `ferrix-friend/watch`,
+`ferrix-friend/area {"output"|"view"}` (x, y, w, h, covered [[x,y,w,h]…], locked,
+gone), `ferrix-friend/use {"seconds"}` (at most 600; 0 ends it),
+`ferrix-friend/input {move|button|wheel|key}`; it says `ferrix-friend/over`
+(why: mine, time, lock).
+
+**D-Bus** (org.ferrix.Shell, the session's own): `HelpFromAFriend()` opens the
+window; `HelpPutBack(visit, row)` changes a setting back, "" or why not.
+
+## Files
+
+- `~/.config/ferrix/friend.json`: `{"apart": true, "meeting": "ws://…", "finder": "host:port", "name": "Anna"}`;
+  what's missing has the default. `apart` is the switch "Help between two homes".
+- `~/.local/share/ferrix/friend/visits.json`: the visits of the last 30 days
+  (who, when, what was opened, changed, sent), written by the desktop, read by
+  Security Center. Never what was seen or typed. It's there before the friend sees
+  anything, is written again every 10 seconds and at each lending or file, and a visit
+  that has no end in it gets one when the desktop starts again: `crash`, at the time last written.
+- A file that was sent goes to Downloads under its own name, never over
+  another, and isn't opened. It carries the marks of a download
+  (`user.ferrix.downloaded`, `via`, `from`), so that it's asked about when it's opened.
+  While it's coming it's a `.part` file with the mark `user.ferrix.arriving`; only files with
+  that mark are cleared away when the desktop starts again after a crash.
+
+## What it's built with
+
+The line and the page's proof are Go, linked into one file each, from Debian's
+packages of pion, gospake2, coder/websocket and x/crypto: nothing more in the
+image, but a security update of one of them reaches Ferrix only with a new
+build. `go/go.mod` is there for the paths' versions; nothing is downloaded.
+The view and the picture use libvpx (already in the image), the spoken numbers
+ICU. Without Go, libvpx's or ICU's development files the build leaves that part
+out and says so in one line; the window then says that help can't be had. An
+image build (`FERRIX_WHOLE`) stops with an error instead.
+
+## Tests
+
+`make tests APP=friend` (`tests/tst_friend.cpp`: the code, the messages and a
+misbehaving line with garbage, what a friend reaches, the record, the settings;
+and with Go the line's own: proof, mailbox, near, wire, visit, with a mailbox
+server of our own), `tests/interop.py` (Magic Wormhole's program), `tests/page.mjs` (the help page's
+script). Nothing in them goes to the public server.

@@ -29,6 +29,7 @@ public:
     explicit ActivityMonitor(QObject *parent = nullptr);
     void setRunning(bool on);
     bool running() const { return m_timer.isActive(); }
+    void setPace(int ms) { if (m_timer.interval() != ms) m_timer.setInterval(ms); }   // slower on battery
     /** {cpu, gpu, mem, swap: percent or -1 when there is none; memText, swapText;
      *  cpuHist, gpuHist, memHist, swapHist: the last 16 samples, oldest first;
      *  net: percent of the recent peak, netDown, netUp: bytes a second, netText, netShort, netHist} */

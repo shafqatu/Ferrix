@@ -22,11 +22,21 @@ class PowerSettings : public QObject
     Q_PROPERTY(QVariantMap battery READ battery NOTIFY changed)
     // Modes this computer offers ([] if none): power-saver, balanced, performance
     Q_PROPERTY(QStringList modes READ modes NOTIFY changed)
-    Q_PROPERTY(QString mode READ mode NOTIFY changed)
+    Q_PROPERTY(QString mode READ mode NOTIFY changed)                 // plugged in (or a desktop's)
+    Q_PROPERTY(QString modeBattery READ modeBattery NOTIFY changed)   // on battery
+    // In force now, and why: chosen | low (Power saver came on at saverAt) | asked (the low-battery card)
+    Q_PROPERTY(QString modeNow READ modeNow NOTIFY changed)
+    Q_PROPERTY(QString modeWhy READ modeWhy NOTIFY changed)
+    // Power saver by itself at this percentage, 0 never
+    Q_PROPERTY(int saverAt READ saverAt NOTIFY changed)
+    // Backups and Store updates wait for the charger
+    Q_PROPERTY(bool backgroundWaits READ backgroundWaits NOTIFY changed)
+    Q_PROPERTY(int brightness READ brightness NOTIFY changed)         // percent, -1 when the screen has none to set
     Q_PROPERTY(bool hasLid READ hasLid CONSTANT)
     Q_PROPERTY(QString lid READ lid NOTIFY changed)                   // sleep | lock | nothing
     Q_PROPERTY(QString powerButton READ powerButton NOTIFY changed)   // menu | sleep | shutdown
-    // Seconds (0 = never): screenOffBattery, screenOffAC, sleepBattery, sleepAC
+    // Seconds (0 = never): screenOffBattery, screenOffAC, sleepBattery, sleepAC; and 1 or 0:
+    // batteryHz, batteryDim, batteryPlain (src/shell/onbattery.h)
     Q_PROPERTY(QVariantMap idle READ idle NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
@@ -39,6 +49,12 @@ public:
     QVariantMap battery() const { return m_battery; }
     QStringList modes() const { return m_modes; }
     QString mode() const { return m_mode; }
+    QString modeBattery() const { return m_modeBattery; }
+    QString modeNow() const { return m_modeNow; }
+    QString modeWhy() const { return m_modeWhy; }
+    int saverAt() const { return m_saverAt; }
+    bool backgroundWaits() const { return m_backgroundWaits; }
+    int brightness() const { return m_brightness; }
     bool hasLid() const { return m_hasLid; }
     QString lid() const { return m_lid; }
     QString powerButton() const { return m_powerButton; }
@@ -50,6 +66,9 @@ public:
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void setMode(const QString &mode);
+    Q_INVOKABLE void setModeBattery(const QString &mode);
+    Q_INVOKABLE void setSaverAt(int percent);
+    Q_INVOKABLE void setBackgroundWaits(bool on);
     Q_INVOKABLE void setChargeLimit(bool on);
     Q_INVOKABLE void setLid(const QString &what);
     Q_INVOKABLE void setPowerButton(const QString &what);
@@ -64,11 +83,15 @@ private:
     void readBattery();
     void batteryTick();
     void readModes();
+    void readBrightness();
     void readButtons();
     void helper(const QStringList &args);
 
     QVariantMap m_battery;
     QStringList m_modes;
+    QString m_modeBattery, m_modeNow, m_modeWhy;
+    int m_saverAt = 20, m_brightness = -1;
+    bool m_backgroundWaits = true;
     QString m_mode, m_lid = QStringLiteral("sleep"), m_powerButton = QStringLiteral("menu"), m_error;
     QJsonObject m_idle;
     bool m_hasLid = false, m_busy = false;

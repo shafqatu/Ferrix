@@ -49,6 +49,13 @@ struct State
     bool pending = false; // copied before a change that may not come: settle() or drop() follows
 };
 
+/** One version with its file's name (a folder's, for travel mode). */
+struct KeptIn
+{
+    QByteArray path;
+    Kept version;
+};
+
 struct Recent
 {
     QByteArray path;
@@ -109,6 +116,13 @@ class Store
     /** The same for files in this folder that aren't there any more. */
     bool hideLost(uint uid, const QByteArray &folder, qint64 now);
     void forget(uint uid, const QByteArray &path, bool folder);
+
+    /** Every version of every file in a folder, file by file, oldest first (travel mode packs them). */
+    QList<KeptIn> listIn(uint uid, const QByteArray &folder) const;
+    /** A version that was packed comes back, at its place among the file's others. 0: no room, or too old to keep. */
+    qint64 putBack(const State &s, qint64 kept, qint64 now);
+    /** Like forget() for a folder and itself, but the bytes are written over first and the index keeps no trace. */
+    void scrub(uint uid, const QByteArray &path);
     void forgetAll(uint uid);
 
     /** The keeping rule: all for a week, then the last of each day, then gone. Returns how many went. */

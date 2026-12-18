@@ -42,6 +42,7 @@
 #include "chromiumflags.h"
 #include "registry.h"
 #include "unixhttp.h"
+#include "../common/diarytell.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -294,10 +295,32 @@ BoxState inspect(const Kind &k)
     return s;
 }
 
+// The diary of apps in lockers (src/diary), told without a word of its own: what
+// this program prints is read by whoever started it
+void tellDiary(const QStringList &args)
+{
+    QProcess p;
+    p.setStandardInputFile(QProcess::nullDevice());
+    p.setStandardOutputFile(QProcess::nullDevice());
+    p.start(QStringLiteral("/usr/bin/ferrix-diary"), args);
+    p.waitForFinished(60 * 60 * 1000);   // (a big box's copy takes a while; cut short is safe)
+}
+
+// A putting back to an earlier day that was left in the middle is finished before this
+// program holds the box's lock, which that needs for itself. False: it can't be, so nothing
+// is done in the box (the person is told why; src/diary)
+bool putBackDone(const Kind &k)
+{
+    if (!ferrix::putBackLeft(QStringLiteral("box_") + k.box)) return true;
+    tellDiary({QStringLiteral("ready"), QStringLiteral("box:") + k.box});
+    return !ferrix::putBackLeft(QStringLiteral("box_") + k.box);
+}
+
 // Starts it (or restarts it once when it was started before this login: its
 // window and sound sockets are the session's), the way ferrix-box does
 bool startBox(const Kind &k)
 {
+    if (!putBackDone(k)) return false;
     // As long as this program works in it, "Stop when I'm not using it" leaves
     // the box alone (its lock, shared; boxidle.cpp)
     static QSet<QString> held;
@@ -852,6 +875,7 @@ int installPackage(const Kind &k, const QString &file, const QString &sha)
     rec.insert("apps", list);
     refreshSizes(k, rec);
     saveRecord(k, rec);
+    if (!made) tellDiary({QStringLiteral("noticed"), QStringLiteral("box:") + k.box});
     say({{"done", true}, {"package", package}, {"apps", apps}, {"commands", commands}, {"made", made}, {"parts", parts}, {"repo", repo}, {"box", k.box}});
     return 0;
 }
@@ -1148,6 +1172,9 @@ int update(const QString &only, bool anyway)
         const BoxState s = inspect(*k);
         if (!s.exists) continue;
         stage("update", -1, tr("Updating the %1…").arg(k->title), {{"box", k->box}});
+        // A way back to before it (src/diary; nothing when it was left out, or has just been made)
+        if (!s.running || !boxUse(s.id).any()) tellDiary({QStringLiteral("way"), QStringLiteral("box:") + k->box, QStringLiteral("update")});
+        if (ferrix::putBackLeft(QStringLiteral("box_") + k->box)) continue;   // (between two days: not now, and nobody asked)
         if (!startBox(*k)) continue;
         int count = 0;
         Ran r;
@@ -1171,6 +1198,7 @@ int update(const QString &only, bool anyway)
             const QString pkg = v.toObject().value("package").toString();
             if (!pkg.isEmpty()) exportPackage(*k, pkg, false);
         }
+        if (count > 0) tellDiary({QStringLiteral("noticed"), QStringLiteral("box:") + k->box});
         refreshSizes(*k, rec);
         rec.insert("lastUpdate", QDateTime::currentDateTime().toString(Qt::ISODate));
         rec.insert("lastCount", count);
@@ -1287,6 +1315,7 @@ int walls(const Kind &k, bool mic)
     const BoxState s = inspect(k);
     if (!s.exists) { saveRecord(k, rec); say({{"done", true}, {"mic", mic}}); return 0; }
     if (s.uses.contains("mic") == mic) { saveRecord(k, rec); say({{"done", true}, {"mic", mic}}); return 0; }
+    if (!putBackDone(k)) return fail(tr("The %1 didn’t start.").arg(k.title));   // (made again from the older day, today's would be lost)
     stage("walls", 0.1, tr("Stopping the box…"));
     podman({"stop", "--time", "5", k.box});
     stage("walls", 0.3, tr("Keeping what's installed…"));

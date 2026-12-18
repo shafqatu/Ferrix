@@ -3,6 +3,7 @@
 #include "notifications.h"
 #include "remotedesktop.h"
 #include "shell.h"
+#include "travelguard.h"
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -158,7 +159,11 @@ void SecurityAgent::refreshStatus()
             status = QJsonDocument::fromJson(r.arguments().first().toString().toUtf8()).toVariant().toMap();
         const QString level = status.value(QStringLiteral("level")).toString();
         // The screen locks sooner at Strict (the service rewrote swayidle's settings)
-        if (!m_level.isEmpty() && !level.isEmpty() && level != m_level) restartIdle();
+        // and while travelling (src/travel)
+        const bool soon = TravelGuard::holds(status, QStringLiteral("idle"));
+        if (!m_level.isEmpty() && !level.isEmpty() && (level != m_level || soon != m_soon)) restartIdle();
+        if (!level.isEmpty()) m_soon = soon;
+        if (TravelGuard *g = TravelGuard::instance()) g->apply(status);
         if (!level.isEmpty()) m_level = level;
         // Remote desktop's door opens and closes with the service's switch
         if (RemoteDesktop *rd = RemoteDesktop::instance()) rd->apply(status.value(QStringLiteral("remote")).toMap());
@@ -231,7 +236,7 @@ void SecurityAgent::onUsbPresence(uint id, uint event, uint target, const QStrin
 
 bool SecurityAgent::standard() const
 {
-    return m_status.value(QStringLiteral("level")).toString() != QLatin1String("strict");
+    return m_status.value(QStringLiteral("level")).toString() != QLatin1String("strict") && !TravelGuard::holds(m_status, QStringLiteral("usb"));   // (travelling: every new device asks)
 }
 
 // USB answers go through the security service, which takes them only from

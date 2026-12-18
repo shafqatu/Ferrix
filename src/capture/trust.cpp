@@ -276,6 +276,35 @@ bool traced(pid_t pid)
     return true;
 }
 
+bool runs_plainly(pid_t pid, const char *path)
+{
+    if (!runs(pid, path) || traced(pid))
+    {
+        return false;
+    }
+
+    for (const char *ns : {"/ns/mnt", "/ns/user"})
+    {
+        struct stat first, theirs;
+        if ((stat((proc(1) + ns).c_str(), &first) != 0) || (stat((proc(pid) + ns).c_str(), &theirs) != 0) || !same_file(first, theirs))
+        {
+            return false;
+        }
+    }
+
+    // (a '\0' before each: the first variable counts like the others)
+    const std::string env = std::string(1, '\0') + read_file(proc(pid) + "/environ");
+    for (auto var : loader_variables)
+    {
+        if (env.find(std::string(1, '\0') + var) != std::string::npos)
+        {
+            return false;
+        }
+    }
+
+    return env.size() > 1 && runs(pid, path);
+}
+
 std::string distrust(pid_t pid, const std::string& exe)
 {
     const std::string dir = proc(pid);

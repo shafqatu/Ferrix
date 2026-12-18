@@ -11,6 +11,11 @@
 //                           apps kept at a version are left alone unless named)
 //     goback APPID          the version before the last update, kept there
 //     release APPID         stop keeping APPID at a version, and update it
+//     backto APPID COMMIT [--skip]
+//                           any version this computer had, as history.json has
+//                           it (the diary's "Put it back", src/diary): older or
+//                           newer. --skip: the version it leaves isn't taken
+//                           again, the next one is
 //     refresh               the apps' list and AppStream data
 //     autoupdate on|off     updates by themselves (for everyone)
 //     browser APPID         one of the browsers Ferrix offers (Control Panel ›
@@ -37,6 +42,7 @@
 // Exit codes: 0 done, 1 failed, 2 refused (the rule), 3 wrong use, 4 stopped (browser).
 // State in /var/lib/ferrix-store (readable by all): settings.json, history.json,
 // held.json, status.json. One run at a time (/run/ferrix-store.lock).
+
 #include <flatpak.h>
 #include <gio/gio.h>
 
@@ -56,6 +62,8 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+
+#include "powerstate.h"   // after GLib, which has a field called "signals"
 
 #include <cstdio>
 #include <cstdlib>
@@ -528,7 +536,14 @@ int cmdUpdate(FlatpakInstallation *inst, const QStringList &named, const QString
         const bool app = flatpak_ref_get_kind(FLATPAK_REF(r)) == FLATPAK_REF_KIND_APP;
         if (app && !named.isEmpty() && !named.contains(name)) continue;
         if (!app && !named.isEmpty()) continue;            // runtimes come along as the apps need them
-        if (app && named.isEmpty() && keep.contains(name)) continue;   // kept at a version
+        if (app && named.isEmpty() && keep.contains(name)) {   // kept at a version, or only until there's a newer one than it skips
+            const QJsonObject k = keep.value(name).toObject();
+            const char *latest = flatpak_installed_ref_get_latest_commit(r);
+            if (k.value(QStringLiteral("until")).toString() != QLatin1String("newer") || !latest || k.value(QStringLiteral("skippedCommit")).toString() == QLatin1String(latest)) continue;
+            QJsonObject rest = held();
+            rest.remove(name);
+            writeJson(QStringLiteral("held.json"), rest);
+        }
         g_autofree char *full = flatpak_ref_format_ref(FLATPAK_REF(r));
         g_clear_error(&err);
         if (flatpak_transaction_add_update(t.get(), full, nullptr, nullptr, &err)) ++added;
@@ -573,6 +588,55 @@ int cmdGoBack(FlatpakInstallation *inst, const QString &id)
                                 {"version", last.value(QStringLiteral("fromVersion")).toString()},
                                 {"skipped", last.value(QStringLiteral("toVersion")).toString()},
                                 {"when", double(QDateTime::currentSecsSinceEpoch())}});
+    writeJson(QStringLiteral("held.json"), keep);
+    say({{"done", true}});
+    return 0;
+}
+
+int cmdBackTo(FlatpakInstallation *inst, const QString &id, const QString &commit, bool skip)
+{
+    static const QRegularExpression hex(QStringLiteral("^[0-9a-f]{64}$"));
+    if (!validAppId(id) || !hex.match(commit).hasMatch()) return fail(QStringLiteral("not an app's version: %1 %2").arg(id, commit), QStringLiteral("usage"), 3);
+    GPtr<FlatpakInstalledRef> now(installedApp(inst, id));
+    if (!now) return fail(QStringLiteral("%1 isn’t installed").arg(id));
+    const QString from = QString::fromUtf8(flatpak_ref_get_commit(FLATPAK_REF(now.get())));
+    // Only a version that was here: not just any old one, with holes since closed
+    QString version, fromVersion;
+    bool known = commit == from;
+    for (const QJsonValue &v : readJson(QStringLiteral("history.json")).value(id).toArray()) {
+        const QJsonObject e = v.toObject();
+        for (const char *side : {"from", "to"}) {
+            const QString c = e.value(QLatin1String(side) + QLatin1String("Commit")).toString(), n = e.value(QLatin1String(side) + QLatin1String("Version")).toString();
+            if (c == commit) known = true, version = n;
+            if (c == from) fromVersion = n;
+        }
+    }
+    if (!known) return fail(QStringLiteral("%1 was never at that version here").arg(id), QStringLiteral("refused"), 2);
+    if (commit != from) {
+        Run run;
+        run.allowedRemotes = {QString::fromUtf8(flatpak_installed_ref_get_origin(now.get()))};
+        g_autoptr(GError) err = nullptr;
+        GPtr<FlatpakTransaction> t(newTransaction(inst, run, &err));
+        if (!t) return fail(errText(err));
+        g_autofree char *full = flatpak_ref_format_ref(FLATPAK_REF(now.get()));
+        const QByteArray to = commit.toUtf8();
+        if (!flatpak_transaction_add_update(t.get(), full, nullptr, to.constData(), &err)) return fail(errText(err));
+        const int rc = runTransaction(t.get(), run);
+        if (rc != 0) return rc;
+        recordUpdates(inst, {QJsonObject{{"app", id}, {"ref", QString::fromUtf8(full)}, {"fromCommit", from}, {"fromVersion", fromVersion}}}, QStringLiteral("back"));
+    }
+    QJsonObject keep = held();
+    QString left = from;
+    if (skip && commit == from)   // asked afterwards: the version it left last
+        for (const QJsonValue &v : readJson(QStringLiteral("history.json")).value(id).toArray())
+            if (const QJsonObject e = v.toObject(); e.value(QStringLiteral("toCommit")).toString() == commit && e.value(QStringLiteral("fromCommit")).toString().size() == 64) {
+                left = e.value(QStringLiteral("fromCommit")).toString();
+                fromVersion = e.value(QStringLiteral("fromVersion")).toString();
+            }
+    if (skip && commit != left)
+        keep.insert(id, QJsonObject{{"commit", commit}, {"version", version}, {"skipped", fromVersion}, {"skippedCommit", left}, {"until", QStringLiteral("newer")},
+                                    {"when", double(QDateTime::currentSecsSinceEpoch())}});
+    else keep.remove(id);
     writeJson(QStringLiteral("held.json"), keep);
     say({{"done", true}});
     return 0;
@@ -672,6 +736,25 @@ int cmdAutoUpdate(bool on)
 int cmdAuto(FlatpakInstallation *inst)
 {
     QJsonObject status = readJson(QStringLiteral("status.json"));
+    // On battery it waits for the charger (Control Panel › Power & Battery):
+    // ferrix-power-helper starts it then, by the note left in /run/ferrix.
+    // Not for ever, since updates also mend security holes: after a day with
+    // half a battery or more, after three days with a quarter
+    if (const ferrix::power::Now power = ferrix::power::read(); power.onBattery && ferrix::power::backgroundWaits()) {
+        const double days = (double(QDateTime::currentSecsSinceEpoch()) - status.value(QStringLiteral("lastCheck")).toDouble()) / 86400;
+        if (!(days >= 1 && power.percent >= 50) && !(days >= 3 && power.percent >= 25)) {
+            QJsonObject waiting = status.value(QStringLiteral("waiting")).toObject();
+            waiting.insert(QStringLiteral("why"), QStringLiteral("battery"));
+            waiting.insert(QStringLiteral("since"), double(QDateTime::currentSecsSinceEpoch()));
+            status.insert(QStringLiteral("waiting"), waiting);
+            writeJson(QStringLiteral("status.json"), status);
+            QDir().mkpath(QStringLiteral("/run/ferrix"));
+            QFile note(QStringLiteral("/run/ferrix/store-waits-for-power"));
+            if (note.open(QIODevice::WriteOnly)) note.close();
+            say({{"done", true}, {"waiting", waiting.value(QStringLiteral("count")).toInt()}});
+            return 0;
+        }
+    }
     status.insert(QStringLiteral("lastCheck"), double(QDateTime::currentSecsSinceEpoch()));
     writeJson(QStringLiteral("status.json"), status);
     cmdRefresh(inst);
@@ -760,6 +843,7 @@ int main(int argc, char *argv[])
     if (cmd == QLatin1String("update")) return cmdUpdate(inst.get(), args.mid(1));
     if (cmd == QLatin1String("goback") && args.size() == 2) return cmdGoBack(inst.get(), a1);
     if (cmd == QLatin1String("release") && args.size() == 2) return cmdRelease(inst.get(), a1);
+    if (cmd == QLatin1String("backto") && (args.size() == 3 || (args.size() == 4 && args.at(3) == QLatin1String("--skip")))) return cmdBackTo(inst.get(), a1, a2, args.size() == 4);
     if (cmd == QLatin1String("refresh")) return cmdRefresh(inst.get());
     if (cmd == QLatin1String("autoupdate") && (a1 == QLatin1String("on") || a1 == QLatin1String("off"))) return cmdAutoUpdate(a1 == QLatin1String("on"));
     if (cmd == QLatin1String("auto")) return cmdAuto(inst.get());

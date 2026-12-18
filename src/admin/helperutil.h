@@ -129,7 +129,7 @@ inline bool writeFile(const std::string &path, const std::string &data, mode_t m
 
 inline bool writeSys(const std::string &path, const std::string &value)
 {
-    const int fd = open(path.c_str(), O_WRONLY | O_CLOEXEC);
+    const int fd = open(path.c_str(), O_WRONLY | O_TRUNC | O_CLOEXEC);   // (as "echo … >" does; it's the tests' plain files that need it)
     if (fd < 0) return false;
     const bool ok = write(fd, value.data(), value.size()) == ssize_t(value.size());
     close(fd);

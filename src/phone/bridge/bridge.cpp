@@ -62,7 +62,9 @@ Bridge::Bridge(QObject *parent) : QObject(parent)
     const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR", QStringLiteral("/run/user/%1").arg(::getuid()));
     m_run = qEnvironmentVariable("FERRIX_PHONE_RUN", runtime + QStringLiteral("/ferrix-phone"));
     // The network now: the security service says whether the phone link's door is open
-    m_netTimer.setInterval(5000);
+    // (its Changed signal says when that changes; this look, once a minute, is
+    // for an answer that got lost, and sooner while it doesn't answer)
+    m_netTimer.setInterval(60 * 1000);
     connect(&m_netTimer, &QTimer::timeout, this, &Bridge::network);
 }
 
@@ -254,16 +256,17 @@ void Bridge::network()
     connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
         w->deleteLater();
         const QDBusMessage r = w->reply();
-        QJsonObject net{{"t", "net"}, {"gateway", gateway()}};
+        const QString door = gateway();
+        QJsonObject net{{"t", "net"}, {"gateway", door}};
         if (r.type() == QDBusMessage::ReplyMessage && !r.arguments().isEmpty()) {
             const QJsonObject s = QJsonDocument::fromJson(r.arguments().first().toString().toUtf8()).object();
-            const QJsonObject door = s.value(QLatin1String("phoneLink")).toObject();
-            net.insert(QStringLiteral("id"), door.value(QLatin1String("networkId")).toString());
+            const QJsonObject link = s.value(QLatin1String("phoneLink")).toObject();
+            net.insert(QStringLiteral("id"), link.value(QLatin1String("networkId")).toString());
             net.insert(QStringLiteral("name"), s.value(QLatin1String("network")).toString());
-            net.insert(QStringLiteral("trusted"), door.value(QLatin1String("trusted")).toBool());
-            net.insert(QStringLiteral("open"), door.value(QLatin1String("open")).toBool());
-            net.insert(QStringLiteral("why"), door.value(QLatin1String("why")).toString());
-            net.insert(QStringLiteral("until"), door.value(QLatin1String("until")).toDouble());
+            net.insert(QStringLiteral("trusted"), link.value(QLatin1String("trusted")).toBool());
+            net.insert(QStringLiteral("open"), link.value(QLatin1String("open")).toBool());
+            net.insert(QStringLiteral("why"), link.value(QLatin1String("why")).toString());
+            net.insert(QStringLiteral("until"), link.value(QLatin1String("until")).toDouble());
         } else {
 #ifdef FERRIX_PHONE_TESTING
             // Tests without the security service: as on a network you trust
@@ -273,6 +276,9 @@ void Bridge::network()
             net.insert(QStringLiteral("open"), true);
 #endif
         }
+        // A network that's still getting its address, or no answer: again soon
+        const bool settled = r.type() == QDBusMessage::ReplyMessage && (net.value(QLatin1String("id")).toString().isEmpty() || !door.isEmpty());
+        if (const int every = settled ? 60 * 1000 : 5000; every != m_netTimer.interval()) m_netTimer.setInterval(every);
         if (net != m_net) {
             m_net = net;
             if (m_link) m_link->send(net);

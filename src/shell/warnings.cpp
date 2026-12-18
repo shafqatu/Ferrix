@@ -1,6 +1,9 @@
 #include "warnings.h"
+#include "diary.h"
+#include "../common/travelsweep.h"
 
 #include "notifications.h"
+#include "onbattery.h"
 #include "shell.h"
 
 #include <QCoreApplication>
@@ -9,6 +12,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QFutureWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -184,17 +188,19 @@ bool hasPowerSaver()
     const QString profiles = readText(sys(QStringLiteral("/sys/firmware/acpi/platform_profile_choices")));
     return epp.contains(QLatin1String("power")) || profiles.contains(QLatin1String("low-power")) || profiles.contains(QLatin1String("quiet"));
 }
+// The one in force now (on battery it's another than plugged in, and Power
+// saver comes on by itself at 20%), as ferrix-power-helper says it
 QString powerMode()
 {
-    for (const QString &line : readText(QStringLiteral("/var/lib/ferrix/power.conf")).split(u'\n'))
-        if (line.startsWith(QLatin1String("mode="))) return line.mid(5).trimmed();
+    for (const QString &file : {QStringLiteral("/run/ferrix/power"), QStringLiteral("/var/lib/ferrix/power.conf")})
+        for (const QString &line : readText(file).split(u'\n'))
+            if (line.startsWith(QLatin1String("mode="))) return line.mid(5).trimmed();
     return QStringLiteral("balanced");
 }
 void setPowerMode(const QString &mode)
 {
     static const QStringList known{"power-saver", "balanced", "performance"};
-    if (known.contains(mode))
-        QProcess::startDetached(QStringLiteral("pkexec"), {QStringLiteral("/usr/libexec/ferrix/ferrix-power-helper"), QStringLiteral("mode"), mode});
+    if (known.contains(mode)) powerHelper({QStringLiteral("mode"), mode});
 }
 }
 
@@ -207,6 +213,10 @@ Warnings::Warnings(QObject *parent) : QObject(parent)
     connect(&m_tick, &QTimer::timeout, this, &Warnings::tick);
     if (!qEnvironmentVariableIsEmpty("FERRIX_SHELL_PICTURE")) return;   // pictures: sample() only
     noteOom();
+    // The kernel also says so in the people's control group, at once: the
+    // battery's reading, which looks too, comes every 30 s on battery
+    auto *oom = new QFileSystemWatcher({QStringLiteral("/sys/fs/cgroup/user.slice/memory.events")}, this);
+    connect(oom, &QFileSystemWatcher::fileChanged, this, &Warnings::noteOom);
     QTimer::singleShot(0, this, [this] {
         if (ShellController *s = ShellController::instance()) {
             connect(s, &ShellController::windowsChanged, this, &Warnings::remember);
@@ -565,6 +575,35 @@ void Warnings::appStopped(qint64 pid, const Window &w, int signal, bool memory)
     say(c, QStringLiteral("main"), QStringLiteral("sad"), tr("%1 stopped.").arg(w.name.isEmpty() ? tr("A program") : w.name), body, buttons, 60);
     put(c);
     arrange();
+    if (LockerDiary *d = LockerDiary::instance()) d->stopped(w.app);
+}
+
+// No app of the person's was touched: they belong to Wayfire, not to the desktop
+void Warnings::desktopCameBack(int signal)
+{
+    const QString today = QDate::currentDate().toString(Qt::ISODate);
+    QVariantMap st = state();
+    const QVariantMap before = st.value("desktop").toMap();
+    const int times = before.value("day").toString() == today ? before.value("times").toInt() + 1 : 1;
+    st["desktop"] = QVariantMap{{"day", today}, {"times", times}};
+    saveState(st);
+
+    Card c;
+    c.id = QStringLiteral("stopped:desktop");
+    c.kind = QStringLiteral("stopped");
+    c.priority = 70;
+    c.since = nowSecs();
+    c.data = {{"desktop", true}, {"signal", signal}};
+    c.view = {{"icon", QStringLiteral("ferrix")}};
+    QString body = tr("The bar, the dock and the menus were gone for a moment. Your open apps are just as you left them.");
+    QVariantList buttons{button("ok", tr("OK")), button("why", tr("What happened?"))};
+    if (times >= 3) {
+        body += ' ' + (times == 3 ? tr("That’s the third time today; an update may help.") : tr("It has stopped %1 times today; an update may help.").arg(times));
+        buttons << button("update", tr("Look for an update"));
+    }
+    say(c, QStringLiteral("main"), QStringLiteral("surprised"), tr("The desktop stopped and came back."), body, buttons, 60);
+    put(c);
+    arrange();
 }
 
 void Warnings::whyStopped(Card &c)
@@ -586,9 +625,15 @@ void Warnings::whyStopped(Card &c)
     case 8: what = tr("It tried a sum that can’t be done, such as dividing by zero."); break;
     case 4: what = tr("It tried something this processor can’t do. It may be made for another kind of computer."); break;
     case 31: what = tr("It tried something its walls don’t allow, so Ferrix stopped it."); break;
+    case 9: what = tr("Something else ended it; most often that’s the computer running out of memory."); break;
     default: what = tr("It found a problem it couldn’t get past and stopped itself."); break;
     }
     buttons << button("report", tr("Full report"));
+    if (c.data.value("desktop").toBool()) {
+        say(c, QStringLiteral("why"), QStringLiteral("talking"), tr("The fault is in Ferrix’s desktop, not in anything you did."),
+            tr("%1 Nothing else was touched.").arg(what), buttons, 0);
+        return;
+    }
     say(c, QStringLiteral("why"), QStringLiteral("talking"), tr("The fault is in %1, not in anything you did.").arg(name),
         tr("%1 Nothing else was touched.").arg(what), buttons, 0);
 }
@@ -824,13 +869,8 @@ void Warnings::savePower()
 {
     Card *c = find(QStringLiteral("battery"));
     if (!c) return;
-    QVariantMap st = state();
-    const QString mode = powerMode();
-    if (mode != QLatin1String("power-saver")) {
-        st["powerBefore"] = mode;
-        saveState(st);
-        setPowerMode(QStringLiteral("power-saver"));
-    }
+    // (the helper itself lets go of it when the charger comes)
+    if (powerMode() != QLatin1String("power-saver")) powerHelper({QStringLiteral("on-battery"), QStringLiteral("saver-now")});
     const QVariant gauge = c->view.value("gauge");
     say(*c, QStringLiteral("saving"), QStringLiteral("happy"), tr("Power saver is on."), tr("It stays on until you plug in."), {button("ok", tr("Good"))}, 45);
     QVariantList g = gauge.toList();
@@ -838,6 +878,8 @@ void Warnings::savePower()
     c->view["gauge"] = g;
 }
 
+// Only after an update in the middle of it: up to 0.9.2 the shell itself
+// remembered the mode from before "Save power"
 void Warnings::restorePower()
 {
     QVariantMap st = state();
@@ -852,6 +894,7 @@ void Warnings::restorePower()
 
 void Warnings::checkDisk()
 {
+    if (ferrix::travel::sweeping()) return;      // (it only looks full: travel mode writes over the empty space)
     const QStorageInfo disk(QDir::homePath());
     if (!disk.isValid() || disk.isReadOnly()) return;
     const double total = double(disk.bytesTotal()), freeNow = double(disk.bytesAvailable()), low = qMin(kDiskLow, total * 0.1);
@@ -1044,6 +1087,9 @@ void Warnings::sample(const QString &what)
         put(c);
         arrange();
         if (what == QLatin1String("why")) again("why");
+    } else if (what.startsWith(QLatin1String("desktop"))) {
+        desktopCameBack(11);
+        if (what == QLatin1String("desktopwhy")) again("why");
     } else if (what == QLatin1String("frozen")) {
         Card c = paint(QStringLiteral("frozen:1234"), QStringLiteral("frozen"));
         say(c, "main", "waiting", tr("%1 isn’t answering.").arg(w.name), frozenBody(c), {button("ok", tr("Wait")), button("close", tr("Close %1").arg(w.name))}, 0, true);

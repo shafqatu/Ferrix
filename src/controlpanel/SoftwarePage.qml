@@ -575,19 +575,22 @@ Column {
             readonly property var r: parent ? parent.modelData.r : ({})
             readonly property bool showHome: parent ? parent.modelData.showHome === true : false
             height: Math.max(48, itTexts.implicitHeight + 14)
-            // A Windows app's row opens its page
+            // A Windows app's row opens its page; another locker's app its diary
+            readonly property string diary: it.r.diary || ""
             Rectangle {
-                visible: it.r.home === "windows" && rowMouse.containsMouse
+                visible: (it.r.home === "windows" || it.diary !== "") && rowMouse.containsMouse
                 anchors.fill: parent
                 color: page.c.hover
             }
             MouseArea {
                 id: rowMouse
-                enabled: it.r.home === "windows"
+                enabled: it.r.home === "windows" || it.diary !== ""
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: page.openWindowsApp(it.r.removeId)
+                onClicked: it.diary !== "" ? page.host.open("security/diary/" + it.diary) : page.openWindowsApp(it.r.removeId)
+                Accessible.role: Accessible.Button
+                Accessible.name: it.diary !== "" ? qsTr("What %1 did: its diary").arg(it.r.name || "") : (it.r.name || "")
             }
             Rectangle { x: 60; anchors.top: parent.top; width: parent.width - 60; height: 1; color: page.c.divider; opacity: 0.6 }
             Item {

@@ -265,6 +265,40 @@
       <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="QVariantMap"/>
     </method>
 
+    <!-- TRAVEL MODE (src/travel/CONTRACT.md), for ferrix-travel-engine only
+         (AccessDenied for anyone else).
+         [re-ask] What stays at home, written to file (opened for writing) as
+         Export does, under the trip's own password: every entry but the ones
+         that come along (passkeys and Recently deleted too), and the login
+         collection's items that match one of apps. sealedRequest (c2s):
+         {"passphrase": s, "come": [ids], "apps": [{attribute: value}, …]}.
+         Nothing is removed yet. Returns {home i, here i}. -->
+    <method name="TravelOut">
+      <arg name="session" type="o" direction="in"/>
+      <arg name="file" type="h" direction="in"/>
+      <arg name="sealedRequest" type="ay" direction="in"/>
+      <arg name="result" type="a{sv}" direction="out"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="QVariantMap"/>
+    </method>
+    <!-- [login] The sealed copy has been read back and compared: exactly what
+         TravelOut handed over goes for good, and the files that held it are
+         written over. One whose password was saved again since then stays.
+         Safe to call again. Returns {removed i, kept i}. -->
+    <method name="TravelForget">
+      <arg name="result" type="a{sv}" direction="out"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="QVariantMap"/>
+    </method>
+    <!-- [re-ask] Home again: TravelOut's file (opened for reading) merged in,
+         exact duplicates skipped, Recently deleted back in Recently deleted.
+         sealedPassphrase (c2s): {"passphrase": s}. Returns {added i, skipped i}. -->
+    <method name="TravelBack">
+      <arg name="session" type="o" direction="in"/>
+      <arg name="file" type="h" direction="in"/>
+      <arg name="sealedPassphrase" type="ay" direction="in"/>
+      <arg name="result" type="a{sv}" direction="out"/>
+      <annotation name="org.qtproject.QtDBus.QtTypeName.Out0" value="QVariantMap"/>
+    </method>
+
     <!-- PASSKEYS (WebAuthn), for the Firefox add-on's bridge. The keyring
          makes the P-256 key pair (ES256), keeps the private key (no call ever
          returns it) and signs. The caller passes the origin the browser

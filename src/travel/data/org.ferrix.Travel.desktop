@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Travel
+GenericName=Travel Mode
+Comment=Leave at home what you don’t need on a trip, sealed, and unpack it when you’re back
+Keywords=travel;trip;journey;holiday;vacation;border;customs;airport;pack;unpack;suitcase;away;abroad;leave at home;
+Exec=ferrix-travel
+Icon=org.ferrix.Travel
+Terminal=false
+StartupNotify=true
+Categories=System;Security;

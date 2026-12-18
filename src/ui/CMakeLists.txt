@@ -57,6 +57,7 @@ qt_add_qml_module(ferrixui
     SOURCES
         wallpaperindex.cpp wallpaperindex.h
         say.h
+        roundpicture.cpp roundpicture.h     # small pictures with round corners (search, albums)
         ${UI_QRCODE}
 )
 target_link_libraries(ferrixui PRIVATE Qt6::Core Qt6::Qml Qt6::Quick)

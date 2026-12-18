@@ -46,13 +46,14 @@ Item {
                     Text {
                         width: parent.width; elide: Text.ElideRight
                         text: rec ? qsTr("Screenshot is recording the screen")
-                                  : modelData.kind === "sharing" ? qsTr("%1 sees your screen").arg(modelData.label)
+                                  : modelData.kind === "sharing" || modelData.kind === "friend" ? qsTr("%1 sees your screen").arg(modelData.label)
                                   : qsTr("%1 is capturing the screen").arg(modelData.label)
                         color: panel.t.text; font.family: panel.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
                     }
                     Text {
                         width: parent.width; elide: Text.ElideRight
                         text: rec ? qsTr("Recording · %1").arg(Say.digits(modelData.time))
+                                  : modelData.kind === "friend" ? qsTr("Help from a friend · since %1").arg(panel.since(modelData.since))
                                   : qsTr("Screen sharing · since %1").arg(panel.since(modelData.since))
                         color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12)
                         font.features: { "tnum": 1 }
@@ -65,13 +66,14 @@ Item {
                     fontSize: 12; padding: 12
                     danger: true
                     text: qsTr("Stop")
-                    onClicked: { if (rec) Capture.stopRecording(); else Capture.stopSharing(); Shell.closePanels() }
+                    onClicked: { if (rec) Capture.stopRecording(); else if (modelData.kind === "friend") FriendHelp.stop(); else Capture.stopSharing(); Shell.closePanels() }
                 }
             }
         }
         Text {
             width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.15
             text: Capture.sessions.filter(s => s.kind !== "casting").length === 0 ? qsTr("Nothing records or sees your screen now.")
+                  : FriendHelp.live ? qsTr("Stop ends it at once. Passwords, administrator questions, the lock screen and notifications stay covered.")
                   : Capture.sharingWith.length > 0 ? qsTr("Stop ends it at once. Apps see only what you picked, and passwords and other protected windows show black.")
                   : qsTr("Stop keeps the recording and opens it, so you can trim it before saving.")
             color: panel.t.muted; font.family: panel.t.font; font.pixelSize: Theme.fs(12)

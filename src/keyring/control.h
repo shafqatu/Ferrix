@@ -62,6 +62,7 @@
 #include <QMap>
 #include <QObject>
 #include <QString>
+#include <QTimer>
 
 #include <functional>
 #include <memory>
@@ -131,6 +132,7 @@ class ControlServer : public QObject
     int m_testRootFd = -1;          // control-as-root, in test builds
     QString m_testRootPath;
     QHash<int, Client> m_clients;
+    QTimer m_sweep;                 // only while somebody is connected
     quint64 m_nextId = 1;
     uid_t m_peerUid;
 };

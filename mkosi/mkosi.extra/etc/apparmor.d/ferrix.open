@@ -89,6 +89,10 @@ profile ferrix-open /usr/libexec/ferrix-open {
   # Whether to ask before opening it ("Just this once, or normally?", src/common/once.h)
   owner @{HOME}/.config/ferrix/once.json r,
   /usr/bin/ferrix-once r,
+  # A document handed to a Store app is told to the diary (src/common/diarytell.h),
+  # and one that's being put back to an earlier day has that finished first
+  /usr/bin/ferrix-diary r,
+  owner @{HOME}/.local/share/ferrix/ways/flatpak_*/doing.json r,
 
   # The apps that ask may stop it if it doesn't answer
   signal (receive) set=(term, kill) peer={ferrix-reader,ferrix-mail,ferrix-pictures,ferrix-video,ferrix-audio,ferrix-recorder},

@@ -20,6 +20,7 @@
 //   keyring.secrets(id, "copy", [](Secrets s, Error e) { …; s.wipe(); });
 #include <QDateTime>
 #include <QJsonObject>
+#include <QMap>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -210,6 +211,14 @@ class Client : public QObject
     void importFrom(const QString &path, QString passphrase, Callback<ImportResult> done);
     /** A CSV from another browser or manager. Offer to move it to the Trash afterwards. */
     void importCsv(const QString &path, Callback<ImportResult> done);
+
+    // ---- Travel mode's engine (ferrix-travel-engine) only
+    struct TravelCounts { int home = 0, here = 0; };
+    /** What stays at home, into a new file sealed with the trip's password; nothing is removed. */
+    void travelOut(const QString &path, QString passphrase, const QStringList &come, const QList<QMap<QString, QString>> &apps, Callback<TravelCounts> done);
+    /** What travelOut() handed over goes for good (the sealed copy has been compared). Again: nothing more to do. */
+    void travelForget(Callback<int> done);
+    void travelBack(const QString &path, QString passphrase, Callback<ImportResult> done);
 
     // ---- passkeys (the Firefox add-on's bridge); requests and results as in org.ferrix.Keyring.xml
     /** The passkeys a page from origin may use for rpId ("" = its host). No prompt. */

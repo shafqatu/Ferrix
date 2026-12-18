@@ -133,10 +133,12 @@ Column {
     }
 
     // ---- the state ---------------------------------------------------------------------------
-    // new (not set up), running, away (the drive isn't plugged in), failed, stopped, pending (none yet), ok
+    // new (not set up), running, trip (travelling: its password waits at home, src/travel), away (the
+    // drive isn't plugged in), failed, stopped, pending (none yet), ok
     readonly property string mode: {
         if (!Backup.setUp) return "new"
         if (running) return "running"
+        if (Travel.away) return "trip"
         if (!plugged) return "away"
         if (st.lastErrorAt > 0 && st.lastErrorAt >= st.lastSuccess && st.lastErrorKind !== "drive-missing")
             return st.lastErrorKind === "stopped" ? "stopped" : "failed"
@@ -144,6 +146,7 @@ Column {
     }
     readonly property string nextWords: {
         if (!Backup.enabled) return qsTr("Backups run when you click Back up now.")
+        if (st.waitingPower) return qsTr("The next one waits until you plug in.")
         if (!(st.nextRun > 0)) return ""
         return server ? qsTr("Next %1.").arg(ahead(st.nextRun)) : qsTr("Next %1, while the drive is plugged in.").arg(ahead(st.nextRun))
     }
@@ -154,6 +157,7 @@ Column {
             if (st.phase === "prune" || st.phase === "thin") return qsTr("Tidying up old backups…")
             if (st.phase === "room") return qsTr("Making room on the drive…")
             return qsTr("Backing up…")
+        case "trip": return qsTr("Backups wait until you’re home")
         case "away": return qsTr("The drive isn’t plugged in")
         case "failed": return qsTr("The last backup didn’t work")
         case "stopped": return qsTr("The last backup was stopped")
@@ -172,6 +176,8 @@ Column {
             if (st.secondsLeft > 0) parts.push(qsTr("about %1 left").arg(duration(st.secondsLeft)))
             return parts.join(" · ")
         }
+        case "trip":
+            return qsTr("You’re travelling, and the backup’s password waits at home too. After you’ve unpacked, the next backup comes by itself.")
         case "away": {
             const plug = Backup.enabled ? qsTr("Plug in “%1” and Ferrix backs up by itself, if one is due.").arg(where.label)
                                         : qsTr("Plug in “%1”, then click Back up now.").arg(where.label)

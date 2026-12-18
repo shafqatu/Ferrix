@@ -20,6 +20,9 @@ set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml")
 # (for working on some apps while others are half-written); empty builds them
 # all. A folder not on the list yet (still being written) builds only this way.
 set(FERRIX_ONLY "" CACHE STRING "Build only these program folders (and src/ui)")
+# An image's build (mkosi.build.chroot): what a computer without some development package would
+# leave out with a line is an error there, so nothing goes missing from an image by itself
+option(FERRIX_WHOLE "Stop when a part can't be built" OFF)
 set(FERRIX_PROGRAMS
                     # Older versions of people's files: the service (ferrix-versiond) and its
                     # client, before Files and Control Panel, which show them
@@ -67,6 +70,9 @@ set(FERRIX_PROGRAMS
                     # Cast: the screen, a window, videos and photos on a TV; its mirror is
                     # a capture program (capture's client library), so after capture
                     cast
+                    # Get help from a friend: the windows, the line to the other computer (Go) and
+                    # the sealed unpacking of its pictures; its VP8 writer is built into cast's mirror
+                    friend
                     # Nearby Share: files, links and text with phones and computers nearby
                     # (LocalSend's protocol); its trust checks are capture's trust.cpp. Its
                     # Firefox add-on ("Send to a Nearby Device…") reuses the Downloads bridge's framing
@@ -107,6 +113,8 @@ set(FERRIX_PROGRAMS
                     # Search everything: Ferrix's own index of each person's files
                     # (SQLite FTS5, ferrix-search) and its sealed reader (ferrix-search-read)
                     search
+                    # Search by meaning: its tests (the code runs inside ferrix-search and ferrix-aid)
+                    meaning
                     # Ferrix Weather: the app and its sealed fetcher (ferrix-weather-fetch, the only
                     # part that goes online); the shell builds its core in for the top bar
                     weather
@@ -130,6 +138,14 @@ set(FERRIX_PROGRAMS
                     # Check for viruses, when asked (ferrix-viruscheck, its service ferrix-virusd);
                     # the checker itself is ClamAV's, from the "viruscheck" add-on
                     viruscheck
+                    # The professor's weekly report (ferrix-report, its counter ferrix-weekly)
+                    report
+                    # The locker diary: what every app in a locker did, and its locker put back to
+                    # an earlier day (ferrix-diary, its service ferrix-diaryd)
+                    diary
+                    # Travel mode: what stays at home, sealed on a drive (ferrix-travel, its engine
+                    # ferrix-travel-engine and the sweep of the empty space, root own part)
+                    travel
                     # Ferrix for Mac: ferrix-mac, the link to the Mac app (mac/) in Apple's
                     # virtual machines; the shell's side is src/shell/maclink.cpp
                     mac)
@@ -154,10 +170,10 @@ endforeach()
 # language too, through src/language's loader without its window parts.
 # (Programs with windows have it through ferrixuiplugin; one in both lists
 # would fail to link, which is how a mix-up shows.)
-set(FERRIX_WINDOWLESS ferrix-apps-box ferrix-backup ferrix-box-commands ferrix-clocks-agent ferrix-clouds ferrix-crontab
+set(FERRIX_WINDOWLESS ferrix-apps-box ferrix-backup ferrix-box-commands ferrix-clocks-agent ferrix-clouds ferrix-crontab ferrix-diary
                       ferrix-health-notices ferrix-job-run ferrix-jobs-agent ferrix-jobs-helper ferrix-keyring
                       ferrix-lockers-copy ferrix-nearby-bridge ferrix-office-ai ferrix-once ferrix-open ferrix-passwords-bridge
-                      ferrix-phone-engine ferrix-pim ferrix-search ferrix-securityd ferrix-updated ferrix-virusd ferrix-weather-fetch
+                      ferrix-phone-engine ferrix-pim ferrix-search ferrix-securityd ferrix-travel-engine ferrix-updated ferrix-virusd ferrix-weather-fetch
                       ferrix-windows ferrix-workflow-run ferrix-workflows-agent)
 foreach(program IN LISTS FERRIX_WINDOWLESS)
     if(TARGET ${program})

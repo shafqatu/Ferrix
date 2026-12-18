@@ -323,6 +323,14 @@ Column {
                 onToggled: (on) => ControlPanel.setPref("professor.show", on)
             }
         }
+        // Last week in four lines, on Mondays (src/report/panel/WeeklyPage.qml)
+        SettingRow {
+            title: qsTr("His weekly report")
+            subtitle: Weekly.when === "never" ? qsTr("Never")
+                    : Weekly.when === "new" ? qsTr("On Mondays, only when something’s new. Made on this computer, for you only.")
+                    : qsTr("On Mondays, in four lines. Made on this computer, for you only.")
+            PushButton { text: qsTr("What’s in it…", "the weekly report"); onClicked: page.host.open("notifications/weekly") }
+        }
     }
 
     // ---- How long the list keeps them --------------------------------------

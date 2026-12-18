@@ -71,6 +71,7 @@ install(TARGETS ferrix-workflow-run RUNTIME DESTINATION libexec)
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/agent/agent.cpp)
     add_executable(ferrix-workflows-agent agent/agent.cpp)
     target_link_libraries(ferrix-workflows-agent PRIVATE ferrix-workflows-core Qt6::DBus)
+    target_include_directories(ferrix-workflows-agent PRIVATE ${CMAKE_SOURCE_DIR}/common)   # mountwatch.h
     target_compile_options(ferrix-workflows-agent PRIVATE -Wall -Wextra)
     install(TARGETS ferrix-workflows-agent RUNTIME DESTINATION libexec)
 endif()

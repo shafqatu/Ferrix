@@ -1,5 +1,7 @@
 #include "store.h"
 
+#include "scrubfile.h"
+
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -518,6 +520,89 @@ void Store::forgetAll(uint uid)
     }
     Transaction t(m_db);
     for (qint64 id : files) eraseFile(id);
+}
+
+// ---- Travel mode: a folder's versions leave, and come back -----------------
+
+QList<KeptIn> Store::listIn(uint uid, const QByteArray &folder) const
+{
+    QList<KeptIn> out;
+    Q q(m_db, "SELECT f.path, v.id, v.time, v.kept, v.size FROM files f JOIN versions v ON v.file=f.id "
+              "WHERE f.uid=? AND f.gone=0 AND ((f.path>=? AND f.path<?) OR f.path=?) ORDER BY f.path, v.id");
+    q.b(qint64(uid)).b(inside(folder)).b(past(folder)).b(folder);
+    while (q.step()) out += {q.blob(0), {q.i(1), q.i(2), q.i(3), q.i(4)}};
+    return out;
+}
+
+qint64 Store::putBack(const State &s, qint64 kept, qint64 now)
+{
+    const QByteArray copy = QFile::encodeName(s.copy);
+    struct Cleanup { const QByteArray &file; ~Cleanup() { ::unlink(file.constData()); } } cleanup{copy};
+    if (kept <= 0 || kept > now || now - kept > qint64(choice(s.uid).days) * kDay) return 0;
+    Transaction t(m_db);
+    const bool had = known(s.uid, s.path);
+    const qint64 f = file(s.uid, s.path, true);
+    if (!f) return 0;
+    {
+        // There already: it was put back before a power cut
+        Q q(m_db, "SELECT id FROM versions WHERE file=? AND time=? AND size=? AND kept=?");
+        if (q.b(f).b(s.time).b(s.size).b(kept).step()) return q.i(0);
+    }
+    if (!room(f, s.size, now)) {
+        if (!had) Q(m_db, "DELETE FROM files WHERE id=?").b(f).run();
+        return 0;
+    }
+    const auto insert = [&](qint64 time, qint64 size, qint64 at) -> qint64 {
+        return Q(m_db, "INSERT INTO versions(file, time, kept, size, hash, burst, fixed) VALUES(?, ?, ?, ?, ?, ?, 1)").b(f).b(time).b(at).b(size).b(QByteArray()).b(time).run()
+                   ? sqlite3_last_insert_rowid(m_db) : 0;
+    };
+    const auto put = [&](const QByteArray &from, qint64 id) {
+        const QByteArray to = QFile::encodeName(object(id));
+        ::mkdir(to.left(to.lastIndexOf('/')).constData(), 0700);
+        return ::rename(from.constData(), to.constData()) == 0;
+    };
+    const qint64 id = insert(s.time, s.size, kept);
+    if (!id) return 0;
+    if (!put(copy, id)) {
+        Q(m_db, "DELETE FROM versions WHERE id=?").b(id).run();
+        return 0;
+    }
+    m_used += onDisk(s.size);
+    // Versions are told apart by their numbers, the newest last: what was kept on the trip gets new ones after it
+    struct Later { qint64 id, time, kept, size; };
+    QList<Later> later;
+    {
+        Q q(m_db, "SELECT id, time, kept, size FROM versions WHERE file=? AND id<? AND kept>? ORDER BY id");
+        q.b(f).b(id).b(kept);
+        while (q.step()) later += {q.i(0), q.i(1), q.i(2), q.i(3)};
+    }
+    for (const Later &l : std::as_const(later)) {
+        const qint64 next = insert(l.time, l.size, l.kept);
+        if (!next) break;
+        if (put(QFile::encodeName(object(l.id)), next)) Q(m_db, "DELETE FROM versions WHERE id=?").b(l.id).run();
+        else Q(m_db, "DELETE FROM versions WHERE id=?").b(next).run();
+    }
+    return id;
+}
+
+void Store::scrub(uint uid, const QByteArray &path)
+{
+    for (const KeptIn &k : listIn(uid, path)) ferrix::scrubAndRemove(QFile::encodeName(object(k.version.id)).constData());
+    exec("PRAGMA secure_delete=ON");
+    {
+        Transaction t(m_db);
+        // (gone ones too: hidden after a delete, they'd wait a week)
+        QList<qint64> files;
+        {
+            Q q(m_db, "SELECT id FROM files WHERE uid=? AND ((path>=? AND path<?) OR path=?)");
+            q.b(qint64(uid)).b(inside(path)).b(past(path)).b(path);
+            while (q.step()) files += q.i(0);
+        }
+        for (qint64 id : std::as_const(files)) eraseFile(id);
+    }
+    // The names were in the index's log as well
+    exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    exec("PRAGMA secure_delete=OFF");
 }
 
 int Store::thin(qint64 now)

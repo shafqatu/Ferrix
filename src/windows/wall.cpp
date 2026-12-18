@@ -15,7 +15,8 @@
 //     It opens links the app hands it with ferrix-open, a few a minute.
 //   - the keeper, inside: makes the walls, then starts programs for the porter
 //     and waits for every one of them (it is their subreaper, so wineserver and
-//     the programs a program starts come back to it).
+//     the programs a program starts come back to it). One that closed by itself
+//     (crash.h) is told to the porter, and by it to the app's diary (src/diary).
 //
 // The walls (the same idea as src/seal, for a program that needs its own drive):
 //   - user + mount + IPC namespaces, and a network namespace with nothing in it
@@ -34,6 +35,8 @@
 //     need modify_ldt, and wineserver needs ptrace and process_vm_* within the
 //     walls, which Landlock keeps inside).
 // The programs run without capabilities (not 0 in the namespace: dropped at exec).
+#include "crash.h"
+
 #include <cctype>
 #include <cerrno>
 #include <csignal>
@@ -94,6 +97,11 @@ namespace
 constexpr int kFailed = 70;
 const char *const kRuntime = "/usr/lib/ferrix/windows/bin/";
 const char *const kOpener = "/usr/bin/ferrix-open";
+const char *const kDiary = "/usr/bin/ferrix-diary";
+// Started by a putting back, to see whether the app starts (src/diary): what falls
+// over this soon isn't its diary's, it's the answer, as the walls' own end code
+constexpr long long kChecking = 16000;
+constexpr int kFellOver = 71;
 
 const char *const kHiddenFolders[] = {"/run/dbus", "/run/ssh-unix-local", "/run/pcscd"};
 const char *const kHiddenSockets[] = {"/run/seatd.sock", "/run/systemd/io.systemd.Credentials"};
@@ -109,6 +117,41 @@ const char *const kDrives[] = {"/media", "/run/media", "/mnt"};
 }
 
 void note(const std::string &what) { std::fprintf(stderr, "ferrix-windows-wall: %s\n", what.c_str()); }
+
+// Milliseconds since the computer started, as the kernel dates processes
+long long sinceBoot()
+{
+    timespec t{};
+    ::clock_gettime(CLOCK_BOOTTIME, &t);
+    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+}
+
+// …as a moment on the clock
+long long onTheClock(long long boot)
+{
+    timespec t{};
+    ::clock_gettime(CLOCK_REALTIME, &t);
+    return t.tv_sec * 1000LL + t.tv_nsec / 1000000 - (sinceBoot() - boot);
+}
+
+// A process's name and when it began; also of one that just ended and isn't reaped yet
+std::string nameOf(pid_t pid, long long *born)
+{
+    char buf[1024];
+    const int fd = ::open(("/proc/" + std::to_string(pid) + "/stat").c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return {};
+    const ssize_t n = ::read(fd, buf, sizeof buf - 1);
+    ::close(fd);
+    const std::string s(buf, n > 0 ? size_t(n) : 0);
+    const size_t open = s.find('('), close = s.rfind(')');
+    if (open == std::string::npos || close == std::string::npos || close < open) return {};
+    // The 22nd field, in ticks; the name is the 2nd
+    size_t at = close + 1;
+    for (int field = 2; field < 22 && at != std::string::npos; ++field) at = s.find(' ', at + (field > 2 ? 1 : 0));
+    const long ticks = ::sysconf(_SC_CLK_TCK);
+    if (at != std::string::npos && ticks > 0) *born = std::atoll(s.c_str() + at + 1) * 1000LL / ticks;
+    return s.substr(open + 1, close - open - 1);
+}
 
 bool writeFile(const std::string &path, const std::string &text)
 {
@@ -487,6 +530,7 @@ struct Keeper
     bool started = false;
     time_t born = 0;
     unsigned opened = 0;
+    ferrixwindows::CrashWatch crashes;
 
     // A file handed to a program: shown at ~/.opened/SLOT/NAME. Paths under the
     // home folder are found from before the walls; others as they are here.
@@ -604,10 +648,19 @@ struct Keeper
         }
         answer({"O", id, std::to_string(pid)});
         if (report) waiting[pid] = id;
+        else crashes.started(pid, sinceBoot());
+    }
+
+    // Closed by itself: for the app's diary, which the porter can reach
+    void tellCrash(bool last)
+    {
+        ferrixwindows::CrashWatch::Crash c;
+        if (crashes.due(sinceBoot(), last, &c)) answer({"C", c.first ? "1" : "0", std::to_string(onTheClock(c.from)), std::to_string(onTheClock(c.gone)), std::to_string(onTheClock(c.run))});
     }
 
     void stopAll()
     {
+        crashes.stopping();
         // wineserver -k ends every program on this drive; whatever is left after
         // that (or without it) ends with the keeper's signal to its domain
         const pid_t k = ::fork();
@@ -639,17 +692,26 @@ struct Keeper
             if (!why.empty()) fail("can't start the program: " + why, 0);
             answer({"O", "0", std::to_string(pid)});
             if (s.report) waiting[pid] = "0";
+            else crashes.started(pid, sinceBoot());
         }
 
         bool porterGone = false;
         for (;;) {
             // Reap
             for (;;) {
+                // Looked at before it's reaped: its name is gone after that
+                siginfo_t si{};
+                if (::waitid(P_ALL, 0, &si, WEXITED | WNOHANG | WNOWAIT) == 0 && si.si_pid > 0) {
+                    long long from = 0;
+                    const std::string name = nameOf(si.si_pid, &from);
+                    crashes.ended(si.si_pid, name, from, sinceBoot());
+                }
                 int status = 0;
-                const pid_t p = ::waitpid(-1, &status, WNOHANG);
+                const pid_t p = si.si_pid > 0 ? ::waitpid(si.si_pid, &status, WNOHANG) : ::waitpid(-1, &status, WNOHANG);
                 if (p <= 0) {
                     if (p < 0 && errno == ECHILD && (started || ::time(nullptr) - born > 20 || porterGone)) {
                         // Nothing runs any more: the walls come down
+                        tellCrash(true);
                         ::_exit(0);
                     }
                     break;
@@ -661,8 +723,10 @@ struct Keeper
                     waiting.erase(it);
                 }
             }
+            tellCrash(false);
+            const long long soon = crashes.wait(sinceBoot());
             pollfd p[2] = {{sfd, POLLIN, 0}, {porterGone ? -1 : porter, POLLIN, 0}};
-            if (::poll(p, 2, 1000) < 0 && errno != EINTR) fail("can't wait");
+            if (::poll(p, 2, soon < 0 || soon > 1000 ? 1000 : int(soon) + 1) < 0 && errno != EINTR) fail("can't wait");
             if (p[0].revents & POLLIN) {
                 signalfd_siginfo si{};
                 while (::read(sfd, &si, sizeof si) == sizeof si) {
@@ -832,6 +896,49 @@ void openLink(const std::string &url)
     ::_exit(127);
 }
 
+// The app closed by itself: one line in its diary. The diary's service asks whose
+// child says so (this porter's, for its own app only), so it's waited for at the end.
+struct DiaryTeller
+{
+    std::vector<pid_t> out;
+    long long last = 0;
+    int count = 0;
+
+    void tell(const std::string &app, const std::string &first, long long from, long long gone, long long run)
+    {
+        const long long now = sinceBoot();
+        if (count >= 200 || (last && now - last < 2000) || ::access(kDiary, X_OK) != 0) return;
+        last = now;
+        ++count;
+        const std::string key = "windows:" + app, f = std::to_string(from), g = std::to_string(gone), r = std::to_string(run);
+        const pid_t pid = ::fork();
+        if (pid == 0) {
+            sigset_t none;
+            sigemptyset(&none);
+            ::sigprocmask(SIG_SETMASK, &none, nullptr);
+            ::signal(SIGPIPE, SIG_DFL);
+            if (const int null = ::open("/dev/null", O_RDWR); null >= 0) {
+                ::dup2(null, 0);
+                ::dup2(null, 1);
+            }
+            ::close_range(3, ~0U, 0);
+            ::execl(kDiary, kDiary, "crashed", key.c_str(), "--from", f.c_str(), "--gone", g.c_str(), "--run", r.c_str(), first == "1" ? "--first" : static_cast<char *>(nullptr), static_cast<char *>(nullptr));
+            ::_exit(127);
+        }
+        if (pid > 0) out.push_back(pid);
+    }
+    // Those that are done; at the end, up to `ms` for the others
+    void reap(int ms = 0)
+    {
+        for (;; ms -= 50) {
+            for (size_t i = out.size(); i-- > 0;)
+                if (::waitpid(out[i], nullptr, WNOHANG) != 0) out.erase(out.begin() + long(i));
+            if (out.empty() || ms <= 0) return;
+            ::usleep(50 * 1000);
+        }
+    }
+};
+
 struct Client
 {
     int fd;
@@ -880,9 +987,23 @@ struct Client
     std::vector<Client> clients;   // waiting for an answer
     unsigned next = 1;
     LinkGate gate;
+    DiaryTeller diary;
+    const bool checking = std::getenv("FERRIX_DIARY_CHECKING") != nullptr;
+    const long long since = onTheClock(sinceBoot());
+    bool fellOver = false;
     int exitCode = 0;
     bool keeperGone = false;
 
+    // C, FIRST, FROM, GONE, RUN: the app closed by itself. It comes from inside, so only
+    // the moments are taken from it, and only sensible ones
+    auto crashed = [&](const std::vector<std::string> &f) {
+        if (f.size() != 5 || f[0] != "C") return false;
+        const long long now = onTheClock(sinceBoot()) + 5, from = std::atoll(f[2].c_str()), gone = std::atoll(f[3].c_str()), run = std::atoll(f[4].c_str());
+        if (run < since - 1000 || from < run - 1000 || gone < from - 1000 || gone > now || s.id.rfind("once-", 0) == 0) return true;
+        if (checking && from < since + kChecking) fellOver = true;
+        else diary.tell(s.id, f[1], from, gone, run);
+        return true;
+    };
     auto closeDoor = [&]() {
         if (door < 0) return;
         // Only our own door (a later app start may have made a new one)
@@ -901,6 +1022,7 @@ struct Client
             signalfd_siginfo si{};
             while (::read(sfd, &si, sizeof si) == sizeof si) {
                 if (si.ssi_signo == SIGCHLD) {
+                    diary.reap();
                     int status = 0;
                     if (::waitpid(inside, &status, WNOHANG) == inside) {
                         keeperGone = true;
@@ -916,19 +1038,23 @@ struct Client
         }
         if (keeperGone) {
             closeDoor();
+            // Its last word may still lie there
+            char buf[kMaxMessage];
+            for (ssize_t n; (n = ::recv(k, buf, sizeof buf, MSG_DONTWAIT)) > 0;) crashed(fields(buf, size_t(n)));
             for (const Client &c : clients) {
                 sendAll(c.fd, join({"N", "the app's walls came down"}));
                 ::close(c.fd);
             }
             ::unlink(linkPath.c_str());
-            std::_Exit(exitCode);
+            diary.reap(5000);
+            std::_Exit(fellOver && exitCode == 0 ? kFellOver : exitCode);
         }
         if (p[1].revents & (POLLIN | POLLHUP)) {
             char buf[kMaxMessage];
             const ssize_t n = ::recv(k, buf, sizeof buf, MSG_DONTWAIT);
             if (n > 0) {
                 std::vector<std::string> f = fields(buf, size_t(n));
-                if (f.size() >= 2) {
+                if (!crashed(f) && f.size() >= 2) {
                     const std::string id = f[1];
                     f.erase(f.begin() + 1);
                     if (id == "0" && s.report) {

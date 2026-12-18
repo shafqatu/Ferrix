@@ -96,6 +96,39 @@ vm_compile() {
 HOOKS_DIR="$DEV-hooks"
 HOOKS_TESTS=" passwords "
 
+# one_test NAME RESULTS: run one test program; what to say about it goes to RESULTS/NAME.said,
+# and RESULTS/NAME.fine is made when it passed
+one_test() {
+  local n=$1 results=$2 dir bin home log s=$SECONDS args=()
+  dir=$DEV; [ "${HOOKS_TESTS/ $n /}" != "$HOOKS_TESTS" ] && dir=$HOOKS_DIR
+  bin=$(find "$dir" -path "$dir/qtpriv" -prune -o -name "ferrix-$n-tests" -type f -perm -u+x -print -quit)
+  if [ -z "$bin" ]; then
+    printf '  %-12s FAILED: no ferrix-%s-tests was built\n' "$n" "$n" > "$results/$n.said"
+    return
+  fi
+  # Each in an empty home of its own, offscreen, with its own session bus
+  home=$(mktemp -d); log="$DEV/test-logs/$n.log"
+  : > "$log"
+  case "$n" in
+    # Cast's other mode checks a pretend Cast device (docs/design.md, "Cast")
+    cast) args=(units) ;;
+    # Mail's tests read made-up signed and encrypted messages, made here
+    mail) sh "$ROOT/src/mail/tests/make-samples.sh" "$home/samples" > "$log" 2>&1 && args=("$home/samples") ;;
+  esac
+  if (cd "$home" && HOME="$home" XDG_RUNTIME_DIR="$home" QT_QPA_PLATFORM=offscreen \
+      timeout 1200 dbus-run-session -- "$bin" "${args[@]}") >> "$log" 2>&1 < /dev/null; then
+    {
+      printf '  %-12s passed (%s)\n' "$n" "$(took $s)"
+      # A test that left itself out (a tool isn't here) isn't one that passed: how many, and why
+      grep '^SKIP' "$log" | sed 's/^[^(]*([^)]*) *//' | sort | uniq -c | sed 's/^ *\([0-9]*\) /               \1 left out: /' || true
+    } > "$results/$n.said"
+    touch "$results/$n.fine"
+  else
+    { printf '  %-12s FAILED (%s); the end of %s:\n' "$n" "$(took $s)" "$log"; tail -15 "$log" | sed 's/^/      /'; } > "$results/$n.said"
+  fi
+  rm -rf "$home"
+}
+
 vm_tests() {
   no_image_build
   configure "$DEV"
@@ -120,32 +153,21 @@ vm_tests() {
     fi
   fi
   mkdir -p "$DEV/test-logs"
-  local failed=() dir bin home log s args
-  for n in "${names[@]}"; do
-    dir=$DEV; [ "${HOOKS_TESTS/ $n /}" != "$HOOKS_TESTS" ] && dir=$HOOKS_DIR
-    bin=$(find "$dir" -path "$dir/qtpriv" -prune -o -name "ferrix-$n-tests" -type f -perm -u+x -print -quit)
-    if [ -z "$bin" ]; then
-      printf '  %-12s FAILED: no ferrix-%s-tests was built\n' "$n" "$n"; failed+=("$n"); continue
-    fi
-    # Each in an empty home of its own, offscreen, with its own session bus
-    home=$(mktemp -d); log="$DEV/test-logs/$n.log"; s=$SECONDS
-    args=()
-    case "$n" in
-      # Cast's other mode checks a pretend Cast device (docs/design.md, "Cast")
-      cast) args=(units) ;;
-      # Mail's tests read made-up signed and encrypted messages, made here
-      mail) sh "$ROOT/src/mail/tests/make-samples.sh" "$home/samples" > "$log" 2>&1 && args=("$home/samples") ;;
-    esac
-    if (cd "$home" && HOME="$home" XDG_RUNTIME_DIR="$home" QT_QPA_PLATFORM=offscreen \
-        timeout 600 dbus-run-session -- "$bin" "${args[@]}") >> "$log" 2>&1; then
-      printf '  %-12s passed (%s)\n' "$n" "$(took $s)"
-    else
-      printf '  %-12s FAILED (%s); the end of %s:\n' "$n" "$(took $s)" "$log"
-      tail -15 "$log" | sed 's/^/      /'
-      failed+=("$n")
-    fi
-    rm -rf "$home"
+  # Side by side (each has a home, a bus and a runtime folder of its own), the long ones first
+  local jobs=${FERRIX_TEST_JOBS:-3} results long=() rest=()
+  results=$(mktemp -d)
+  for n in "${names[@]}"; do case "$n" in travel-kills|travel|passwords) long+=("$n") ;; *) rest+=("$n") ;; esac; done
+  for n in "${long[@]}" "${rest[@]}"; do
+    while [ "$(jobs -rp | wc -l)" -ge "$jobs" ]; do wait -n || true; done
+    one_test "$n" "$results" &
   done
+  wait
+  local failed=()
+  for n in "${names[@]}"; do
+    cat "$results/$n.said" 2>/dev/null || printf '  %-12s FAILED: it said nothing\n' "$n"
+    [ -e "$results/$n.fine" ] || failed+=("$n")
+  done
+  rm -rf "$results"
   if [ ${#failed[@]} -gt 0 ]; then
     echo "${#failed[@]} of ${#names[@]} FAILED: ${failed[*]} ($(took $start))" >&2
     exit 1

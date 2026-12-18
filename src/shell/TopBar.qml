@@ -75,6 +75,7 @@ Window {
                                  - (cloudsLight.width > 0 ? cloudsLight.width + 6 : 0)
                                  - (timerLight.width > 0 ? timerLight.width + 6 : 0)
                                  - (onceLight.fullWidth > 0 ? onceLight.fullWidth + 6 : 0)
+                                 - (travelLight.fullWidth > 0 ? travelLight.fullWidth + 6 : 0)
                                  - (professor.width > 0 ? professor.width + 5 : 0)
     readonly property int level: m0.implicitWidth <= room ? 0 : m1.implicitWidth <= room ? 1 : m2.implicitWidth <= room ? 2 : 3
 
@@ -159,6 +160,8 @@ Window {
                 if (!ev.hasUrls || ev.urls.length === 0) return
                 const url = ev.urls[0].toString()
                 if (!url.startsWith("file://")) return
+                // A picture: others like it (search by meaning, when it's on)
+                if (Search.byMeaning && /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(url)) { Shell.findSimilar(decodeURIComponent(url.substring(7))); ev.accept(Qt.CopyAction); return }
                 Shell.installPackage(decodeURIComponent(url.substring(7)))
                 ev.accept()
             }
@@ -203,7 +206,8 @@ Window {
             width: shown ? 34 : 0
             height: Math.min(31, win.barH - 2)
             active: Shell.openPanel === "professor"
-            tip: professor.working ? qsTr("Professor: thinking") : professor.aiState === "paused" ? qsTr("Professor: the AI is paused") : qsTr("Professor: ask, or tell him what to do")
+            tip: professor.working ? qsTr("Professor: thinking") : professor.aiState === "paused" ? qsTr("Professor: the AI is paused")
+                 : Weekly.waiting !== "" ? qsTr("Professor: last week’s report is ready") : qsTr("Professor: ask, or tell him what to do")
             Accessible.role: Accessible.Button
             Accessible.name: tip
             // (the tour ends with a click on him)
@@ -263,6 +267,14 @@ Window {
                         Rectangle { width: 1.5; height: 5; color: "#FFFFFF" }
                     }
                 }
+                // His weekly report waits to be read (src/report)
+                Rectangle {
+                    visible: Weekly.waiting !== ""
+                    anchors { right: face.right; top: face.top; rightMargin: -3; topMargin: -1 }
+                    width: 10; height: 10; radius: win.t.style === "mono" || win.t.style === "unix" || win.t.style === "gray" ? 2 : 5
+                    color: win.t.style === "mono" ? "#000000" : "#F59E0B"
+                    border.width: 1; border.color: win.t.style === "mono" ? "#FFFFFF" : win.t.barSolid
+                }
             }
         }
         // What's open just this once, in throwaway lockers (OnceLight.qml, once.h)
@@ -275,6 +287,15 @@ Window {
         }
         // (its list and panel reach a little past its end, as drawn)
         Binding { target: Once; property: "pill"; value: onceLight.width > 0 ? Qt.rect(onceLight.x, 0, onceLight.width + 136, win.barH) : Qt.rect(0, 0, 0, 0) }
+        // The suitcase while something waits at home (src/travel: TravelLight.qml, its card TravelPanel.qml)
+        TravelLight {
+            id: travelLight
+            anchors { right: onceLight.left; rightMargin: width > 0 ? 6 : 0; verticalCenter: parent.verticalCenter }
+            sz: status.sz
+            compact: win.level >= 2
+            onAct: (action) => win.act(action)
+        }
+        Binding { target: TravelGuard; property: "pill"; value: travelLight.width > 0 ? Qt.rect(travelLight.x, 0, travelLight.width, win.barH) : Qt.rect(0, 0, 0, 0) }
         // The red light while something records or shares the screen, just
         // left of them (beside remote desktop's "Screen shared")
         // Sticky keys: the modifiers held for the next key, or locked on
@@ -282,7 +303,7 @@ Window {
         // A linked phone: the teal item with its battery and new texts (PhoneLight.qml, phone.h)
         PhoneLight {
             id: phoneLight
-            anchors { right: onceLight.left; rightMargin: width > 0 ? 5 : 0; verticalCenter: parent.verticalCenter }
+            anchors { right: travelLight.left; rightMargin: width > 0 ? 5 : 0; verticalCenter: parent.verticalCenter }
             sz: status.sz
             compact: win.level >= 2
             onAct: (action) => win.act(action)

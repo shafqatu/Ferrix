@@ -12,6 +12,7 @@
 #include <QDBusReply>
 #include <QDBusUnixFileDescriptor>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonObject>
 
 #include <openssl/crypto.h>
@@ -468,6 +469,69 @@ void Client::importFrom(const QString &path, QString passphrase, Callback<Import
         [this, file, plain](const QString &s) {
             return QVariantList{QVariant::fromValue(QDBusObjectPath(s)), QVariant::fromValue(file),
                                 plain->isEmpty() ? QByteArray() : sealed(*plain, "Import")};
+        },
+        true, [done, plain](const QDBusMessage &r, Error e) {
+            wipeJson(*plain);
+            const QVariantMap m = map(first(r));
+            ImportResult res;
+            res.added = m.value("added").toInt();
+            res.skipped = m.value("skipped").toInt();
+            done(res, e);
+        });
+}
+
+void Client::travelOut(const QString &path, QString passphrase, const QStringList &come, const QList<QMap<QString, QString>> &apps, Callback<TravelCounts> done)
+{
+    const int fd = ::open(QFile::encodeName(path).constData(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) {
+        wipeString(passphrase);
+        done({}, {"org.ferrix.Keyring.Error.Failed", tr("Can’t write %1").arg(path)});
+        return;
+    }
+    QDBusUnixFileDescriptor file(fd);
+    ::close(fd);
+    QJsonArray list;
+    for (const QMap<QString, QString> &m : apps) {
+        QJsonObject o;
+        for (auto it = m.cbegin(); it != m.cend(); ++it) o.insert(it.key(), it.value());
+        list.append(o);
+    }
+    auto plain = std::make_shared<QJsonObject>(QJsonObject{{"passphrase", passphrase}, {"come", QJsonArray::fromStringList(come)}, {"apps", list}});
+    wipeString(passphrase);
+    callWithSession(
+        "TravelOut",
+        [this, file, plain](const QString &s) {
+            return QVariantList{QVariant::fromValue(QDBusObjectPath(s)), QVariant::fromValue(file), sealed(*plain, "TravelOut")};
+        },
+        true, [done, plain, path](const QDBusMessage &r, Error e) {
+            wipeJson(*plain);
+            if (!e.ok()) QFile::remove(path);
+            const QVariantMap m = map(first(r));
+            done({m.value("home").toInt(), m.value("here").toInt()}, e);
+        });
+}
+
+void Client::travelForget(Callback<int> done)
+{
+    call("TravelForget", {}, false, [done](const QDBusMessage &r, Error e) { done(map(first(r)).value("removed").toInt(), e); });
+}
+
+void Client::travelBack(const QString &path, QString passphrase, Callback<ImportResult> done)
+{
+    const int fd = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        wipeString(passphrase);
+        done({}, {"org.ferrix.Keyring.Error.Failed", tr("Can’t read %1").arg(path)});
+        return;
+    }
+    QDBusUnixFileDescriptor file(fd);
+    ::close(fd);
+    auto plain = std::make_shared<QJsonObject>(QJsonObject{{"passphrase", passphrase}});
+    wipeString(passphrase);
+    callWithSession(
+        "TravelBack",
+        [this, file, plain](const QString &s) {
+            return QVariantList{QVariant::fromValue(QDBusObjectPath(s)), QVariant::fromValue(file), sealed(*plain, "TravelBack")};
         },
         true, [done, plain](const QDBusMessage &r, Error e) {
             wipeJson(*plain);

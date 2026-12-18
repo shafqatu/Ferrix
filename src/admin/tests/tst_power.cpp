@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// ferrix-power-helper on a made-up laptop (a folder with its /sys, /var and
+// /run): which mode is in force plugged in, on battery and when it runs low,
+// what the processor is told, and src/common/powerstate.h reading the same
+// battery the same way.
+#include "powerstate.h"
+
+#include <QDir>
+#include <QFile>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QTest>
+
+class TestPower : public QObject
+{
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+    QString at(const QString &p) const { return m_dir.path() + p; }
+    void put(const QString &path, const QByteArray &text)
+    {
+        QDir().mkpath(QFileInfo(at(path)).path());
+        QFile f(at(path));
+        QVERIFY2(f.open(QIODevice::WriteOnly | QIODevice::Truncate), qPrintable(path));
+        f.write(text + '\n');
+    }
+    QByteArray get(const QString &path) const
+    {
+        QFile f(at(path));
+        return f.open(QIODevice::ReadOnly) ? f.readAll().trimmed() : QByteArray();
+    }
+    int helper(const QStringList &args)
+    {
+        QProcess p;
+        p.setProcessChannelMode(QProcess::ForwardedChannels);
+        p.start(QStringLiteral(FERRIX_POWER_HELPER), args);
+        return p.waitForFinished(10000) ? p.exitCode() : -1;
+    }
+    void battery(int percent, bool plugged, const QByteArray &status = {})
+    {
+        put("/sys/class/power_supply/BAT0/type", "Battery");
+        put("/sys/class/power_supply/BAT0/capacity", QByteArray::number(percent));
+        put("/sys/class/power_supply/BAT0/status", !status.isEmpty() ? status : QByteArray(plugged ? "Charging" : "Discharging"));
+        put("/sys/class/power_supply/AC/type", "Mains");
+        put("/sys/class/power_supply/AC/online", plugged ? "1" : "0");
+    }
+    QByteArray epp() const { return get("/sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference"); }
+    QByteArray profile() const { return get("/sys/firmware/acpi/platform_profile"); }
+    QByteArray now(const QByteArray &key) const
+    {
+        for (const QByteArray &line : get("/run/ferrix/power").split('\n'))
+            if (line.startsWith(key + '=')) return line.mid(key.size() + 1);
+        return {};
+    }
+
+  private slots:
+    void init()
+    {
+        qputenv("FERRIX_POWER_TEST_ROOT", m_dir.path().toUtf8());
+        for (const char *d : {"/sys", "/var", "/run"}) QDir(at(d)).removeRecursively();
+        QDir().mkpath(at("/var/lib"));
+        QDir().mkpath(at("/run"));
+        for (const char *cpu : {"policy0", "policy4"}) {
+            const QString p = QStringLiteral("/sys/devices/system/cpu/cpufreq/") + cpu;
+            put(p + "/energy_performance_available_preferences", "default performance balance_performance balance_power power");
+            put(p + "/energy_performance_preference", "balance_performance");
+        }
+        put("/sys/firmware/acpi/platform_profile_choices", "quiet balanced performance");
+        put("/sys/firmware/acpi/platform_profile", "balanced");
+    }
+
+    // Nobody chose anything: plugged in as before, thriftier on battery, Power saver at 20%
+    void aDayOnBattery()
+    {
+        battery(90, true);
+        QCOMPARE(helper({"apply"}), 0);
+        QCOMPARE(now("mode"), "balanced");
+        QCOMPARE(epp(), "balance_performance");
+        battery(90, false);
+        QCOMPARE(helper({"apply"}), 0);
+        QCOMPARE(now("mode"), "balanced");
+        QCOMPARE(now("on-battery"), "1");
+        QCOMPARE(epp(), "balance_power");
+        QCOMPARE(get("/sys/devices/system/cpu/cpufreq/policy4/energy_performance_preference"), "balance_power");
+        QCOMPARE(profile(), "balanced");
+        battery(20, false);
+        QCOMPARE(helper({"on-battery", "refresh"}), 0);
+        QCOMPARE(now("mode"), "power-saver");
+        QCOMPARE(now("why"), "low");
+        QCOMPARE(epp(), "power");
+        QCOMPARE(profile(), "quiet");
+        // A battery that reads a point higher for a moment doesn't switch it back and forth
+        battery(22, false);
+        helper({"on-battery", "refresh"});
+        QCOMPARE(now("mode"), "power-saver");
+        battery(22, true);
+        QCOMPARE(helper({"apply"}), 0);
+        QCOMPARE(now("mode"), "balanced");
+        QCOMPARE(now("low"), "0");
+        QCOMPARE(epp(), "balance_performance");
+        QCOMPARE(profile(), "balanced");
+    }
+
+    // Performance plugged in stays Performance plugged in, and isn't it on battery
+    void aModeForEach()
+    {
+        battery(80, true);
+        QCOMPARE(helper({"mode", "performance"}), 0);
+        QCOMPARE(epp(), "performance");
+        battery(80, false);
+        helper({"apply"});
+        QCOMPARE(now("mode"), "balanced");
+        QCOMPARE(helper({"on-battery", "mode", "performance"}), 0);
+        QCOMPARE(now("mode"), "performance");
+        // Chosen at 80%, so Power saver still comes on when it's low
+        battery(19, false);
+        helper({"on-battery", "refresh"});
+        QCOMPARE(now("mode"), "power-saver");
+        // Chosen again now: that one stays until the charger
+        QCOMPARE(helper({"on-battery", "mode", "performance"}), 0);
+        QCOMPARE(now("mode"), "performance");
+        QCOMPARE(now("why"), "asked");
+        battery(12, false);
+        helper({"on-battery", "refresh"});
+        QCOMPARE(now("mode"), "performance");
+        battery(12, true);
+        helper({"apply"});
+        battery(12, false);
+        helper({"apply"});
+        QCOMPARE(now("mode"), "power-saver");
+        QCOMPARE(now("why"), "low");
+    }
+
+    // The low-battery card's button, at any percentage
+    void saverNow()
+    {
+        battery(60, true);
+        QVERIFY(helper({"on-battery", "saver-now"}) != 0);
+        battery(60, false);
+        QCOMPARE(helper({"on-battery", "saver-now"}), 0);
+        QCOMPARE(now("mode"), "power-saver");
+        QCOMPARE(now("why"), "asked");
+        battery(61, true);
+        helper({"apply"});
+        QCOMPARE(now("mode"), "balanced");
+    }
+
+    void neverByItself()
+    {
+        battery(50, false);
+        QCOMPARE(helper({"on-battery", "saver-at", "0"}), 0);
+        battery(4, false);
+        helper({"on-battery", "refresh"});
+        QCOMPARE(now("mode"), "balanced");
+        QVERIFY(helper({"on-battery", "saver-at", "21"}) != 0);
+        QVERIFY(helper({"on-battery", "mode", "turbo"}) != 0);
+    }
+
+    // Whoever chose Power saver before there were two modes keeps it on battery too
+    void saverFromBefore()
+    {
+        put("/var/lib/ferrix/power.conf", "# Ferrix's power settings\nmode=power-saver");
+        battery(90, false);
+        helper({"apply"});
+        QCOMPARE(now("mode"), "power-saver");
+        QCOMPARE(now("why"), "chosen");
+        // Performance for the desk doesn't take it from the battery
+        battery(90, true);
+        QCOMPARE(helper({"mode", "performance"}), 0);
+        QCOMPARE(epp(), "performance");
+        battery(90, false);
+        helper({"apply"});
+        QCOMPARE(now("mode"), "power-saver");
+    }
+
+    // A desktop computer nobody chose a mode on keeps its firmware's
+    void aDesktop()
+    {
+        put("/sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference", "performance");
+        put("/sys/class/power_supply/hidpp_battery_0/type", "Battery");
+        put("/sys/class/power_supply/hidpp_battery_0/scope", "Device");
+        put("/sys/class/power_supply/hidpp_battery_0/status", "Discharging");
+        put("/sys/class/power_supply/hidpp_battery_0/capacity", "9");
+        QCOMPARE(helper({"apply"}), 0);
+        QCOMPARE(epp(), "performance");
+        QCOMPARE(now("on-battery"), "0");
+        QVERIFY(!ferrix::power::read().hasBattery);
+        QCOMPARE(helper({"mode", "power-saver"}), 0);
+        QCOMPARE(epp(), "power");
+    }
+
+    void theBatteryAsRead()
+    {
+        battery(43, false);
+        QVERIFY(ferrix::power::read().onBattery);
+        QCOMPARE(ferrix::power::read().percent, 43);
+        battery(80, true, "Not charging");     // held at 80% by the charge limit
+        QVERIFY(!ferrix::power::read().onBattery);
+        helper({"apply"});
+        QCOMPARE(now("on-battery"), "0");
+        // Charged through USB-C: the mains port says no, the USB one yes
+        battery(50, false, "Not charging");
+        put("/sys/class/power_supply/ucsi0/type", "USB");
+        put("/sys/class/power_supply/ucsi0/online", "1");
+        QVERIFY(!ferrix::power::read().onBattery);
+        helper({"apply"});
+        QCOMPARE(now("on-battery"), "0");
+    }
+
+    // App updates put off are asked for once, when the power is back
+    void theStoresMark()
+    {
+        put("/run/ferrix/store-waits-for-power", "");
+        battery(70, false);
+        helper({"apply"});
+        QVERIFY(QFile::exists(at("/run/ferrix/store-waits-for-power")));
+        battery(70, true);
+        helper({"apply"});
+        QVERIFY(!QFile::exists(at("/run/ferrix/store-waits-for-power")));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestPower)
+#include "tst_power.moc"

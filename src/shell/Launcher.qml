@@ -20,11 +20,22 @@ Window {
     // narrower, in the middle of it (only the card takes the pointer)
     width: searchW
     readonly property int appsW: 740
-    readonly property int searchW: Math.min(1020, (screen ? screen.width : 1280) - 40)
+    // (a little larger with search by meaning on: photos, and why each was
+    // found; decided while it's closed, as the surface only grows then)
+    property bool roomy: false
+    Connections {
+        target: Search
+        function onStatusChanged() {
+            if (!win.open) win.roomy = Search.byMeaning
+            // Typed faster than the first answer about search came: ask by meaning now
+            else if (Search.byMeaning && win.query.trim() !== "" && !Search.meaningBusy && !(Search.meaning || {}).state) win.ask()
+        }
+    }
+    readonly property int searchW: Math.min(roomy ? 1064 : 1020, (screen ? screen.width : 1280) - 40)
     readonly property int cardW: searching ? searchW : appsW
     readonly property int cardX: Math.round((width - cardW) / 2)
     // Search's card: a fixed height, between the top bar and the dock
-    readonly property int searchH: Math.max(420, Math.min(600, (screen ? screen.height : 900) - 28 - 90 - 24))
+    readonly property int searchH: Math.max(420, Math.min(roomy ? 700 : 600, (screen ? screen.height : 900) - 28 - 90 - 24))
     // The surface only grows, and only while off the screen (see Popup.qml). The
     // visible card follows the content, so a short result list leaves a
     // transparent, click-through strip under the card.
@@ -60,11 +71,14 @@ Window {
             mode = searchNext ? "search" : "apps"
             searchNext = false
             clearPicked()
+            like = likeNext ? { path: likeNext, name: likeNext.split("/").pop(), picture: /\.(jpe?g|png|webp|heic|heif|avif|gif|bmp|tiff?|svg|jxl)$/i.test(likeNext) } : null
+            likeNext = ""
             Search.loadStatus()
+            Search.warm()
             if (mode === "search") Search.loadRecent()
         }
         updateInput()
-        if (open) { query = ""; selected = 0; search.text = ""; flick.contentY = 0; Qt.callLater(() => search.forceActiveFocus()); shownAt = Date.now(); repaint.kick() }
+        if (open) { query = ""; selected = 0; search.text = ""; if (like) ask(); flick.contentY = 0; Qt.callLater(() => search.forceActiveFocus()); shownAt = Date.now(); repaint.kick() }
         else { Search.clear(); searchView.filtersOpen = false }
     }
     onSearchingChanged: updateInput()
@@ -78,13 +92,35 @@ Window {
             win.searchNext = true
             Shell.openPanel = "launcher"
         }
+        // "Find Similar" in Files and Pictures, or a file dropped on the box
+        function onSimilarRequested(path) {
+            if (win.open) { win.findSimilar(path); return }
+            win.searchNext = true
+            win.likeNext = path
+            Shell.openPanel = "launcher"
+        }
     }
 
     // ---- search ----
     // "apps": the grid until something is typed; "search": search's list even when empty (recent things)
     property string mode: "apps"
     property bool searchNext: false
-    readonly property bool searching: mode === "search" || query.trim() !== "" || pickedChips.length > 0
+    readonly property bool searching: mode === "search" || query.trim() !== "" || pickedChips.length > 0 || like !== null
+    // Search by meaning (src/meaning): a file in the field, for others like it
+    // ({path, name, picture}), and the words' own time ("from March") left out
+    property var like: null
+    property string likeNext: ""
+    property bool anyTime: false
+    property int meaningLimit: 24
+    function findSimilar(path) {
+        like = { path: path, name: path.split("/").pop(), picture: /\.(jpe?g|png|webp|heic|heif|avif|gif|bmp|tiff?|svg|jxl)$/i.test(path) }
+        clearPicked()
+        mode = "search"
+        if (search.text !== "") search.text = ""
+        else ask()
+        search.forceActiveFocus()
+    }
+    function dropLike() { like = null; Search.forgetMeaning(); ask(); search.forceActiveFocus() }
     // Filters picked (Tab) or typed ("kind:pdf" turns into a chip)
     property var pickedKinds: []
     property string pickedWhen: ""
@@ -115,14 +151,21 @@ Window {
     }
     function removeLastChip() { const c = pickedChips; if (c.length) removeChip(c[c.length - 1]) }
     function ask() {
+        if (like !== null) {
+            // Only what's like it: nothing is looked for by its exact words
+            if (Object.keys(Search.results || {}).length) Search.clear()
+            Search.askSimilar(like.path, query.trim())
+            return
+        }
         // Worked out here, not read from fullQuery: in onQueryChanged that
         // binding may not have caught up yet (it asked for the words before the last key)
         const words = (pickedTyped.map(c => c.text).join(" ") + " " + query).trim()
         if (!(mode === "search" || words !== "" || pickedChips.length > 0)) return
         if (words === "" && pickedKinds.length === 0 && !pickedWhen && !pickedWhere) { Search.clear(); Search.loadRecent(); return }
         Search.query(words, { kinds: pickedKinds, when: pickedWhen, where: pickedWhere, limit: 6 })
+        Search.askMeaning(query.trim() === "" ? "" : words, { kinds: pickedKinds, when: pickedWhen, where: pickedWhere, limit: meaningLimit, anyTime: anyTime })
     }
-    onQueryChanged: ask()
+    onQueryChanged: { anyTime = false; meaningLimit = 24; ask() }
     // Typed filters become chips once the service has read them
     Connections {
         target: Search
@@ -231,6 +274,17 @@ Window {
     opacity: win.open && win.sized ? 1 : 0   // not "visible": see Popup.qml
     Glass { kind: "pop"; see: Theme.gridSee; x: win.cardX; y: 0; width: win.cardW; height: Math.min(parent.height, win.contentH) }
     Repainter { id: repaint }
+    DropArea {
+        x: win.cardX; width: win.cardW; height: Math.min(parent.height, win.contentH)
+        enabled: Search.byMeaning
+        keys: ["text/uri-list"]
+        onDropped: (ev) => {
+            const url = ev.hasUrls && ev.urls.length ? ev.urls[0].toString() : ""
+            if (!url.startsWith("file://")) return
+            ev.accept(Qt.CopyAction)
+            win.findSimilar(decodeURIComponent(url.substring(7)))
+        }
+    }
     Connections { target: Shell; function onRepaintRequested() { repaint.kick() } }
 
     Column {
@@ -254,6 +308,40 @@ Window {
                     Rectangle { x: 1; y: 14; width: 11; height: 11; radius: 5.5; color: "transparent"; border.width: 2; border.color: win.t.fieldText }
                     Rectangle { x: 10.5; y: 23; width: 6; height: 2; radius: 1; rotation: 45; color: win.t.fieldText }
                 }
+                // The file others should be like ("Find Similar"), before the words about it
+                Rectangle {
+                    id: likeChip
+                    visible: win.like !== null
+                    readonly property var m: win.like && Search.meaning.path === win.like.path ? Search.meaning : ({})
+                    readonly property string small: m.thumbData || m.thumb || ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: visible ? likeRow.width + 24 : 0; height: 32
+                    radius: win.t.popRadius > 0 ? 7 : 0
+                    color: win.t.style === "mono" ? "#FFFFFF" : searchView.meaningSoft
+                    border.width: 1; border.color: win.t.style === "mono" ? "#000000" : Qt.alpha(searchView.meaningInk, 0.4)
+                    Row {
+                        id: likeRow
+                        x: 4; anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+                        Item {
+                            width: 26; height: 26
+                            RoundPicture { id: likeThumb; anchors.fill: parent; source: likeChip.small; radius: win.t.popRadius > 0 ? 5 : 0 }
+                            SearchBadge { anchors.centerIn: parent; visible: !likeThumb.ready; size: 24; name: win.like ? win.like.name : ""; filter: win.like && win.like.picture ? "picture" : "document" }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, 180); elide: Text.ElideMiddle
+                            text: win.like ? win.like.name : ""
+                            color: win.t.style === "mono" ? "#000000" : searchView.meaningInk; font.family: win.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold
+                        }
+                    }
+                    Text { x: parent.width - 15; anchors.verticalCenter: parent.verticalCenter; text: "×"; color: win.t.muted; font.pixelSize: Theme.fs(13) }
+                    MouseArea {
+                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Stop looking for what’s like %1").arg(win.like ? win.like.name : "")
+                        onClicked: win.dropLike()
+                    }
+                }
                 // Filters picked or typed, as chips before the words
                 Repeater {
                     model: win.pickedChips
@@ -272,7 +360,7 @@ Window {
                 TextInput {
                     id: search
                     width: parent.width - 28 - chipsWidth - (onlyHere.visible ? onlyHere.width + 10 : 0); height: parent.height
-                    readonly property real chipsWidth: { let w = 0; for (const c of win.pickedChips) w += c.label.length * 7 + 40; return w }
+                    readonly property real chipsWidth: { let w = win.like !== null ? likeChip.width + 10 : 0; for (const c of win.pickedChips) w += c.label.length * 7 + 40; return w }
                     verticalAlignment: TextInput.AlignVCenter
                     color: win.t.fieldText
                     font.family: win.t.font; font.pixelSize: Theme.fs(16)
@@ -283,15 +371,17 @@ Window {
                     Keys.onReturnPressed: (ev) => win.enter((ev.modifiers & Qt.ControlModifier) !== 0)
                     Keys.onEnterPressed: (ev) => win.enter((ev.modifiers & Qt.ControlModifier) !== 0)
                     Keys.onTabPressed: (ev) => { if (win.askShown) win.askFerrix(); else if (win.searching) searchView.filtersOpen = !searchView.filtersOpen; ev.accepted = true }
-                    Keys.onRightPressed: (ev) => { if (win.searching) ev.accepted = false; else win.selected = Math.min(win.results.length - 1, win.selected + 1) }
-                    Keys.onLeftPressed: (ev) => { if (win.searching) ev.accepted = false; else win.selected = Math.max(0, win.selected - 1) }
+                    // (in the photos found, once the caret has nowhere to go)
+                    Keys.onRightPressed: (ev) => { if (win.searching) ev.accepted = search.cursorPosition === search.length && searchView.sideways(1); else win.selected = Math.min(win.results.length - 1, win.selected + 1) }
+                    Keys.onLeftPressed: (ev) => { if (win.searching) ev.accepted = search.cursorPosition === search.length && searchView.sideways(-1); else win.selected = Math.max(0, win.selected - 1) }
                     Keys.onDownPressed: { if (win.searching) searchView.move(1); else win.selected = Math.min(win.results.length - 1, win.selected + 6) }
                     Keys.onUpPressed: { if (win.searching) searchView.move(-1); else win.selected = Math.max(0, win.selected - 6) }
-                    Keys.onPressed: (ev) => { if (ev.key === Qt.Key_Backspace && search.text === "" && win.pickedChips.length) { win.removeLastChip(); ev.accepted = true } }
+                    Keys.onPressed: (ev) => { if (ev.key === Qt.Key_Backspace && search.text === "" && win.pickedChips.length) { win.removeLastChip(); ev.accepted = true } else if (ev.key === Qt.Key_Backspace && search.text === "" && win.like !== null) { win.dropLike(); ev.accepted = true } }
                     Text {
                         visible: search.text === ""
                         anchors.verticalCenter: parent.verticalCenter
-                        text: win.mode === "search" || win.searching ? qsTr("Search apps, settings, files and what’s in them") : qsTr("Search apps, settings and files")
+                        text: win.like !== null ? (win.like.picture ? qsTr("Add words if you like, such as “but in the snow”") : qsTr("Add words if you like"))
+                              : win.mode === "search" || win.searching ? qsTr("Search apps, settings, files and what’s in them") : qsTr("Search apps, settings and files")
                         color: win.t.muted; font.family: win.t.font; font.pixelSize: Theme.fs(16)
                     }
                 }
@@ -315,7 +405,8 @@ Window {
             }
         }
 
-        // Search: the list and the preview (SearchView.qml)
+        // Search: the list and the preview (SearchView.qml). A picture or a
+        // document dropped on the box: what's like it
         Item { visible: win.searching; width: 1; height: 12 }
         SearchView {
             id: searchView

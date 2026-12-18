@@ -126,6 +126,12 @@ bool PicturesApp::open(const QString &path)
     return true;
 }
 
+void PicturesApp::openList(const QString &title, const QStringList &paths, const QString &path)
+{
+    m_folder->setList(title, paths);
+    if (m_folder->count() > 0) setCurrent(m_folder->indexOf(path) >= 0 ? path : m_folder->pathAt(0));
+}
+
 void PicturesApp::setCurrent(const QString &path)
 {
     if (path == m_path) return;

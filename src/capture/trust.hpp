@@ -101,6 +101,14 @@ bool traced(pid_t pid);
  */
 std::string distrust(pid_t pid, const std::string& exe);
 
+/**
+ * For a system service with a mount namespace of its own (distrust() would
+ * compare with that one): @pid runs exactly @path (runs()), in the
+ * computer's own mount and user namespaces (PID 1's), isn't being traced,
+ * and wasn't started with variables that make it load other code.
+ */
+bool runs_plainly(pid_t pid, const char *path);
+
 // ---- Kernel-protected desktop programs -------------------------------------
 //
 // The shell and the lock screen are installed setgid to a group of their own

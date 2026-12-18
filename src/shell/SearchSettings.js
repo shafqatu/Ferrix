@@ -25,7 +25,10 @@ var inPlace = [
     { id: "bt", label: "Bluetooth", detail: "Bluetooth · on or off", page: "bluetooth", where: "Control Panel › Bluetooth",
       words: "bluetooth headphones pair wireless", icon: "bluetooth" },
     { id: "motion", label: "Reduce motion", detail: "Appearance · fewer animations", page: "appearance", where: "Control Panel › Appearance",
-      words: "reduce motion animations animation accessibility", icon: "appearance" }
+      words: "reduce motion animations animation accessibility", icon: "appearance" },
+    // (open: no switch here, its page: turning it on fetches something first)
+    { id: "meaning", label: "Search by meaning", detail: "Search · find files and photos in your own words", page: "search", where: "Control Panel › Search",
+      words: "meaning own words similar photos pictures albums search find", icon: "search", open: true }
 ]
 
 // In other languages the words come translated (src/language/words.py reads
@@ -75,7 +78,7 @@ function find(text, limit, fold) {
     for (var i = 0; i < inPlace.length; ++i) {
         var it = inPlace[i]
         var s = Math.max(score(it.label, it.detail + " " + it.words, want), score(it.en.label, it.en.detail + " " + it.en.words, want))
-        if (s > 0) out.push({ kind: "setting", id: it.id, label: it.label, detail: it.detail, page: it.page, where: it.where, inPlace: it.id, icon: it.icon, score: s + 4 })
+        if (s > 0) out.push({ kind: "setting", id: it.id, label: it.label, detail: it.detail, page: it.page, where: it.where, inPlace: it.open ? "" : it.id, icon: it.icon, score: s + 4 })
     }
     var pages = CpItems.items.concat(CpItems.parts)     // (parts: pages inside a page)
     for (var p = 0; p < pages.length; ++p) {

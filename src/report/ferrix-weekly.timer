@@ -1,0 +1,16 @@
+# The professor's weekly report: every day's sum is made soon after the day
+# ends, so a computer that's off on Monday loses nothing (the camera's log goes
+# back 8 days, the firewall's 30). A missed time is made up at the next start:
+# OnStartupSec counts from sign-in.
+[Unit]
+Description=Count for the weekly report
+# (the login screen's own account has no weeks)
+ConditionUser=!@system
+
+[Timer]
+OnStartupSec=2min
+OnCalendar=*-*-* 00,06,12,18:04:00
+AccuracySec=10min
+
+[Install]
+WantedBy=timers.target

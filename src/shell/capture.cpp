@@ -15,6 +15,13 @@ const QString kScreenshot = QStringLiteral("ferrix-screenshot");
 const QString kPortal = QStringLiteral("xdg-desktop-portal-ferrix");
 // Cast's mirror (src/cast/mirror): its own rose light in the top bar (CastLight.qml)
 const QString kCastMirror = QStringLiteral("ferrix-cast-mirror");
+// … or a friend who helps (src/friend), which the same program shows the screen to
+const QString kFriend = QStringLiteral("Friend · ");
+
+QJsonArray sessionsIn(const QJsonObject &reply)
+{
+    return reply.value(QLatin1String("result")).toObject().value(QLatin1String("sessions")).toArray();
+}
 
 // A Stop with no answer wanted, and never starting the program just to stop nothing
 void send(QDBusMessage m)
@@ -39,9 +46,19 @@ CaptureMonitor::CaptureMonitor(QObject *parent) : QObject(parent), m_ipc(new Way
         // A new connection (the shell or the compositor started again): say
         // where the overlay stands, so a shell that crashed during a password
         // card doesn't leave the whole screen black in captures.
-        m_pluginMissing = false;
+        m_pluginMissing = m_told = false;
         m_poll.setInterval(1000);
+        m_poll.start();
         sendProtect();
+        m_ipc->call(QStringLiteral("ferrix-capture/watch"), {}, [this](const QJsonObject &r) {
+            m_told = !r.contains(QLatin1String("error"));   // an older plugin: asked every second, as before
+        });
+        poll();
+    });
+    connect(m_ipc, &WayfireIpc::event, this, [this](const QString &name) {
+        if (name != QLatin1String("ferrix-capture")) return;
+        m_poll.start();
+        m_asking = false;                                   // (an answer on its way may be from before)
         poll();
     });
 }
@@ -84,20 +101,24 @@ void CaptureMonitor::read(const QJsonObject &reply)
         return;
     }
     if (m_pluginMissing) { m_pluginMissing = false; m_poll.setInterval(1000); }
+    // Nothing captures: nothing to ask until the plugin says so
+    if (m_told && sessionsIn(reply).isEmpty()) m_poll.stop();
 
     const qint64 now = QDateTime::currentSecsSinceEpoch();
     QVariantList sessions;
     QStringList sharing;
     int recording = -1;
-    const QJsonArray list = reply.value(QLatin1String("result")).toObject().value(QLatin1String("sessions")).toArray();
+    const QJsonArray list = sessionsIn(reply);
     for (const QJsonValue &v : list) {
         const QJsonObject s = v.toObject();
         const QString exe = s.value(QLatin1String("exe")).toString();
         const QString program = QFileInfo(exe).fileName();
         const QString kind = program == kScreenshot ? QStringLiteral("recording")
                            : program == kPortal ? QStringLiteral("sharing")
-                           : program == kCastMirror ? QStringLiteral("casting") : QStringLiteral("other");
+                           : program == kCastMirror ? (s.value(QLatin1String("label")).toString().startsWith(kFriend) ? QStringLiteral("friend") : QStringLiteral("casting"))
+                           : QStringLiteral("other");
         QString label = s.value(QLatin1String("label")).toString().trimmed();
+        if (kind == QLatin1String("friend")) label = label.mid(kFriend.size());
         if (label.isEmpty()) label = kind == QLatin1String("sharing") ? tr("an app") : program;
         const qint64 since = qint64(s.value(QLatin1String("since")).toDouble());
         const qint64 secs = since > 0 ? qMax<qint64>(0, now - since) : 0;

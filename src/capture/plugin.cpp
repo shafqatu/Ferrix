@@ -13,12 +13,14 @@
 // IPC methods of its own (the shell's; Scroll for me is the screenshot app's):
 //   ferrix-capture/protect  {"app-id": "ferrix-overlay", "on": true}
 //   ferrix-capture/sessions → {"sessions": [{"label", "exe", "pid", "since"}]}
+//   ferrix-friend/…         a friend who helps: ../friend/plugin/hand.hpp
 //   ferrix-capture/scroll   {"x", "y", "delta"}: wheel steps (+ = down) to the window
 //                           under a point, only inside an area being captured
 
 #include "ferrix-capture-v1-server-protocol.h"
 #include "gate.hpp"
 #include "guard.hpp"
+#include "hand.hpp"
 #include "ipc-server.hpp"
 #include "render.hpp"
 #include "trust.hpp"
@@ -212,7 +214,30 @@ class plugin_t : public wf::plugin_interface_t
 
         ipc->register_method("ferrix-capture/protect", ipc_protect);
         ipc->register_method("ferrix-capture/sessions", ipc_sessions);
+        ipc->register_method("ferrix-capture/watch", ipc_watch);
+        ipc->connect(&on_client_disconnected);
         ipc->register_method("ferrix-capture/scroll", ipc_scroll);
+
+        hand = std::make_unique<friend_hand_t>(friend_hand_t::eyes_t{
+            [this] (const std::string& app_id) { return is_protected(app_id); },
+            [this]
+            {
+                std::vector<wf::geometry_t> boxes;
+                for (auto& [id, node] : protect_nodes)
+                {
+                    if (auto view = find_view(id); view && view->is_mapped())
+                    {
+                        boxes.push_back(wf::geometry_intersection(view->get_bounding_box(), frame_box(view)) + output_origin(view));
+                    }
+                }
+
+                return boxes;
+            },
+            [this] { return locked(); }, find_view,
+            [] (wayfire_view view)
+            {
+                return wf::geometry_intersection(view->get_surface_root_node()->get_bounding_box(), frame_box(view)) + output_origin(view);
+            }});
 
         wf::get_core().connect(&on_mapped);
         wf::get_core().connect(&on_app_id_changed);
@@ -227,8 +252,10 @@ class plugin_t : public wf::plugin_interface_t
 
     void fini() override
     {
+        hand.reset();
         ipc->unregister_method("ferrix-capture/protect");
         ipc->unregister_method("ferrix-capture/sessions");
+        ipc->unregister_method("ferrix-capture/watch");
         ipc->unregister_method("ferrix-capture/scroll");
         for (auto& [id, node] : protect_nodes)
         {
@@ -268,10 +295,25 @@ class plugin_t : public wf::plugin_interface_t
     std::unique_ptr<ipc_server_t> server;
     std::unique_ptr<gate_t> gate;
     std::unique_ptr<ipc_guard_t> guard;
+    std::unique_ptr<friend_hand_t> hand;   // a friend who helps (src/friend)
     wl_global *global = nullptr;
     renderer_t renderer;
     std::map<wl_resource*, std::shared_ptr<manager_t>> managers;
     wf::shared_data::ref_ptr_t<wf::ipc::method_repository_t> ipc;
+
+    // Who called ferrix-capture/watch (the shell): told when a recording or a share starts
+    std::set<wf::ipc::client_interface_t*> watchers;
+    wf::signal::connection_t<wf::ipc::client_disconnected_signal> on_client_disconnected =
+        [this] (wf::ipc::client_disconnected_signal *ev) { watchers.erase(ev->client); };
+    wf::ipc::method_callback_full ipc_watch = [this] (nlohmann::json, wf::ipc::client_interface_t *client) -> nlohmann::json
+    {
+        if (client)
+        {
+            watchers.insert(client);
+        }
+
+        return wf::ipc::json_ok();
+    };
 
     std::set<std::string> switched_protected;   // ferrix-* ids the shell switched on
     std::map<uint32_t, std::shared_ptr<protect_node_t>> protect_nodes;   // by view id
@@ -768,12 +810,21 @@ class plugin_t : public wf::plugin_interface_t
         auto manager = frame.manager.lock();
         if (manager && (frame.flags & FERRIX_CAPTURE_MANAGER_V1_FLAGS_STREAM))
         {
-            if ((manager->last_stream < 0) || (now - manager->last_stream > STREAM_WINDOW_MS))
+            const bool starts = (manager->last_stream < 0) || (now - manager->last_stream > STREAM_WINDOW_MS);
+            if (starts)
             {
                 manager->since = time(nullptr);
             }
 
             manager->last_stream = now;
+            if (starts)
+            {
+                // The shell asks ferrix-capture/sessions then, and only while there is one
+                for (auto client : watchers)
+                {
+                    client->send_json({{"event", "ferrix-capture"}, {"kind", "started"}});
+                }
+            }
         }
 
         return UINT32_MAX;
@@ -786,7 +837,8 @@ class plugin_t : public wf::plugin_interface_t
         WFJSON_EXPECT_FIELD(data, "app-id", string);
         WFJSON_EXPECT_FIELD(data, "on", boolean);
         const std::string app_id = data["app-id"];
-        if (app_id.rfind("ferrix-", 0) != 0)
+        // (Travel's window shows the trip password: black while a friend helps, src/friend)
+        if ((app_id.rfind("ferrix-", 0) != 0) && (app_id != "org.ferrix.Travel"))
         {
             return wf::ipc::json_error("only app ids starting with ferrix- can be switched");
         }

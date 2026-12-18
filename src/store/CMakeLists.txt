@@ -68,6 +68,7 @@ install(TARGETS ferrix-store RUNTIME DESTINATION bin)
 foreach(helper ferrix-store-helper ferrix-store-admin)
     add_executable(${helper} helper/helper.cpp)
     target_link_libraries(${helper} PRIVATE Qt6::Core PkgConfig::FLATPAK)
+    target_include_directories(${helper} PRIVATE ${CMAKE_SOURCE_DIR}/common)   # powerstate.h
     target_compile_options(${helper} PRIVATE -Wall -Wextra)
     install(TARGETS ${helper} RUNTIME DESTINATION libexec)
 endforeach()

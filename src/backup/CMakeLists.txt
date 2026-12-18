@@ -18,6 +18,7 @@ qt_add_executable(ferrix-backup
     backupcore.cpp backupcore.h
     backupsecret.cpp backupsecret.h
 )
+target_include_directories(ferrix-backup PRIVATE ${CMAKE_SOURCE_DIR}/common)   # travelstate.h
 target_link_libraries(ferrix-backup PRIVATE Qt6::Core PkgConfig::LIBSECRET)
 install(TARGETS ferrix-backup RUNTIME DESTINATION bin)
 install(FILES ferrix-backup.service ferrix-backup.timer DESTINATION lib/systemd/user)

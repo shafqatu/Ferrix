@@ -77,6 +77,7 @@ Item {
         title: page.name
         sub: qsTr("%1 · Linux box · %2").arg(page.row.system || page.row.image || "").arg(page.row.running ? qsTr("running for %1").arg(page.row.since) : qsTr("stopped"))
         PushButton { text: qsTr("Terminal in it"); onClicked: win.boxTerminal(page.name) }
+        PushButton { text: qsTr("Diary"); onClicked: Boxes.openDiary(page.name) }
         PushButton { text: page.row.running ? qsTr("Stop") : qsTr("Start"); onClicked: page.row.running ? Lockers.stop(page.name) : Lockers.start(page.name) }
         PushButton { text: qsTr("Remove…"); danger: true; onClicked: win.askRemove(page.row) }
     }

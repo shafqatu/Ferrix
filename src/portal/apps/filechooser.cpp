@@ -2,6 +2,7 @@
 #include "appinfo.h"
 #include "dbustypes.h"
 #include "requests.h"
+#include "../../common/diarytell.h"
 
 #include <QDBusArgument>
 #include <QDir>
@@ -44,6 +45,13 @@ QSettings &memory()
 {
     static QSettings s(QStringLiteral("Ferrix"), QStringLiteral("file-picker"));
     return s;
+}
+
+// The Store app behind a call, as its own walls say it ("" for any other program)
+QString flatpakId(int pid)
+{
+    const QString info = QStringLiteral("/proc/%1/root/.flatpak-info").arg(pid);
+    return pid > 0 && QFileInfo::exists(info) ? QSettings(info, QSettings::IniFormat).value(QStringLiteral("Application/name")).toString() : QString();
 }
 
 QString memoryKey(const QString &appId)
@@ -163,7 +171,8 @@ void FileChooserPortal::request(Mode mode, const QDBusMessage &call, const QStri
     }
 
     QPointer<Request> req(request);
-    connect(answer, &WindowAnswer::given, this, [req, window, filters, choices, mode, key](const QVariant &value) {
+    const QString store = flatpakId(app.pid);
+    connect(answer, &WindowAnswer::given, this, [req, window, filters, choices, mode, key, store](const QVariant &value) {
         if (window) {
             window->hide();
             window->deleteLater();
@@ -194,6 +203,7 @@ void FileChooserPortal::request(Mode mode, const QDBusMessage &call, const QStri
             memory().sync();
         }
         req->reply(Success, results);
+        ferrix::diaryTell(ferrix::diaryWord(store, paths));   // (what a Store app was given is in its diary)
     });
     // The app gave up: the window goes
     connect(request, &Request::closed, this, [window] {

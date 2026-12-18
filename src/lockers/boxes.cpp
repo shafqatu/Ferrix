@@ -475,6 +475,11 @@ QString Boxes::homeOf(const QString &name) const
     return QDir::homePath() + "/Linux files/" + name;
 }
 
+void Boxes::openDiary(const QString &name) const
+{
+    QProcess::startDetached(QStringLiteral("ferrix-control-panel"), {QStringLiteral("--page"), QStringLiteral("security/diary/box:") + name});
+}
+
 QStringList Boxes::terminalCommand(const QString &name) const
 {
     // "box NAME": the shell with the box's name in its prompt, as typed in Terminal.

@@ -1,4 +1,5 @@
 #include "remotedesktop.h"
+#include "endswithus.h"
 #include "security.h"
 
 #include <QDateTime>
@@ -36,6 +37,7 @@ RemoteDesktop::RemoteDesktop(QObject *parent) : QObject(parent)
     connect(&m_door, &QTcpServer::newConnection, this, &RemoteDesktop::incoming);
     for (QProcess *p : {&m_use, &m_see}) {
         p->setProcessChannelMode(QProcess::ForwardedChannels);   // wayvnc's messages go to the journal with the shell's
+        ferrix::endsWithUs(*p);
         connect(p, &QProcess::finished, this, [this, p] {
             // Stopped by itself while remote desktop is on: start it again
             if (m_on) QTimer::singleShot(3000, this, [this, p] { if (m_on && p->state() == QProcess::NotRunning) startServers(); });

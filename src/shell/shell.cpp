@@ -2,6 +2,7 @@
 #include "shell.h"
 #include "homefolders.h"
 #include "sessionsettings.h"
+#include "onbattery.h"
 #include "opener.h"
 #include "apps.h"
 #include "wayfire.h"
@@ -11,6 +12,7 @@
 #include "security.h"
 #include "notifications.h"
 #include "warnings.h"
+#include "diary.h"
 #include "once.h"
 #include "viruscheck.h"
 #include "clocks.h"
@@ -286,10 +288,11 @@ ShellController::ShellController(QObject *parent)
     m_viewRefresh.setInterval(40);
     connect(&m_viewRefresh, &QTimer::timeout, this, &ShellController::refreshViews);
 
+    // Once a minute (the clock shows no seconds), and when the time zone changes
     tickClock();
-    m_clock.setInterval(1000);
-    connect(&m_clock, &QTimer::timeout, this, &ShellController::tickClock);
-    m_clock.start();
+    m_clock.start(this, [this] { tickClock(); });
+    QDBusConnection::systemBus().connect(QStringLiteral("org.freedesktop.timedate1"), QStringLiteral("/org/freedesktop/timedate1"),
+                                         QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"), this, SLOT(zoneMayHaveChanged()));
 
     // Wi-Fi's name and Bluetooth follow iwd's and BlueZ's change signals (and a
     // look every minute, in case one is missed) instead of a busctl every 5 s
@@ -304,10 +307,26 @@ ShellController::ShellController(QObject *parent)
         owners->addWatchedService(QStringLiteral("org.bluez"));
         connect(owners, &QDBusServiceWatcher::serviceOwnerChanged, this, [this] { m_wifiAt = m_btAt = 0; });
     }
-    refreshFacts();
+    m_onBattery = new OnBattery(this, m_session);
+    connect(m_onBattery, &OnBattery::changed, this, [this] {
+        // The look (Auto effects) and the built-in screen's rate; apps read "plain" in shell.json
+        saveSettings();
+        emit settingsChanged();
+        applyThemeToCompositor();
+        m_displaysTimer.start();
+    });
+    m_factsSoon.setSingleShot(true);
+    connect(&m_factsSoon, &QTimer::timeout, this, &ShellController::refreshFacts);
+    // The kernel says when the charger, the brightness or a connection changes …
+    m_news.start(this, [this](const QString &what) {
+        if (what == QLatin1String("backlight") && m_brightnessAt.isValid() && m_brightnessAt.elapsed() < 1500) return;   // the shell's own slider
+        if (!m_factsSoon.isActive() || m_factsSoon.remainingTime() > 400) m_factsSoon.start(400);
+    });
+    // … and everything is looked at every 5 s anyway (30 s on battery: paceFacts)
     m_facts.setInterval(5000);
     connect(&m_facts, &QTimer::timeout, this, [this] { refreshFacts(); refreshViews(); });
     m_facts.start();
+    refreshFacts();
     // A day after you installed a software package, offer to move it to the
     // Trash (common/installedpackages.h): checked soon after login, then every half hour
     m_offerTimer.setInterval(30 * 60 * 1000);
@@ -445,6 +464,8 @@ void ShellController::saveSettings()
                   {"wallpapers", QJsonObject::fromVariantMap(m_wallpapers)},
                   {"slideshow", QJsonObject{{"interval", m_slideInterval}, {"source", m_slideSource}, {"last", double(m_slideLast)}}},
                   {"topBar", QJsonObject::fromVariantMap(m_topBar)}, {"prefs", QJsonObject::fromVariantMap(m_prefs)}};
+    // No blur now, on battery: the Ferrix apps' Auto look follows (common/ferrixapp.cpp)
+    if (m_onBattery && m_onBattery->plain()) o.insert("plain", true);
     QDir().mkpath(QFileInfo(settingsPath()).path());
     // Saved whole or not at all: the Ferrix apps read this file as it changes.
     QSaveFile f(settingsPath());
@@ -685,7 +706,8 @@ QString ShellController::level() const
     if (m_prefs.value("a11y.solid").toBool()) return "Basic";
     if (m_effects == "Full" || m_effects == "Balanced" || m_effects == "Basic") return m_effects;
     // Auto: real GPU drivers get the full look; software rendering gets the plain one.
-    return m_gpuAccelerated ? "Full" : "Basic";
+    // On battery no blur: it's drawn again under every panel for each new picture.
+    return !m_gpuAccelerated ? "Basic" : m_onBattery && m_onBattery->plain() ? "Balanced" : "Full";
 }
 
 void ShellController::detectGpu()
@@ -1140,6 +1162,7 @@ void ShellController::applyDisplays()
                     if (!o.current.width && o.preferred.width) { a << modeArgs(o, o.preferred); o.current = o.preferred; }
                 }
                 // Resolution and refresh rate: only one the screen offers
+                Mode to = o.current;
                 static const QRegularExpression modeRe("^(\\d+)x(\\d+)@([0-9.]+)$");
                 if (const auto m = modeRe.match(want.value("mode").toString()); m.hasMatch()) {
                     const int w = m.captured(1).toInt(), h = m.captured(2).toInt();
@@ -1147,15 +1170,19 @@ void ShellController::applyDisplays()
                     const Mode *pick = nullptr;
                     for (const Mode &md : o.modes) if (md.width == w && md.height == h && std::abs(md.refresh - hz) < 0.01) pick = &md;
                     if (!pick) for (const Mode &md : o.modes) if (md.width == w && md.height == h && (!pick || md.refresh > pick->refresh)) pick = &md;
-                    if (pick && (force || pick->width != o.current.width || pick->height != o.current.height || std::abs(pick->refresh - o.current.refresh) > 0.01)) {
-                        a << modeArgs(o, *pick);
-                        o.current = *pick;
-                    }
+                    if (pick) to = *pick;
                 } else if (o.fit.width && o.current.width && (o.current.width != o.fit.width || o.current.height != o.fit.height)) {
                     // Nobody chose one: a VM window on a Retina screen gets its
                     // fitted size, which lines up with the window (screens.h)
-                    a << modeArgs(o, o.fit);
-                    o.current = o.fit;
+                    to = o.fit;
+                } else if (m_onBattery->present() && o.builtIn() && to.width == o.preferred.width && to.height == o.preferred.height && to.refresh < o.preferred.refresh - 1) {
+                    to = o.preferred;   // back from the battery's rate
+                }
+                // On battery the built-in screen runs at 60 (Power & Battery; the rate kept for it comes back with the charger)
+                if (m_onBattery->calm() && to.width) to = batteryMode(o, to);
+                if (to.width && (to.width != o.current.width || to.height != o.current.height || std::abs(to.refresh - o.current.refresh) > 0.01)) {
+                    a << modeArgs(o, to);
+                    o.current = to;
                 }
                 if (force && !a.contains("--mode") && !a.contains("--custom-mode")) {
                     const Mode &m = o.current.width ? o.current : o.preferred;
@@ -1461,6 +1488,8 @@ void ShellController::refreshFacts()
         m_network = net; m_battery = bat; m_brightness = bl; m_security = sec;
         emit factsChanged();
     }
+    m_onBattery->read(m_battery);
+    paceFacts();
     if (Warnings *w = Warnings::instance()) { w->batteryRead(); w->diskLockRead(diskOpen); }
     if (!PipeWireWatch::instance()->live()) refreshSound();
     if (QDateTime::currentMSecsSinceEpoch() - m_btAt > 60000) {
@@ -1468,6 +1497,19 @@ void ShellController::refreshFacts()
         refreshBluetooth();
     }
 }
+
+// How often everything is looked at. On battery every 30 s: the charger, the
+// brightness and the network come by themselves (m_news). Near the end every
+// 5 s again: at 2% the computer turns itself off after three readings.
+void ShellController::paceFacts()
+{
+    const bool slow = m_battery.value("onBattery").toBool() && m_battery.value("percent").toInt() > 5;
+    const int every = slow ? 30000 : 5000;
+    if (m_facts.interval() != every) m_facts.setInterval(every);
+    if (m_activity) m_activity->setPace(slow ? 10000 : 3000);
+}
+
+void ShellController::zoneMayHaveChanged() { QTimer::singleShot(300, this, &ShellController::tickClock); }
 
 // The Wi-Fi network's name, from iwd (the computer's Wi-Fi service)
 void ShellController::refreshWifiName(const QString &iface)
@@ -1575,6 +1617,7 @@ void ShellController::setBrightness(int percent)
                            "org.freedesktop.login1.Session", QDBusConnection::systemBus());
     session.asyncCall("SetBrightness", "backlight", m_brightness.value("device").toString(), value);
     m_brightness["percent"] = percent; emit factsChanged();
+    m_brightnessAt.start();
 }
 
 void ShellController::runDetached(const QStringList &argv)
@@ -1588,6 +1631,16 @@ void ShellController::runDetached(const QStringList &argv)
 // system entry off (Hidden=true). Entries for other desktops are skipped.
 void ShellController::runAutostart()
 {
+    // Once for each sign-in: a desktop that stopped and was started again (ferrix-desktop-keeper)
+    // finds those apps open already, or closed by the person
+    QFile done(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + QStringLiteral("/ferrix-autostarted"));
+    const QByteArray session = qgetenv("XDG_SESSION_ID");
+    if (!session.isEmpty()) {
+        if (done.open(QIODevice::ReadOnly) && done.read(64) == session) return;
+        done.close();
+        if (done.open(QIODevice::WriteOnly | QIODevice::Truncate)) done.write(session);
+        done.close();
+    }
     QStringList dirs{QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) + "/autostart"};
     for (const QString &d : QStandardPaths::standardLocations(QStandardPaths::GenericConfigLocation))
         if (!dirs.contains(d + "/autostart")) dirs << d + "/autostart";
@@ -2134,6 +2187,7 @@ void ShellController::logUse(const QSet<QString> &now)
         if (now.contains(it.key())) { ++it; continue; }
         ended.append(QJsonObject{{"what", it.key().section('|', 0, 0)}, {"app", it.key().section('|', 1)},
                                  {"from", it.value().toString(Qt::ISODate)}, {"to", t.toString(Qt::ISODate)}});
+        if (LockerDiary *d = LockerDiary::instance()) d->used(it.key().section('|', 0, 0), it.key().section('|', 1), it.value(), t);
         it = m_inUse.erase(it);
     }
     for (const QString &k : now) if (!m_inUse.contains(k)) m_inUse.insert(k, t);

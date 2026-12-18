@@ -119,6 +119,8 @@ class Boxes : public QObject
     // made again from a snapshot of itself, so what's installed stays
     Q_INVOKABLE void setMicAndCamera(const QString &name, bool on);
     Q_INVOKABLE QStringList terminalCommand(const QString &name) const;
+    // What was done in it, and its ways back (Security Center › Diary, src/diary)
+    Q_INVOKABLE void openDiary(const QString &name) const;
     Q_INVOKABLE QString defaultName(const QString &systemKey) const;
     // A box's "USB and serial devices" switch; the first one on also turns on
     // hardware access for this computer (polkit; an administrator at Strict)

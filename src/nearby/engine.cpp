@@ -131,10 +131,14 @@ constexpr int kMaxFiles = 2000;
 Engine::Engine(QObject *parent) : QObject(parent)
 {
     m_server.onRequest = [this](HttpRequest *r) { onRequest(r); };
+    // The security service says when the network changes (start()); this look is
+    // for a word that got lost, and comes sooner while an answer or this
+    // computer's address is missing (applyNetwork, followNetwork)
     m_netPoll.setInterval(5000);
     connect(&m_netPoll, &QTimer::timeout, this, &Engine::followNetwork);
-    m_ticker.setInterval(1000);
+    // Ticks only while something can run out (tickWhenNeeded)
     connect(&m_ticker, &QTimer::timeout, this, &Engine::tick);
+    connect(this, &Engine::changed, this, &Engine::tickWhenNeeded);
     m_announceTimer.setInterval(10000);
     connect(&m_announceTimer, &QTimer::timeout, this, &Engine::announce);
     connect(&m_store, &Store::changed, this, &Engine::changed);
@@ -155,9 +159,11 @@ QString Engine::start()
     const QString why = m_id.load(QDir::homePath() + QStringLiteral("/.local/share/ferrix/nearby"));
     if (!why.isEmpty()) return why;
     if (m_store.mode() == QLatin1String("everyone")) newCode();
+    QDBusConnection::systemBus().connect(QStringLiteral("org.ferrix.Security"), QStringLiteral("/org/ferrix/Security"), QStringLiteral("org.ferrix.Security1"),
+                                         QStringLiteral("Changed"), this, SLOT(followNetwork()));
     followNetwork();
     m_netPoll.start();
-    m_ticker.start();
+    tickWhenNeeded();
     return {};
 }
 
@@ -188,6 +194,7 @@ void Engine::followNetwork()
             // what's coming in. Shut only when it stays silent (about 15 s).
             if (qEnvironmentVariableIsSet("FERRIX_NEARBY_DEBUG"))
                 qWarning("ferrix-nearby: no answer about the network (%d): %s", m_netFailures + 1, qPrintable(reply.error().message()));
+            m_netPoll.setInterval(5000);
             if (++m_netFailures < 3) return;
             m_why = QStringLiteral("Ferrix’s security service isn’t answering, so Nearby Share stays shut.");
             if (m_listening) closeDoor();
@@ -204,7 +211,9 @@ void Engine::followNetwork()
         }
         const QString netId = id == QLatin1String("none") ? QString() : id, netName = net.value(QLatin1String("name")).toString();
         const bool trusted = net.value(QLatin1String("trusted")).toBool();
-        // Asked every 5 s: the same answer changes nothing (and isn't news for
+        // Settled: once a minute is enough. Still getting its address: again soon
+        if (const int every = !netId.isEmpty() && address.isNull() ? 5000 : 60 * 1000; every != m_netPoll.interval()) m_netPoll.setInterval(every);
+        // Asked often: the same answer changes nothing (and isn't news for
         // the shell, which reads the status again at each "changed")
         if (m_why.isEmpty() && netId == m_netId && netName == m_netName && trusted == m_trusted && address == m_address) return;
         m_why.clear();
@@ -299,6 +308,17 @@ void Engine::newCode()
     m_code = QString::number(100000 + QRandomGenerator::system()->bounded(900000));
 }
 
+// What can run out: "Everyone" for 10 minutes and a network opened for a while
+// (to the second: the shell counts down), a device that stopped answering
+// (within half a minute). With none of these, nothing ticks.
+void Engine::tickWhenNeeded()
+{
+    const bool soon = m_store.everyoneUntil() > 0 || !m_hereUntil.isEmpty();
+    const int every = soon ? 1000 : !m_peers.isEmpty() ? 30 * 1000 : 0;
+    if (!every) m_ticker.stop();
+    else if (!m_ticker.isActive() || m_ticker.interval() != every) m_ticker.start(every);
+}
+
 void Engine::tick()
 {
     // "Everyone" ends after its 10 minutes
@@ -327,6 +347,7 @@ void Engine::tick()
         else ++it;
     }
     if (gone) emit changed();
+    tickWhenNeeded();
 }
 
 void Engine::setMode(const QString &mode)
@@ -364,6 +385,7 @@ void Engine::useHere(int seconds)
 void Engine::openHere(int seconds)
 {
     m_hereUntil.insert(m_netId, now() + seconds);
+    tickWhenNeeded();
     // The security service opens the door on this network for the same time
     QDBusConnection bus = QDBusConnection::systemBus();
     if (bus.isConnected()) {

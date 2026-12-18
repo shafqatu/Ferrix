@@ -184,10 +184,13 @@ Window {
                 Sidebar {
                     id: sidebar
                     anchors.fill: parent
+                    anchors.bottomMargin: awayNote.visible ? awayNote.height + 4 : 0
                     onImportClicked: importSheet.open()
                     onExportClicked: exportSheet.open()
                     onDownFromSearch: { list.view.forceActiveFocus(); if (!Passwords.selectedId && Passwords.rows.length) Passwords.selectedId = Passwords.rows[0].id }
                 }
+                // Travelling: how many aren't here (src/travel)
+                AwayNote { id: awayNote; anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 12 } }
             }
 
             // Locked (or the keyring still answering): one panel

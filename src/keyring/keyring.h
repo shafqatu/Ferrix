@@ -134,8 +134,26 @@ class Keyring : public QObject
     static QJsonObject entryAttributes(const QJsonObject &meta);
 
     // ---- moving to a new computer (needs the passwords secrets open)
-    QByteArray exportFile(const SecureBytes &passphrase, int *count);
-    Result importFile(const QByteArray &file, const SecureBytes &passphrase, int *added, int *skipped);
+    using Take = std::function<bool(const Collection &, const Item &)>;
+    /** Everything but Recently deleted; with `take`, exactly the items it wants (those too). */
+    QByteArray exportFile(const SecureBytes &passphrase, int *count, const Take &take = {});
+    /** `keepDeleted`: what was in Recently deleted goes back there (travelBack); otherwise it comes in as any other. */
+    Result importFile(const QByteArray &file, const SecureBytes &passphrase, int *added, int *skipped, bool keepDeleted = false);
+
+    // ---- Travel mode (src/travel/CONTRACT.md): what doesn't come along waits at home, sealed
+    /**
+     * An export of what stays at home: every Passwords entry but `come` (passkeys and Recently deleted too), and
+     * the login collection's items matching one of `apps` (attributes: an account's tokens, Backup's password).
+     * What was handed over is noted in the passwords' own index, for travelForget().
+     */
+    QByteArray travelOut(const SecureBytes &passphrase, const QStringList &come, const QList<QMap<QString, QString>> &apps, int *home, int *here);
+    /**
+     * The trip is sealed and compared: what travelOut() handed over is removed, and the files that held it are
+     * written over. An item changed since then stays (`kept`). Nothing handed over: nothing to do. Needs only the login keyring.
+     */
+    bool travelForget(int *removed, int *kept);
+    /** They're back: importFile(), and the note of the trip goes. */
+    Result travelBack(const QByteArray &file, const SecureBytes &passphrase, int *added, int *skipped);
     /** A CSV from another manager, already read (rows are wiped). */
     bool importRows(QList<csv::Row> &rows, int *added, int *skipped);
 
@@ -152,7 +170,8 @@ class Keyring : public QObject
     void stateChanged();
 
   private:
-    bool save(Collection *c);
+    /** `scrub`: the file it replaces is written over, not only dropped. */
+    bool save(Collection *c, bool scrub = false);
     bool saveAliases();
     QString insertItem(Collection *c, QJsonObject meta, const QMap<QString, QByteArray> &secrets);
     bool applyEntry(Collection *c, Item &item, EntryChanges &changes, bool creating);

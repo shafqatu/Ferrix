@@ -33,6 +33,8 @@
 #include <cmath>
 #include <cstring>
 #include <fcntl.h>
+#include <csignal>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -449,6 +451,7 @@ void ScreenReader::start()
     m_orca->setProcessEnvironment(env);
     m_orca->setProcessChannelMode(QProcess::ForwardedChannels);
     m_orca->setChildProcessModifier([theirs] {
+        ::prctl(PR_SET_PDEATHSIG, SIGTERM);   // ends with the desktop (endswithus.h)
         if (theirs == 3) { fcntl(3, F_SETFD, 0); return; }
         dup2(theirs, 3);
     });

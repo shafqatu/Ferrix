@@ -133,16 +133,16 @@ ControlServer::ControlServer(Broker &broker, StatusFn status, QObject *parent)
 {
     // Drop connections that never finish their message (not those waiting
     // for their answer: a prompt may be showing).
-    auto *sweep = new QTimer(this);
-    sweep->setInterval(5000);
-    connect(sweep, &QTimer::timeout, this, [this] {
+    // It runs only while somebody is connected.
+    m_sweep.setInterval(5000);
+    connect(&m_sweep, &QTimer::timeout, this, [this] {
+        if (m_clients.isEmpty()) { m_sweep.stop(); return; }
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         QList<int> stale;
         for (const Client &c : std::as_const(m_clients))
             if (!c.waiting && now - c.since > 10000) stale.append(c.fd);
         for (int fd : stale) drop(fd);
     });
-    sweep->start();
 }
 
 ControlServer::~ControlServer()
@@ -251,6 +251,7 @@ void ControlServer::onAccept(int listenFd, bool testRoot)
     c.notifier = new QSocketNotifier(qintptr(fd), QSocketNotifier::Read, this);
     connect(c.notifier, &QSocketNotifier::activated, this, [this, fd] { onReadable(fd); });
     m_clients.insert(fd, c);
+    if (!m_sweep.isActive()) m_sweep.start();
 }
 
 void ControlServer::drop(int fd)

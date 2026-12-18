@@ -15,12 +15,28 @@
 //                                     microphone in use) started or ended; a hold
 //                                     lapses after 10 minutes unless the shell renews it
 //   Changed()                         (signal) the status changed
+//
+// Search by meaning (src/meaning; off until the person turns it on in Control
+// Panel › Search). These answer later, when the model has:
+//   Meaning(s text, s options) → s    files and pictures that mean the same,
+//                                     without the ones Query finds by the words
+//   MeaningPreview(s path, s text, s options) → s   why this one was found
+//   Similar(s path, s words, s options) → s         files or pictures like this one
+//   Read(s path, s question, i letters) → s         its words about a question, for
+//                                     the professor, when the person let him read it
+//   Topic(s id, b album, i limit) → s, Albums() → s  its groups, Pictures' albums
+//   Warm()                            the box opened: the model is read in
+//   ReadNow()                         "Read everything now"
+//   Forget(as paths) → s              everything kept about files and folders that
+//                                     left goes (travel mode; src/meaning/CONTRACT.md)
 #include "crawler.h"
 #include "index.h"
+#include "meaning.h"
 #include "reader.h"
 #include "settings.h"
 #include "sums.h"
 
+#include <QDBusContext>
 #include <QFileSystemWatcher>
 #include <QHash>
 #include <QJsonArray>
@@ -28,7 +44,9 @@
 #include <QObject>
 #include <QTimer>
 
-class Service : public QObject
+#include <functional>
+
+class Service : public QObject, protected QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.ferrix.Search")
@@ -37,6 +55,8 @@ class Service : public QObject
     bool ready() const { return m_index.isOpen(); }
     /** Tests: walk and read everything now, without waiting for idle time */
     void indexNow();
+    ferrix::meaning::Meaning *meaning() { return m_meaning; }
+    QJsonObject shownInside(QJsonObject answer) const;
 
   public slots:
     QString Query(const QString &text, const QString &options);
@@ -50,6 +70,15 @@ class Service : public QObject
     void ClearRecent();
     void NoteUsed(const QString &kind, const QString &key, const QString &title, const QString &detail);
     void Hold(bool on);
+    QString Meaning(const QString &text, const QString &options);
+    QString MeaningPreview(const QString &path, const QString &text, const QString &options);
+    QString Similar(const QString &path, const QString &words, const QString &options);
+    QString Read(const QString &path, const QString &question, int letters);
+    QString Topic(const QString &id, bool album, int limit);
+    QString Albums();
+    void Warm();
+    void ReadNow();
+    QString Forget(const QStringList &paths);
 
   signals:
     void Changed();
@@ -65,6 +94,10 @@ class Service : public QObject
     QJsonArray lockedAndShared();
     QJsonArray searchDrives(const ::Query &q, int limit) const;
     QJsonArray recentFiles(int limit, qint64 since);
+    void startMeaning();
+    /** Answers the call that's being served, later: the returned function sends it */
+    std::function<void(const QJsonObject &)> later();
+    void readOne();
     // Cloud drives (src/clouds): the folders kept on this computer, as plain
     // files under ~/.local/share/ferrix/clouds, listed in
     // ~/.local/state/ferrix/clouds/kept.json; read there, shown at their place
@@ -84,6 +117,17 @@ class Service : public QObject
     Index m_index;
     Crawler *m_crawler = nullptr;
     ReaderClient m_reader;
+    ferrix::meaning::BusEmbedder *m_embedder = nullptr;
+    ferrix::meaning::Meaning *m_meaning = nullptr;
+    // "Find similar" for something the index doesn't know yet: read by a reader of its own
+    struct One
+    {
+        QString path, kind;
+        std::function<void(const QJsonObject &)> then;
+    };
+    QList<One> m_ones;
+    ReaderClient *m_oneReader = nullptr;
+    QTimer m_cleanTimer;               // what was deleted leaves the write-ahead log too
     Sums m_sums;
     QTimer m_pumpTimer, m_tick, m_changedTimer;
     QList<Index::Pending> m_queue;

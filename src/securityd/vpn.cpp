@@ -2,6 +2,7 @@
 #include "vpn.h"
 #include "tools.h"
 
+#include <optional>
 #include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -817,10 +818,13 @@ void Vpns::applyKillSwitch()
         if (!m_active.isEmpty() && p.id == m_active) { rule = &p; break; }
         if (m_active.isEmpty() && p.killSwitch == QLatin1String("always") && p.all()) rule = &p;
     }
+    // Travelling, on Wi-Fi without a password: as if the VPN were set to Always, nothing local either
+    const bool first = m_openFirst && m_openWifi;
+    if (first && !rule) rule = wholeOne();
     bool on = rule && rule->all() && !m_killPaused
-              && (rule->killSwitch == QLatin1String("always") || (rule->killSwitch == QLatin1String("drop") && !m_active.isEmpty()));
-    bool names = on && rule->names;
-    bool local = on && rule->local;
+              && (first || rule->killSwitch == QLatin1String("always") || (rule->killSwitch == QLatin1String("drop") && !m_active.isEmpty()));
+    bool names = on && (first || rule->names);
+    bool local = on && !first && rule->local;
     // Tailscale's exit node, no VPN on: held the same way when it drops
     // (its tunnel and its own packets still get out, below)
     if (!on && m_active.isEmpty() && m_exitOn && m_exitKill) {
@@ -897,9 +901,17 @@ void Vpns::readOthers()
     QJsonArray out;
     bool tailscale = false;
     const QDir sys(QStringLiteral("/sys/class/net"));
-    QString via;   // where the internet goes now (rules and all)
-    const tools::Ran route = tools::run(QStringLiteral("/usr/sbin/ip"), {QStringLiteral("-j"), QStringLiteral("route"), QStringLiteral("get"), QStringLiteral("1.1.1.1")}, {}, 2000);
-    if (route.ok) via = QJsonDocument::fromJson(route.out).array().first().toObject().value(QLatin1String("dev")).toString();
+    // Where the internet goes now (rules and all). Asked only once there's a
+    // tunnel to compare it with: this look comes every few seconds, and starting
+    // a program each time cost an idle laptop for nothing (18 Dec 2026)
+    std::optional<QString> way;
+    const auto via = [&way] {
+        if (!way) {
+            const tools::Ran route = tools::run(QStringLiteral("/usr/sbin/ip"), {QStringLiteral("-j"), QStringLiteral("route"), QStringLiteral("get"), QStringLiteral("1.1.1.1")}, {}, 2000);
+            way = route.ok ? QJsonDocument::fromJson(route.out).array().first().toObject().value(QLatin1String("dev")).toString() : QString();
+        }
+        return *way;
+    };
     for (const QString &n : sys.entryList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::System)) {
         if (n == QLatin1String("lo") || n == kWgIf || n == kTunIf) continue;
         const bool tun = QFileInfo::exists(sys.filePath(n + QStringLiteral("/tun_flags")));
@@ -918,7 +930,7 @@ void Vpns::readOthers()
             if (!e.ip().isLinkLocal()) addresses << e.ip().toString();
         const auto bytes = tools::ifaceBytes(n);
         out << QJsonObject{{"iface", n}, {"program", program}, {"up", state == QLatin1String("up") || state == QLatin1String("unknown")},
-                           {"all", n == via}, {"addresses", addresses}, {"rx", bytes.first}, {"tx", bytes.second}};
+                           {"all", n == via()}, {"addresses", addresses}, {"rx", bytes.first}, {"tx", bytes.second}};
     }
     if (out != m_others) { m_others = out; emit changed(); }
     if (tailscale != m_tailscale) { m_tailscale = tailscale; if (m_killOn) { m_killShape.clear(); applyKillSwitch(); } }
@@ -1018,6 +1030,30 @@ void Vpns::answer(const QString &askId, const QJsonObject &o)
     m_error.clear();
     m_wrong = false;
     setState(QStringLiteral("connecting"));
+}
+
+const Vpns::Profile *Vpns::wholeOne() const
+{
+    const Profile *one = nullptr;
+    for (const Profile &p : m_list)
+        if (p.all() && (!one || p.id == m_lastUsed)) one = &p;
+    return one;
+}
+
+int Vpns::wholeOnes() const
+{
+    return int(std::count_if(m_list.begin(), m_list.end(), [](const Profile &p) { return p.all(); }));
+}
+
+void Vpns::setOpenFirst(bool on, bool openWifi)
+{
+    if (on == m_openFirst && openWifi == m_openWifi) return;
+    m_openFirst = on;
+    m_openWifi = openWifi;
+    applyKillSwitch();
+    // It goes on by itself there; turned off by hand on this network, it stays off (and so does everything else)
+    if (on && openWifi && m_active.isEmpty() && m_offOn.isEmpty())
+        if (const Profile *p = wholeOne()) connectTo(p->id);
 }
 
 void Vpns::tick(const QString &network)

@@ -608,6 +608,28 @@ Column {
             }
             Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: 1; color: app.c.divider }
         }
+        // What it did, and its whole locker back as it was on a day before (src/diary)
+        Item {
+            width: parent.width
+            height: Math.max(58, diaryTexts.implicitHeight + 24)
+            Column {
+                id: diaryTexts
+                x: 16; anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 32 - diaryButtons.width - 16
+                spacing: 2
+                Text { text: qsTr("Its diary"); color: app.c.text; font.family: app.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.Medium }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("The files it opened and the sites it reached. And its drive, put back as it was on a day before.")
+                       color: app.c.muted; font.family: app.t.font; font.pixelSize: Theme.fs(11.5) }
+            }
+            Row {
+                id: diaryButtons
+                anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+                PushButton { implicitHeight: 28; fontSize: 12; text: qsTr("Diary"); onClicked: app.page.host.open("security/diary/windows:" + app.appId) }
+                PushButton { implicitHeight: 28; fontSize: 12; text: qsTr("Put it back…"); enabled: !app.busy; onClicked: app.page.host.open("security/diary/windows:" + app.appId + "/back") }
+            }
+            Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: 1; color: app.c.divider }
+        }
         // Reset
         Item {
             width: parent.width

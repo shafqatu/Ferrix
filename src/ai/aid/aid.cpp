@@ -1591,11 +1591,15 @@ void AiService::choose(Request &r)
     // Text or a file handed over can give orders of its own: with one, nothing
     // is done at once, only buttons offered for the person to press
     const bool handed = !r.req.value(QLatin1String("handed")).toArray().isEmpty();
+    const bool otherLanguage = kindOf(lastWords(r.req, false)) == Kind::Other && !r.req.value(QLatin1String("language")).toString().isEmpty();
     struct Choice { QJsonObject s; QString line; int score; QSet<QString> words; };
     QList<Choice> choices;
     auto consider = [&](QJsonObject sugg, const QString &label, const QString &words, const QString &line) {
         const QSet<QString> own = topicWords(label + QLatin1Char(' ') + words + QLatin1Char(' ') + line);
-        const int hits = int(QSet<QString>(topicWords(label + QLatin1Char(' ') + words)).intersect(asked).size());
+        int hits = int(QSet<QString>(topicWords(label + QLatin1Char(' ') + words)).intersect(asked).size());
+        // Looking for one of the person's files (search by meaning) has no words of its
+        // own in other languages: offered there whatever they wrote, and the model judges
+        if (hits == 0 && otherLanguage && sugg.value(QLatin1String("do")).toString() == QLatin1String("find")) hits = 1;
         if (hits == 0) return;
         sugg.insert(QStringLiteral("line"), line);
         choices.append({sugg, line, hits, own});
@@ -1706,7 +1710,7 @@ void AiService::choose(Request &r)
     // gets buttons. Small models sometimes put an order's number in "buttons"
     // or a how-question's in "do"; the reply is corrected below.
     const QString hint = kind == Kind::Order ? QStringLiteral("Ferrix reads this as an order: the person wants it done now, so its number goes in \"do\".\n")
-                       : kind == Kind::Question ? QStringLiteral("Ferrix reads this as a question: the person wants to know how or where, so nothing goes in \"do\"; a number in \"buttons\" lets them do it themselves.\n")
+                       : kind == Kind::Question ? QStringLiteral("Ferrix reads this as a question: the person wants to know how or where, so nothing goes in \"do\"; a number in \"buttons\" lets them do it themselves. Only looking for a file of theirs goes in \"do\".\n")
                                                 : QString();
     // A short follow-up ("and louder", "no, the left") comes with what they
     // wrote before, as background only: that was dealt with already
@@ -1809,6 +1813,12 @@ void AiService::choose(Request &r)
                 got.insert(QStringLiteral("buttons"), moved);
             }
         }
+        // Looking for a file changes nothing: "which letter says when the rent goes
+        // up?" asks for just that, so it's done wherever the model put it
+        auto looks = [&list](const QJsonValue &v) { const int i = v.toInt() - 1; return i >= 0 && i < list.size() && list.at(i).value(QLatin1String("do")).toString() == QLatin1String("find"); };
+        QJsonArray looking;
+        for (const char *k : {"do", "buttons"})
+            for (const QJsonValue &v : got.value(QLatin1String(k)).toArray()) if (looks(v) && !looking.contains(v)) looking.append(v);
         if (kind == Kind::Question && !got.value(QLatin1String("do")).toArray().isEmpty()) {
             QJsonArray b;
             for (const QJsonValue &v : got.value(QLatin1String("do")).toArray()) if (plain(v)) b.append(v);
@@ -1816,6 +1826,7 @@ void AiService::choose(Request &r)
             got.insert(QStringLiteral("do"), QJsonArray());
             got.insert(QStringLiteral("buttons"), b);
         }
+        if (!looking.isEmpty()) got.insert(QStringLiteral("do"), looking);
         // What was picked, by number and kind only (never the person's words), for the journal
         {
             QStringList kinds;

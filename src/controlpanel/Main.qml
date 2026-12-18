@@ -247,7 +247,7 @@ Window {
                     width: scroller.width - 60
                     spacing: 16
 
-                    PageHeader { width: parent.width; item: win.current; tools: pageLoader.item && pageLoader.item.headerTools ? pageLoader.item.headerTools : null }
+                    PageHeader { width: parent.width; item: pageLoader.item && pageLoader.item.headerItem ? pageLoader.item.headerItem : win.current; tools: pageLoader.item && pageLoader.item.headerTools ? pageLoader.item.headerTools : null }
 
                     Loader {
                         id: pageLoader
@@ -266,9 +266,11 @@ Window {
                                             accessibility: "AccessibilityPage.qml", updates: "UpdatesPage.qml", privacy: "PrivacyPage.qml",
                                             printers: "PrintersPage.qml", backup: "BackupPage.qml",
                                             webapps: "WebAppsPage.qml", browser: "BrowserPage.qml", ai: "AiPage.qml", accounts: "AccountsPage.qml",
-                                            search: "SearchPage.qml", phones: "PhonesPage.qml" }
+                                            search: "SearchPage.qml", phones: "PhonesPage.qml", travel: "TravelPage.qml" }
                             // Keyboard & Mouse › Typing: clipboard history and emoji (KeyTypingPage.qml)
                             if (win.page === "input" && win.subPage === "typing") return "KeyTypingPage.qml"
+                            // Notifications › The professor's weekly report (src/report/panel)
+                            if (win.page === "notifications" && win.subPage === "weekly") return "WeeklyPage.qml"
                             if (files[win.page]) return files[win.page]
                             return "PlannedPage.qml"
                         }

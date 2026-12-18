@@ -168,6 +168,7 @@ Item {
         PillButton { path: Icons.ic.compare; label: qsTr("Compare (C)"); on: stage.compareOn; onClicked: stage.action("compare") }
         PillButton { path: Icons.ic.play; label: qsTr("Slideshow (F5)"); onClicked: stage.action("slideshow") }
         PillButton { path: Icons.ic.grid; label: qsTr("All in the folder (G)"); on: stage.gridOn; onClicked: stage.action("grid") }
+        PillButton { path: Icons.ic.find; label: qsTr("Find by what’s in it (Ctrl+F)"); onClicked: stage.action("find") }
         PillSep {}
         PillButton { path: Icons.ic.info; label: qsTr("Info (I)"); on: stage.infoOn; onClicked: stage.action("info") }
         PillButton { primary: true; path: Icons.ic.sliders; text: qsTr("Edit"); label: qsTr("Edit (E)"); enabled: PicturesApp.canEdit; onClicked: stage.action("edit") }

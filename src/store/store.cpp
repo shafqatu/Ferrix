@@ -2,6 +2,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include "store.h"
 #include "walls.h"
+#include "powerstate.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -939,6 +940,7 @@ QVariantMap Store::updatesPage() const
         waiting = {{"count", waitingCount}, {"bytes", pendingBytes}, {"bytesText", niceSize(pendingBytes)},
                    {"metered", m.value("metered").toBool() || wait.value(QStringLiteral("why")).toString() == QLatin1String("metered")},
                    {"network", m.value("name").toString().isEmpty() ? wait.value(QStringLiteral("network")).toString() : m.value("name").toString()},
+                   {"battery", wait.value(QStringLiteral("why")).toString() == QLatin1String("battery") && ferrix::power::read().onBattery},
                    {"off", !autoUpdate()}};
     return {{"week", week}, {"bars", bars}, {"most", most}, {"next", next}, {"pending", pending}, {"waiting", waiting}, {"recent", recentList},
             {"autoUpdate", autoUpdate()}, {"lastCheck", whenWords(m_stateStatus.value(QStringLiteral("lastCheck")).toDouble(), true)}};

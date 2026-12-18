@@ -61,7 +61,11 @@ install(CODE "
     endforeach()")
 
 # ---- the service and the wall check
-add_executable(ferrix-aid aid/main.cpp aid/aid.cpp aid/aid.h aid/engine.cpp aid/engine.h aid/painter.cpp aid/painter.h)
+add_executable(ferrix-aid aid/main.cpp aid/aid.cpp aid/aid.h aid/engine.cpp aid/engine.h aid/painter.cpp aid/painter.h
+               # Search by meaning's model and engine (src/meaning)
+               ../meaning/engine/meaningservice.cpp ../meaning/engine/meaningservice.h ../meaning/engine/fetcher.cpp ../meaning/engine/fetcher.h
+               ../meaning/engine/embedclient.cpp ../meaning/engine/embedclient.h)
+target_include_directories(ferrix-aid PRIVATE ${CMAKE_SOURCE_DIR}/meaning/engine)
 target_link_libraries(ferrix-aid PRIVATE Qt6::Core Qt6::DBus Qt6::Network)
 add_executable(ferrix-ai-wallcheck wallcheck.cpp)
 set_target_properties(ferrix-ai-wallcheck PROPERTIES AUTOMOC OFF)
@@ -71,4 +75,5 @@ install(FILES ferrix-aid.service ferrix-aid-resume.service ferrix-ai-engine.serv
 install(FILES org.ferrix.AI.conf DESTINATION share/dbus-1/system.d)
 install(FILES org.ferrix.AI.service DESTINATION share/dbus-1/system-services)
 install(FILES org.ferrix.ai.policy DESTINATION share/polkit-1/actions)
-install(FILES models.json DESTINATION share/ferrix/ai)
+install(FILES ${CMAKE_SOURCE_DIR}/meaning/ferrix-ai-meaning.service DESTINATION lib/systemd/system)
+install(FILES models.json ${CMAKE_SOURCE_DIR}/meaning/meaning-model.json DESTINATION share/ferrix/ai)

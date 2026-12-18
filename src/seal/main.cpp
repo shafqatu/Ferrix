@@ -129,9 +129,10 @@ const std::vector<Spec> &specs()
         // person's account servers, its two sockets' folders, the keyring's socket
         {"pim", "/usr/libexec/ferrix-pim", false, true,
          {{"ferrix-pim", true, true}, {"ferrix-pim-mail", true, true}, {"ferrix-keyring", false, false}}},
-        // Ferrix Pictures: no network
+        // Ferrix Pictures: no network; search by meaning's narrow door for it (which
+        // pictures show a red car: src/search/service/picturesdoor.h)
         {"pictures", "/usr/bin/ferrix-pictures", true, false,
-         {{"ferrix-open", false, false}, {"ferrix-print-jobs", true, true}, {"ferrix-mail", false, true}}},
+         {{"ferrix-open", false, false}, {"ferrix-print-jobs", true, true}, {"ferrix-mail", false, true}, {"ferrix-search-pictures", false, true}}},
         // Ferrix Camera: no network; PipeWire's socket (the cameras, and the
         // microphone while filming; the top bar's light names it), and its own
         // folder, where Contacts' "Take one…" picture waits to be picked up
@@ -173,6 +174,11 @@ const std::vector<Spec> &specs()
         // Exact pages of an office file (LibreOffice without a window): no screen,
         // no network, nothing shown; a copy comes in on stdin, a PDF goes out
         {"office-render", "/usr/libexec/ferrix-office-render", false, false, {}},
+        // Help from a friend (src/friend): the line to the other computer (the network,
+        // nothing else), and the unpacking of the pictures that come from there
+        // (nothing at all): bytes in on stdin, out on stdout
+        {"friend-line", "/usr/libexec/ferrix/ferrix-friend-line", false, true, {}},
+        {"friend-view", "/usr/libexec/ferrix/ferrix-friend-view", false, false, {}},
     };
     return all;
 }

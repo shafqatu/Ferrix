@@ -44,6 +44,10 @@ public:
     void keepOn(const QString &which);
     // Strict, or anything else that ends all remote access at once
     void allOff(const QString &why);
+    // Travel mode: all of it off, and back as it was when the trip is over (what
+    // would have ended by itself meanwhile stays off)
+    void hold(bool on, bool strict);
+    bool held() const { return !m_held.isEmpty(); }
     // Ends one remote login (a logind session id); false if it isn't one
     bool disconnect(const QString &session);
 
@@ -89,6 +93,7 @@ private:
     static QString describe(const Part &p, const QString &networkName);
 
     Part m_login, m_desktop;
+    QJsonObject m_held;           // {login, desktop}: what was on when travelling began
     QJsonObject m_trusted;        // network id → its name
     QList<Session> m_sessions;    // remote logins now (logind sessions of sshd)
     QHash<QString, qint64> m_since;

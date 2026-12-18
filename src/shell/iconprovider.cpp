@@ -2,11 +2,17 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QIcon>
+#include <QMutex>
 
 IconProvider::IconProvider() : QQuickImageProvider(QQuickImageProvider::Pixmap) {}
 
 QPixmap IconProvider::requestPixmap(const QString &id, QSize *size, const QSize &requestedSize)
 {
+    // One at a time: Qt's icon themes may only be asked from one thread at once, and QML asks
+    // from two (a picture with "asynchronous" from its reader, any other from the window's own).
+    // At the same moment Qt can crash: most likely what killed the desktop at one sign-in (18 Dec 2026).
+    static QMutex one;
+    const QMutexLocker locked(&one);
     const int px = requestedSize.width() > 0 ? requestedSize.width() : 48;
     QIcon icon;
     if (id.startsWith(QLatin1Char('/')) && QFileInfo::exists(id)) {

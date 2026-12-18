@@ -1,6 +1,7 @@
 #include "index.h"
 #include "foldtokenizer.h"
 #include "kinds.h"
+#include "scrubfile.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -16,6 +17,10 @@
 
 namespace
 {
+// Set when SQLite finds the file damaged, by any of the statements here
+bool g_damaged = false;
+void watchFor(int rc) { if (rc == SQLITE_CORRUPT || rc == SQLITE_NOTADB) g_damaged = true; }
+
 // 2 (13 Dec 2026): names and contents through the "ferrix" tokenizer, which
 // folds Arabic and Urdu letter forms and vowel marks (foldtokenizer.h)
 constexpr int kSchema = 2;
@@ -46,8 +51,9 @@ struct Stmt
     sqlite3_stmt *s = nullptr;
     explicit Stmt(sqlite3_stmt *st) : s(st) {}
     ~Stmt() { sqlite3_finalize(s); }
-    bool step() { return s && sqlite3_step(s) == SQLITE_ROW; }
-    bool run() { return s && sqlite3_step(s) == SQLITE_DONE; }
+    bool step() { return s && rc(sqlite3_step(s)) == SQLITE_ROW; }
+    bool run() { return s && rc(sqlite3_step(s)) == SQLITE_DONE; }
+    static int rc(int code) { watchFor(code); return code; }
     operator bool() const { return s != nullptr; }
 };
 
@@ -137,6 +143,8 @@ int nameScore(const QString &name, const QStringList &words, qint64 mtime)
 
 Index::~Index() { close(); }
 
+bool Index::damaged() const { return g_damaged; }
+
 void Index::close()
 {
     if (m_db) sqlite3_close_v2(m_db);
@@ -146,7 +154,8 @@ void Index::close()
 bool Index::exec(const char *sql)
 {
     char *err = nullptr;
-    if (sqlite3_exec(m_db, sql, nullptr, nullptr, &err) != SQLITE_OK) {
+    if (const int rc = sqlite3_exec(m_db, sql, nullptr, nullptr, &err); rc != SQLITE_OK) {
+        watchFor(rc);
         qWarning("ferrix-search: %s (%s)", err ? err : "?", sql);
         sqlite3_free(err);
         return false;
@@ -157,7 +166,8 @@ bool Index::exec(const char *sql)
 sqlite3_stmt *Index::prepare(const char *sql)
 {
     sqlite3_stmt *s = nullptr;
-    if (sqlite3_prepare_v2(m_db, sql, -1, &s, nullptr) != SQLITE_OK) {
+    if (const int rc = sqlite3_prepare_v2(m_db, sql, -1, &s, nullptr); rc != SQLITE_OK) {
+        watchFor(rc);
         qWarning("ferrix-search: %s (%s)", sqlite3_errmsg(m_db), sql);
         return nullptr;
     }
@@ -167,6 +177,7 @@ sqlite3_stmt *Index::prepare(const char *sql)
 bool Index::open(const QString &path, QString *error)
 {
     close();
+    g_damaged = false;
     m_path = path;
     const QString dir = QFileInfo(path).absolutePath();
     QDir().mkpath(dir);
@@ -211,12 +222,26 @@ bool Index::open(const QString &path, QString *error)
                     && exec("CREATE VIRTUAL TABLE IF NOT EXISTS bodyvocab USING fts5vocab(body, 'row')")
                     && exec("CREATE TABLE IF NOT EXISTS recent(kind TEXT, key TEXT, title TEXT, detail TEXT, at INTEGER, PRIMARY KEY(kind, key))")
                     && exec("CREATE TABLE IF NOT EXISTS work(hour INTEGER PRIMARY KEY, cpu INTEGER, files INTEGER)");
-    if (!ok) {
+    if (!ok || g_damaged) {
         if (error) *error = QString::fromUtf8(sqlite3_errmsg(m_db));
+        const bool again = g_damaged && !m_again;
         close();
-        return false;
+        if (!again) return false;
+        // Damaged: everything in it comes from the person's files, so it's made again from them
+        qWarning("ferrix-search: the index is damaged; making it again");
+        for (const char *suffix : {"", "-wal", "-shm"}) QFile::remove(path + QLatin1String(suffix));
+        m_again = true;
+        const bool opened = open(path, error);
+        m_again = false;
+        return opened;
     }
     if (!was.isEmpty() && was.toInt() < 2) exec("INSERT INTO names(rowid, name) SELECT id, name FROM files");
+    // What's deleted is overwritten at once (a file deleted, left out, packed for
+    // travel): SQLite's pages with zeros, FTS5's lists without the old words.
+    // An index from before this has old pages: clean() sees to them, once
+    exec("PRAGMA secure_delete=ON");
+    for (const char *t : {"INSERT INTO names(names, rank) VALUES('secure-delete', 1)", "INSERT INTO body(body, rank) VALUES('secure-delete', 1)"}) exec(t);
+    if (was.isEmpty()) setKv(QStringLiteral("clean"), QStringLiteral("1"));
     if (kv(QStringLiteral("schema")) != QString::number(kSchema)) setKv(QStringLiteral("schema"), QString::number(kSchema));
     return true;
 }
@@ -306,6 +331,77 @@ void Index::removeUnder(const QString &folder)
 {
     const QHash<QString, Known> under = known(folder);
     for (const Known &k : under) remove(k.id);
+}
+
+void Index::forget(const QStringList &paths)
+{
+    begin();
+    for (const QString &p : paths) {
+        const QString path = QDir::cleanPath(p);
+        if (!path.startsWith(QLatin1Char('/')) || path == QLatin1String("/")) continue;
+        {
+            // The small previews are written over, not only let go of
+            Stmt t(prepare("SELECT thumb FROM files WHERE thumb <> '' AND (path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/')"));
+            bind(t.s, 1, path);
+            while (t.step()) ferrix::scrubAndRemove(QFile::encodeName(col(t.s, 0)).constData());
+        }
+        removeUnder(path);
+        Stmt s(prepare("DELETE FROM recent WHERE kind = 'file' AND (key = ?1 OR substr(key, 1, length(?1) + 1) = ?1 || '/')"));
+        bind(s.s, 1, path);
+        s.run();
+    }
+    commit();
+    clean();
+}
+
+void Index::clean()
+{
+    if (kv(QStringLiteral("clean")).isEmpty()) {
+        // Once, for an index from before deleted things were overwritten
+        exec("INSERT INTO names(names) VALUES('optimize')");
+        exec("INSERT INTO body(body) VALUES('optimize')");
+        setKv(QStringLiteral("clean"), QStringLiteral("1"));
+        exec("VACUUM");
+    }
+    exec("PRAGMA wal_checkpoint(TRUNCATE)");
+}
+
+QJsonObject Index::file(qint64 id, const Query &q)
+{
+    QVariantList binds{id};
+    const QString sql = QStringLiteral("SELECT f.path, f.name, f.folder, f.kind, f.filter, f.size, f.mtime, f.title, f.thumb, f.meta, f.grp FROM files f WHERE f.id = ?")
+                        + filterSql(q, binds);
+    Stmt s(prepare(sql.toUtf8().constData()));
+    if (!s) return {};
+    bindAll(s.s, binds);
+    if (!s.step()) return {};
+    QJsonObject j = fileJson(col(s.s, 0), col(s.s, 1), col(s.s, 2), col(s.s, 3), col(s.s, 4), sqlite3_column_int64(s.s, 5), sqlite3_column_int64(s.s, 6));
+    if (!col(s.s, 7).isEmpty()) j["title"] = col(s.s, 7);
+    if (!col(s.s, 8).isEmpty()) j["thumb"] = col(s.s, 8);
+    const QJsonObject meta = QJsonDocument::fromJson(col(s.s, 9).toUtf8()).object();
+    if (!meta.isEmpty()) j["meta"] = meta;
+    j["group"] = col(s.s, 10);
+    return j;
+}
+
+qint64 Index::idOf(const QString &path)
+{
+    Stmt s(prepare("SELECT id FROM files WHERE path = ?"));
+    bind(s.s, 1, path);
+    return s.step() ? sqlite3_column_int64(s.s, 0) : 0;
+}
+
+QStringList Index::missing(qint64 id, const QStringList &words)
+{
+    QStringList out;
+    for (const QString &w : words) {
+        Stmt s(prepare("SELECT instr(ferrix_fold(f.name), ?2) > 0 OR EXISTS (SELECT 1 FROM parts p JOIN body b ON b.rowid = p.id"
+                       " WHERE p.file = f.id AND instr(ferrix_fold(b.text), ?2) > 0) FROM files f WHERE f.id = ?1"));
+        sqlite3_bind_int64(s.s, 1, id);
+        bind(s.s, 2, ferrix::fold(w));
+        if (s.step() && !sqlite3_column_int(s.s, 0)) out << w;
+    }
+    return out;
 }
 
 QList<Index::Pending> Index::pending(int limit)

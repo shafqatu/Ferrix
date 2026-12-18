@@ -30,6 +30,8 @@ add_executable(ferrix-securityd main.cpp service.cpp service.h remote.cpp remote
                camerastrict.cpp camerastrict.h
                # Fingerprint login: the finger broker and fprintd (fingerbroker.h)
                fingerbroker.cpp fingerbroker.h fingers.cpp fingers.h quickmethod.h
+               # Travel mode's stricter locks (src/travel)
+               ${CMAKE_SOURCE_DIR}/travel/locks/locks.cpp ${CMAKE_SOURCE_DIR}/travel/locks/locks.h
                # Only the kernel-protected shell answers questions, and only the
                # protected lock screen unlocks (src/capture/trust.hpp)
                ${CMAKE_SOURCE_DIR}/capture/trust.cpp ${CMAKE_SOURCE_DIR}/common/protectedcaller.cpp)

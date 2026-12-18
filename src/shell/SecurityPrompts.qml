@@ -45,6 +45,14 @@ Window {
     // someone around (Guide.busy) the others wait too
     readonly property var warning: (Shell.openPanel === "clock" || Guide.busy) && Warnings.current.urgent !== true ? ({}) : Warnings.current
     readonly property bool hasWarning: (warning.id || "") !== ""
+    // An app that keeps closing since an update: back to the day before? (DiaryOffer.qml)
+    readonly property bool hasOffer: (Diary.offer.key || "") !== "" && Shell.openPanel !== "clock" && !Guide.busy
+    onHasOfferChanged: { Qt.callLater(updateInput); repaint.kick() }
+    // Monday's card (src/report): one professor at a time, and not over a film
+    WeeklyTurn { id: weekly; held: win.hasWarning || Shell.openPanel === "clock" || Shell.openPanel === "professor" || Guide.busy || Notifications.quiet; hovered: weeklyCard.hovered }
+    readonly property bool hasWeekly: weekly.week !== "" && !weekly.held
+    onHasWeeklyChanged: { Qt.callLater(updateInput); repaint.kick() }
+    function showWeekly() { weekly.look() }     // (pictures)
     readonly property bool square: t.popRadius === 0
 
     Component.onCompleted: {
@@ -53,12 +61,12 @@ Window {
         updateInput()
         presence.ready = true
     }
-    readonly property bool hasCards: list.length > 0 || banners.length > 0 || nearbyCards.length > 0 || printCards.length > 0 || phoneCards.length > 0 || cameraCards.length > 0 || hasWarning
+    readonly property bool hasCards: list.length > 0 || banners.length > 0 || nearbyCards.length > 0 || printCards.length > 0 || phoneCards.length > 0 || cameraCards.length > 0 || hasWarning || hasWeekly || hasOffer
     Presence { id: presence; window: win; shown: win.hasCards }
     function updateInput() {
         if (!hasCards) Layer.setInputRect(win, 0, 0, 1, 1)
         else {
-            const side = hasWarning ? 0 : cards.width - narrow
+            const side = hasWarning || hasWeekly ? 0 : cards.width - narrow
             Layer.setInputRect(win, Math.round(cards.x + side), Math.round(cards.y), Math.ceil(cards.width - side), Math.ceil(cards.height))
         }
     }
@@ -149,7 +157,7 @@ Window {
             else if (q.kind === "keyboard") out.push({ k: qsTr("Why ask"), v: qsTr("A keyboard can type commands as if it were you. Allow it only if you just plugged it in yourself.") })
             else if (q.kind === "network") out.push({ k: qsTr("Why ask"), v: qsTr("A network adapter can reroute this computer’s traffic. Allow it only if you just plugged it in yourself.") })
             else if (q.kind === "unknown") out.push({ k: qsTr("Why ask"), v: qsTr("It doesn’t say what kind of device it is. Some network adapters and other risky devices work this way.") })
-            else out.push({ k: qsTr("Why ask"), v: qsTr("At the Strict level every new device asks first.") })
+            else out.push({ k: qsTr("Why ask"), v: Security.status.level === "strict" ? qsTr("At the Strict level every new device asks first.") : qsTr("While you’re travelling every new device asks first.") })
             return out
         }
         if (q.kind === "changed") {
@@ -533,6 +541,21 @@ Window {
                 visible: win.hasWarning
                 width: cards.width
                 warning: win.warning
+                onHeightChanged: Qt.callLater(win.updateInput)
+            }
+            DiaryOffer {
+                visible: win.hasOffer
+                x: cards.width - win.narrow; width: win.narrow
+                offer: Diary.offer
+                onHeightChanged: Qt.callLater(win.updateInput)
+            }
+            // Last week in four lines (src/report/shell)
+            WeeklyCard {
+                id: weeklyCard
+                visible: win.hasWeekly
+                width: cards.width
+                week: weekly.week
+                onGone: weekly.go()
                 onHeightChanged: Qt.callLater(win.updateInput)
             }
             Repeater {

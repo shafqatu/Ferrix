@@ -4,7 +4,8 @@ import Ferrix.Shell
 import "SearchSettings.js" as SearchSettings
 
 // One row of the search list: a group's heading, or something found (a
-// file, words inside a file, an app, a setting, a sum, Mail, a suggestion).
+// file, words inside a file, an app, a setting, a sum, Mail, a suggestion),
+// up to three photos found by meaning, or a line to read ("note").
 Item {
     id: row
     required property var modelData
@@ -13,10 +14,65 @@ Item {
     property bool selected: false
     signal picked()
     signal opened(bool alt)
+    property int photoAt: 0
+    signal photoPicked(int which)
+    signal more()               // "All 31 ›"
     readonly property var d: modelData
     readonly property var t: Theme.t
     readonly property bool isHeader: d.kind === "header"
-    height: isHeader ? (index === 0 ? 22 : 30) : (d.kind === "ask" ? 52 : (d.kind === "inside" ? 54 : 42))
+    readonly property bool isNote: d.kind === "note"
+    readonly property bool isPhotos: d.kind === "photos"
+    readonly property bool plain: !isHeader && !isNote && !isPhotos
+    height: isHeader ? (index === 0 ? 22 : 30) : isPhotos ? 104 : isNote ? noteText.implicitHeight + 12 : (d.kind === "ask" ? 52 : Math.max(d.kind === "inside" || d.kind === "means" ? 54 : 42, itsWords.implicitHeight + 6))     // (Nastaliq needs more than Latin letters)
+
+    Text {
+        id: noteText
+        visible: row.isNote
+        x: 8; y: 4; width: parent.width - 16
+        wrapMode: Text.Wrap
+        text: row.isNote ? row.d.text : ""
+        color: row.t.muted; font.family: row.t.font; font.pixelSize: Theme.fs(12)
+    }
+    // Photos, closest first: the whole tile is the picture
+    Row {
+        visible: row.isPhotos
+        x: 6; y: 5
+        spacing: 9
+        Repeater {
+            model: row.isPhotos ? row.d.items : []
+            delegate: Item {
+                id: tile
+                required property var modelData
+                required property int index
+                readonly property bool on: row.selected && index === Math.min(row.photoAt, row.d.items.length - 1)
+                width: (row.width - 12 - 18) / 3; height: 95
+                Rectangle {   // the ring around the picked one
+                    visible: tile.on
+                    anchors.fill: parent; anchors.margins: -4
+                    radius: row.t.popRadius > 0 ? 11 : 0
+                    color: "transparent"
+                    border.width: 2; border.color: row.t.style === "mono" ? "#000000" : row.t.accent
+                }
+                RoundPicture {
+                    id: tilePicture
+                    anchors.fill: parent
+                    source: tile.modelData.thumb || ""
+                    radius: row.t.popRadius > 0 ? 8 : 0
+                    edge: row.t.style === "mono" ? "#000000" : Qt.alpha(row.t.text, 0.12)
+                }
+                SearchBadge { anchors.centerIn: parent; visible: !tilePicture.ready; size: 40; name: tile.modelData.name || ""; filter: "picture" }
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onEntered: row.photoPicked(tile.index)
+                    onClicked: (ev) => { row.photoPicked(tile.index); row.opened((ev.modifiers & Qt.ControlModifier) !== 0) }
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: tile.modelData.name || ""
+                }
+            }
+        }
+    }
 
     // A group's heading ("TOP HIT", "FILES · All 9 ›")
     Item {
@@ -32,11 +88,17 @@ Item {
             visible: (row.d.more || "") !== ""
             text: row.d.more || ""
             color: row.t.accent; font.family: row.t.font; font.pixelSize: Theme.fs(10.5); font.weight: Font.DemiBold
+            MouseArea {
+                anchors.fill: parent; anchors.margins: -4
+                enabled: !!row.d.all
+                cursorShape: Qt.PointingHandCursor
+                onClicked: row.more()
+            }
         }
     }
 
     Rectangle {
-        visible: !row.isHeader
+        visible: row.plain
         anchors.fill: parent; anchors.topMargin: 1; anchors.bottomMargin: 1
         radius: row.t.popRadius > 0 ? 7 : 0
         color: row.selected ? (row.t.style === "mono" ? "#000000" : Qt.alpha(row.t.accent, row.t.dark ? 0.28 : 0.13))
@@ -50,11 +112,11 @@ Item {
     // The picture on the left
     Item {
         id: pic
-        visible: !row.isHeader
+        visible: row.plain
         x: 8; anchors.verticalCenter: parent.verticalCenter
         width: 30; height: 30
         SearchBadge {
-            visible: row.d.kind === "file" || row.d.kind === "inside"
+            visible: row.d.kind === "file" || row.d.kind === "inside" || row.d.kind === "means" || row.d.kind === "photo"
             anchors.centerIn: parent
             size: 28
             name: row.d.name || ""; filter: row.d.filter || ""; thumb: row.d.thumb || ""
@@ -99,7 +161,8 @@ Item {
 
     // Its words
     Column {
-        visible: !row.isHeader
+        id: itsWords
+        visible: row.plain
         x: 48; anchors.verticalCenter: parent.verticalCenter
         width: parent.width - x - kindLabel.width - 14
         spacing: 1
@@ -110,7 +173,7 @@ Item {
                 const v = row.view, d = row.d
                 switch (d.kind) {
                 case "file": return v ? v.markName(d.name || "") : (d.name || "")
-                case "inside": return d.name || ""
+                case "inside": case "means": case "photo": return d.name || ""
                 case "app": return d.app ? d.app.name : ""
                 case "setting": return d.label || ""
                 case "sum": return d.refused ? d.expr : d.result
@@ -123,16 +186,26 @@ Item {
             }
             color: row.ink; font.family: row.t.font; font.pixelSize: Theme.fs(d.kind === "sum" && !d.refused ? 15 : 13); font.weight: Font.DemiBold
         }
-        // Inside files: the words found, marked (rich text, one line, cut at the
-        // edge: Qt can't elide rich text, and eliding it to two lines drew nothing)
+        // Inside files: the words found, marked (rich text, one line: Qt can't
+        // elide it, so it's cut after the last word that fits)
         Text {
-            visible: row.d.kind === "inside"
+            id: words
+            visible: row.d.kind === "inside" || row.d.kind === "means"
+            FontMetrics { id: letters; font: words.font }
+            function fitted(s) {
+                const wide = t => letters.advanceWidth(t.replace(/[\u0001\u0002]/g, "") + "…")
+                if (width <= 0 || wide(s) <= width) return s
+                let lo = 0, hi = s.length
+                while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (wide(s.slice(0, mid)) <= width) lo = mid; else hi = mid - 1 }
+                const cut = s.slice(0, lo).replace(/\s+\S*$/, "")
+                return cut + (cut.lastIndexOf("\u0001") > cut.lastIndexOf("\u0002") ? "\u0002" : "") + "…"
+            }
             width: parent.width; height: visible ? implicitHeight : 0
             clip: true
             textFormat: Text.RichText
             wrapMode: Text.NoWrap
             maximumLineCount: 1
-            text: row.d.kind === "inside" && row.view ? row.view.marked(row.d.snippet || "") : ""
+            text: visible && row.view ? row.view.marked(fitted(String(row.d.snippet || "").replace(/\s+/g, " ")), row.d.kind === "means") : ""
             color: row.inkMuted; font.family: row.t.font; font.pixelSize: Theme.fs(11)
         }
         Text {
@@ -147,6 +220,8 @@ Item {
                     else if (d.mtime) parts.push(v ? v.when(d.mtime) : "")
                     return parts.filter(x => x).join(" · ")
                 }
+                case "means": return [d.where || "", d.inName ? qsTr("in %1").arg(d.inName) : (d.at && v ? v.when(d.at) : "")].filter(x => x).join(" · ")
+                case "photo": return [d.where || "", d.at && v ? v.when(d.at) : ""].filter(x => x).join(" · ")
                 case "inside": return (d.where || "") + (d.pages > 1 ? " · " + qsTr("page %1 of %2").arg(d.page).arg(d.pages) : "")
                 case "app": return d.detail || (d.app ? (d.app.comment || qsTr("App")) : "")
                 case "setting": return d.detail || ""
@@ -163,12 +238,12 @@ Item {
     }
     Text {
         id: kindLabel
-        visible: !row.isHeader
+        visible: row.plain
         anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
         text: {
             const d = row.d
             switch (d.kind) {
-            case "file": case "inside": return d.label || ""
+            case "file": case "inside": case "means": case "photo": return d.label || ""
             case "app": return qsTr("App")
             case "setting": return d.inPlace ? qsTr("Switch") : qsTr("Setting")
             case "sum": return d.refused ? "" : qsTr("Enter copies")
@@ -182,7 +257,7 @@ Item {
     }
     MouseArea {
         id: mouse
-        visible: !row.isHeader
+        visible: row.plain
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor

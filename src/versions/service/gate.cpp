@@ -173,14 +173,14 @@ void Gate::answerLoop()
     qint64 fed = 0;
     while (!m_stop) {
         pollfd q[2] = {{m_fd, POLLIN, 0}, {m_wake, POLLIN, 0}};
-        int wait = 1000;
+        int wait = 3000;        // nothing to do: only to tell systemd it's alive (WatchdogSec=8)
         {
             std::lock_guard l(m_lock);
             if (!m_copying.isEmpty()) wait = 100;   // someone is waiting for a copy
         }
         const int got = ::poll(q, 2, wait);
         const qint64 now = steady();
-        if (now - fed >= 1000) {
+        if (now - fed >= 2500) {
             fed = now;
             if (m_calls.alive) m_calls.alive();
         }

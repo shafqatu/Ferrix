@@ -58,7 +58,7 @@ const Page kPages[] = {
     {"power", "Power & Battery", "power", "power battery sleep suspend charge charging lid energy"},
     {"hardware", "Hardware", "hardware", "hardware processor cpu memory ram device devices"},
     {"drivers", "Drivers", "drivers", "driver drivers nvidia graphics gpu firmware"},
-    {"sharing", "Sharing & Casting", "cast", "cast casting share sharing remote desktop ssh tv"},
+    {"sharing", "Sharing & Casting", "cast", "cast casting share sharing remote desktop ssh tv friend helper"},
     {"tasks", "Task Manager", "taskmanager", "task process frozen slow hang stuck kill quit memory"},
     {"disks", "Disks", "diskusage", "disk disks storage space full partition drive"},
     {"env", "Environment & Aliases", "env", "environment variable variables alias aliases path"},
@@ -69,6 +69,7 @@ const Page kPages[] = {
     {"security", "Security Center", "security", "security firewall usb virus malware protection"},
     {"netmonitor", "Network Monitor", "netmonitor", "traffic connections bandwidth monitor"},
     {"certificates", "Certificates", "certificates", "certificate certificates tls"},
+    {"travel", "Travel", "travel", "travel trip travelling traveling holiday vacation border customs suitcase pack unpack"},
     {"privacy", "Privacy", "privacy", "privacy location camera microphone permission permissions history tracking"},
     {"ai", "Professor", "ai", "assistant model professor ai artificial intelligence"}};
 

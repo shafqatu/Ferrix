@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Get help from a friend
+GenericName=Remote Help
+Comment=Someone you trust sees your screen and shows you how
+Keywords=remote;support;help;screen;share;teamviewer;anydesk;quick assist;family;friend;
+Exec=ferrix-friend
+Icon=org.ferrix.Friend
+Terminal=false
+Categories=System;Utility;

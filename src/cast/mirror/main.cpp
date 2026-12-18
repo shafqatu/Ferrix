@@ -2,6 +2,7 @@
 //
 //   /usr/libexec/ferrix-cast-mirror --output NAME | --view ID  --label TV [--fps N] [--sound] [--no-pointer]
 //       [--format ts --size WxH --level 3.1|4.1 --audio aac|lpcm]   Miracast: MPEG-TS at the agreed size
+//       [--format vp8]   for a friend who helps (src/friend/mirror/vp8out.h), where that was built in
 //   /usr/libexec/ferrix-cast-mirror --thumbnails ID,ID,... --dir DIR
 //                                   small pictures of those windows (DIR/ID.png) for the shell's window picker
 //
@@ -17,6 +18,9 @@
 // SIGTERM ends it cleanly.
 #include "capture.h"
 #include "trust.hpp"
+#ifdef FERRIX_FRIEND_VP8
+#include "vp8out.h"
+#endif
 
 #include <QCommandLineParser>
 #include <QFile>
@@ -34,6 +38,7 @@
 #include <csignal>
 #include <cstdio>
 #include <spawn.h>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -131,6 +136,10 @@ int main(int argc, char **argv)
             std::fprintf(stderr, "ferrix-cast-mirror: refused: the program that started it %s\n", why.c_str());
             return 3;
         }
+        // The desktop stops by itself: nobody could end this any more, so it ends too
+        // (asked for here, as the kernel forgets it when it starts a setgid program)
+        ::prctl(PR_SET_PDEATHSIG, SIGTERM);
+        if (::getppid() != parent) return 3;
     }
 
     std::signal(SIGPIPE, SIG_IGN);
@@ -142,7 +151,7 @@ int main(int argc, char **argv)
     p.addOption({QStringLiteral("fps"), QStringLiteral("Pictures a second."), QStringLiteral("n"), QStringLiteral("30")});
     p.addOption({QStringLiteral("sound"), QStringLiteral("Send what plays on this computer as well.")});
     p.addOption({QStringLiteral("no-pointer"), QStringLiteral("Leave the pointer out.")});
-    p.addOption({QStringLiteral("format"), QStringLiteral("mp4 (Google Cast) or ts (Miracast)."), QStringLiteral("format"), QStringLiteral("mp4")});
+    p.addOption({QStringLiteral("format"), QStringLiteral("mp4 (Google Cast), ts (Miracast) or vp8 (help from a friend)."), QStringLiteral("format"), QStringLiteral("mp4")});
     p.addOption({QStringLiteral("size"), QStringLiteral("The picture's size (Miracast: as agreed)."), QStringLiteral("WxH")});
     p.addOption({QStringLiteral("level"), QStringLiteral("H.264 level (Miracast: as agreed)."), QStringLiteral("level"), QStringLiteral("4.1")});
     p.addOption({QStringLiteral("audio"), QStringLiteral("Sound codec with --sound: aac or lpcm."), QStringLiteral("codec"), QStringLiteral("aac")});
@@ -192,7 +201,8 @@ int main(int argc, char **argv)
             status = 4;
             return;
         }
-        capture.setLabel(QStringLiteral("Cast · %1").arg(p.value(QStringLiteral("label"))));
+        const bool forFriend = p.value(QStringLiteral("format")) == QLatin1String("vp8");
+        capture.setLabel(QStringLiteral("%1 · %2").arg(forFriend ? QStringLiteral("Friend") : QStringLiteral("Cast"), p.value(QStringLiteral("label"))));
         auto grab = [&] { return view ? capture.captureView(view, flags) : capture.captureOutput(output, flags); };
 
         // The first picture decides the stream's size
@@ -203,6 +213,27 @@ int main(int argc, char **argv)
             return;
         }
         QImage img = first.image;
+        if (forFriend) {
+#ifdef FERRIX_FRIEND_VP8
+            // Sharp text matters more than a TV's size: every dot, unless it's a 4K screen
+            QImage last = img;
+            status = friendmirror::stream([&] {
+                while (!g_stop) {
+                    const FerrixCapture::Shot shot = grab();
+                    if (shot.ok()) return last = shot.image.width() > 2600 ? halve(shot.image) : shot.image;
+                    if (shot.error == QLatin1String("gone")) return QImage();
+                    if (shot.error != QLatin1String("locked") && shot.error != QLatin1String("busy")) return pausePicture(last, last.size());
+                    if (shot.error == QLatin1String("locked")) return pausePicture(QImage(), last.size());
+                    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+                }
+                return QImage();
+            }, fps, g_stop, g_paused);
+#else
+            std::fprintf(stderr, "ferrix-cast-mirror: built without pictures for a friend (libvpx)\n");
+            status = 6;
+#endif
+            return;
+        }
         // A big screen goes at half size (a 4K screen as 1080p); fewer bytes
         // through the pipe, and the TV gets 1080p either way
         const bool half = img.width() > 2600;

@@ -49,6 +49,7 @@ Column {
         "password-changed": qsTr("Your password changed: type it once, then a finger works again."),
         "level": qsTr("The security level changed: your password comes first once."),
         "lid": qsTr("The lid is closed: the reader is under it."),
+        "travel": qsTr("You’re travelling: only your password opens this computer. Control Panel › Travel has the switch."),
         "remote": qsTr("Someone is connected from another computer: fingers wait until they leave.")
     })[now.lock || ""] || ""
 

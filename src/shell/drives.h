@@ -12,6 +12,8 @@ class DriveMounter : public QObject
     Q_OBJECT
 public:
     explicit DriveMounter(QObject *parent = nullptr);
+    /** The drive with this file system's id, if it's plugged in and not open yet (travel mode's, at login). */
+    void mountNow(const QString &uuid);
 
 signals:
     /** One you just plugged in is open, at this place. */

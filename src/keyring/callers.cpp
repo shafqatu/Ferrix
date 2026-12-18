@@ -451,6 +451,9 @@ void CallerResolver::scan()
             }
         }
     }
+    // Travel's window asks through its engine
+    const QString travel = m_names.value(QStringLiteral("/usr/bin/ferrix-travel"));
+    if (!travel.isEmpty()) m_names.insert(QStringLiteral("/usr/libexec/ferrix/ferrix-travel-engine"), travel);
 }
 
 QString CallerResolver::appName(const QString &exe)

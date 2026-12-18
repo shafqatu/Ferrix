@@ -39,6 +39,7 @@ int main(int argc, char **argv)
     // Fingerprint login: "password or finger" and its rules (fingerbroker.h),
     // when the image has fprintd
     FingerBroker fingers([&service] { return service.level(); });
+    fingers.rests = [&service](uint uid) { return service.fingerRests(uid); };
     if (QFileInfo::exists(QStringLiteral("/usr/libexec/fprintd"))) {
         service.onLevelChanged = [&fingers] { fingers.levelChanged(); };
         fingers.start();

@@ -1,4 +1,7 @@
 #pragma once
+#include "kernelnews.h"
+#include "minuteclock.h"
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QObject>
 #include <QQmlEngine>
@@ -15,6 +18,7 @@ class PrivacyMonitor;
 class WayfireIpc;
 class QProcess;
 class SessionSettings;
+class OnBattery;
 class QFileSystemWatcher;
 
 // Everything the shell's QML needs from the system, in one place.
@@ -259,11 +263,14 @@ public:
 public slots:
     void toggleLauncher();
     // iwd or BlueZ said something changed (system bus signals): look again at the next facts tick
-    void wifiMayHaveChanged() { m_wifiAt = 0; }
-    void bluetoothMayHaveChanged() { m_btAt = 0; }
+    void wifiMayHaveChanged() { m_wifiAt = 0; factsSoonOnBattery(); }
+    void zoneMayHaveChanged();
+    void bluetoothMayHaveChanged() { m_btAt = 0; factsSoonOnBattery(); }
     // Super+Space, Super+S: the launcher opens straight into search, or closes
     // when it's already searching (Launcher.qml decides, on searchRequested)
     void openSearch() { emit searchRequested(); }
+    // The search box with a file in it, for others like it ("Find Similar" in Files and Pictures)
+    void findSimilar(const QString &path) { emit similarRequested(path); }
     // Ask every shell window for one full repaint (see Main.qml).
     void requestRepaint() { emit repaintRequested(); }
 
@@ -282,6 +289,7 @@ signals:
     void privacyChanged();
     void launcherToggled();
     void searchRequested();
+    void similarRequested(const QString &path);
     void clipboardRequested();
     void emojiRequested();
     void repaintRequested();
@@ -301,6 +309,9 @@ private:
     void onEvent(const QString &name, const QJsonObject &data);
     void tickClock();
     void refreshFacts();
+    void paceFacts();
+    // (the 5-s look picks it up otherwise)
+    void factsSoonOnBattery() { if (m_facts.interval() > 5000 && !m_factsSoon.isActive()) m_factsSoon.start(2000); }
     QVariantMap readBattery() const;
     void offerInstalledPackages();
 public:
@@ -327,7 +338,12 @@ private:
     Apps *m_apps;
     WayfireIpc *m_ipc;
     SessionSettings *m_session;          // keyboard, mouse, shortcuts, idle (session.json)
-    QTimer m_clock, m_facts, m_viewRefresh, m_appsRefresh, m_slideTimer;
+    OnBattery *m_onBattery;              // the darker, slower, plainer screen on battery (onbattery.h)
+    ferrix::MinuteClock m_clock;         // once a minute
+    ferrix::KernelNews m_news;           // the charger, the brightness and the network, as they change
+    QElapsedTimer m_brightnessAt;        // when the shell itself last set the brightness
+    QTimer m_factsSoon;
+    QTimer m_facts, m_viewRefresh, m_appsRefresh, m_slideTimer;
     QString m_slideInterval, m_slideSource = QStringLiteral("mine");
     qint64 m_slideLast = 0;   // when the slideshow last changed the picture (seconds since 1970)
     void advanceSlideshow(bool force = false);

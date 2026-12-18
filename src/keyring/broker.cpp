@@ -245,6 +245,8 @@ QString Broker::reaskTitle(const Caller &c, const QString &purpose, const QStrin
         if (purpose == "export") return tr("%1 wants to export your passwords").arg(app);
         if (purpose == "import") return tr("%1 wants to import passwords").arg(app);
         if (purpose == "audit") return tr("%1 wants to check your passwords’ security").arg(app);
+        if (purpose == "travel") return tr("%1 wants to seal the passwords that stay at home").arg(app);
+        if (purpose == "travel-back") return tr("%1 wants to put your passwords back").arg(app);
         if (purpose == "open") return tr("%1 wants to show your passwords").arg(app);
         return tr("%1 wants to use your passwords").arg(app);
     }

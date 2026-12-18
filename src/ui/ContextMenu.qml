@@ -36,6 +36,8 @@ Item {
     readonly property var t: Theme.t
     readonly property alias cardX: card.x
     readonly property bool icons: entries.some(e => !!e && !!e.icon)
+    // Something above the entries (the dock: what an app in a locker did today)
+    property Component heading: null
 
     // The open submenu: the entry it belongs to, its entries, the keyboard's place in it
     property int subOf: -1
@@ -207,6 +209,7 @@ Item {
             id: col
             x: 6; y: 6
             width: parent.width - 12
+            Loader { width: parent.width; active: menu.heading !== null; visible: active; sourceComponent: menu.heading }
             Repeater {
                 id: rows
                 model: menu.entries

@@ -302,7 +302,8 @@ int SessionSettings::powerValue(const QString &key) const
     // Laptops: screen off after 2 minutes on battery, 10 plugged in; sleep
     // after 15 and 60. Desktops: screen off after 10, and no sleep (some
     // graphics cards don't wake up reliably).
-    static const QHash<QString, int> laptop{{"screenOffBattery", 120}, {"screenOffAC", 600}, {"sleepBattery", 900}, {"sleepAC", 3600}};
+    static const QHash<QString, int> laptop{{"screenOffBattery", 120}, {"screenOffAC", 600}, {"sleepBattery", 900}, {"sleepAC", 3600},
+                                              {"batteryHz", 1}, {"batteryDim", 1}, {"batteryPlain", 1}};
     static const QHash<QString, int> desktop{{"screenOffBattery", 600}, {"screenOffAC", 600}, {"sleepBattery", 0}, {"sleepAC", 0}};
     return (m_hasBattery ? laptop : desktop).value(key);
 }
@@ -310,7 +311,15 @@ int SessionSettings::powerValue(const QString &key) const
 void SessionSettings::setPower(const QString &key, int value)
 {
     static const QStringList keys{"screenOffBattery", "screenOffAC", "sleepBattery", "sleepAC"};
+    static const QStringList choices{"batteryHz", "batteryDim", "batteryPlain"};
     if (key == QLatin1String("powerButton")) { applyPowerButton(); return; }   // the helper changed it: look again
+    if (choices.contains(key) && (value == 0 || value == 1)) {
+        if (powerValue(key) == value) return;
+        m_power.insert(key, value);
+        save();
+        emit powerChanged(key);
+        return;
+    }
     if (!keys.contains(key) || value < 0 || value > 24 * 3600) return;
     m_power.insert(key, value);
     save();

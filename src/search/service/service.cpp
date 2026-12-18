@@ -1,10 +1,11 @@
 #include "service.h"
 #include "language.h"
 #include "kinds.h"
+#include "mountwatch.h"
+#include "powerstate.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
-#include <QDBusInterface>
 #include <QDBusReply>
 #include <QDateTime>
 #include <QDir>
@@ -122,8 +123,11 @@ Service::Service(const QString &indexPath, QObject *parent) : QObject(parent), m
         if (!same && m_settings.on()) m_crawler->rescan();
     });
     connect(&m_reader, &ReaderClient::done, this, &Service::readDone);
+    startMeaning();
     connect(m_crawler, &Crawler::changed, this, [this] {
         changedSoon();
+        m_meaning->filesChanged();
+        if (!m_cleanTimer.isActive()) m_cleanTimer.start();
         if (!m_reader.busy() && !m_pumpTimer.isActive()) m_pumpTimer.start(800);
     });
     connect(m_crawler, &Crawler::walkDone, this, [this] { m_pumpTimer.start(200); });
@@ -134,10 +138,16 @@ Service::Service(const QString &indexPath, QObject *parent) : QObject(parent), m
     m_changedTimer.setSingleShot(true);
     m_changedTimer.setInterval(1500);
     connect(&m_changedTimer, &QTimer::timeout, this, [this] { m_countsAt = 0; emit Changed(); });
+    // Drives: when one is mounted or goes (a moment later, when it has settled)
     auto *drives = new QTimer(this);
-    drives->setInterval(5000);
+    drives->setInterval(500);
+    drives->setSingleShot(true);
     connect(drives, &QTimer::timeout, this, &Service::scanDrives);
-    drives->start();
+    if (!ferrix::watchMounts(this, [drives] { drives->start(); })) {
+        drives->setSingleShot(false);
+        drives->setInterval(10000);
+        drives->start();
+    }
     m_tick.start();
     tick();
     scanDrives();
@@ -518,6 +528,7 @@ QString Service::Status()
     out["drives"] = drives;
     out["notSearched"] = m_notSearched;
     out["settings"] = m_settings.all();
+    out["meaning"] = m_meaning->status();
     return json(out);
 }
 
@@ -533,6 +544,8 @@ QString Service::SetSetting(const QString &key, const QString &jsonValue)
     if (key == QLatin1String("on")) {
         if (m_settings.on() && !wasOn) m_crawler->rescan();
         if (!m_settings.on()) m_reader.stop();
+    } else if (key.startsWith(QLatin1String("meaning."))) {
+        m_meaning->settingsChanged();
     } else if (key.startsWith(QLatin1String("kinds.")) || key == QLatin1String("leftOut") || key == QLatin1String("namesOnly")
                || key == QLatin1String("find.inside")) {
         m_queue.clear();
@@ -541,6 +554,7 @@ QString Service::SetSetting(const QString &key, const QString &jsonValue)
             m_index.begin();
             for (const QString &d : m_settings.leftOut()) if (!d.contains(QLatin1String("/**/"))) m_index.removeUnder(d);
             m_index.commit();
+            m_index.clean();
         }
         m_crawler->rescan();
     } else if (key == QLatin1String("recentDays")) {
@@ -558,6 +572,7 @@ void Service::Pause(int minutes)
 {
     m_settings.set(QStringLiteral("pausedUntil"), minutes > 0 ? double(now() + qint64(minutes) * 60) : 0.0);
     if (minutes > 0) m_reader.stop();
+    m_meaning->hostChanged();
     m_crawler->setPaused(minutes > 0);
     m_pumpTimer.start(minutes > 0 ? 30000 : 200);
     changedSoon();
@@ -569,6 +584,7 @@ void Service::Hold(bool on)
     m_holdUntil = on ? now() + 600 : 0;
     // Step aside at once: the file being read is read again later
     if (on && !was && m_settings.pauseFullscreen()) m_reader.stop();
+    if (on && !was) m_meaning->hostChanged();
     if (!on && was) m_pumpTimer.start(1000);
     if (on != was) changedSoon();
 }
@@ -577,11 +593,13 @@ void Service::Rebuild()
 {
     m_reader.stop();
     m_queue.clear();
+    m_meaning->indexCloses();
     m_index.close();
     for (const char *suffix : {"", "-wal", "-shm"}) QFile::remove(m_indexPath + QLatin1String(suffix));
     QDir(thumbDir()).removeRecursively();
     QDir().mkpath(thumbDir());
     m_index.open(m_indexPath);
+    m_meaning->indexOpened();
     m_crawler->rescan();
     changedSoon();
 }
@@ -597,7 +615,8 @@ QString Service::pauseReason()
         if (m_settings.battery() == QLatin1String("always")) return tr("On battery");
         if (m_settings.battery() == QLatin1String("below50") && m_batteryPercent < 50) return tr("On battery, under 50%");
     }
-    if (m_settings.notBusy()) {
+    // (its own work for search by meaning isn't somebody else's)
+    if (m_settings.notBusy() && !m_meaning->reading()) {
         QFile f(QStringLiteral("/proc/loadavg"));
         if (f.open(QIODevice::ReadOnly)) {
             const double load = f.readAll().split(' ').value(0).toDouble();
@@ -622,6 +641,7 @@ void Service::pump()
     }
     if (m_queue.isEmpty()) m_queue = m_index.pending(40);
     if (m_queue.isEmpty()) {
+        m_meaning->filesChanged();
         changedSoon();
         return;
     }
@@ -662,15 +682,10 @@ void Service::readDone(qint64 id, const QJsonObject &result)
 
 void Service::tick()
 {
-    // On battery, and how full (UPower, when there's a battery at all)
-    QDBusInterface up(QStringLiteral("org.freedesktop.UPower"), QStringLiteral("/org/freedesktop/UPower"), QStringLiteral("org.freedesktop.UPower"),
-                      QDBusConnection::systemBus());
-    if (up.isValid()) {
-        m_onBattery = up.property("OnBattery").toBool();
-        QDBusInterface dev(QStringLiteral("org.freedesktop.UPower"), QStringLiteral("/org/freedesktop/UPower/devices/DisplayDevice"),
-                           QStringLiteral("org.freedesktop.UPower.Device"), QDBusConnection::systemBus());
-        if (dev.isValid()) m_batteryPercent = dev.property("Percentage").toDouble();
-    }
+    // On battery, and how full
+    const ferrix::power::Now power = ferrix::power::read();
+    m_onBattery = power.onBattery;
+    m_batteryPercent = power.percent;
     // The processor time search took this minute: itself, readers that have
     // finished, and the one reading now
     rusage self{}, children{};
@@ -685,6 +700,8 @@ void Service::tick()
     if (m_index.isOpen() && m_settings.recentDays() > 0) m_index.prune(now() - qint64(m_settings.recentDays()) * 86400);
     // Locked drives and network folders: asked once a minute (lsblk), not on every key typed
     m_notSearched = lockedAndShared();
+    // SQLite found the index damaged (a bad disk, a crash): made again from the files
+    if (m_index.damaged()) Rebuild();
     // A pause that has ended
     if (!m_reader.busy() && !m_pumpTimer.isActive()) m_pumpTimer.start(1000);
 }

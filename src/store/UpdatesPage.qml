@@ -130,7 +130,7 @@ Item {
                     readonly property var w: parent.w
                     text: "<b>" + ((w.count || 0) === 1 ? qsTr("1 update waits (%1):") : qsTr("%1 updates wait (%2):").arg(w.count).arg("%1")).arg(w.bytesText || "") + "</b> " +
                           (w.metered ? qsTr("%1 is metered. They start on a network that isn’t.").arg(w.network || qsTr("This network"))
-                                     : w.off ? qsTr("updating by themselves is off.") : qsTr("they go in at the next look."))
+                                     : w.off ? qsTr("updating by themselves is off.") : w.battery ? qsTr("they go in when you plug the computer in.") : qsTr("they go in at the next look."))
                     color: Theme.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
                 }
                 PushButton {

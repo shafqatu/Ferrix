@@ -35,6 +35,10 @@ class Runner
     void measure();
     void onLine(const QJsonObject &line);
     void fail(const Problem &p);
+    // Why a day has no backup ("away": the drive wasn't there, "failed"), for the
+    // professor's weekly report (src/report)
+    // "travelling": the backup's password waits at home (src/travel)
+    void noteMissed(const QString &why);
     void finish();
     void save(bool now);
 

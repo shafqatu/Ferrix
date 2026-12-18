@@ -30,6 +30,7 @@ cmake -G Ninja -S "$SRCDIR/ferrix" -B "$BUILD" \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -DFERRIX_VERSION="${IMAGE_VERSION:-0.0.1}" \
+    -DFERRIX_WHOLE=ON \
     -DFERRIX_BRANDING_DIR="$SRCDIR/branding" "$@"
 # One compile per 2 GB of free memory: QML compiled to C++ is large, and an
 # image for the other architecture compiles under emulation, which needs more

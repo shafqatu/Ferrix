@@ -43,6 +43,10 @@ class Index
     bool open(const QString &path, QString *error = nullptr);
     void close();
     bool isOpen() const { return m_db != nullptr; }
+    /** Something in the file isn't what SQLite wrote (a disk's fault, a crash): it's made again from the files */
+    bool damaged() const;
+    /** The open file, for search by meaning's tables beside these (src/meaning/core/store.h) */
+    sqlite3 *db() const { return m_db; }
     QString path() const { return m_path; }
 
     void begin();
@@ -58,6 +62,10 @@ class Index
     qint64 put(const QString &path, qint64 size, qint64 mtime, int done, bool folder = false);
     void remove(qint64 id);
     void removeUnder(const QString &folder);
+    /** Everything kept about these files and folders goes, from the disk too (travel mode, src/travel) */
+    void forget(const QStringList &paths);
+    /** What was deleted is gone from the files on the disk: no old pages, nothing in the write-ahead log */
+    void clean();
     /** Files whose words wait to be read, newest first */
     struct Pending
     {
@@ -73,6 +81,11 @@ class Index
 
     QJsonObject search(const Query &q, int limit, bool inside);
     QJsonObject preview(const QString &path, const QStringList &words);
+    /** A file by its number, as search() gives it (with title, thumb, meta and group); {} when the filters of `q` leave it out */
+    QJsonObject file(qint64 id, const Query &q = {});
+    qint64 idOf(const QString &path);
+    /** These words are nowhere in the file or its name */
+    QStringList missing(qint64 id, const QStringList &words);
     /** The closest word the index knows, when `word` finds nothing ("forcast" → "forecast") */
     QString suggest(const QString &word);
 
@@ -103,5 +116,6 @@ class Index
     bool exec(const char *sql);
     sqlite3_stmt *prepare(const char *sql);
     sqlite3 *m_db = nullptr;
+    bool m_again = false;   // open() is making a damaged index again
     QString m_path;
 };

@@ -1208,6 +1208,10 @@ void CloudsService::poll()
             const bool changed = d->queue != queue;
             d->queued = now;
             d->queue = queue;
+            // Every 3 s while something goes up; else a look now and then (a
+            // file that's written waits 5 s before it goes up anyway)
+            const bool moving = std::any_of(m_drives.cbegin(), m_drives.cend(), [](const Drive &x) { return x.mounted && !x.queue.isEmpty(); });
+            if (const int every = moving ? 3000 : 12000; every != m_pollTimer.interval()) m_pollTimer.setInterval(every);
             if (changed) {
                 applyHolds();
                 pushState();

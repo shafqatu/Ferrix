@@ -8,7 +8,9 @@
 //   - "shortcuts": the app shortcuts' keys (Apps, Terminal, Files, Lock),
 //     which the shell registers itself (command/register-binding)
 //   - "power": when the screen goes off and the computer sleeps, on battery
-//     and plugged in. The screen goes off through Wayfire's idle plugin;
+//     and plugged in, and what the desktop does by itself on battery
+//     (batteryHz, batteryDim, batteryPlain: 1 or 0; onbattery.h does it).
+//     The screen goes off through Wayfire's idle plugin;
 //     sleep through a swayidle the shell runs, so apps that keep the screen
 //     on (a video playing) keep it awake too.
 // The power button shows the power menu while a session is open: the shell
@@ -37,6 +39,7 @@ public:
     QString setShortcut(const QString &id, const QString &keys);
     void suspendShortcuts(bool on);
     void setPower(const QString &key, int value);
+    int power(const QString &key) const { return powerValue(key); }
     // From the shell's battery facts
     void setBattery(bool present, bool onBattery);
 
@@ -50,6 +53,7 @@ signals:
     // A key registered as "ferrix-shell --input-action NAME" was pressed: the
     // shell does it itself (ShellController::inputAction), no program started
     void inputAction(const QString &name);
+    void powerChanged(const QString &key);
 
 private:
     void load();

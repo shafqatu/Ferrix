@@ -9,6 +9,7 @@
 #include "regfile.h"
 #include "screens.h"
 #include "winrules.h"
+#include "../common/diarytell.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -1212,6 +1213,33 @@ bool stopWalls(const QString &id, int ms = 8000)
     return !running(id);
 }
 
+// The diary of apps in lockers (src/diary), told without a word of its own: what
+// this program prints is read by whoever started it
+void tellDiary(const QStringList &args)
+{
+    QProcess p;
+    p.setStandardInputFile(QProcess::nullDevice());
+    p.setStandardOutputFile(QProcess::nullDevice());
+    p.start(QStringLiteral("/usr/bin/ferrix-diary"), args);
+    p.waitForFinished(60 * 60 * 1000);   // (a big box's copy takes a while; cut short is safe)
+}
+
+// A putting back to an earlier day that was left in the middle is finished before
+// anything is done with the app. When it can't be, it stays closed: what's done in
+// it now would be thrown away when it's finished later. ferrix-diary says why
+void finishPutBack(const QString &id)
+{
+    if (qEnvironmentVariableIsSet("FERRIX_DIARY_CHECKING") || !ferrix::putBackLeft(QStringLiteral("windows_") + id, home())) return;
+    QProcess p;
+    p.setStandardInputFile(QProcess::nullDevice());
+    p.setStandardOutputFile(QProcess::nullDevice());
+    p.start(QStringLiteral("/usr/bin/ferrix-diary"), {QStringLiteral("ready"), QStringLiteral("windows:") + id});
+    p.waitForFinished(60 * 60 * 1000);
+    if (!ferrix::putBackLeft(QStringLiteral("windows_") + id, home())) return;
+    const QString why = QString::fromUtf8(p.readAllStandardError()).trimmed().section(u'\n', -1);
+    quit(why.isEmpty() ? tr("The app couldn’t be started.") : why, "unfinished");
+}
+
 int cmdInstall(const QStringList &args, bool keep)
 {
     QString file, sha, into, name;
@@ -1228,6 +1256,7 @@ int cmdInstall(const QStringList &args, bool keep)
     if (sha256Of(file) != sha) quit(tr("The file changed since it was opened. Open it again."), "checksum");
     const QJsonObject facts = ferrixwindows::facts(file);
     if (facts.value("verdict").toString() == QLatin1String("refused")) quit(facts.value("why").toString(), "refused");
+    if (!into.isEmpty()) finishPutBack(loadApp(into).value("id").toString());
     if (!askPassword()) quit(tr("Nothing was added: the password wasn’t given."), "password");
 
     const QString version = needBase(true);
@@ -1324,6 +1353,7 @@ int cmdInstall(const QStringList &args, bool keep)
     saveApp(app);
     writeEntries(app);
     snapshotAsAdded(app);
+    if (!into.isEmpty()) tellDiary({QStringLiteral("noticed"), QStringLiteral("windows:") + id});
     QJsonArray apps;
     for (const QJsonValue &v : app.value("programs").toArray()) {
         const QJsonObject p = v.toObject();
@@ -1400,6 +1430,9 @@ int cmdRun(const QStringList &args)
 
     const bool up = running(id);
     if (!up) {
+        // A putting back that was left in the middle is finished first (src/diary)
+        finishPutBack(id);
+        app = loadApp(id);
         const QString version = needBase(false);
         if (!QFileInfo::exists(lowerPath(app) + QStringLiteral("/.ferrix-base.json"))) {
             // Its empty drive went (an older Ferrix's): today's, brought up to date below
@@ -1608,7 +1641,55 @@ int cmdReset(const QStringList &args)
 {
     if (args.isEmpty()) quit(tr("No app was named."), "usage");
     const QJsonObject app = loadApp(args[0]);
+    finishPutBack(app.value("id").toString());
     cmdResetDrive(app);
+    say({{"done", true}});
+    return 0;
+}
+
+// ---- For the diary's ways back (src/diary) ----------------------------------------------
+
+// What's the app's own, and its version as its first program says it now
+int cmdState(const QStringList &args)
+{
+    if (args.isEmpty()) quit(tr("No app was named."), "usage");
+    const QJsonObject app = loadApp(args[0]);
+    const QString id = app.value("id").toString();
+    QString version, icon;
+    if (const QJsonObject prog = app.value("programs").toArray().first().toObject(); !prog.isEmpty()) {
+        if (const QString exe = findOnDrive(app, prog.value("exe").toString()); !exe.isEmpty()) version = versionOf(exe).version;
+        if (!prog.value("icon").toString().isEmpty()) icon = appDir(id) + u'/' + prog.value("icon").toString();
+    }
+    QJsonObject kept = app;
+    kept.remove("settings");   // what the person allowed it stays as it is
+    say({{"done", true}, {"id", id}, {"name", app.value("name").toString()}, {"icon", icon}, {"version", version.isEmpty() ? app.value("version").toString() : version},
+         {"made", app.value("made").toString()}, {"drive", drivePath(app)}, {"lock", runDir() + QStringLiteral("/ferrix-windows/") + id + QStringLiteral(".lock")},
+         {"running", running(id)}, {"app", kept}});
+    return 0;
+}
+
+int cmdStop(const QStringList &args)
+{
+    if (args.isEmpty()) quit(tr("No app was named."), "usage");
+    const QString id = loadApp(args[0]).value("id").toString();
+    if (!stopWalls(id, 15000)) quit(tr("The app is still running. Close it and try again."), "running");
+    say({{"done", true}});
+    return 0;
+}
+
+// Its programs and their entries as they were then (cmdState's "app", on standard
+// input); its drive was put in its place by ferrix-diary, its settings are today's
+int cmdRestored(const QStringList &args)
+{
+    if (args.isEmpty()) quit(tr("No app was named."), "usage");
+    const QJsonObject now = loadApp(args[0]);
+    QFile in;
+    if (!in.open(stdin, QIODevice::ReadOnly)) quit(tr("That isn't a Windows app here."), "failed");
+    QJsonObject app = QJsonDocument::fromJson(in.read(4 << 20)).object();
+    if (app.value("id").toString() != now.value("id").toString()) quit(tr("That isn't a Windows app here."), "unknown");
+    app.insert("settings", now.value("settings"));
+    saveApp(app);
+    writeEntries(app);
     say({{"done", true}});
     return 0;
 }
@@ -1631,7 +1712,7 @@ int usage()
 {
     std::fputs("usage: ferrix-windows info FILE | install FILE --sha256 HEX [--into ID] [--name NAME] | keep FILE --sha256 HEX [--name NAME]\n"
                "                     | open FILE [FILES…] | run ID [--program N] [FILES…] | remove ID [--keep-settings] | list\n"
-               "                     | set ID KEY VALUE | reset ID | prepare\n",
+               "                     | set ID KEY VALUE | reset ID | prepare | state ID | stop ID | restored ID\n",
                stderr);
     return 2;
 }
@@ -1655,5 +1736,8 @@ int main(int argc, char *argv[])
     if (cmd == QLatin1String("set")) return cmdSet(args);
     if (cmd == QLatin1String("reset")) return cmdReset(args);
     if (cmd == QLatin1String("prepare")) return cmdPrepare();
+    if (cmd == QLatin1String("state")) return cmdState(args);
+    if (cmd == QLatin1String("stop")) return cmdStop(args);
+    if (cmd == QLatin1String("restored")) return cmdRestored(args);
     return usage();
 }

@@ -5,6 +5,7 @@
 
 #include <QDate>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QSet>
 #include <QString>
@@ -28,6 +29,15 @@ public:
     void poll();
     // Network Monitor's view for one person (system services too): range now|today|month
     QJsonObject view(const QString &range, uint caller, const QSet<QString> &waiting) const;
+    // One day's sums for the professor's weekly report (src/report): the
+    // caller's own apps and the system's, nobody else's; root gets only the
+    // system's
+    QJsonObject day(const QDate &day, uint caller) const;
+    // An app of the caller's as its traffic names it (key, name, icon, kind), or an invalid one
+    Identity known(const QString &key, uint caller) const;
+    // For the locker diary (src/diary): one person's apps in lockers on that day,
+    // each site with its moments, a quarter of an hour apart (seconds since midnight)
+    QJsonArray diary(const QDate &day, uint uid) const;
     void load();
     void save();
     // Bytes each app moved since the last call: app key → {name, bytes}
@@ -39,8 +49,9 @@ private:
     struct Site {
         QString host, ip, proto, action, why;
         quint16 port = 0;
-        qint64 bytes = 0, last = 0;
-        int count = 0;
+        qint64 bytes = 0, up = 0, last = 0;   // up: the part of bytes sent
+        int count = 0, denied = 0;            // connections, and how many of them were stopped
+        QList<int> at;   // when it was reached, a quarter of an hour apart (the diary's lanes)
     };
     struct App {
         QString key, name, icon, kind;

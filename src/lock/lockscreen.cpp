@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -56,11 +57,18 @@ LockScreen::LockScreen(QObject *parent) : QObject(parent)
     connect(&m_again, &QTimer::timeout, this, &LockScreen::startHelper);
 
     tick();
-    m_clock.setInterval(1000);
-    connect(&m_clock, &QTimer::timeout, this, &LockScreen::tick);
-    m_clock.start();
+    m_clock.start(this, [this] { tick(); });       // once a minute: no seconds are shown
     refreshFacts();
-    m_facts.setInterval(5000);
+    // The charger and the network as they change; everything every 30 s anyway
+    m_news.start(this, [this](const QString &) { refreshFacts(); });
+    // … and the count of notifications when the list is written
+    auto *notes = new QFileSystemWatcher({QDir::homePath() + QStringLiteral("/.local/state/ferrix")}, this);
+    auto *soon = new QTimer(this);
+    soon->setSingleShot(true);
+    soon->setInterval(500);
+    connect(notes, &QFileSystemWatcher::directoryChanged, soon, qOverload<>(&QTimer::start));
+    connect(soon, &QTimer::timeout, this, &LockScreen::refreshFacts);
+    m_facts.setInterval(30000);
     connect(&m_facts, &QTimer::timeout, this, &LockScreen::refreshFacts);
     m_facts.start();
 }

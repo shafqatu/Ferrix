@@ -1,5 +1,7 @@
 #include "runner.h"
 #include "backupsecret.h"
+#include "powerstate.h"
+#include "travelstate.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -72,6 +74,33 @@ int Runner::exec()
     }
     const QDateTime last = parseTime(m_status.value(QLatin1String("lastSuccess")).toString());
     if (!m_now && (!m_config.enabled || !isDue(last, m_config.every, QDateTime::currentDateTimeUtc()))) return Ok;
+    // Travelling (src/travel): the backup's password waits at home with the files, and a copy of what's
+    // left here isn't one of them. After unpacking the next one comes by itself
+    if (ferrix::travel::readState().gone()) {
+        if (!m_now) {
+            noteMissed(QStringLiteral("travelling"));
+            return Ok;
+        }
+        std::fprintf(stderr, "%s\n", qPrintable(tr("You’re travelling: the backup’s password waits at home, so there’s no backup until you’ve unpacked.")));
+        return NoPassword;
+    }
+    // On battery a backup nobody asked for waits for the charger (Control Panel
+    // › Power & Battery): it reads a lot and keeps the drive busy. One that's
+    // more than a day late goes on with half a battery or more, so a laptop
+    // that's only charged while it's off still gets its backups. The timer
+    // comes every quarter of an hour: soon after it's plugged in
+    if (!m_now && ferrix::power::backgroundWaits()) {
+        const ferrix::power::Now power = ferrix::power::read();
+        const bool late = last.isValid() && last.secsTo(QDateTime::currentDateTimeUtc()) > qint64(m_config.every) * 60 + 24 * 3600;
+        if (power.onBattery && !(late && power.percent >= 50)) {
+            if (!m_status.value(QLatin1String("waitingPower")).toBool()) {
+                m_status.insert(QStringLiteral("waitingPower"), true);
+                writeStatus(m_status);
+            }
+            return Ok;
+        }
+    }
+    m_status.remove(QStringLiteral("waitingPower"));
     // On a metered network (Control Panel › Network), backups over the network
     // wait unless asked for now; backups to a drive go on as usual
     if (!m_now && m_config.kind == QLatin1String("sftp")) {
@@ -91,7 +120,10 @@ int Runner::exec()
     m_repo = repository(m_config, &code);
     if (m_repo.isEmpty()) {
         // The drive comes and goes: for the timer, not plugged in is no failure
-        if (code == DriveMissing && !m_now) return Ok;
+        if (code == DriveMissing && !m_now) {
+            noteMissed(QStringLiteral("away"));
+            return Ok;
+        }
         fail(explain(code, {}, m_config));
         finish();
         return code;
@@ -440,6 +472,20 @@ void Runner::fail(const Problem &p)
     m_status.insert(QStringLiteral("lastErrorKind"), p.kind);
     m_status.insert(QStringLiteral("lastErrorAt"), now());
     m_status.insert(QStringLiteral("lastAttempt"), now());
+    noteMissed(QStringLiteral("failed"));
+}
+
+void Runner::noteMissed(const QString &why)
+{
+    const QDate today = QDate::currentDate();
+    const QString key = today.toString(Qt::ISODate);
+    QJsonObject missed = m_status.value(QLatin1String("missed")).toObject();
+    if (missed.value(key).toString() == why) return;       // (the timer comes every hour)
+    for (const QString &k : missed.keys())
+        if (const QDate d = QDate::fromString(k, Qt::ISODate); !d.isValid() || d.daysTo(today) > 40 || d > today) missed.remove(k);
+    missed.insert(key, why);
+    m_status.insert(QStringLiteral("missed"), missed);
+    writeStatus(m_status);
 }
 
 void Runner::finish()

@@ -39,7 +39,8 @@ Item {
         id: card
         kind: "menu"
         anchors.centerIn: parent
-        width: dialog.altText !== "" ? 420 : 380
+        // Wide enough for its three buttons beside each other, whatever the language
+        width: dialog.altText !== "" ? Math.min(dialog.width - 24, Math.max(420, third.width + buttons.width + 64)) : 380
         height: col.implicitHeight + 40
         focus: true
         Keys.onEscapePressed: dialog.close()
@@ -58,6 +59,7 @@ Item {
             Item {
                 width: parent.width; height: buttons.height
                 FButton {
+                    id: third
                     visible: dialog.altText !== ""
                     text: dialog.altText
                     onClicked: { const f = dialog.altCallback; dialog.close(); if (f) f() }

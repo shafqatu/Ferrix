@@ -63,6 +63,7 @@ static QJsonObject partJson(bool on, uint owner, qint64 until, int hours, const 
 
 void RemoteAccess::load(const QJsonObject &saved)
 {
+    m_held = saved.value(QLatin1String("held")).toObject();
     for (auto [part, key] : {std::pair{&m_login, "login"}, std::pair{&m_desktop, "desktop"}}) {
         const QJsonObject o = saved.value(QLatin1String(key)).toObject();
         part->on = o.value(QLatin1String("on")).toBool();
@@ -85,7 +86,7 @@ QJsonObject RemoteAccess::saved() const
     return QJsonObject{
         {"login", partJson(m_login.on, m_login.owner, m_login.until, m_login.hours, m_login.where, m_login.networks, m_login.choices)},
         {"desktop", partJson(m_desktop.on, m_desktop.owner, m_desktop.until, m_desktop.hours, m_desktop.where, m_desktop.networks, m_desktop.choices)},
-        {"trusted", m_trusted}};
+        {"trusted", m_trusted}, {"held", m_held}};
 }
 
 void RemoteAccess::applyAtStart(bool strict)
@@ -289,6 +290,30 @@ void RemoteAccess::allOff(const QString &why)
         emit logged(QStringLiteral("remote"), QStringLiteral("Remote desktop turned off ") + why);
         emit changed();
     }
+}
+
+void RemoteAccess::hold(bool on, bool strict)
+{
+    if (on == held()) return;
+    if (on) {
+        m_held = QJsonObject{{"login", m_login.on}, {"desktop", m_desktop.on}};
+        allOff(QStringLiteral("while you travel"));
+        return;
+    }
+    const QJsonObject was = m_held;
+    m_held = {};
+    const auto still = [](const Part &p) { return p.until == 0 || now() < p.until; };
+    if (strict) return;
+    if (was.value(QLatin1String("login")).toBool() && still(m_login)) {
+        m_login.on = true;
+        applyAtStart(false);
+        emit logged(QStringLiteral("remote"), QStringLiteral("Remote login is on again, as before the trip"));
+    }
+    if (was.value(QLatin1String("desktop")).toBool() && still(m_desktop)) {
+        m_desktop.on = true;
+        emit logged(QStringLiteral("remote"), QStringLiteral("Remote desktop is on again, as before the trip"));
+    }
+    emit changed();
 }
 
 bool RemoteAccess::disconnect(const QString &session)

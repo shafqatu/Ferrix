@@ -56,6 +56,8 @@ class PicturesApp : public QObject
 
     // ---- going through pictures ----
     Q_INVOKABLE bool open(const QString &path);
+    // A list of pictures from anywhere (an album, found ones), at this one; the arrows go through the list
+    Q_INVOKABLE void openList(const QString &title, const QStringList &paths, const QString &path);
     Q_INVOKABLE void go(int index);
     Q_INVOKABLE void next();
     Q_INVOKABLE void previous();

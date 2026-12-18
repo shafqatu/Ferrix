@@ -77,6 +77,7 @@ signals:
     void faceClicked();
     void keyPressed();                                  // Super+F1
     void asked(const QString &question);                // a question handed to his card
+    void askedAboutWeek(const QString &week);           // from his weekly report: his card, about that week
 
 protected:
     bool eventFilter(QObject *object, QEvent *e) override;

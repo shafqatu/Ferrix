@@ -62,10 +62,15 @@ ShellClocks::ShellClocks(QObject *parent) : QObject(parent)
         if (in.open(QIODevice::ReadOnly)) m_client->useSample(QJsonDocument::fromJson(in.readAll()).object().toVariantMap());
     }
     // The pill and the panel count down
-    auto *tick = new QTimer(this);
-    tick->setInterval(1000);
-    connect(tick, &QTimer::timeout, this, [this] { if (!pill().isEmpty() || !alarmRing().isEmpty() || !timerRings().isEmpty()) emit changed(); });
-    tick->start();
+    // (and only then: without a timer or an alarm ringing nothing ticks)
+    m_tick.setInterval(1000);
+    connect(&m_tick, &QTimer::timeout, this, &ShellClocks::changed);
+    auto follow = [this] {
+        const bool counts = !pill().isEmpty() || !alarmRing().isEmpty() || !timerRings().isEmpty();
+        if (counts != m_tick.isActive()) { if (counts) m_tick.start(); else m_tick.stop(); }
+    };
+    connect(this, &ShellClocks::changed, this, follow);
+    follow();
 }
 
 ShellClocks *ShellClocks::instance() { return s_clocks; }

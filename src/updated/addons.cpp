@@ -11,6 +11,7 @@
 // by Ferrix. This file reads all of that into one state per add-on, and
 // keeps installed add-ons in step with updates.
 #include "updated.h"
+#include "powerstate.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -37,6 +38,7 @@ const QString kBootState = QStringLiteral("/run/ferrix/addons-boot.json");
 const QString kRunState = QStringLiteral("/run/ferrix/addons.json");
 // NVIDIA's list of cards for the driver (supported-gpus.json, reduced by
 // scripts/build-addon.sh): {"10de:2786": ["NVIDIA GeForce RTX 4070", "open"]},
+// with a third word, "laptop-closed", for the Turing cards (see cardKind),
 // from the channel's addon-*.json (the newest one read) or a merged add-on
 const QString kGpus = QStringLiteral("/var/lib/ferrix-updated/addon-gpus.json");
 const QRegularExpression kName(QStringLiteral("^[a-z0-9-]+$"));
@@ -102,6 +104,16 @@ QList<Device> devicesFor(const QString &spec)
         out << Device{fi.fileName(), QFileInfo(QFile::symLinkTarget(fi.filePath() + QStringLiteral("/driver"))).fileName(), v + QLatin1Char(':') + dev};
     }
     return out;
+}
+// Which of NVIDIA's two add-ons a card gets, from its line in the list: "open"
+// or "closed". A laptop's Turing card (GTX 16, RTX 20) gets the closed
+// modules, though the open ones drive it as well: only with those can it
+// switch itself off while nothing uses it, which is hours of battery.
+// (The user's "pick by card", 3 Dec 2026; for laptops since 18 Dec 2026.)
+QString cardKind(const QJsonArray &card)
+{
+    if (card.at(2).toString() == QLatin1String("laptop-closed") && ferrix::power::read().hasBattery) return QStringLiteral("closed");
+    return card.at(1).toString();
 }
 }   // namespace
 
@@ -244,11 +256,13 @@ QJsonObject Updates::addonState(const QJsonObject &entry) const
     for (const Device &d : devs) {
         const QJsonArray g = gpus.value(d.id).toArray();
         devList.append(QJsonObject{{"slot", d.slot}, {"driver", d.driver}, {"id", d.id}, {"name", g.at(0).toString()},
-                                   {"cards", g.isEmpty() ? QJsonValue(gpus.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(QStringLiteral("none"))) : g.at(1)}});
+                                   {"cards", g.isEmpty() ? QJsonValue(gpus.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(QStringLiteral("none"))) : QJsonValue(cardKind(g))}});
+        // The other add-on is the one for a laptop's battery (Control Panel › Drivers offers to swap them)
+        if (!cards.isEmpty() && !g.isEmpty() && g.at(1).toString() == cards && cardKind(g) != cards) o[QStringLiteral("sleeps")] = false;
         if (!module.isEmpty() && d.driver == module) bound = true;
         if (!g.isEmpty() && !o.contains(QLatin1String("deviceName"))) o[QStringLiteral("deviceName")] = g.at(0).toString();
         if (!cards.isEmpty() && !gpus.isEmpty())
-            suits = g.isEmpty() ? QStringLiteral("no") : g.at(1).toString() == cards ? QStringLiteral("yes") : QStringLiteral("no");
+            suits = g.isEmpty() ? QStringLiteral("no") : cardKind(g) == cards ? QStringLiteral("yes") : QStringLiteral("no");
     }
     o[QStringLiteral("devices")] = devList;
     o[QStringLiteral("deviceFound")] = !devs.isEmpty();

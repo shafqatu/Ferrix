@@ -1,4 +1,5 @@
 #include "opener.h"
+#include "diarytell.h"
 #include "launchtoken.h"
 
 #include <unistd.h>
@@ -219,9 +220,11 @@ QString defaultAppForTypes(const QStringList &types)
     return {};
 }
 
-bool launchDetached(const QStringList &argv, const QString &unitHint)
+bool launchDetached(const QStringList &command, const QString &unitHint)
 {
-    if (argv.isEmpty()) return false;
+    if (command.isEmpty()) return false;
+    diaryTell(diaryWord(command));   // (only for a file handed to a Store app)
+    const QStringList argv = readyFirst(command);
     QString unit = unitHint;
     unit.replace(QRegularExpression("[^A-Za-z0-9_.-]"), "-");
     unit = QString("app-ferrix-%1-%2").arg(unit).arg(QRandomGenerator::global()->bounded(100000, 999999));
@@ -232,6 +235,8 @@ bool launchDetached(const QStringList &argv, const QString &unitHint)
         QStringList args{"--user", "--quiet", "--collect", "--same-dir",
                          "--unit=" + unit, "--slice=app.slice", "--property=ExitType=cgroup"};
         if (!token.isEmpty()) args << "--setenv=XDG_ACTIVATION_TOKEN=" + token;
+        // (the computer's log keeps this line; without it, it would name every file that's opened)
+        args << "--description=" + (unitHint.isEmpty() ? argv.first().section(u'/', -1) : unitHint);
         args << "--";
         args += argv;
         QProcess p;
@@ -335,12 +340,15 @@ bool launchApp(const QString &id, const QStringList &args)
     if (!usable(id)) return false;
     const DesktopApp app = installedApps().value(id);
     QStringList argv;
+    bool placed = false;
     for (QString arg : QProcess::splitCommand(app.exec)) {
+        // Where its entry wants them: a Store app gets only what's between its "@@"s
+        if (!placed && (arg == "%f" || arg == "%F" || arg == "%u" || arg == "%U")) { argv += args; placed = true; continue; }
         if (arg.startsWith('%') && arg.size() == 2) continue;   // no files to pass
         arg.replace("%%", "%");
         argv << arg;
     }
-    argv += args;
+    if (!placed) argv += args;
     if (app.terminal) {
         QString term = QStandardPaths::findExecutable("ferrix-terminal");
         if (term.isEmpty()) term = QStandardPaths::findExecutable("foot");

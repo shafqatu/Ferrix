@@ -3,6 +3,8 @@
 // battery and network, the count of notifications, and unlocking through
 // ferrix-lock-auth (PAM service "ferrix-lock": "password or finger").
 // Exposed to QML as the singleton "Lock".
+#include "kernelnews.h"
+#include "minuteclock.h"
 #include <QObject>
 #include <QProcess>
 #include <QQmlEngine>
@@ -105,7 +107,9 @@ class LockScreen : public QObject
     QByteArray m_typed;          // typed before the helper asked
     bool m_lastWasFinger = false;
     bool m_demo = false;
-    QTimer m_clock, m_facts, m_again;
+    ferrix::MinuteClock m_clock;
+    ferrix::KernelNews m_news;
+    QTimer m_facts, m_again;
     QString m_timeText, m_dateText;
     QVariantMap m_network, m_battery;
     int m_notifications = 0;

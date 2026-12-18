@@ -90,6 +90,9 @@ signals:
     void message(const QJsonObject &msg);     // a text or link arrived
     void received(const QJsonObject &entry);  // files saved (history entry)
 
+private slots:
+    void followNetwork();                     // (a slot: the security service's Changed)
+
 private:
     struct Peer {
         localsend::DeviceInfo info;
@@ -134,7 +137,6 @@ private:
     };
 
     // network and the door
-    void followNetwork();
     void applyNetwork(const QString &id, const QString &name, bool trusted, const QHostAddress &address);
     void openDoor();
     void closeDoor();
@@ -143,6 +145,7 @@ private:
     void newCode();
     void openHere(int seconds);               // this network, not trusted: the firewall too
     void tick();
+    void tickWhenNeeded();
 
     // finding each other
     void announce();

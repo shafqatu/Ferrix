@@ -17,6 +17,10 @@
 //       desktop ready" over everything, until the shell has drawn its windows
 //       and says so with $XDG_RUNTIME_DIR/ferrix-desktop-ready; at most a
 //       minute, and a click takes it away (should the shell never say so).
+//   ferrix-wait-screen --stopped
+//       a strip at the top of the desktop, not this picture: the desktop keeps
+//       stopping and isn't started again by itself any more (stopped.cpp;
+//       started by ferrix-desktop-keeper, which reads what it ends with).
 //   ferrix-wait-screen --warm-up
 //       during the start (ferrix-gpu-warm-up.service), no window: loads the
 //       graphics driver and draws one picture off the screen with it, as the
@@ -29,6 +33,8 @@
 // login screen's wait the rest); how far it moves is guessed from how long
 // the same wait took last time (~/.cache/ferrix/wait-login, wait-desktop).
 // The pictures are the start-up screen's own, from its theme folder.
+
+#include "waitwords.h"
 
 #include <cairo.h>
 #include <dirent.h>
@@ -181,7 +187,7 @@ static bool speaks(const std::string &code)
 
 // As Ferrix's programs choose (src/language/language.cpp): LC_ALL or LANG,
 // then LANGUAGE's list; "pt_BR" before "pt"; English when none is spoken
-static std::string translated(const char *english)
+std::string translated(const char *english)
 {
     static std::string qm;
     static bool looked = false;
@@ -965,6 +971,7 @@ int main(int argc, char **argv)
     mainAt = now();
     execAt = processStart();
     if (argc >= 2 && !strcmp(argv[1], "--warm-up")) return warm::run();
+    if (argc >= 2 && !strcmp(argv[1], "--stopped")) return stoppedStrip();
     if (argc >= 2 && !strcmp(argv[1], "--desktop")) return run(Mode::Desktop, -1, DESKTOP_READY, "wait-desktop");
     const bool welcome = argc >= 2 && !strcmp(argv[1], "--welcome");
     if (argc >= 4 && (welcome || !strcmp(argv[1], "--login")) && !strcmp(argv[2], "--")) {
@@ -1000,6 +1007,6 @@ int main(int argc, char **argv)
         perror(argv[3]);
         return 127;
     }
-    fprintf(stderr, "Usage: ferrix-wait-screen --login|--welcome -- PROGRAM [ARG...] | --desktop\n");
+    fprintf(stderr, "Usage: ferrix-wait-screen --login|--welcome -- PROGRAM [ARG...] | --desktop | --stopped\n");
     return 2;
 }

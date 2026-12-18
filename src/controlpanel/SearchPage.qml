@@ -68,7 +68,7 @@ Column {
     readonly property var views: [{ value: "overview", label: qsTr("Search") }, { value: "searched", label: qsTr("What’s searched") },
                                   { value: "leftout", label: qsTr("Left out") }, { value: "drives", label: qsTr("Drives & boxes") },
                                   { value: "speed", label: qsTr("Speed & battery") }, { value: "how", label: qsTr("How it works") }]
-    onHostChanged: if (host && host.subPage) view = views.some(v => v.value === host.subPage) ? host.subPage : "overview"
+    onHostChanged: if (host && host.subPage) view = host.subPage === "meaning" || views.some(v => v.value === host.subPage) ? host.subPage : "overview"
     Connections {
         target: ControlPanel
         function onPageRequested(p) {
@@ -81,7 +81,9 @@ Column {
     Component.onDestruction: SearchCenter.watching = false
 
     // The page's own buttons in its header
-    property Component headerTools: view === "leftout" ? addTool : (view === "overview" || view === "speed" ? pauseTool : null)
+    // By meaning is a page of its own, with the way back in the header
+    readonly property var headerItem: view === "meaning" ? meaningView.headerItem : undefined
+    property Component headerTools: view === "meaning" ? meaningView.headerTools : view === "leftout" ? addTool : (view === "overview" || view === "speed" ? pauseTool : null)
     Component {
         id: pauseTool
         PushButton {
@@ -215,6 +217,7 @@ Column {
     }
 
     Segmented {
+        visible: page.view !== "meaning"
         options: page.views
         current: page.view
         onPicked: (v) => page.view = v
@@ -222,13 +225,25 @@ Column {
     }
     Text {
         width: parent.width; wrapMode: Text.Wrap
-        visible: page.view !== "overview"
+        visible: page.view !== "overview" && page.view !== "meaning"
         text: ({ searched: qsTr("What search reads, folder by folder and kind by kind."),
                  leftout: qsTr("Folders and kinds of files search never reads."),
                  drives: qsTr("Other drives, network folders and Lockers’ boxes."),
                  speed: qsTr("When search works, and how much it takes."),
                  how: qsTr("How the index is made, and who can use it.") })[page.view] || ""
         color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12.5)
+    }
+
+    // =========================================================================================
+    // By meaning: your own words, and what's in pictures (SearchMeaning.qml)
+    // =========================================================================================
+    SearchMeaning {
+        id: meaningView
+        visible: page.view === "meaning"
+        width: parent.width
+        host: page.host
+        onBack: page.view = "overview"
+        onLeaveOut: page.addFolder()
     }
 
     // =========================================================================================
@@ -380,6 +395,21 @@ Column {
                         color: page.deep.muted; font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
                     }
                 }
+            }
+        }
+
+        // By meaning: your own words, off until it's turned on
+        Card {
+            visible: SearchCenter.available && page.st.on !== false
+            width: parent.width
+            Row2 {
+                title: qsTr("Find it in your own words")
+                sub: !Meaning.on ? qsTr("“The hotel booking from March”, “a dog on the beach”: search by meaning, on this computer. Off until you turn it on.")
+                   : meaningView.look === "knows" ? (Meaning.pictures ? qsTr("On, for words and pictures: %1 files read").arg(page.n(Meaning.status.read)) : qsTr("On, for words: %1 files read").arg(page.n(Meaning.status.read)))
+                   : meaningView.look === "fetching" ? qsTr("On. The part it needs is being fetched.") : qsTr("On. %1 of %2 files read").arg(page.n(Meaning.status.read)).arg(page.n(Meaning.status.files))
+                d: "M4 5h16v11H11l-4 4v-4H4z M8 9h8 M8 12h5"
+                hueC: "#7C3AED"
+                PushButton { text: Meaning.on ? qsTr("See what it knows") : qsTr("Look at it"); onClicked: page.view = "meaning" }
             }
         }
 

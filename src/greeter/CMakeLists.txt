@@ -43,7 +43,7 @@ foreach(xml ${WAYLAND_PROTOCOLS}/stable/xdg-shell/xdg-shell.xml
         DEPENDS ${xml} COMMENT "wayland-scanner private-code ${name}")
     list(APPEND WAIT_SOURCES ${WAIT_GEN}/${name}-client-protocol.h ${WAIT_GEN}/${name}-protocol.c)
 endforeach()
-add_executable(ferrix-wait-screen waitscreen.cpp ${WAIT_SOURCES})
+add_executable(ferrix-wait-screen waitscreen.cpp stopped.cpp waitwords.h ${WAIT_SOURCES})
 set_target_properties(ferrix-wait-screen PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 target_include_directories(ferrix-wait-screen PRIVATE ${WAIT_GEN})
 target_link_libraries(ferrix-wait-screen PRIVATE PkgConfig::WAIT_SCREEN)

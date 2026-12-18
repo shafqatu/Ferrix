@@ -177,6 +177,7 @@ public slots:
     }
     void Clear() { m_h->clear(); }
     void ClearPins() { m_h->clearPins(); }
+    void ReadPins() { m_h->readPins(); }
     void ClearRecentEmoji() { if (EmojiPicker *e = EmojiPicker::instance()) e->clearRecent(); }
 signals:
     void Changed();
@@ -528,6 +529,20 @@ void ClipboardHistory::clearPins()
     for (int i = m_items.size() - 1; i >= 0; --i)
         if (m_items.at(i).pinned) m_items.removeAt(i);
     savePins();
+    emit changed();
+}
+
+void ClipboardHistory::readPins()
+{
+    // What savePins() keeps is read again; what it doesn't (secrets, big pictures) stays as it is
+    const bool everything = pref("clip.forget", QStringLiteral("logout")) == QLatin1String("never");
+    for (int i = m_items.size() - 1; i >= 0; --i) {
+        const Item &item = m_items.at(i);
+        if (item.kind == QLatin1String("secret") || item.data.value(QStringLiteral("image/png")).size() > 4 * 1024 * 1024) continue;
+        if (item.pinned || everything) m_items.removeAt(i);
+    }
+    m_pinsLoaded = false;
+    loadPins();
     emit changed();
 }
 

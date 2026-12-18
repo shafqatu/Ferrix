@@ -5,6 +5,7 @@
 #include <polkitagent/polkitagent.h>
 
 #include "polkitagent.h"
+#include "diary.h"
 
 #include "opener.h"
 
@@ -672,6 +673,9 @@ void AdminAgent::finish(bool ok, bool cancelled)
 {
     if (m_queue.isEmpty()) return;
     Pending *p = m_queue.takeFirst();
+    // An app in a locker that asked: a line in its diary (src/diary), before its process goes on
+    if (LockerDiary *d = LockerDiary::instance())
+        d->asked(p->details.value(QStringLiteral("polkit.subject-pid")).toLongLong(), p->action, p->message, ok);
     if (ok) g_task_return_boolean(p->task, TRUE);
     else g_task_return_new_error(p->task, POLKIT_ERROR, cancelled ? POLKIT_ERROR_CANCELLED : POLKIT_ERROR_FAILED,
                                  "Authentication dialog was dismissed by the user");

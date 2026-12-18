@@ -50,6 +50,9 @@ Row {
         if (Capture.sharingWith.length)
             out.push({ kind: "sharing", text: sharingText(Capture.sharingWith),
                        tip: qsTr("%1 can see your screen").arg(Capture.sharingWith.join(", ")), stopTip: qsTr("Stop sharing") })
+        // A friend who helps sees it (src/friend)
+        if (FriendHelp.live)
+            out.push({ kind: "friend", text: qsTr("Screen shared"), tip: qsTr("%1 can see your screen").arg(FriendHelp.name), stopTip: qsTr("Stop") })
         // Anything else the plugin let capture (a test program): shown, without Stop
         const others = Capture.sessions.filter(s => s.kind === "other")
         if (others.length)
@@ -132,7 +135,7 @@ Row {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: cap.modelData.kind === "recording" ? Capture.stopRecording() : Capture.stopSharing()
+                        onClicked: cap.modelData.kind === "recording" ? Capture.stopRecording() : cap.modelData.kind === "friend" ? FriendHelp.stop() : Capture.stopSharing()
                     }
                 }
             }

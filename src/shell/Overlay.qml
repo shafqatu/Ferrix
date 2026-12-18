@@ -102,12 +102,32 @@ Window {
         const list = [{ id: "open", label: running ? qsTr("New window") : qsTr("Open") },
                       { id: "pin", label: pinned ? qsTr("Remove from dock") : qsTr("Keep in dock") }]
         if (!appId.startsWith("org.ferrix.") || appId.startsWith("org.ferrix.Site.")) list.push({ separator: true }, { id: "uninstall", label: appId.startsWith("org.ferrix.Site.") ? qsTr("Remove…") : qsTr("Uninstall…") })
+        // An app in a locker: what it did today on top, then its diary and the way back (src/diary)
+        const diary = Diary.keyFor(appId) !== ""
+        if (diary) {
+            Diary.look(appId)
+            list.splice(0, 0, { id: "diary", label: qsTr("Diary…"), icon: "M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11 M9 8h6" },
+                        { id: "putback", label: qsTr("Put it back to a day before…"), icon: "M4 12a8 8 0 1 0 2.6-5.9 M4 4v4.6h4.6 M12 8v4.5l3 1.8" }, { separator: true })
+            list.splice(5, 0, { id: "mayuse", label: qsTr("What it may use…"), icon: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z" })
+            if (running) list.push({ id: "quit", label: qsTr("Quit") })
+        }
+        menuName = diary ? Shell.app(appId).name || "" : ""
+        menu.heading = diary ? peekPart : null
+        // Taller than the others: above the dock all the same (from a side, beside it as ever)
+        if (diary && from === "dock" && Shell.dockPosition === "bottom") y -= 92 + (running ? 129 : 99)
         menu.openAt(x, y, list)
     }
+    property string menuName: ""
+    Component { id: peekPart; DiaryPeek { name: win.menuName } }
     ContextMenu {
         id: menu
+        menuWidth: heading !== null ? 280 : 230
         anchors.fill: parent
         onChosen: (id) => {
+            if (id === "diary") Diary.openPage(win.menuApp)
+            else if (id === "putback") Diary.openPage(win.menuApp, "back")
+            else if (id === "mayuse") Diary.openMayUse(win.menuApp)
+            else if (id === "quit") { for (const w of Shell.windows) if (w.app === win.menuApp) Shell.closeWindow(w.id) }
             if (id === "open") Shell.launch(win.menuApp)
             else if (id === "pin") Shell.togglePinned(win.menuApp)
             else if (id === "uninstall") Uninstall.ask(win.menuApp, win.menuFrom)

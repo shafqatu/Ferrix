@@ -328,6 +328,75 @@ class Tests : public QObject
         QCOMPARE(m_store->used(), 4096);
         QVERIFY(!QFile::exists(folder + "/new/77") && !QFile::exists(folder + "/objects/99999"));
     }
+
+    // Travel mode: a folder's versions leave for good, and come back at their places
+    void packedAndBack()
+    {
+        save("/h/Work/a", "one, the secret words", at("2026-12-10 10:00"), at("2026-12-10 11:00"));
+        save("/h/Work/a", "two", at("2026-12-11 10:00"), at("2026-12-11 11:00"));
+        save("/h/Work/deep/b", "three", at("2026-12-11 10:00"), at("2026-12-11 12:00"));
+        save("/h/Working", "another folder's", at("2026-12-11 10:00"), at("2026-12-11 12:00"));
+        save("/h/Work/a", "Sam's", at("2026-12-11 10:00"), at("2026-12-11 12:00"), false, false, kSam);
+        const QList<KeptIn> packed = m_store->listIn(kAlex, "/h/Work");
+        QCOMPARE(packed.size(), 3);
+        QCOMPARE(packed.at(0).path, QByteArray("/h/Work/a"));
+        QByteArrayList bytes;
+        for (const KeptIn &k : packed) bytes += words(k.version.id);
+        const qint64 before = m_store->used();
+
+        // (a second name for the bytes, to see that they were written over and not only unlinked)
+        const QString objects = QFileInfo(m_store->newFolder()).path() + "/objects", seen = m_dir.filePath(QStringLiteral("seen%1").arg(m_n));
+        QVERIFY(QFile::copy(objects + QStringLiteral("/%1/%2").arg(uint(packed.at(0).version.id & 0xff), 2, 16, QLatin1Char('0')).arg(packed.at(0).version.id), seen));
+        const int held = m_store->openVersion(kAlex, packed.at(0).version.id);
+        m_store->scrub(kAlex, "/h/Work");
+        char now[64] = {};
+        QCOMPARE(::pread(held, now, sizeof now, 0), ssize_t(bytes.at(0).size()));
+        QVERIFY(QByteArray(now, bytes.at(0).size()) != bytes.at(0));
+        ::close(held);
+        QVERIFY(m_store->listIn(kAlex, "/h/Work").isEmpty());
+        QCOMPARE(all("/h/Working"), (QByteArrayList{"another folder's"}));
+        QCOMPARE(all("/h/Work/a", kSam), (QByteArrayList{"Sam's"}));
+        QVERIFY(m_store->used() < before);
+        for (const char *f : {"/index.db", "/index.db-wal"}) {
+            QFile db(QFileInfo(m_store->newFolder()).path() + QLatin1String(f));
+            if (db.open(QIODevice::ReadOnly)) QVERIFY2(!db.readAll().contains("/h/Work/deep"), f);
+        }
+        m_store->scrub(kAlex, "/h/Work");   // again, after a power cut
+
+        // One was kept on the trip; the packed ones go before it
+        save("/h/Work/a", "on the trip", at("2026-12-13 10:00"), at("2026-12-13 11:00"));
+        const auto back = [&] {
+            for (int i = 0; i < packed.size(); ++i) {
+                State s;
+                s.uid = kAlex;
+                s.path = packed.at(i).path;
+                s.copy = m_store->newFolder() + QStringLiteral("/b%1").arg(++m_n);
+                QFile f(s.copy);
+                QVERIFY(f.open(QIODevice::WriteOnly));
+                f.write(bytes.at(i));
+                f.close();
+                s.time = packed.at(i).version.time;
+                s.size = packed.at(i).version.size;
+                QVERIFY(m_store->putBack(s, packed.at(i).version.kept, at("2026-12-14 10:00")) > 0);
+            }
+        };
+        back();
+        back();   // twice: no doubles
+        QCOMPARE(all("/h/Work/a"), (QByteArrayList{"one, the secret words", "two", "on the trip"}));
+        QCOMPARE(all("/h/Work/deep/b"), (QByteArrayList{"three"}));
+        const QList<Kept> list = m_store->list(kAlex, "/h/Work/a");
+        QCOMPARE(list.at(0).kept, at("2026-12-10 11:00"));
+        QCOMPARE(list.at(2).kept, at("2026-12-13 11:00"));
+        // Long past the days it's kept: not taken back
+        State old;
+        old.uid = kAlex;
+        old.path = "/h/Work/a";
+        old.copy = m_store->newFolder() + QStringLiteral("/old");
+        QFile f(old.copy);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.close();
+        QCOMPARE(m_store->putBack(old, at("2026-01-01 10:00"), at("2026-12-14 10:00")), 0);
+    }
 };
 
 int runCompareTests(int argc, char **argv);   // compare.cpp

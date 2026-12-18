@@ -1,4 +1,5 @@
 #include "launch.h"
+#include "../common/diarytell.h"
 
 #include <QCoreApplication>
 #include <QDBusArgument>
@@ -109,13 +110,14 @@ QString startApp(const QStringList &argv, const QString &appId, const QString &a
                              .arg(hint.left(150))
                              .arg(QRandomGenerator::system()->bounded(100000, 999999));
 
+    const QStringList command = ferrix::readyFirst(argv, home);   // (a Store app being put back: src/common/diarytell.h)
     QList<UnitProperty> properties{
         prop(QStringLiteral("Description"), appName),
         prop(QStringLiteral("Slice"), QStringLiteral("app.slice")),
         prop(QStringLiteral("CollectMode"), QStringLiteral("inactive-or-failed")),   // --collect
         prop(QStringLiteral("ExitType"), QStringLiteral("cgroup")),
         prop(QStringLiteral("WorkingDirectory"), home),
-        prop(QStringLiteral("ExecStart"), QVariant::fromValue(QList<ExecCommand>{{argv.first(), argv, false}})),
+        prop(QStringLiteral("ExecStart"), QVariant::fromValue(QList<ExecCommand>{{command.first(), command, false}})),
     };
     // The person's click in the caller: the app (or its running copy) comes forward
     if (!activationToken.isEmpty())
@@ -124,6 +126,16 @@ QString startApp(const QStringList &argv, const QString &appId, const QString &a
                                                        QStringLiteral("org.freedesktop.systemd1.Manager"), QStringLiteral("StartTransientUnit"));
     call << unit << QStringLiteral("fail") << QVariant::fromValue(properties) << QVariant::fromValue(QList<AuxUnit>{});
     const QDBusMessage reply = bus.call(call, QDBus::Block, 10000);
+    // A document handed to a Store app is in its diary (src/common/diarytell.h); this program
+    // may start nothing by itself (its AppArmor profile), so systemd does that too
+    if (const QStringList word = ferrix::diaryWord(argv); reply.type() == QDBusMessage::ReplyMessage && !word.isEmpty()) {
+        QDBusMessage tell = QDBusMessage::createMethodCall(call.service(), call.path(), call.interface(), call.member());
+        tell << QStringLiteral("ferrix-diary-file-%1.service").arg(QRandomGenerator::system()->bounded(100000, 999999)) << QStringLiteral("fail")
+             << QVariant::fromValue(QList<UnitProperty>{prop(QStringLiteral("Description"), QStringLiteral("Ferrix: the locker diary")), prop(QStringLiteral("CollectMode"), QStringLiteral("inactive-or-failed")),
+                                                        prop(QStringLiteral("ExecStart"), QVariant::fromValue(QList<ExecCommand>{{word.first(), word, false}}))})
+             << QVariant::fromValue(QList<AuxUnit>{});
+        bus.call(tell, QDBus::Block, 3000);
+    }
     QDBusConnection::disconnectFromBus(QStringLiteral("ferrix-open"));
     if (reply.type() == QDBusMessage::ReplyMessage) return {};
     const QString detail = reply.errorMessage().simplified();

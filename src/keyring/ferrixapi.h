@@ -65,6 +65,10 @@ class FerrixApi : public QObject, protected QDBusContext
     QVariantMap Export(const QDBusObjectPath &session, const QDBusUnixFileDescriptor &file, const QByteArray &sealedPassphrase);
     QVariantMap Import(const QDBusObjectPath &session, const QDBusUnixFileDescriptor &file, const QByteArray &sealedPassphrase);
     QVariantMap ImportCsv(const QDBusUnixFileDescriptor &file);
+    // Travel mode's engine only (src/travel/CONTRACT.md)
+    QVariantMap TravelOut(const QDBusObjectPath &session, const QDBusUnixFileDescriptor &file, const QByteArray &sealedRequest);
+    QVariantMap TravelForget();
+    QVariantMap TravelBack(const QDBusObjectPath &session, const QDBusUnixFileDescriptor &file, const QByteArray &sealedPassphrase);
     QList<QVariantMap> PasskeysFor(const QString &origin, const QString &rpId);
     QByteArray PasskeyCreate(const QDBusObjectPath &session, const QByteArray &sealedRequest);
     QByteArray PasskeyGet(const QDBusObjectPath &session, const QByteArray &sealedRequest);
@@ -100,6 +104,8 @@ class FerrixApi : public QObject, protected QDBusContext
     QVariantMap itemMap(const Item &item, const QHash<QString, QStringList> &byPassword) const;
     QHash<QString, QStringList> passwordGroups() const;
     bool needLogin();
+    /** The caller is ferrix-travel-engine, the very file Ferrix installed; else AccessDenied. */
+    bool fromTravel(const Caller &c);
     bool needGrace();
     /** Run `then` after the re-ask (or at once with grace); replies with Cancelled otherwise. */
     void withReask(const QString &purpose, const QString &itemId, std::function<void(const Later &)> then);

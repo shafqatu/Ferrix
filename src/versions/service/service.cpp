@@ -2,6 +2,9 @@
 
 #include "passwordwait.h"
 
+#include "../../capture/trust.hpp"
+#include "../../common/travelsweep.h"
+
 #include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -75,6 +78,8 @@ bool Service::start(std::function<void()> alive)
     bus.connect(QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"), QStringLiteral("org.freedesktop.login1.Manager"),
                 QStringLiteral("PrepareForSleep"), this, SLOT(prepareForSleep(bool)));
     inhibit();
+    // Recognised after an add-on has joined /usr too (trust.hpp)
+    ferrix_trust::remember_system_file("/usr/libexec/ferrix/ferrix-travel-engine");
     m_look.start();
     m_watch.watchEveryone();
     return true;
@@ -117,14 +122,16 @@ void Service::look()
     if (total <= 0) return;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     m_store.setCap(qint64(total * kShare));
-    const double low = qMin(kDiskLow, total * 0.1), needed = low + qMin(kAhead, total * 0.02) - avail;
+    // Travel mode writes over the empty space: no room is missing, so nothing goes for it
+    const bool sweeping = ferrix::travel::sweeping();
+    const double low = qMin(kDiskLow, total * 0.1), needed = sweeping ? 0 : low + qMin(kAhead, total * 0.02) - avail;
     int went = m_store.trim(now, qint64(qMax(0.0, needed)));
     if (now - m_thinned > kHour || now < m_thinned) {
         m_thinned = now;
         went += m_store.thin(now);
     }
     // Still short of room: only files that don't matter to the disk (a hundredth of what's free)
-    m_short = needed > 0 && double(QStorageInfo(m_store.newFolder()).bytesAvailable()) < low;
+    m_short = sweeping || (needed > 0 && double(QStorageInfo(m_store.newFolder()).bytesAvailable()) < low);
     m_watch.setBiggest(m_short ? qMin(kBiggest, qint64(avail / 100)) : kBiggest);
     if (went > 0) emit Changed(0);
 }
@@ -300,6 +307,69 @@ void Service::SetChoice(const QString &json)
     };
     if (less) authorize(kLess, set);
     else set();
+}
+
+// ---- Travel mode -----------------------------------------------------------
+
+bool Service::travels(uint *uid)
+{
+    if (!caller(uid)) return false;
+    const QDBusReply<uint> pid = connection().interface()->servicePid(message().service());
+    if (pid.isValid() && ferrix_trust::runs_plainly(pid_t(pid.value()), "/usr/libexec/ferrix/ferrix-travel-engine")) return true;
+    sendErrorReply(QDBusError::AccessDenied, QStringLiteral("This is travel mode's."));
+    return false;
+}
+
+QString Service::ListFolder(const QString &folder)
+{
+    uint uid = 0;
+    if (!travels(&uid)) return {};
+    QJsonArray list;
+    for (const KeptIn &k : m_store.listIn(uid, clean(folder)))
+        list += QJsonObject{{"id", k.version.id}, {"path", QFile::decodeName(k.path)}, {"time", k.version.time}, {"kept", k.version.kept}, {"size", k.version.size}};
+    return compact({{"versions", list}});
+}
+
+qlonglong Service::PutBack(const QString &path, qlonglong time, qlonglong kept, const QDBusUnixFileDescriptor &bytes)
+{
+    uint uid = 0;
+    if (!travels(&uid)) return 0;
+    const QByteArray p = clean(path), home = m_watch.homeOf(uid);
+    struct stat st{};
+    if (home.isEmpty() || !within(p, home) || p == home || !bytes.isValid() || ::fstat(bytes.fileDescriptor(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > kBiggest) {
+        sendErrorReply(QDBusError::InvalidArgs, QStringLiteral("Not a version of a file in your home folder."));
+        return 0;
+    }
+    State s;
+    s.uid = uid;
+    s.path = p;
+    s.time = time;
+    s.copy = m_store.newFolder() + QStringLiteral("/back-%1").arg(QDateTime::currentMSecsSinceEpoch());
+    QFile to(s.copy);
+    if (!to.open(QIODevice::WriteOnly | QIODevice::NewOnly, QFileDevice::ReadOwner | QFileDevice::WriteOwner)) return 0;
+    char buffer[65536];
+    for (off_t at = 0;;) {
+        const ssize_t n = ::pread(bytes.fileDescriptor(), buffer, sizeof buffer, at);
+        if (n < 0 || (n > 0 && to.write(buffer, n) != n)) { to.remove(); return 0; }
+        if (n == 0) break;
+        at += n;
+        s.size = at;
+    }
+    if (!to.flush() || ::fdatasync(to.handle()) != 0) { to.remove(); return 0; }
+    to.close();
+    const qint64 id = m_store.putBack(s, kept, QDateTime::currentMSecsSinceEpoch());
+    tell(uid);
+    return id;
+}
+
+void Service::ForgetFolder(const QString &folder)
+{
+    uint uid = 0;
+    if (!travels(&uid)) return;
+    const QByteArray p = clean(folder), home = m_watch.homeOf(uid);
+    if (home.isEmpty() || !within(p, home) || p == home) return sendErrorReply(QDBusError::InvalidArgs, QStringLiteral("Not a folder in your home folder."));
+    m_store.scrub(uid, p);
+    tell(uid);
 }
 
 void Service::DeleteAll()

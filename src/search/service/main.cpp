@@ -12,8 +12,11 @@
 //   ferrix-search                             the service (session bus: org.ferrix.Search)
 //   ferrix-search --query TEXT                ask the running service, print its answer
 //   ferrix-search --status                    the running service's status
+//   ferrix-search --forget PATH…              everything kept about these files and folders
+//                                             goes, from the disk too (src/meaning/CONTRACT.md)
 //   ferrix-search --index-once --db FILE [--query TEXT…]
 //                                             tests: index $HOME into FILE now, then ask
+#include "picturesdoor.h"
 #include "service.h"
 
 #include <QCommandLineParser>
@@ -22,6 +25,7 @@
 #include <QDBusConnectionInterface>
 #include <QDBusInterface>
 #include <QDBusReply>
+#include <QDir>
 #include <QJsonDocument>
 #include <QStandardPaths>
 
@@ -36,9 +40,11 @@ int main(int argc, char *argv[])
     parser.addHelpOption();
     parser.addOptions({{"query", "Ask the search service (repeat for several)", "text"},
                        {"status", "Show the search service's status"},
+                       {"forget", "Forget everything about files and folders that left: names, words, numbers, small pictures"},
                        {"index-once", "Tests: index the home folder now, without the session bus"},
                        {"db", "Tests: the index file for --index-once", "file"},
                        {"preview", "Tests: with --index-once, a file's preview for the last --query", "path"}});
+    parser.addPositionalArgument("paths", "With --forget: the files and folders", "[PATH…]");
     parser.process(app);
 
     auto print = [](const QString &json) {
@@ -62,6 +68,23 @@ int main(int argc, char *argv[])
     }
 
     QDBusConnection bus = QDBusConnection::sessionBus();
+    if (parser.isSet("forget")) {
+        QStringList paths;
+        for (const QString &p : parser.positionalArguments()) paths << QDir::cleanPath(QDir().absoluteFilePath(Settings::expand(p)));
+        if (paths.isEmpty() || paths.contains(QStringLiteral("/")) || paths.contains(QDir::homePath())) {
+            fprintf(stderr, "ferrix-search: --forget PATH… (a file or a folder, not the whole home folder)\n");
+            return 2;
+        }
+        // The service does it, started when it isn't running: one writer, always
+        QDBusInterface s(QStringLiteral("org.ferrix.Search"), QStringLiteral("/org/ferrix/Search"), QStringLiteral("org.ferrix.Search"), bus);
+        s.setTimeout(5 * 60 * 1000);
+        const QDBusReply<QString> r = s.call(QStringLiteral("Forget"), paths);
+        if (!r.isValid() || !r.value().isEmpty()) {
+            fprintf(stderr, "ferrix-search: %s\n", qPrintable(r.isValid() ? r.value() : r.error().message()));
+            return 1;
+        }
+        return 0;
+    }
     if (parser.isSet("query") || parser.isSet("status")) {
         QDBusInterface s(QStringLiteral("org.ferrix.Search"), QStringLiteral("/org/ferrix/Search"), QStringLiteral("org.ferrix.Search"), bus);
         for (const QString &q : parser.values("query")) {
@@ -95,5 +118,8 @@ int main(int argc, char *argv[])
         fprintf(stderr, "ferrix-search: can't take org.ferrix.Search on the session bus\n");
         return 1;
     }
+    // Ferrix Pictures asks here: sealed, it has no session bus
+    PicturesDoor door(service.meaning(), [&service](const QJsonObject &o) { return service.shownInside(o); }, &service);
+    door.listen();
     return app.exec();
 }

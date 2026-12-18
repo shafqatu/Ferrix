@@ -381,6 +381,7 @@ QString FingerBroker::why(const QString &user, uid_t uid, const QString &place)
     if (const QString u = m_method->unavailable(user); !u.isEmpty()) return u;
     if (place != QLatin1String("test")) {
         if (!placeOn(user, place)) return QStringLiteral("place");
+        if (rests && rests(uid)) return QStringLiteral("travel");
         if (m_level() == QLatin1String("strict") && place != QLatin1String("lock")) return QStringLiteral("strict");
         checkShadow();
         const Person &p = m_people[user];
@@ -874,7 +875,7 @@ bool FingerBroker::handleLine(QLocalSocket *s, Conn &c, const QByteArray &line)
         const QString user = userName(peer.uid);
         if (peer.exe != QLatin1String("keyring") || !person(user)) { send(s, "WANTS 0 0"); return true; }
         const Person &p = m_people[user];
-        const bool base = m_on && !m_finger->enrolled(user).isEmpty() && m_level() != QLatin1String("strict");
+        const bool base = m_on && !m_finger->enrolled(user).isEmpty() && m_level() != QLatin1String("strict") && !(rests && rests(peer.uid));
         const bool login = base && placeOn(user, QStringLiteral("login")) && p.passwordLoginAt
                            && bootSeconds() - p.passwordLoginAt <= kKeepSeconds;
         const bool passwords = base && placeOn(user, QStringLiteral("passwords"));
@@ -890,7 +891,7 @@ bool FingerBroker::handleLine(QLocalSocket *s, Conn &c, const QByteArray &line)
         // could log this person in
         const bool fresh = p.passwordLoginAt && bootSeconds() - p.passwordLoginAt <= kKeepSeconds;
         const bool wanted = m_on && !m_finger->enrolled(user).isEmpty() && placeOn(user, QStringLiteral("login"))
-                            && m_level() != QLatin1String("strict");
+                            && m_level() != QLatin1String("strict") && !(rests && rests(peer.uid));
         if (peer.exe != QLatin1String("keyring") || !fresh || !wanted || keys.isEmpty()) {
             wipeBytes(keys);
             send(s, "NO");

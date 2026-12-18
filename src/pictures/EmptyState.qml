@@ -7,6 +7,7 @@ import "PicIcons.js" as Icons
 Column {
     id: empty
     signal openPictures()
+    signal findPictures()
     spacing: 12
     width: 380
     FxIcon { anchors.horizontalCenter: parent.horizontalCenter; iconId: "imageviewer"; size: 72 }
@@ -17,4 +18,5 @@ Column {
         font.family: Tokens.font; font.pixelSize: 13; color: Tokens.stageMuted
     }
     PushButton { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Show my Pictures folder"); primary: true; onClicked: empty.openPictures() }
+    PushButton { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Find by what’s in it"); onClicked: empty.findPictures() }
 }

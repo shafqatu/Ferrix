@@ -2,7 +2,8 @@
 # at start-up, only when one waits (ferrix-aid writes the mark).
 [Unit]
 Description=Ferrix AI: go on with a model download
-ConditionPathExists=/var/lib/ferrix-ai/resume
+ConditionPathExists=|/var/lib/ferrix-ai/resume
+ConditionPathExists=|/var/lib/ferrix-ai/meaning-waiting
 After=network.target dbus.service
 
 [Service]

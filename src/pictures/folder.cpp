@@ -10,6 +10,7 @@
 #include <QMimeDatabase>
 #include <QtConcurrent>
 #include <algorithm>
+#include <utility>
 #include <sys/xattr.h>
 
 namespace Pictures
@@ -105,7 +106,7 @@ QVariant FolderModel::data(const QModelIndex &index, int role) const
 
 QString FolderModel::folderName() const
 {
-    return m_folder.isEmpty() ? QString() : QDir(m_folder).dirName();
+    return m_folder.isEmpty() ? m_title : QDir(m_folder).dirName();
 }
 
 FolderModel::Item FolderModel::itemFor(const QString &path) const
@@ -129,14 +130,40 @@ void FolderModel::setFolder(const QString &folder)
     const QString f = QDir(folder).absolutePath();
     if (f == m_folder) return;
     if (!m_folder.isEmpty()) m_watcher.removePath(m_folder);
+    if (!m_sortBefore.isEmpty()) { m_sortBy = std::exchange(m_sortBefore, QString()); emit sortChanged(); }
+    m_title.clear();
     m_folder = f;
     m_watcher.addPath(m_folder);
     emit folderChanged();
     scan();
 }
 
+void FolderModel::setList(const QString &title, const QStringList &paths)
+{
+    if (!m_folder.isEmpty()) m_watcher.removePath(m_folder);
+    m_rescan.stop();
+    m_dates.cancel();
+    m_folder.clear();
+    m_title = title;
+    if (m_sortBefore.isEmpty()) m_sortBefore = m_sortBy;
+    m_sortBy = QStringLiteral("found");
+    QList<Item> items;
+    for (const QString &p : paths)
+        if (QFileInfo(p).isFile() && isPicture(p)) items.append(itemFor(p));
+    beginResetModel();
+    m_items = items;
+    m_videos = 0;
+    endResetModel();
+    emit folderChanged();
+    emit sortChanged();
+    emit countChanged();
+    emit reordered();
+    readDates();
+}
+
 void FolderModel::scan()
 {
+    if (m_folder.isEmpty()) return;
     QList<Item> items;
     int videos = 0;
     const QFileInfoList list = QDir(m_folder).entryInfoList(QDir::Files | QDir::Readable, QDir::NoSort);
@@ -176,6 +203,7 @@ void FolderModel::readDates()
 
 void FolderModel::sort()
 {
+    if (m_sortBy == QLatin1String("found")) return;   // as they were found
     QCollator coll;
     coll.setNumericMode(true);
     coll.setCaseSensitivity(Qt::CaseInsensitive);

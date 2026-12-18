@@ -83,6 +83,9 @@ profile ferrix-pictures /usr/bin/ferrix-pictures {
   # Files' previews of the rarer kinds: Files names the file to write
   owner @{run}/user/@{uid}/ r,
   owner @{run}/user/@{uid}/ferrix-files-previews/{,**} rwkl,
+  # Which pictures show a red car: search by meaning's door (src/search/service/picturesdoor.h)
+  owner @{run}/user/@{uid}/ferrix-search-pictures/ r,
+  owner @{run}/user/@{uid}/ferrix-search-pictures/socket rw,
   # Printing (Ferrix's one print sheet, src/common/print): the pages it hands
   # to CUPS, then CUPS's own socket here
   owner @{run}/user/@{uid}/ferrix-pictures-print-*/{,**} rwk,

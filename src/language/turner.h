@@ -12,6 +12,9 @@
 //                                   (a clock's face, a play button, a keyboard)
 //   property bool upright: false    its pictures turn round with it (an arrow)
 //
+// Icons drawn as a line (PathIcon's `path`) turn round like the rest, except a
+// tick, which is known by its shape and stays as it is.
+//
 // Nothing here runs when the app isn't in such a language (language.cpp).
 #include <QHash>
 #include <QMetaObject>
@@ -45,6 +48,7 @@ private slots:
     void uprightChanged();      // an item's own `upright`
     void alignmentChanged();    // a text's horizontalAlignment
     void paddingChanged();
+    void pathChanged();         // an icon's drawing
 
 private:
     // What an item's children stand in
@@ -60,6 +64,7 @@ private:
         QQuickItemPrivate::ChangeTypes heard;
         bool declares = false;   // it has an `upright` of its own
         bool text = false;
+        bool tick = false;       // an icon that's a tick now (its `path`)
     };
     void window(QQuickWindow *w);
     void take(QQuickItem *item, Space outside);

@@ -548,15 +548,29 @@ if [ -n "$GPU_LIST" ]; then
 import json, sys
 chips = json.load(open(sys.argv[1]))["chips"]
 out = {}
+# Turing cards (GTX 16, RTX 20): the open modules drive them, but only the
+# closed ones can switch a laptop's card off while nothing uses it (NVIDIA's
+# README, "Open Linux Kernel Modules", known issues). A third word,
+# "laptop-closed", says so, and ferrix-updated gives laptops with such a card
+# the closed modules (src/updated/addons.cpp, cardKind). "runtimepm" is
+# NVIDIA's own mark for the chips that can do it at all.
+marked = any("runtimepm" in c.get("features", []) for c in chips)
+def turing(dev):
+    n = int(dev.split(":")[1], 16)
+    return 0x1e00 <= n <= 0x1fff or 0x2180 <= n <= 0x21ff
 for c in chips:
     if c.get("legacybranch"):
         continue   # needs an older driver than this one
     dev = "10de:" + c["devid"].lower().replace("0x", "").zfill(4)
     kind = "open" if "kernelopen" in c.get("features", []) else "closed"
     # Several names can share an ID (desktop and laptop); keep the first
-    out.setdefault(dev, [c["name"], kind])
+    card = [c["name"], kind]
+    if kind == "open" and turing(dev) and ("runtimepm" in c.get("features", []) or not marked):
+        card.append("laptop-closed")
+    out.setdefault(dev, card)
 json.dump(out, open(sys.argv[2], "w"), separators=(",", ":"), sort_keys=True)
-print("  NVIDIA's list: %d cards, %d with open modules" % (len(out), sum(1 for v in out.values() if v[1] == "open")))
+print("  NVIDIA's list: %d cards, %d with open modules, %d of them with closed ones in a laptop"
+      % (len(out), sum(1 for v in out.values() if v[1] == "open"), sum(1 for v in out.values() if len(v) > 2)))
 PY
     mkdir -p "$W/tree/usr/share/ferrix/addons"
     cp "$GPUS" "$W/tree/usr/share/ferrix/addons/$NAME-gpus.json"

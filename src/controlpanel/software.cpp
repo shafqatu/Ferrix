@@ -244,6 +244,7 @@ QVariantMap collectInstalled(const QVariantList &apps)
             r.insert("label", proprietary ? QObject::tr("Proprietary") : community ? QObject::tr("Community") : QString());
             r.insert("action", "remove");
             r.insert("removeId", f.at(0));
+            r.insert("diary", "flatpak:" + f.at(0));   // its page in Security Center › Diary
             r.insert("version", f.at(2));
             (system ? storeBytes : userBytes) += flatpakSize(f.at(3));
             ++(system ? storeApps : userApps);
@@ -289,7 +290,7 @@ QVariantMap collectInstalled(const QVariantList &apps)
             r.insert("badge", b.value("letter").toString());
             r.insert("hue", b.value("hue").toString());
             r.insert("version", a.value("version").toString());
-            if (!id.isEmpty()) { r.insert("action", "remove"); r.insert("removeId", id); }
+            if (!id.isEmpty()) { r.insert("action", "remove"); r.insert("removeId", id); r.insert("diary", "box:" + b.value("name").toString() + ':' + id); }
             else if (!a.value("package").toString().isEmpty()) {
                 // No window of its own (its commands are in Ferrix Terminal): removed here, not by the shell
                 r.insert("action", "removePackage");

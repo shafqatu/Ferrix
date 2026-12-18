@@ -6,10 +6,12 @@ import "Paint.js" as Paint
 
 // Control Panel › Power & Battery (the canvas board "Users, Power & Battery,
 // Keyboard & Mouse"): the battery drawn as it is now (charging, the 80%
-// limit), the power mode as three gauges; when the screen goes off, the
-// screen locks and the computer sleeps, drawn on a timeline (on battery and
-// plugged in, or once on a desktop); the battery's health; what the lid and
-// the power button do. Locking is Security Center's.
+// limit), the power mode as three gauges (a laptop has two modes: on battery
+// and plugged in); what changes by itself on battery (OnBatteryCard.qml);
+// when the screen goes off, the screen locks and the computer sleeps, drawn
+// on a timeline (on battery and plugged in, or once on a desktop); the
+// battery's health; what the lid and the power button do. Locking is
+// Security Center's.
 Column {
     id: page
     property var host
@@ -19,18 +21,25 @@ Column {
     readonly property color hueColor: "#16A34A"
     readonly property var hue: Paint.hue(hueColor, t, c)
     // The battery is read again every few seconds only while this page is open
-    Component.onCompleted: Power.watching = true
+    Component.onCompleted: { Power.watching = true; Travel.readLocks() }
     Component.onDestruction: Power.watching = false
     // What the power services say (one place to read it)
     readonly property var bat: Power.battery
     readonly property var modes: Power.modes
-    readonly property string mode: Power.mode
+    readonly property bool onBattery: laptop && bat.state === "discharging"
+    // A laptop has a mode on battery and one plugged in: the gauges show the one for now first
+    property string side: onBattery ? "battery" : "plugged"
+    onOnBatteryChanged: side = onBattery ? "battery" : "plugged"
+    readonly property bool sideNow: !laptop || (side === "battery") === onBattery
+    readonly property string mode: !laptop ? Power.mode : sideNow ? Power.modeNow : side === "battery" ? Power.modeBattery : Power.mode
     readonly property bool laptop: bat.present === true
     readonly property var idle: Power.idle
     readonly property int percent: Math.max(0, Math.min(100, bat.percent || 0))
     readonly property bool charging: bat.state === "charging"
     readonly property bool low: percent <= 15 && bat.state === "discharging"
-    readonly property int lockAfter: Security.level === "strict" ? 120 : 300
+    // (travelling: two minutes as well, src/travel)
+    readonly property bool tripLock: Travel.away && Travel.locks.idle === true && Security.level !== "strict"
+    readonly property int lockAfter: Security.level === "strict" || tripLock ? 120 : 300
 
     readonly property var times: [
         { value: 60, label: qsTr("1 minute") }, { value: 120, label: qsTr("2 minutes") }, { value: 300, label: qsTr("5 minutes") },
@@ -225,7 +234,20 @@ Column {
                 visible: page.modes.length > 0
                 width: parent.width
                 spacing: 8
-                Text { text: qsTr("Power mode"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                Item {
+                    width: parent.width; height: Math.max(modeTitle.height, page.laptop ? sides.height : 0)
+                    Text { id: modeTitle; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Power mode"); color: page.c.text; font.family: page.t.font; font.pixelSize: Theme.fs(14); font.weight: Font.DemiBold }
+                    Segmented {
+                        id: sides
+                        visible: page.laptop
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        itemHeight: 24; fontSize: 12
+                        options: [{ value: "battery", label: qsTr("On battery") }, { value: "plugged", label: qsTr("Plugged in") }]
+                        current: page.side
+                        onPicked: (v) => page.side = v
+                        Accessible.name: qsTr("Power mode")
+                    }
+                }
                 Row {
                     width: parent.width
                     spacing: 10
@@ -279,7 +301,7 @@ Column {
                                 Text { width: parent.width; elide: Text.ElideRight; text: mode.modelData.sub; color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(10.5) }
                             }
                             Tick { on: mode.on; anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter }
-                            MouseArea { id: modeMouse; anchors.fill: parent; hoverEnabled: true; enabled: !Power.busy; cursorShape: Qt.PointingHandCursor; onClicked: if (!mode.on) Power.setMode(mode.modelData.value) }
+                            MouseArea { id: modeMouse; anchors.fill: parent; hoverEnabled: true; enabled: !Power.busy; cursorShape: Qt.PointingHandCursor; onClicked: if (!mode.on) { if (page.laptop && page.side === "battery") Power.setModeBattery(mode.modelData.value); else Power.setMode(mode.modelData.value) } }
                             Accessible.role: Accessible.RadioButton
                             Accessible.name: modelData.label
                             Accessible.checked: on
@@ -288,12 +310,21 @@ Column {
                 }
                 Small {
                     width: parent.width
-                    text: page.mode === "power-saver" ? qsTr("Power saver: slower and cooler, and the battery lasts longer.")
+                    text: page.side === "battery" && page.sideNow && Power.modeWhy === "low" ? qsTr("Power saver came on at %1% and stays on until you plug in. Pick another and that one stays instead.").arg(Power.saverAt)
+                        : page.mode === "power-saver" ? qsTr("Power saver: slower and cooler, and the battery lasts longer.")
                         : page.mode === "performance" ? qsTr("Performance: full speed all the time; warmer, louder and hungrier.")
                         : qsTr("Balanced: full speed when an app needs it, quiet and cool otherwise.")
                 }
             }
         }
+    }
+
+    // ---- What changes by itself on battery ----
+    Loader {
+        active: page.laptop
+        visible: active
+        width: parent.width
+        sourceComponent: OnBatteryCard { page: page }
     }
 
     // ---- When it's not in use ----
@@ -398,8 +429,8 @@ Column {
         }
         Row2 {
             title: qsTr("Lock the screen")
-            sub: qsTr("Set in Security Center: 5 minutes at Standard, 2 at Strict")
-            Text { text: Security.level === "strict" ? qsTr("After 2 minutes") : qsTr("After 5 minutes")
+            sub: page.tripLock ? qsTr("Set in Travel, until you’re home") : qsTr("Set in Security Center: 5 minutes at Standard, 2 at Strict")
+            Text { text: page.lockAfter === 120 ? qsTr("After 2 minutes") : qsTr("After 5 minutes")
                    color: page.c.muted; font.family: page.t.font; font.pixelSize: Theme.fs(12.5) }
         }
     }

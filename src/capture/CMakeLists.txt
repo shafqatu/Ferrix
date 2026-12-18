@@ -92,12 +92,14 @@ add_library(ferrix-capture MODULE
     guard.cpp guard.hpp
     ipc-server.cpp ipc-server.hpp
     render.cpp render.hpp
+    # A friend who helps (src/friend): their mouse and keys, kept from what's covered here
+    ../friend/plugin/hand.cpp ../friend/plugin/hand.hpp ../friend/plugin/rules.hpp
     ${CAPTURE_GEN}/ferrix-capture-v1-server-protocol.h
     ${CAPTURE_GEN}/ferrix-capture-v1-protocol.c
 )
 set_target_properties(ferrix-capture PROPERTIES AUTOMOC OFF PREFIX "lib")
 target_compile_definitions(ferrix-capture PRIVATE WLR_USE_UNSTABLE WAYFIRE_PLUGIN)
-target_include_directories(ferrix-capture PRIVATE ${CAPTURE_GEN})
+target_include_directories(ferrix-capture PRIVATE ${CAPTURE_GEN} ../friend/plugin)
 target_link_libraries(ferrix-capture PRIVATE PkgConfig::WAYFIRE PkgConfig::GLESV2 nlohmann_json::nlohmann_json)
 target_compile_options(ferrix-capture PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
 if(FERRIX_CAPTURE_DEV)

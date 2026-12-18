@@ -20,6 +20,8 @@ qt_add_executable(ferrix-passwords
     ${CMAKE_SOURCE_DIR}/common/appactivation.cpp ${CMAKE_SOURCE_DIR}/common/appactivation.h ${CMAKE_SOURCE_DIR}/common/activation.h ${CMAKE_SOURCE_DIR}/common/launchtoken.h
     ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h
 )
+# "The rest wait at home" while travelling (src/travel)
+include(${CMAKE_SOURCE_DIR}/travel/sources.cmake)
 qt_add_qml_module(ferrix-passwords
     URI Ferrix.Passwords
     VERSION 1.0
@@ -39,12 +41,14 @@ qt_add_qml_module(ferrix-passwords
         ExportSheet.qml
         ImportSheet.qml
         FileDialog.qml
+        AwayNote.qml
     SOURCES
+        ${FERRIX_TRAVEL_CLIENT}
         passwordsapp.cpp passwordsapp.h
         strength.cpp strength.h
         dirmodel.cpp dirmodel.h
 )
-target_include_directories(ferrix-passwords PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ferrix-passwords PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR} ${FERRIX_TRAVEL_INCLUDES})
 target_link_libraries(ferrix-passwords PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus
     ferrix-keyring-client

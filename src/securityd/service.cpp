@@ -51,6 +51,9 @@ const QString kNearbyProgram = QStringLiteral("/usr/bin/ferrix-nearby");
 // Cast (src/cast): the TV fetches the picture from it, a Miracast display calls its RTSP server
 const QString kCastProgram = QStringLiteral("/usr/bin/ferrix-cast");
 constexpr quint16 kNearbyPort = 53317;
+// Help from a friend (src/friend/CONTRACT.md): the line between the two computers
+const QString kFriendLine = QStringLiteral("/usr/libexec/ferrix/ferrix-friend-line");
+constexpr quint16 kFriendPort = 53319;
 // Ferrix Phone (src/phone): the engine that listens for phones (KDE Connect), and
 // the bridge that may open its door elsewhere; the phones' own hotspots said yes to
 const QString kPhoneEngine = QStringLiteral("/usr/libexec/ferrix-phone-engine");
@@ -380,6 +383,7 @@ bool Service::start()
         {
             const auto net = currentNetwork();
             m_netUse.tick(net.first, net.second, m_traffic);
+            m_vpns.setOpenFirst(m_travel.anyone(QStringLiteral("vpn")), net.first != QLatin1String("none") && m_wifiOpen && m_wifiId == net.first);
             m_vpns.tick(net.first);
             m_tailscale.tick(net.first != QLatin1String("none") && m_remote.trusted(net.first));
             m_hotspot.tick(m_netUse.metered());
@@ -821,7 +825,7 @@ void Service::dropEndedRules()
 
 void Service::applyLevel()
 {
-    const bool strict = m_level == QLatin1String("strict");
+    const bool strict = m_level == QLatin1String("strict"), soon = strict || m_travel.anyone(QStringLiteral("idle"));
     // The camera: at Strict only PipeWire may open it, so every use is asked about (camerastrict.h)
     if (!camerastrict::apply(strict)) qWarning("ferrix-securityd: the group ferrix-camera is missing, so cameras stay open at Strict");
     // Strict: Ferrix's own apps ask too, so their standing permissions go
@@ -829,13 +833,14 @@ void Service::applyLevel()
         for (const QJsonObject &r : ferrixRules())
             if (r.value(QLatin1String("name")).toString().startsWith(QLatin1String("100-ferrix-builtin"))) QFile::remove(r.value(QLatin1String("file")).toString());
     }
-    // The screen locks after 5 minutes idle (Standard) or 2 (Strict); the
-    // shell restarts swayidle when the level changes
+    // The screen locks after 5 minutes idle (Standard) or 2 (Strict, and while
+    // travelling); the shell restarts swayidle when that changes
     const QByteArray idle = QByteArrayLiteral("# Written by Ferrix's security service: the screen locks after 5 minutes\n"
-                                              "# idle at the Standard level, 2 at Strict (Control Panel > Security Center).\n"
+                                              "# idle at the Standard level, 2 at Strict (Control Panel > Security Center)\n"
+                                              "# and while travelling (Control Panel > Travel).\n"
                                               "# \"loginctl lock-session\" (Super+L, the shell's Lock button) locks it at once;\n"
                                               "# ferrix-shell --repaint makes Wayfire show the lock screen straight away.\n"
-                                              "timeout ") + (strict ? "120" : "300")
+                                              "timeout ") + (soon ? "120" : "300")
                             + " 'ferrix-lock -f && ferrix-shell --repaint'\n"
                               "before-sleep 'ferrix-lock -f && ferrix-shell --repaint'\n"
                               "lock 'ferrix-lock -f && ferrix-shell --repaint'\n";
@@ -912,8 +917,8 @@ QList<Socket> listening()
             if (local == "0100007F" || local == "00000000000000000000000001000000") continue;
             if (local.size() == 8 && local.endsWith("7F")) continue;   // 127.x.x.x
             // (UDP in the ephemeral range is a client's socket, except Nearby Share's
-            // own: LocalSend's 53317 is in that range)
-            if (!tcp && (!rem.startsWith("00000000") || (port >= ephemeral && port != kNearbyPort) || port == 0)) continue;
+            // own: LocalSend's 53317 is in that range, and 53319, help from a friend)
+            if (!tcp && (!rem.startsWith("00000000") || (port >= ephemeral && port != kNearbyPort && port != kFriendPort) || port == 0)) continue;
             const uint uid = w[7].toUInt();
             if (uid < 1000 || uid >= 60000) continue;   // the system's own services stay closed
             out.append({QString::fromLatin1(tcp ? "tcp" : "udp"), port, uid, w[9].toULongLong()});
@@ -980,8 +985,10 @@ QPair<QString, QString> Service::currentNetwork() const
             const QJsonObject objects = QJsonDocument::fromJson(p.readAllStandardOutput()).object().value(QLatin1String("data")).toArray().first().toObject();
             for (const QJsonValue &obj : objects) {
                 const QJsonObject net = obj.toObject().value(QLatin1String("net.connman.iwd.Network")).toObject();
-                if (net.value(QLatin1String("Connected")).toObject().value(QLatin1String("data")).toBool())
+                if (net.value(QLatin1String("Connected")).toObject().value(QLatin1String("data")).toBool()) {
                     name = net.value(QLatin1String("Name")).toObject().value(QLatin1String("data")).toString();
+                    m_wifiOpen = net.value(QLatin1String("Type")).toObject().value(QLatin1String("data")).toString() == QLatin1String("open");
+                }
             }
         }
         m_wifiFound = !name.isEmpty();
@@ -1018,6 +1025,7 @@ void Service::scanListeners()
     QHash<QString, bool> nearby;   // "uid|proto" open now → only for a while, on a network not trusted
     QHash<QString, QString> phoneLink;   // "uid|proto" open now → why (trusted, hotspot, here)
     QSet<QString> castListening;   // "pid|port" Cast listens on now
+    bool friendHere = false;       // a friend may come in (src/friend)
     for (const Listener &l : std::as_const(m_listeners)) {
         if (m_remote.ownsListener(l.proto, l.port, l.who.uid)) continue;   // remote desktop's door: its own rules below
         // Phone scanning: the person started it on purpose in Ferrix Reader, and
@@ -1056,6 +1064,17 @@ void Service::scanListeners()
                 QList<quint16> &list = l.proto == QLatin1String("tcp") ? tcp : udp;
                 if (!list.contains(l.port)) list.append(l.port);
                 phoneLink.insert(QString::number(l.who.uid) + u'|' + l.proto, why);
+            }
+            continue;
+        }
+        // Help from a friend: it listens only while a code the person asked for lives
+        // (ten minutes) and while that friend is there, and lets in nobody without it.
+        // Its own port opens for as long; what else it has (names on this network) isn't asked about
+        if (isFriendLine(l)) {
+            if (l.port == kFriendPort && net.first != QLatin1String("none")) {
+                QList<quint16> &list = l.proto == QLatin1String("tcp") ? tcp : udp;
+                if (!list.contains(l.port)) list.append(l.port);
+                friendHere = true;
             }
             continue;
         }
@@ -1102,7 +1121,7 @@ void Service::scanListeners()
         const bool reach = m_tailscale.reach();
         if (reach) {
             for (const Listener &l : std::as_const(m_listeners)) {
-                if (m_remote.ownsListener(l.proto, l.port, l.who.uid) || isPhoneDoor(l) || isCastDoor(l)) continue;
+                if (m_remote.ownsListener(l.proto, l.port, l.who.uid) || isPhoneDoor(l) || isCastDoor(l) || isFriendLine(l)) continue;
                 QList<quint16> &list = l.proto == QLatin1String("tcp") ? ttcp : tudp;
                 if (isNearbyDoor(l)) { if (!list.contains(l.port)) list.append(l.port); continue; }
                 for (const QJsonValue &v : std::as_const(m_incoming)) {
@@ -1182,6 +1201,11 @@ void Service::scanListeners()
         m_phoneLinkOpen = phoneLink;
         emit Changed();
     }
+    if (friendHere != m_friendOpen) {
+        if (friendHere) log(QStringLiteral("allowed"), QStringLiteral("Help from a friend opened port %1 on %2").arg(kFriendPort).arg(net.second));
+        else log(QStringLiteral("rule"), QStringLiteral("Help from a friend closed port %1").arg(kFriendPort));
+        m_friendOpen = friendHere;
+    }
     if (nearby != m_nearbyOpen) {
         const bool was = !m_nearbyOpen.isEmpty(), is = !nearby.isEmpty();
         if (is && !was) log(QStringLiteral("allowed"), QStringLiteral("Nearby Share opened port %1 on %2").arg(kNearbyPort).arg(net.second));
@@ -1190,6 +1214,10 @@ void Service::scanListeners()
         emit Changed();
     }
 }
+
+// The line to a friend who helps, as installed, run by a person, and not
+// steered (as isPhoneDoor checks)
+bool Service::isFriendLine(const Listener &l) const { return l.who.valid() && l.who.uid >= 1000 && isProgram(l.pid, kFriendLine); }
 
 // Cast's service, as installed, run by a person, and not steered (as
 // isPhoneDoor checks); TCP only, never a system port
@@ -1200,9 +1228,11 @@ bool Service::isCastDoor(const Listener &l) const
 }
 
 // /usr/bin/ferrix-cast itself, not traced, and started without LD_ variables
-bool Service::isCastProgram(uint pid) const
+bool Service::isCastProgram(uint pid) const { return isProgram(pid, kCastProgram); }
+
+bool Service::isProgram(uint pid, const QString &program) const
 {
-    if (QFileInfo(QStringLiteral("/proc/%1/exe").arg(pid)).symLinkTarget() != kCastProgram) return false;
+    if (QFileInfo(QStringLiteral("/proc/%1/exe").arg(pid)).symLinkTarget() != program) return false;
     QFile status(QStringLiteral("/proc/%1/status").arg(pid));
     if (!status.open(QIODevice::ReadOnly)) return false;
     for (const QByteArray &line : status.readAll().split('\n'))
@@ -1605,7 +1635,7 @@ QString Service::Status()
                                 {"listening", m_phoneLinkOpen.contains(QString::number(caller) + QStringLiteral("|tcp"))}};
     return compact(QJsonObject{
         {"phone", phone}, {"nearby", nearby}, {"phoneLink", phoneLink},
-        {"level", m_level}, {"offline", m_offline},
+        {"level", m_level}, {"offline", m_offline}, {"travel", m_travel.toJson(caller)},
         {"quiet", QJsonObject{{"on", quietOn()}, {"until", m_quietUntil < 0 ? qint64(0) : m_quietUntil}, {"forever", m_quietUntil < 0}}},
         {"engine", QJsonObject{{"connected", awake() - m_engineSeen < 10}, {"version", m_engineVersion}}},
         {"blockedIn", m_blockedIn}, {"blocklists", lists}, {"asking", asking}, {"later", m_later.size()},
@@ -1635,6 +1665,54 @@ void Service::SetLevel(const QString &level)
         log(QStringLiteral("level"), level == QLatin1String("strict") ? QStringLiteral("Security level set to Strict") : QStringLiteral("Security level set to Standard"));
         emit Changed();
     }, true);
+}
+
+// ---- Travel mode's locks ----------------------------------------------------
+
+QString Service::Travel()
+{
+    const auto net = currentNetwork();
+    QJsonObject o = m_travel.toJson(callerUid());
+    o.insert(QStringLiteral("vpns"), m_vpns.wholeOnes());
+    o.insert(QStringLiteral("openWifi"), net.first != QLatin1String("none") && m_wifiOpen && m_wifiId == net.first);
+    o.insert(QStringLiteral("level"), m_level);
+    return compact(o);
+}
+
+void Service::applyTravel()
+{
+    saveState();
+    applyLevel();                                                  // (the idle time)
+    m_remote.hold(m_travel.anyone(QStringLiteral("hidden")), m_level == QLatin1String("strict"));
+    saveState();
+    const auto net = currentNetwork();
+    m_vpns.setOpenFirst(m_travel.anyone(QStringLiteral("vpn")), net.first != QLatin1String("none") && m_wifiOpen && m_wifiId == net.first);
+    if (onLevelChanged) onLevelChanged();                          // fingers: forgotten, the password comes first again
+    emit Changed();
+}
+
+void Service::SetTravel(bool away)
+{
+    const uint uid = callerUid();
+    const auto set = [this, uid, away] {
+        if (!m_travel.setAway(uid, away)) return;
+        log(QStringLiteral("level"), away ? QStringLiteral("Travelling: the stricter locks are on") : QStringLiteral("Home from a trip: the locks are as they were before"));
+        applyTravel();
+    };
+    const QDBusReply<uint> pid = connection().interface()->servicePid(message().service());
+    const bool engine = pid.isValid() && ferrix_trust::runs_plainly(pid_t(pid.value()), "/usr/libexec/ferrix/ferrix-travel-engine");
+    if (!away && engine) return set();
+    authorize(away ? QStringLiteral("org.ferrix.security.answer") : QStringLiteral("org.ferrix.security.travel"), set, !away);
+}
+
+void Service::SetTravelLock(const QString &lock, bool on)
+{
+    if (!travel::Locks::names().contains(lock)) { sendErrorReply(QDBusError::InvalidArgs, QStringLiteral("Not one of the locks.")); return; }
+    const uint uid = callerUid();
+    const bool less = m_travel.loosens(uid, lock, on);
+    authorize(less ? QStringLiteral("org.ferrix.security.travel") : QStringLiteral("org.ferrix.security.answer"), [this, uid, lock, on] {
+        if (m_travel.setWanted(uid, lock, on)) applyTravel();
+    }, less);
 }
 
 void Service::AnswerCamera(const QString &node, bool allow)
@@ -1693,6 +1771,19 @@ QString Service::Monitor(const QString &range)
     }
     v.insert(QStringLiteral("rules"), rules);
     return compact(v);
+}
+
+QString Service::Day(const QString &date)
+{
+    const QDate day = QDate::fromString(date, Qt::ISODate);
+    if (!day.isValid()) { sendErrorReply(QDBusError::InvalidArgs, QStringLiteral("Which day?")); return {}; }
+    return compact(m_traffic.day(day, callerUid()));
+}
+
+QString Service::DiaryDay(uint uid, const QString &date)
+{
+    if (callerUid() != 0) { sendErrorReply(QDBusError::AccessDenied, QStringLiteral("The diary asks for this.")); return {}; }
+    return QString::fromUtf8(QJsonDocument(m_traffic.diary(QDate::fromString(date, Qt::ISODate), uid)).toJson(QJsonDocument::Compact));
 }
 
 QString Service::Later()
@@ -1859,6 +1950,29 @@ void Service::SetSiteRule(const QString &key, const QString &host, const QString
             const QJsonObject m = r.value(QLatin1String("meta")).toObject();
             if (m.value(QLatin1String("key")).toString() == key && (caller == 0 || uint(m.value(QLatin1String("uid")).toInteger()) == caller)) { meta = m; break; }
         }
+        // "forget": the site goes back to how the app's other sites are answered
+        // (Undo in the weekly report and at the professor's)
+        if (verdict == QLatin1String("forget")) {
+            for (const QJsonObject &r : ferrixRules()) {
+                const QJsonObject m = r.value(QLatin1String("meta")).toObject();
+                if (m.value(QLatin1String("key")).toString() == key && m.value(QLatin1String("scope")).toString() == QLatin1String("site")
+                    && m.value(QLatin1String("host")).toString() == host && m.value(QLatin1String("why")).toString() == QLatin1String("you")
+                    && (caller == 0 || uint(m.value(QLatin1String("uid")).toInteger()) == caller))
+                    QFile::remove(r.value(QLatin1String("file")).toString());
+            }
+            g_keptAt = 0;
+            log(QStringLiteral("rule"), QStringLiteral("%1, to %2: %3").arg(meta.value(QLatin1String("name")).toString(), host, QStringLiteral("unblocked")));
+            emit Changed();
+            return;
+        }
+        // An app that goes online without an answer of its own (a store app, a
+        // box or a web app at Standard) has no rule yet: its traffic says who it
+        // is, and answers for these kinds are kept here anyway (keptRule())
+        if (meta.isEmpty()) {
+            const Identity id = m_traffic.known(key, caller);
+            if (id.kind == QLatin1String("flatpak") || id.kind == QLatin1String("site") || id.kind == QLatin1String("container"))
+                meta = QJsonObject{{"ferrix", 1}, {"key", id.key}, {"uid", qint64(id.uid)}, {"name", id.name}, {"icon", id.icon}, {"kind", id.kind}};
+        }
         if (meta.isEmpty()) return;
         Identity who;
         who.key = key;
@@ -1988,6 +2102,10 @@ QString Service::Remote()
 
 void Service::SetRemoteLogin(bool on, const QString &choices)
 {
+    if (on && m_remote.held()) {
+        sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Remote access stays off while you travel. Control Panel > Travel has the switch."));
+        return;
+    }
     if (on && m_level == QLatin1String("strict")) {
         sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Strict keeps remote access off. Choose Standard in Security Center first."));
         return;
@@ -2003,6 +2121,10 @@ void Service::SetRemoteLogin(bool on, const QString &choices)
 
 void Service::SetRemoteDesktop(bool on, const QString &choices)
 {
+    if (on && m_remote.held()) {
+        sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Remote access stays off while you travel. Control Panel > Travel has the switch."));
+        return;
+    }
     if (on && m_level == QLatin1String("strict")) {
         sendErrorReply(QDBusError::AccessDenied, QStringLiteral("Strict keeps remote access off. Choose Standard in Security Center first."));
         return;
@@ -2343,6 +2465,7 @@ void Service::loadState()
 {
     const QJsonObject s = readJson(kState + QStringLiteral("/state.json"));
     m_level = s.value(QLatin1String("level")).toString(QStringLiteral("standard"));
+    m_travel.load(s.value(QLatin1String("travel")).toObject());
     m_offline = s.value(QLatin1String("offline")).toBool();
     m_quietUntil = s.value(QLatin1String("quietUntil")).toInteger();
     m_blocklists = s.value(QLatin1String("blocklists")).toObject(QJsonObject{{"malware", true}, {"trackers", false}});
@@ -2356,7 +2479,7 @@ void Service::loadState()
 void Service::saveState()
 {
     writeJson(kState + QStringLiteral("/state.json"),
-              QJsonDocument(QJsonObject{{"level", m_level}, {"offline", m_offline}, {"quietUntil", m_quietUntil},
+              QJsonDocument(QJsonObject{{"level", m_level}, {"travel", m_travel.saved()}, {"offline", m_offline}, {"quietUntil", m_quietUntil},
                                         {"blocklists", m_blocklists}, {"incoming", m_incoming}, {"remote", m_remote.saved()},
                                         {"hotspot", m_hotspot.saved()}}));
 }

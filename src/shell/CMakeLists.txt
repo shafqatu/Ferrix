@@ -19,6 +19,7 @@ qt_add_executable(ferrix-shell
     btagent.cpp btagent.h
     appprogress.cpp appprogress.h
     sessionsettings.cpp sessionsettings.h
+    onbattery.cpp onbattery.h ${CMAKE_SOURCE_DIR}/common/minuteclock.h ${CMAKE_SOURCE_DIR}/common/kernelnews.h
     updates.cpp updates.h
     nearby.cpp nearby.h
     printjobs.cpp printjobs.h
@@ -41,6 +42,8 @@ qt_add_executable(ferrix-shell
     netnotes.cpp netnotes.h
     # The helper's warnings: apps that stop or freeze, the battery, the disk
     warnings.cpp warnings.h
+    # What apps in lockers do, for their diary; the day before an update, offered (src/diary)
+    diary.cpp diary.h
     # The tour and Help's "Show me on my screen" (GuideHost.qml)
     # (and his offer to rename the home folders after a language change)
     homefolders.cpp homefolders.h
@@ -100,6 +103,20 @@ qt_add_executable(ferrix-shell
     clocks.cpp clocks.h
     ${CMAKE_SOURCE_DIR}/clocks/client/clocksclient.cpp ${CMAKE_SOURCE_DIR}/clocks/client/clocksclient.h ${CMAKE_SOURCE_DIR}/clocks/common/clockswire.h
 )
+# The professor's weekly report (src/report): Monday's card, the dot on his face, his card about a week
+include(${CMAKE_SOURCE_DIR}/report/sources.cmake)
+target_sources(ferrix-shell PRIVATE ${FERRIX_REPORT_CORE} ${FERRIX_REPORT_CLIENT})
+target_include_directories(ferrix-shell PRIVATE ${FERRIX_REPORT_INCLUDES})
+qt_add_resources(ferrix-shell "weekly_services" PREFIX "/netmonitor" BASE ${CMAKE_SOURCE_DIR}/netmonitor/data FILES ${CMAKE_SOURCE_DIR}/netmonitor/data/services.json)
+# Travel mode (src/travel): the suitcase, its card, the locks the desktop holds
+include(${CMAKE_SOURCE_DIR}/travel/sources.cmake)
+target_sources(ferrix-shell PRIVATE ${FERRIX_TRAVEL_CLIENT} ${FERRIX_TRAVEL_SHELL})
+target_include_directories(ferrix-shell PRIVATE ${FERRIX_TRAVEL_INCLUDES} ${CMAKE_SOURCE_DIR}/travel/shell)
+# A friend helps (src/friend): the bar, what they point at, what they ask
+include(${CMAKE_SOURCE_DIR}/friend/sources.cmake)
+target_sources(ferrix-shell PRIVATE ${FERRIX_FRIEND_SHELL} ${FERRIX_FRIEND_VISITS})
+target_include_directories(ferrix-shell PRIVATE ${CMAKE_SOURCE_DIR}/friend/shell ${CMAKE_SOURCE_DIR}/friend)
+target_link_libraries(ferrix-shell PRIVATE ferrixfriend)
 set_source_files_properties(AiLook.qml SecurityExplain.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 # Search finds Control Panel's pages from Control Panel's own list (one list, two programs)
 set_source_files_properties(${CMAKE_SOURCE_DIR}/controlpanel/Items.js PROPERTIES QT_RESOURCE_ALIAS CpItems.js)
@@ -139,12 +156,19 @@ qt_add_qml_module(ferrix-shell
         NotificationCard.qml
         # The helper: his warnings (warnings.h) and his card in the top bar (Ask Professor)
         WarningCard.qml
+        DiaryOffer.qml
+        DiaryPeek.qml
         ProfessorPanel.qml
         HowTo.js
         # The tour and Help's "Show me on my screen": his card and his pen's ring
         GuideHost.qml
         GuideCard.qml
         GuideMark.qml
+        ${FERRIX_REPORT_SHELL_QML}
+        # Travel mode (src/travel)
+        ${FERRIX_TRAVEL_SHELL_QML}
+        # A friend helps (src/friend)
+        ${FERRIX_FRIEND_SHELL_QML}
         ${HELP_PAGES}
         ${PROFESSOR_FACTS}
         PowerMenu.qml
@@ -187,6 +211,8 @@ qt_add_qml_module(ferrix-shell
         SearchView.qml
         SearchRow.qml
         SearchPreview.qml
+        SearchWhy.qml
+        ProfessorFound.qml
         SearchFilters.qml
         SearchBadge.qml
         SearchSettings.js
@@ -273,3 +299,12 @@ target_compile_definitions(ferrix-keysheet-tests PRIVATE
     FERRIX_APPKEYS="${CMAKE_CURRENT_SOURCE_DIR}/appkeys.json"
     FERRIX_WAYFIRE_INI="${CMAKE_SOURCE_DIR}/../mkosi/mkosi.extra/etc/ferrix/wayfire.ini")
 target_link_libraries(ferrix-keysheet-tests PRIVATE Qt6::Core Qt6::Test)
+
+# Starts the desktop, and starts it again should it stop by itself (wayfire.ini's autostart)
+add_executable(ferrix-desktop-keeper keeper/keeper.cpp keeper/rules.h)
+install(TARGETS ferrix-desktop-keeper RUNTIME DESTINATION libexec/ferrix)
+add_executable(ferrix-keeper-tests EXCLUDE_FROM_ALL tests/tst_keeper.cpp keeper/rules.h)
+add_dependencies(ferrix-keeper-tests ferrix-desktop-keeper)
+target_include_directories(ferrix-keeper-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(ferrix-keeper-tests PRIVATE FERRIX_KEEPER="$<TARGET_FILE:ferrix-desktop-keeper>")
+target_link_libraries(ferrix-keeper-tests PRIVATE Qt6::Core Qt6::Test)

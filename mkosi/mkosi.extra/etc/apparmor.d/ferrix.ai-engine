@@ -41,6 +41,9 @@ profile ferrix.ai-engine /usr/libexec/ferrix/{llama-server,ferrix-ai-wallcheck} 
   /var/lib/ferrix-ai/models/*.gguf r,
   /run/ferrix-ai-engine/ r,
   /run/ferrix-ai-engine/engine.sock rw,
+  # The same program reading for search by meaning (ferrix-ai-meaning.service)
+  /run/ferrix-ai-meaning/ r,
+  /run/ferrix-ai-meaning/engine.sock rw,
   network unix stream,
   network unix dgram,
   deny network inet,

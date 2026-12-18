@@ -754,6 +754,8 @@ Window {
         // (not what's only at a cloud service: checking it would fetch it all)
         if (FileOps.canCheckViruses() && !selection.slice(0, 300).some(p => ["online", "fetching"].indexOf((folder.itemAt(folder.indexOfPath(p)) || {}).cloud) >= 0))
             list.splice(once ? 2 : 1, 0, { id: "viruses", label: qsTr("Check for viruses"), detail: qsTr("On this computer only"), icon: lensMark })
+        if (one && item && !item.isDir && Meaning.on && ["online", "fetching"].indexOf(item.cloud) < 0 && (Meaning.pictures || !/\.(jpe?g|png|webp|gif|heic|avif|bmp|tiff?)$/i.test(selection[0])))
+            list.push({ id: "similar", label: qsTr("Find similar") })
         if (picture) list.push({ id: "wallpaper", label: qsTr("Set as Wallpaper") })
         // Workflows ›: the ones that take these files (Ferrix Workflows), asked for now, filled in when known
         workflowFiles = FileWorkflows.filesFor(selection)
@@ -934,6 +936,7 @@ Window {
         case "unpack": { const why = FileOps.unpack(selection[0]); if (why) toast(why); break }
         case "compress": { const why = FileOps.compress(selection); if (why) toast(why); break }
         case "openwith": openWith.ask(selection[0]); break
+        case "similar": Meaning.findSimilar(selection[0]); break
         case "nearby": { const why = FileOps.sendNearby(selection); if (why) toast(why); break }
         case "wf-new": { const why = FileWorkflows.create(workflowFiles); if (why) toast(why); break }
         case "newtab": newTab(selection[0]); break
@@ -1037,7 +1040,7 @@ Window {
                 id: viewArea
                 anchors.top: cloudBanner.visible ? cloudBanner.bottom : tabBar.bottom
                 anchors.topMargin: cloudBanner.visible ? 4 : 0
-                anchors.bottom: statusBar.top
+                anchors.bottom: meaningStrip.top
                 width: parent.width
                 clip: true
 
@@ -1127,6 +1130,14 @@ Window {
                     border.width: 2
                     border.color: win.mono ? win.t.cText : win.t.accent
                 }
+            }
+
+            // What means the same as what's typed (search by meaning, when it's on)
+            MeaningStrip {
+                id: meaningStrip
+                anchors.bottom: statusBar.top
+                width: parent.width
+                host: win
             }
 
             // ---- the status line ----

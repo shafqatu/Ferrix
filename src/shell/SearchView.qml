@@ -10,6 +10,10 @@ import "SearchSettings.js" as SearchSettings
 // (ferrix-search, through Search); apps and settings from the shell itself.
 // Arrows move, Enter opens, Ctrl+Enter shows a file in Files, Tab narrows the
 // search down (or hands the words to Ask Professor when that row shows).
+// With search by meaning turned on (canvas boards SearchMeaning; src/meaning),
+// what means the same comes first, apart from the exact words: files with
+// their closest part in violet, photos as a grid, each with its why
+// (SearchWhy.qml). A file in the field finds others like it.
 Item {
     id: sv
     property var launcher: null
@@ -22,17 +26,58 @@ Item {
     readonly property var settingsOn: (Search.status.settings || {}).find || {}
     readonly property bool findsApps: settingsOn.apps !== false
     readonly property bool findsSettings: settingsOn.settings !== false
-    readonly property bool empty: query === "" && (!launcher || launcher.pickedChips.length === 0)
+    readonly property bool empty: query === "" && (!launcher || (launcher.pickedChips.length === 0 && !like))
+
+    // ---- by meaning: what it found, and its violet (the board's #7C3AED) -----------------------
+    readonly property var like: launcher ? launcher.like : null
+    readonly property var m: Search.meaning || ({})
+    readonly property bool meaningOn: Search.byMeaning && query !== "" && !like
+    readonly property bool meaningReady: meaningOn && m.state === "ready" && ((m.files || []).length > 0 || (m.photos || []).length > 0)
+    readonly property bool meaningNone: meaningOn && m.state === "ready" && !meaningReady      // looked, and nothing is close
+    readonly property string said: (meaningReady || meaningNone) && m.time && !m.time.nothing ? m.time.label : ""
+    readonly property color meaningInk: mono ? t.text : t.dark ? "#B793F5" : t.style === "unix" ? "#523098" : t.style === "gray" ? "#51269A" : "#5B30B2"
+    readonly property color meaningSoft: mono ? t.popSolid : t.dark ? Qt.rgba(124 / 255, 58 / 255, 237 / 255, 0.24) : t.style === "unix" ? "#C0B4E1" : t.style === "gray" ? "#E5D8FB" : "#EBE1FC"
+    property int photoAt: 0             // the photo picked in a row of three
+    property bool touched: false        // moved by hand: an answer that comes late leaves the pick alone
+    property bool allPhotos: false
+    readonly property int photosShown: allPhotos ? 200 : 12
+    onQueryChanged: { touched = false; allPhotos = false; photoAt = 0 }
+    onLikeChanged: { touched = false; allPhotos = false; photoAt = 0 }
 
     // ---- rows ----------------------------------------------------------------------------
     readonly property var rows: buildRows()
-    readonly property var current: rows[selected] && rows[selected].kind !== "header" ? rows[selected] : null
-    onRowsChanged: { selected = firstSelectable(0, 1); }
+    readonly property var current: {
+        const r = rows[selected]
+        if (!r || r.kind === "header" || r.kind === "note") return null
+        if (r.kind !== "photos") return r
+        const p = r.items[Math.min(photoAt, r.items.length - 1)]
+        return Object.assign({}, p, { kind: "photo", label: p.kind })   // (its own kind is "JPEG picture")
+    }
+    property string pickedKey: ""
+    function keyOf(r) { return !r ? "" : r.kind + ":" + (r.path || (r.app ? r.app.id : "") || r.id || r.text || "") }
+    onRowsChanged: {
+        // The same thing again, when it was picked by hand
+        const key = touched ? pickedKey : ""
+        let at = -1
+        if (key !== "") for (let i = 0; i < rows.length && at < 0; ++i) {
+            if (rows[i].kind === "photos") {
+                const k = rows[i].items.findIndex(x => "photo:" + x.path === key)
+                if (k >= 0) { at = i; photoAt = k }
+            } else if (keyOf(rows[i]) === key) at = i
+        }
+        if (at < 0) photoAt = 0
+        selected = at >= 0 ? at : firstSelectable(0, 1)
+    }
     onCurrentChanged: loadPreview()
     function loadPreview() {
         const c = current
+        pickedKey = keyOf(c)
+        const byMeaning = c && (c.kind === "means" || c.kind === "photo")
         if (c && (c.kind === "file" || c.kind === "inside")) Search.loadPreview(c.path, sv.fullQuery)
+        else if (byMeaning && sv.like && c.kind === "means") Search.loadPreview(c.path, "")
         else Search.loadPreview("", "")
+        if (byMeaning && !sv.like) Search.loadWhy(c.path, sv.fullQuery, { picture: c.kind === "photo", anyTime: launcher ? launcher.anyTime : false })
+        else Search.loadWhy("", "")
     }
 
     function appMatches(q) {
@@ -48,9 +93,47 @@ Item {
         return starts.concat(contains)
     }
     function header(label, more, count) { return { kind: "header", label: label, more: more || "", count: count || 0 } }
+    function note(text) { return { kind: "note", text: text } }
+    // Photos found, three in a row, then "All 31 ›" for the rest
+    function addPhotos(out, label) {
+        const all = (m.photos || []).slice(0, photosShown)
+        if (!all.length) return
+        const total = m.photosTotal || all.length
+        out.push(Object.assign(header(label, total > all.length ? qsTr("All %1 ›").arg(total) : "", total), { all: "photos" }))
+        for (let i = 0; i < all.length; i += 3) out.push({ kind: "photos", items: all.slice(i, i + 3) })
+    }
+    function addFiles(out, label, files, total) {
+        if (!files.length) return
+        out.push(header(label, "", total))
+        for (const f of files) out.push(Object.assign({}, f, { kind: "means", label: f.kind }))
+    }
+    // Others like the file in the field
+    function likeRows() {
+        const out = []
+        const words = query
+        const label = words !== "" ? qsTr("Like it, “%1”").arg(words) : qsTr("Like it")
+        if (m.path !== like.path || !m.like) { out.push(header(label)); out.push(note(qsTr("Looking…"))); return out }
+        if (m.state === "ready") {
+            addPhotos(out, label)
+            addFiles(out, label, (m.files || []).slice(0, 12), m.filesTotal)
+            if (!out.length) { out.push(header(label)); out.push(note(m.picture ? qsTr("No other picture here is much like it.") : qsTr("No other file here is much like it."))) }
+            return out
+        }
+        out.push(header(label))
+        switch (m.state) {
+        case "off": case "model": case "pictures":
+            out.push(Object.assign({}, SearchSettings.find(qsTranslate("shell", "Search by meaning"), 1, Say.fold)[0] || { kind: "setting", id: "meaning", label: qsTr("Search by meaning"), page: "search", inPlace: "", icon: "search" },
+                                   { detail: m.state === "pictures" ? qsTr("Finding pictures like this one needs its picture part. It’s off.") : qsTr("Finding what’s like this one needs it. It’s off.") }))
+            break
+        case "unreadable": out.push(note(qsTr("Search can’t read this file, so it can’t look for others like it."))); break
+        default: out.push(note(m.trouble || qsTr("Search by meaning isn’t answering just now.")))
+        }
+        return out
+    }
     function buildRows() {
         const out = []
         const r = Search.results || {}
+        if (like) return likeRows()
         if (empty) {
             const rec = Search.recent || {}
             if ((rec.files || []).length) { out.push(header(qsTr("Recent files"))); for (const f of rec.files) out.push(Object.assign({}, f, { kind: "file", label: f.kind, recent: true })) }
@@ -74,6 +157,7 @@ Item {
         const files = (r.files || []).map(f => Object.assign({}, f, { kind: "file", label: f.kind }))
         const inside = (r.inside || []).map(f => Object.assign({}, f, { kind: "inside", label: f.kind }))
         const drives = (r.drives || []).map(f => Object.assign({}, f, { kind: "file", label: f.kind, drive: true }))
+        const waits = meaningOn && Search.meaningBusy && !m.state
         // The top hit: an app whose name starts so, a file named so, a setting, else what's inside
         let top = null
         const ql = Say.fold(query)
@@ -82,11 +166,31 @@ Item {
         if (apps.length && starts(apps[0].name) && ql.length > 0) top = { kind: "app", app: apps.shift() }
         else if (files.length && (files[0].score || 0) >= 100) top = files.shift()
         else if (settings.length && settings[0].score >= 30) top = settings.shift()
+        else if (meaningReady || waits) top = null       // what means the same comes first
         else if (files.length) top = files.shift()
         else if (apps.length) top = { kind: "app", app: apps.shift() }
         else if (inside.length) top = inside.shift()
         else if (settings.length) top = settings.shift()
         if (top) { out.push(header(qsTr("Top hit"))); out.push(top) }
+        if (waits) { out.push(header(qsTr("By meaning"))); out.push(note(qsTr("Looking…"))) }
+        if (meaningNone && m.time) { out.push(header(qsTr("By meaning"))); out.push(note(qsTr("Nothing close to your words, from then or from other times."))) }
+        if (meaningReady) {
+            const means = m.files || [], photos = m.photos || []
+            if (m.time && m.time.nothing) out.push(note(qsTr("Nothing from %1. These are from other times.").arg(m.time.label)))
+            if (m.first === "photos") {
+                addPhotos(out, qsTr("Photos, closest first"))
+                addFiles(out, qsTr("Files"), means.slice(0, 3), m.filesTotal)
+            } else {
+                // A photo or two among the files, as the second thing to look at
+                out.push(header(qsTr("By meaning"), "", (m.filesTotal || 0) + (m.photosTotal || 0)))
+                for (const f of means.slice(0, 5)) out.push(Object.assign({}, f, { kind: "means", label: f.kind }))
+                for (const f of photos.slice(0, 2)) out.push(Object.assign({}, f, { kind: "photo", label: f.kind }))
+            }
+            if (m.lessSure && means.length) out.push(note(qsTr("It’s less sure in %1: the file you mean may not come first.").arg(m.askedName)))
+            const exact = files.slice(0, 3).concat(inside.slice(0, 3))
+            if (exact.length) { out.push(header(qsTr("The exact words"), "", (r.filesTotal || 0) + (r.insideTotal || 0))); for (const f of exact) out.push(f) }
+            files.length = 0; inside.length = 0
+        }
         if (files.length) { out.push(header(qsTr("Files"), (r.filesTotal || 0) > files.length + 1 ? qsTr("All %1 ›").arg(r.filesTotal) : "", r.filesTotal)); for (const f of files) out.push(f) }
         if (inside.length) { out.push(header(qsTr("Inside files"), (r.insideTotal || 0) > inside.length + 1 ? qsTr("All %1 ›").arg(r.insideTotal) : "", r.insideTotal)); for (const f of inside) out.push(f) }
         if (drives.length) { out.push(header(qsTr("On drives"))); for (const f of drives) out.push(f) }
@@ -105,17 +209,36 @@ Item {
             out.push(header(qsTr("Not searched")))
             for (const n of r.notSearched) out.push({ kind: "notsearched", what: n.kind, title: n.title, detail: n.detail, label: n.label || "" })
         }
+        // Words it can't be trusted with (Pashto), or no answer: said, not hidden
+        if (meaningOn && m.state === "language") { out.push(header(qsTr("By meaning"))); out.push(note(qsTr("Not in %1 yet: it would often be wrong. Try the words in Urdu, English or another language.").arg(m.askedName))) }
+        if (meaningOn && m.state === "trouble" && m.trouble) { out.push(header(qsTr("By meaning"))); out.push(note(m.trouble)) }
         return out
     }
+    function picks(r) { return r.kind !== "header" && r.kind !== "note" }
     function firstSelectable(from, step) {
-        for (let i = from; i >= 0 && i < rows.length; i += step) if (rows[i].kind !== "header") return i
+        for (let i = from; i >= 0 && i < rows.length; i += step) if (picks(rows[i])) return i
         return Math.max(0, Math.min(rows.length - 1, from))
     }
     function move(step) {
         const next = firstSelectable(selected + step, step)
-        if (next >= 0 && next < rows.length && rows[next].kind !== "header") selected = next
+        touched = true
+        if (next >= 0 && next < rows.length && picks(rows[next])) selected = next
         list.positionViewAtIndex(selected, ListView.Contain)
+        pickedKey = keyOf(current)
     }
+    // Left and Right among the photos (false: the key is the field's)
+    function sideways(step) {
+        const r = rows[selected]
+        if (!r || r.kind !== "photos") return false
+        const to = Math.min(photoAt, r.items.length - 1) + step
+        touched = true
+        if (to >= 0 && to < r.items.length) photoAt = to
+        else if (rows[selected + step] && rows[selected + step].kind === "photos") { selected += step; photoAt = step > 0 ? 0 : 2; list.positionViewAtIndex(selected, ListView.Contain) }
+        else return step > 0
+        pickedKey = keyOf(current)
+        return true
+    }
+    function pick(index, photo) { selected = index; if (photo >= 0) photoAt = photo }
 
     // ---- what Enter and Ctrl+Enter do ----------------------------------------------------------
     function activate(row, alt) {
@@ -124,6 +247,10 @@ Item {
         case "file": case "inside":
             if (alt) Search.showInFiles(row.path)
             else Search.openFile(row.path, row.kind === "inside" ? sv.fullQuery : "")
+            Shell.closePanels(); break
+        case "means": case "photo":
+            if (alt) Search.showInFiles(row.path)
+            else Search.openAt(row.path, row.kind === "means" ? (row.page || 1) : 1)
             Shell.closePanels(); break
         case "app":
             Search.noteUsed("app", row.app.id, row.app.name, "")
@@ -191,8 +318,10 @@ Item {
     }
     function esc(s) { return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
     // Words found: \u0001…\u0002 from the index, or the typed words in a name
-    function marked(s) {
-        const on = mono ? "<b><u>" : "<span style=\"background-color:" + (t.dark ? "#78350F" : "#FDE68A") + "\">"
+    function marked(s, meaning) {
+        // (the exact words in yellow; the part closest in meaning in violet)
+        const on = mono ? (meaning ? "<u>" : "<b><u>") : "<span style=\"background-color:" + (meaning ? (t.dark ? "#4C3A7A" : "#E1D3FB") : t.dark ? "#78350F" : "#FDE68A") + "\">"
+        if (mono && meaning) return esc(s).replace(/\u0001/g, on).replace(/\u0002/g, "</u>").replace(/\n/g, "<br>")
         const off = mono ? "</u></b>" : "</span>"
         return esc(s).replace(/\u0001/g, on).replace(/\u0002/g, off).replace(/\n/g, "<br>")
     }
@@ -213,11 +342,34 @@ Item {
         x: sv.listW; y: 0; width: 1; height: footer.y
         color: sv.t.divider
     }
+    // What the words themselves said: a time ("from March"). Pressed, it's left out.
+    Row {
+        id: saidRow
+        visible: sv.said !== ""
+        x: 8; y: 0; height: visible ? 30 : 0
+        spacing: 8
+        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("From your words"); color: sv.t.muted; font.family: sv.t.font; font.pixelSize: Theme.fs(11) }
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            width: saidText.implicitWidth + 46; height: 24
+            radius: sv.t.popRadius > 0 ? 12 : 0
+            color: sv.mono ? "#FFFFFF" : Qt.alpha(sv.t.accent, 0.13)
+            border.width: sv.mono ? 1 : 0; border.color: "#000000"
+            PathIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 13; lineWidth: 2; path: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 7v5l3.5 2"; color: sv.mono ? "#000000" : sv.t.accent }
+            Text { id: saidText; x: 26; anchors.verticalCenter: parent.verticalCenter; text: sv.said; color: sv.mono ? "#000000" : sv.t.accent; font.family: sv.t.font; font.pixelSize: Theme.fs(11.5); font.weight: Font.DemiBold }
+            Text { x: parent.width - 15; anchors.verticalCenter: parent.verticalCenter; text: "×"; color: sv.t.muted; font.pixelSize: Theme.fs(13) }
+            MouseArea {
+                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Leave out %1").arg(sv.said)
+                onClicked: { sv.launcher.anyTime = true; sv.launcher.ask() }
+            }
+        }
+    }
     ListView {
         id: list
-        x: 0; y: 0
+        x: 0; y: saidRow.height
         width: sv.listW - 8
-        height: footer.y - 6
+        height: footer.y - 6 - y
         clip: true
         model: sv.rows
         currentIndex: sv.selected
@@ -227,7 +379,10 @@ Item {
             width: list.width
             view: sv
             selected: index === sv.selected
+            photoAt: sv.photoAt
             onPicked: { sv.selected = index }
+            onPhotoPicked: (which) => sv.pick(index, which)
+            onMore: sv.allPhotos = true
             onOpened: (alt) => sv.activate(sv.rows[index], alt)
         }
         Text {
@@ -250,7 +405,16 @@ Item {
         height: footer.y - 6
         view: sv
         row: sv.current
-        visible: !sv.filtersOpen
+        visible: !sv.filtersOpen && !why.visible
+    }
+    SearchWhy {
+        id: why
+        x: Math.round(sv.listW + 14); y: 0
+        width: Math.floor(sv.width - x)
+        height: footer.y - 6
+        view: sv
+        row: sv.current
+        visible: !sv.filtersOpen && (sv.like !== null || (sv.current !== null && (sv.current.kind === "means" || sv.current.kind === "photo")))
     }
     SearchFilters {
         x: sv.listW + 14; y: 0
@@ -310,6 +474,8 @@ Item {
                     if (st.state === "paused") return qsTr("%1 · %2 files").arg(st.reason || qsTr("Paused")).arg(n)
                     if (st.state === "first") return qsTr("First look · %1 files so far").arg(n)
                     if (st.state === "reading" || st.state === "looking") return qsTr("Reading new files · %1 to go").arg(Number(st.waiting || 0).toLocaleString(Qt.locale(), "f", 0))
+                    if (Search.byMeaning && sv.m.soFar && !sv.empty) return qsTr("By meaning so far: %1 of %2 files").arg(Number(sv.m.soFar.read).toLocaleString(Qt.locale(), "f", 0)).arg(Number(sv.m.soFar.files).toLocaleString(Qt.locale(), "f", 0))
+                    if (Search.byMeaning && (st.meaning || {}).done !== false && sv.m.state === "ready") return qsTr("Up to date · %1 files, by meaning too").arg(n)
                     return qsTr("Up to date · %1 files").arg(n)
                 }
                 color: sv.t.muted; font.family: sv.t.font; font.pixelSize: Theme.fs(11)

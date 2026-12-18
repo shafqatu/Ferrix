@@ -619,6 +619,14 @@ Column {
                     font.family: page.t.font; font.pixelSize: Theme.fs(11.5)
                     lineHeight: 1.15
                 }
+                // A laptop with the add-on that can't switch this card off (addons.cpp: cardKind)
+                Text {
+                    visible: page.view === "on" && page.gx.sleeps === false
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: qsTr("On battery the card can’t switch itself off with this version of the driver. Remove it, restart and install it again: Ferrix then takes the version that can, and the battery lasts longer.")
+                    color: page.toneInk("warn")
+                    font.family: page.t.font; font.pixelSize: Theme.fs(12)
+                }
                 Item { width: 1; height: 4 }
                 Row {
                     spacing: 8

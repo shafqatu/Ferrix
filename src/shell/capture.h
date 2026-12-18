@@ -7,8 +7,9 @@
 // its capture protocol to them alone): ferrix-screenshot while it records,
 // and the screen-sharing portal for an app that asked and was let in.
 // `ferrix-capture/sessions` names the ones that took a frame of a recording or
-// a share in the last two seconds; it is asked once a second. Stop asks the
-// program itself over D-Bus to stop.
+// a share in the last two seconds. The plugin says when one starts
+// (`ferrix-capture/watch`), and it is asked once a second from then until
+// there is none. Stop asks the program itself over D-Bus to stop.
 //
 // `ferrix-capture/protect` makes the shell's overlay surface black in every
 // screenshot, recording and share while it shows a password or a pairing code.
@@ -31,7 +32,7 @@ class CaptureMonitor : public QObject
     Q_OBJECT
     QML_NAMED_ELEMENT(Capture)
     QML_SINGLETON
-    // What captures the screen now: [{kind: recording|sharing|casting|other, label, exe, pid, since, time}]
+    // What captures the screen now: [{kind: recording|sharing|casting|friend|other, label, exe, pid, since, time}]
     // (casting: Cast's mirror, which has its own light, CastLight.qml)
     // (time: "01:24", how long it has been going)
     Q_PROPERTY(QVariantList sessions READ sessions NOTIFY changed)
@@ -74,6 +75,7 @@ private:
     QTimer m_poll;
     bool m_asking = false;           // a sessions request is on its way
     bool m_pluginMissing = false;
+    bool m_told = false;             // the plugin says when a recording or a share starts
     QVariantList m_sessions;
     QStringList m_sharingWith;
     int m_recordingSeconds = -1;

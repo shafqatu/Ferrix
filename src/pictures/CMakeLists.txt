@@ -54,6 +54,7 @@ qt_add_qml_module(ferrix-pictures
         Stage.qml
         FilmStrip.qml
         FolderGrid.qml
+        FoundPane.qml
         InfoPanel.qml
         ComparePane.qml
         FramesBar.qml
@@ -75,6 +76,7 @@ qt_add_qml_module(ferrix-pictures
         app.cpp app.h
         editsession.cpp editsession.h
         folder.cpp folder.h
+        foundphotos.cpp foundphotos.h       # search by meaning, through its narrow door (src/search/service/picturesdoor.h)
         images.cpp images.h
         loader.cpp loader.h
         lossless.cpp lossless.h

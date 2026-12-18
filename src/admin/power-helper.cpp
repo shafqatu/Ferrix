@@ -4,16 +4,30 @@
 // as root at startup (ferrix-power.service):
 //
 //   ferrix-power-helper mode power-saver|balanced|performance
+//   ferrix-power-helper on-battery mode power-saver|balanced|performance
+//   ferrix-power-helper on-battery saver-at 0|10|20|30|50
+//   ferrix-power-helper on-battery saver-now
+//   ferrix-power-helper on-battery background wait|go
+//   ferrix-power-helper on-battery refresh
 //   ferrix-power-helper charge-limit on|off
 //   ferrix-power-helper buttons sleep|lock|nothing menu|sleep|shutdown
 //   ferrix-power-helper apply
 //
 // Power modes set what Ferrix needs no extra service for: the processor's
 // energy preference (intel_pstate and amd-pstate's EPP) and, where the
-// computer has one, its platform profile. The charge limit stops a laptop's
-// battery at 80% where the battery allows it. Both are kept in
-// /var/lib/ferrix/power.conf and applied again at every start, because the
-// firmware forgets them. The lid and the power button are logind's
+// computer has one, its platform profile. A laptop has two: one plugged in
+// ("mode") and one on battery ("mode-battery", Balanced unless it was Power
+// saver all along), and on battery Balanced leans to saving (balance_power).
+// At "saver-at" percent (20; 0: never) Power saver comes on by itself until
+// the computer is plugged in; a mode picked by hand meanwhile stands.
+// The charge limit stops a laptop's battery at 80% where the battery allows
+// it. All are kept in /var/lib/ferrix/power.conf and applied again at every
+// start, because the firmware forgets them, and whenever the charger comes or
+// goes (90-ferrix-power.rules starts ferrix-power.service then; the shell asks
+// for "refresh" when the battery reaches saver-at, which the kernel doesn't
+// always tell). What's in force now is in /run/ferrix/power, for everyone to
+// read: mode=, why= (chosen|low|asked), on-battery=, low=, saver-at=.
+// The lid and the power button are logind's
 // (/etc/systemd/logind.conf.d/60-ferrix-power.conf); "menu" leaves the power
 // button to the desktop, which shows its power menu.
 #include "helperutil.h"
@@ -27,11 +41,19 @@ using namespace helper;
 namespace {
 const char *kState = "/var/lib/ferrix/power.conf";
 const char *kLogind = "/etc/systemd/logind.conf.d/60-ferrix-power.conf";
+const char *kNow = "/run/ferrix/power";                        // what's in force (above)
+const char *kPicked = "/run/ferrix/power-picked";              // a mode picked by hand for this time on battery
+const char *kStoreWaits = "/run/ferrix/store-waits-for-power"; // app updates put off until there's power (src/store/helper)
+// TESTS ONLY (src/admin/tests; pkexec drops it): a folder with a made-up
+// /sys, /var and /run. Nothing is run then
+std::string g_root;
 
-std::map<std::string, std::string> state()
+bool known(const std::string &mode) { return mode == "power-saver" || mode == "balanced" || mode == "performance"; }
+
+std::map<std::string, std::string> state(const char *path = kState)
 {
     std::map<std::string, std::string> s;
-    const std::string text = readFile(kState);
+    const std::string text = readFile(g_root + path);
     size_t pos = 0;
     while (pos < text.size()) {
         size_t nl = text.find('\n', pos);
@@ -48,8 +70,8 @@ bool saveState(const std::map<std::string, std::string> &s)
 {
     std::string out = "# Ferrix's power settings (Control Panel › Power & Battery), applied at every start\n";
     for (const auto &[k, v] : s) out += k + "=" + v + "\n";
-    mkdir("/var/lib/ferrix", 0755);
-    return writeFile(kState, out, 0644);
+    mkdir((g_root + "/var/lib/ferrix").c_str(), 0755);
+    return writeFile(g_root + kState, out, 0644);
 }
 
 std::vector<std::string> entries(const std::string &dir, const std::string &prefix)
@@ -69,39 +91,126 @@ bool has(const std::string &list, const std::string &word)
     return padded.find(" " + word + " ") != std::string::npos;
 }
 
+// Written only when it says something else: every write to a processor's
+// preference wakes that processor
+bool setSys(const std::string &path, const std::string &value)
+{
+    return trim(readFile(path)) == value || writeSys(path, value);
+}
+
 // Returns how many places took it
-int applyMode(const std::string &mode)
+int applyMode(const std::string &mode, bool onBattery)
 {
     int done = 0;
     // The processor: every CPU policy's energy preference
-    for (const std::string &policy : entries("/sys/devices/system/cpu/cpufreq", "policy")) {
+    for (const std::string &policy : entries(g_root + "/sys/devices/system/cpu/cpufreq", "policy")) {
         const std::string avail = trim(readFile(policy + "/energy_performance_available_preferences"));
         if (avail.empty()) continue;
-        std::string want = mode == "power-saver" ? "power" : mode == "performance" ? "performance" : "balance_performance";
+        std::string want = mode == "power-saver" ? "power" : mode == "performance" ? "performance" : onBattery && has(avail, "balance_power") ? "balance_power" : "balance_performance";
         if (!has(avail, want)) want = has(avail, "default") ? "default" : "";
-        if (!want.empty() && writeSys(policy + "/energy_performance_preference", want)) ++done;
+        if (!want.empty() && setSys(policy + "/energy_performance_preference", want)) ++done;
     }
     // The computer's own profile (laptops' fan and power limits)
-    const std::string choices = trim(readFile("/sys/firmware/acpi/platform_profile_choices"));
+    const std::string choices = trim(readFile(g_root + "/sys/firmware/acpi/platform_profile_choices"));
     if (!choices.empty()) {
         std::string want = mode == "performance" ? "performance" : mode == "balanced" ? "balanced" : (has(choices, "low-power") ? "low-power" : "quiet");
-        if (has(choices, want) && writeSys("/sys/firmware/acpi/platform_profile", want)) ++done;
+        if (has(choices, want) && setSys(g_root + "/sys/firmware/acpi/platform_profile", want)) ++done;
     }
     return done;
+}
+
+struct Supply
+{
+    bool battery = false, onBattery = false;
+    int percent = 100;
+};
+
+// As src/common/powerstate.h reads it (which needs Qt)
+Supply supply()
+{
+    Supply s;
+    bool plugged = false;
+    int count = 0, sum = 0, charging = 0, full = 0;
+    for (const std::string &ps : entries(g_root + "/sys/class/power_supply", "")) {
+        if (trim(readFile(ps + "/scope")) == "Device") continue;
+        const std::string type = trim(readFile(ps + "/type"));
+        if (type.empty()) continue;                                // "." and ".."
+        if (type != "Battery") {
+            if (std::atoi(readFile(ps + "/online").c_str()) > 0) plugged = true;
+            continue;
+        }
+        if (trim(readFile(ps + "/present")) == "0") continue;
+        ++count;
+        sum += std::atoi(readFile(ps + "/capacity").c_str());
+        const std::string status = trim(readFile(ps + "/status"));
+        if (status == "Charging") ++charging;
+        if (status == "Full") ++full;
+    }
+    if (!count) return s;
+    s.battery = true;
+    s.percent = sum / count;
+    s.onBattery = !plugged && !charging && full < count;
+    return s;
+}
+
+std::string batteryMode(const std::map<std::string, std::string> &s)
+{
+    if (const auto it = s.find("mode-battery"); it != s.end() && known(it->second)) return it->second;
+    const auto it = s.find("mode");
+    return it != s.end() && it->second == "power-saver" ? "power-saver" : "balanced";
+}
+
+int saverAt(const std::map<std::string, std::string> &s)
+{
+    const auto it = s.find("saver-at");
+    if (it == s.end()) return 20;
+    const int n = std::atoi(it->second.c_str());
+    return n < 0 || n > 50 ? 20 : n;
+}
+
+// Works out the mode for right now, sets it and says so in /run/ferrix/power.
+// Returns how many places took it (-1: nothing to set, a desktop computer
+// nobody ever chose a mode on keeps its firmware's)
+int refresh()
+{
+    const auto s = state();
+    const Supply now = supply();
+    const auto before = state(kNow);
+    std::string mode = s.count("mode") && known(s.at("mode")) ? s.at("mode") : "balanced", why = "chosen";
+    const int at = saverAt(s);
+    bool low = false;
+    if (now.onBattery) {
+        mode = batteryMode(s);
+        // Low until it's plugged in, or clearly above again
+        const bool was = before.count("low") && before.at("low") == "1";
+        low = at > 0 && now.percent <= (was ? at + 3 : at);
+        const std::string picked = trim(readFile(g_root + kPicked));
+        if (known(picked)) { mode = picked; why = "asked"; }
+        else if (low && mode != "power-saver") { mode = "power-saver"; why = "low"; }
+    } else {
+        unlink((g_root + kPicked).c_str());
+    }
+    mkdir((g_root + "/run/ferrix").c_str(), 0755);
+    writeFile(g_root + kNow, "mode=" + mode + "\nwhy=" + why + "\non-battery=" + (now.onBattery ? "1" : "0") + "\nlow=" + (low ? "1" : "0")
+                        + "\nsaver-at=" + std::to_string(at) + "\n", 0644);
+    if (!now.onBattery && unlink((g_root + kStoreWaits).c_str()) == 0 && g_root.empty())
+        run({"/usr/bin/systemctl", "start", "--no-block", "ferrix-store-update.service"});
+    if (!now.battery && !s.count("mode")) return -1;
+    return applyMode(mode, now.onBattery);
 }
 
 int applyLimit(bool on)
 {
     int done = 0;
-    for (const std::string &ps : entries("/sys/class/power_supply", "")) {
+    for (const std::string &ps : entries(g_root + "/sys/class/power_supply", "")) {
         if (trim(readFile(ps + "/type")) != "Battery" || trim(readFile(ps + "/scope")) == "Device") continue;
         const std::string end = ps + "/charge_control_end_threshold", start = ps + "/charge_control_start_threshold";
         if (access(end.c_str(), W_OK) != 0) continue;
         // The start must stay below the end: order the two writes to keep it so
         const bool hasStart = access(start.c_str(), W_OK) == 0;
         bool ok;
-        if (on) { ok = writeSys(end, "80"); if (hasStart) writeSys(start, "75"); }
-        else { if (hasStart) writeSys(start, "0"); ok = writeSys(end, "100"); }
+        if (on) { ok = setSys(end, "80"); if (hasStart) setSys(start, "75"); }
+        else { if (hasStart) setSys(start, "0"); ok = setSys(end, "100"); }
         if (ok) ++done;
     }
     return done;
@@ -122,9 +231,9 @@ int buttons(const std::string &lid, const std::string &power)
         "HandleLidSwitchExternalPower=" + lidAction + "\n"
         "HandleLidSwitchDocked=ignore\n"
         "HandlePowerKey=" + powerAction + "\n";
-    mkdir("/etc/systemd/logind.conf.d", 0755);
-    if (!writeFile(kLogind, text, 0644)) return refuse("The settings couldn’t be saved.", 4);
-    run({"/usr/bin/systemctl", "reload", "systemd-logind.service"});
+    mkdir((g_root + "/etc/systemd/logind.conf.d").c_str(), 0755);
+    if (!writeFile(g_root + kLogind, text, 0644)) return refuse("The settings couldn’t be saved.", 4);
+    if (g_root.empty()) run({"/usr/bin/systemctl", "reload", "systemd-logind.service"});
     return 0;
 }
 }   // namespace
@@ -132,11 +241,52 @@ int buttons(const std::string &lid, const std::string &power)
 int main(int argc, char **argv)
 {
     const std::vector<std::string> a(argv + 1, argv + argc);
-    if (a.size() == 2 && a[0] == "mode" && (a[1] == "power-saver" || a[1] == "balanced" || a[1] == "performance")) {
-        if (applyMode(a[1]) == 0) return refuse("This computer doesn’t offer power modes.");
+    if (!std::getenv("PKEXEC_UID"))
+        if (const char *root = std::getenv("FERRIX_POWER_TEST_ROOT")) g_root = root;
+    if (a.size() == 2 && a[0] == "mode" && known(a[1])) {
         auto s = state();
+        // The one on battery was never chosen: it stays what it is now
+        if (!s.count("mode-battery") && supply().battery) s["mode-battery"] = batteryMode(s);
         s["mode"] = a[1];
-        return saveState(s) ? 0 : 4;
+        if (!saveState(s)) return 4;
+        return refresh() == 0 ? refuse("This computer doesn’t offer power modes.") : 0;
+    }
+    if (a.size() >= 2 && a[0] == "on-battery") {
+        auto s = state();
+        if (a.size() == 2 && a[1] == "refresh") {
+            refresh();
+            return 0;
+        }
+        if (a.size() == 2 && a[1] == "saver-now") {
+            if (!supply().onBattery) return refuse("The computer isn’t on battery.");
+            mkdir((g_root + "/run/ferrix").c_str(), 0755);
+            if (!writeFile(g_root + kPicked, "power-saver\n", 0644)) return 4;
+            return refresh() == 0 ? refuse("This computer doesn’t offer power modes.") : 0;
+        }
+        if (a.size() == 3 && a[1] == "mode" && known(a[2])) {
+            s["mode-battery"] = a[2];
+            if (!saveState(s)) return 4;
+            // Chosen when the battery is already low: it holds until the computer
+            // is plugged in. Chosen earlier, Power saver still comes on at saver-at
+            const Supply now = supply();
+            if (now.onBattery && now.percent <= saverAt(s)) {
+                mkdir((g_root + "/run/ferrix").c_str(), 0755);
+                writeFile(g_root + kPicked, a[2] + "\n", 0644);
+            } else {
+                unlink((g_root + kPicked).c_str());
+            }
+            return refresh() == 0 ? refuse("This computer doesn’t offer power modes.") : 0;
+        }
+        if (a.size() == 3 && a[1] == "saver-at" && (a[2] == "0" || a[2] == "10" || a[2] == "20" || a[2] == "30" || a[2] == "50")) {
+            s["saver-at"] = a[2];
+            if (!saveState(s)) return 4;
+            refresh();
+            return 0;
+        }
+        if (a.size() == 3 && a[1] == "background" && (a[2] == "wait" || a[2] == "go")) {
+            s["background"] = a[2];
+            return saveState(s) ? 0 : 4;
+        }
     }
     if (a.size() == 2 && a[0] == "charge-limit" && (a[1] == "on" || a[1] == "off")) {
         if (applyLimit(a[1] == "on") == 0) return refuse("This battery doesn’t take a charge limit.");
@@ -148,11 +298,11 @@ int main(int argc, char **argv)
         && (a[2] == "menu" || a[2] == "sleep" || a[2] == "shutdown"))
         return buttons(a[1], a[2]);
     if (a.size() == 1 && a[0] == "apply") {
-        if (getuid() != 0 || std::getenv("PKEXEC_UID")) return refuse("Only the system does that.", 2);
+        if ((getuid() != 0 && g_root.empty()) || std::getenv("PKEXEC_UID")) return refuse("Only the system does that.", 2);
+        refresh();
         const auto s = state();
-        if (s.count("mode")) applyMode(s.at("mode"));
         if (s.count("charge-limit")) applyLimit(s.at("charge-limit") == "on");
         return 0;
     }
-    return refuse("usage: ferrix-power-helper mode|charge-limit|buttons|apply …", 2);
+    return refuse("usage: ferrix-power-helper mode|on-battery|charge-limit|buttons|apply …", 2);
 }

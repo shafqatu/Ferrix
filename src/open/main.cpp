@@ -123,7 +123,7 @@ void cleanEnvironment()
 
 Outcome usage()
 {
-    return say(WrongUse, QStringLiteral("usage: ferrix-open [--dry-run] url URL | url-from-new-sender URL | file PATH | folder PATH [ITEM] | versions PATH | edit PATH | share PATH | with APP PATH | printers | language | wallpaper PATH | wifi CODE | contact VCARD | event ICS | privacy | help ABOUT"));
+    return say(WrongUse, QStringLiteral("usage: ferrix-open [--dry-run] url URL | url-from-new-sender URL | file PATH | folder PATH [ITEM] | versions PATH | edit PATH | share PATH | with APP PATH | printers | language | wallpaper PATH | wifi CODE | contact VCARD | event ICS | privacy | search | help ABOUT"));
 }
 
 QString programPath(const QString &program)
@@ -272,6 +272,9 @@ Outcome handle(QStringList args, const QString &activationToken)
     } else if (what == QLatin1String("privacy") && args.size() == 1) {
         // Ferrix Camera's "Open Privacy…": one fixed page of Control Panel
         appId = QStringLiteral("org.ferrix.ControlPanel");
+    } else if (what == QLatin1String("search") && args.size() == 1) {
+        // Ferrix Pictures' "Find it by what's in it", when that isn't on: Control Panel › Search
+        appId = QStringLiteral("org.ferrix.ControlPanel");
     } else if (what == QLatin1String("help") && args.size() == 2) {
         // F1 and the question marks: Ferrix Help, at the pages about an app or a page of
         // Control Panel. Only a name of that form goes on, and Help only looks it up
@@ -286,6 +289,7 @@ Outcome handle(QStringList args, const QString &activationToken)
     if (what == QLatin1String("language") && !command.isEmpty()) command << QStringLiteral("--page") << QStringLiteral("language/fonts");
     if (!older.isEmpty() && !command.isEmpty()) command << QStringLiteral("--older-versions") << older;
     if (what == QLatin1String("privacy") && !command.isEmpty()) command << QStringLiteral("--page") << QStringLiteral("privacy/camera");
+    if (what == QLatin1String("search") && !command.isEmpty()) command << QStringLiteral("--page") << QStringLiteral("search");
     if (what == QLatin1String("help") && !command.isEmpty() && !args.at(1).isEmpty()) command << QStringLiteral("--for") << args.at(1);
     QString name = ferrix::appName(appId);
     if (askFirst) {

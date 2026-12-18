@@ -55,7 +55,21 @@ if [ "$what" != in ]; then
                # box's keeper, would hold the lock for good)
                exec 9>>"$lock"
                locked=1
-               flock -s -w 60 9 || true
+               # Its locker being put back to an earlier day (src/diary) may take minutes
+               putback="$HOME/.local/share/ferrix/ways/box_$box/doing.json" busy="$runtime/ferrix-lockers/$box.putback"
+               n=0
+               until flock -s -w 60 9; do
+                   n=$((n + 1))
+                   [ -e "$busy" ] && [ "$n" -lt 30 ] || break
+               done
+               # …and one that was left in the middle is finished first. When it can't be,
+               # the box stays closed: it may have folders of two days (ferrix-diary says why)
+               if [ -e "$putback" ] && [ -z "${FERRIX_DIARY_CHECKING:-}" ] && [ -x /usr/bin/ferrix-diary ]; then
+                   exec 9>&-
+                   /usr/bin/ferrix-diary ready "box:$box" >/dev/null || exit 1
+                   exec 9>>"$lock"
+                   flock -s -w 60 9 || true
+               fi
            fi ;;
     esac
 
@@ -124,7 +138,10 @@ fi
 case $what in
     run)
         [ $# -ge 1 ] || usage
-        exec podman exec -i $tty $x11 $pointer $client --user "$(id -u)" --workdir "$HOME" "$box" "$@" ;;
+        # Which app it is, from the name the desktop started it under: for its
+        # diary, when what it starts with becomes another program (18 Dec 2026)
+        app=$(sed -n 's|^0::.*/app-ferrix-\([A-Za-z0-9_.-]*\)-[0-9]*\.service$|--env FERRIX_BOX_APP=\1|p' /proc/self/cgroup 2>/dev/null) || app=
+        exec podman exec -i $tty $x11 $pointer $client $app --user "$(id -u)" --workdir "$HOME" "$box" "$@" ;;
     in)
         [ $# -ge 3 ] || usage
         dir=$1

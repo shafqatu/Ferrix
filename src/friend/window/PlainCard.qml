@@ -1,0 +1,9 @@
+import QtQuick
+import Ferrix.Ui
+
+Rectangle {
+    radius: FriendLook.cardR
+    color: FriendLook.card
+    border.width: 1
+    border.color: FriendLook.cardBorder
+}

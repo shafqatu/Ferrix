@@ -17,6 +17,16 @@ foreach(qml IN ITEMS VirusLook VirusArt VirusPath VirusBug VirusPage HeroCard Pl
     list(APPEND FERRIX_VIRUS_SHARED ${CMAKE_SOURCE_DIR}/viruscheck/window/${qml}.qml)
 endforeach()
 set_source_files_properties(${CMAKE_SOURCE_DIR}/viruscheck/window/VirusLook.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+# The professor's weekly report (src/report): its page under Notifications
+include(${CMAKE_SOURCE_DIR}/report/sources.cmake)
+target_include_directories(ferrix-control-panel PRIVATE ${FERRIX_REPORT_INCLUDES})
+qt_add_resources(ferrix-control-panel "weekly_services" PREFIX "/netmonitor" BASE ${CMAKE_SOURCE_DIR}/netmonitor/data FILES ${CMAKE_SOURCE_DIR}/netmonitor/data/services.json)
+# Travel (src/travel): its page
+include(${CMAKE_SOURCE_DIR}/travel/sources.cmake)
+target_include_directories(ferrix-control-panel PRIVATE ${FERRIX_TRAVEL_INCLUDES})
+# Help from a friend (src/friend): its card under Sharing, its visits in Security Center
+include(${CMAKE_SOURCE_DIR}/friend/sources.cmake)
+target_include_directories(ferrix-control-panel PRIVATE ${CMAKE_SOURCE_DIR}/friend ${CMAKE_SOURCE_DIR}/friend/panel ${CMAKE_SOURCE_DIR}/language)
 qt_add_qml_module(ferrix-control-panel
     URI Ferrix.ControlPanel
     VERSION 1.0
@@ -65,6 +75,7 @@ qt_add_qml_module(ferrix-control-panel
         FingerAdminCard.qml
         FingerReaderCard.qml
         PowerPage.qml
+        OnBatteryCard.qml
         KeyboardPage.qml
         ScreenshotPage.qml
         # The everyday pages and the system ones (canvas boards "Control Panel:
@@ -77,6 +88,8 @@ qt_add_qml_module(ferrix-control-panel
         NotificationsPage.qml
         # Search everything: Control Panel › Search (searchcenter.h asks ferrix-search)
         SearchPage.qml
+        # Search › By meaning (src/meaning; the Meaning singleton asks ferrix-search)
+        SearchMeaning.qml
         LanguagePage.qml
         AccessibilityPage.qml
         # Accessibility › Typing help: sticky, slow and bounce keys (src/a11y-plugin)
@@ -182,6 +195,24 @@ qt_add_qml_module(ferrix-control-panel
         VirusesAway.qml
         VirusesSummary.qml
         ${FERRIX_VIRUS_SHARED}
+        # Security Center › Diary (src/diary/CONTRACT.md; canvas boards LockerDiary and LockerRewind)
+        DiaryPage.qml
+        DiaryCrumbs.qml
+        DiaryEvery.qml
+        DiaryOne.qml
+        DiaryBack.qml
+        DiaryPart.qml
+        DiarySheet.qml
+        DiarySettings.qml
+        DiarySummary.qml
+        DiaryDoor.qml
+        DiaryIcon.qml
+        DiaryLook.js
+        # Notifications › The professor's weekly report (src/report)
+        ${FERRIX_REPORT_PANEL_QML}
+        # Travel (src/travel)
+        ${FERRIX_TRAVEL_PANEL_QML}
+        ${FERRIX_FRIEND_PANEL_QML}
         # Accounts: one list for Mail, Calendar and Contacts (ferrix-pim, src/pim)
         AccountsPage.qml
         AccountsHero.qml
@@ -205,8 +236,13 @@ qt_add_qml_module(ferrix-control-panel
         security.cpp security.h
         # Just this once: its settings, its diary and the once-lockers open now
         onceinfo.cpp onceinfo.h ${CMAKE_SOURCE_DIR}/common/once.h ${CMAKE_SOURCE_DIR}/common/packagekind.h
+        ${FERRIX_REPORT_CORE} ${FERRIX_REPORT_CLIENT}
+        ${FERRIX_TRAVEL_CLIENT}
+        ${FERRIX_FRIEND_VISITS} ${FERRIX_FRIEND_PANEL}
         # Viruses: the list, the last checks and what's locked away (ferrix-virusd)
         virusinfo.cpp virusinfo.h ${CMAKE_SOURCE_DIR}/common/viruscheck.cpp ${CMAKE_SOURCE_DIR}/common/viruscheck.h
+        # The diary of every locker, and its ways back (the ferrix-diary command)
+        diaryinfo.cpp diaryinfo.h
         fingerprints.cpp fingerprints.h
         sharing.cpp sharing.h
         webapps.cpp webapps.h
@@ -242,6 +278,7 @@ qt_add_qml_module(ferrix-control-panel
         privacycenter.cpp privacycenter.h
         cameraaccess.cpp cameraaccess.h
         searchcenter.cpp searchcenter.h
+        ${CMAKE_SOURCE_DIR}/meaning/client/meaningclient.cpp ${CMAKE_SOURCE_DIR}/meaning/client/meaningclient.h
         # Phones (Ferrix Phone's service, org.ferrix.Phone)
         phonesettings.cpp phonesettings.h ${CMAKE_SOURCE_DIR}/phone/client/phonebus.h
         # Accessibility › Hearing: live captions' speech models and settings
@@ -266,7 +303,7 @@ qt_add_qml_module(ferrix-control-panel
         ${CMAKE_SOURCE_DIR}/backup/backupsecret.cpp ${CMAKE_SOURCE_DIR}/backup/backupsecret.h
         ${CMAKE_SOURCE_DIR}/common/shortcuts.h ${CMAKE_SOURCE_DIR}/common/wayfireini.h
 )
-target_include_directories(ferrix-control-panel PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/phone/client ${CMAKE_SOURCE_DIR}/backup ${CMAKE_SOURCE_DIR}/firmware ${CMAKE_SOURCE_DIR}/diskhealth ${CMAKE_CURRENT_SOURCE_DIR}
+target_include_directories(ferrix-control-panel PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/phone/client ${CMAKE_SOURCE_DIR}/backup ${CMAKE_SOURCE_DIR}/firmware ${CMAKE_SOURCE_DIR}/diskhealth ${CMAKE_SOURCE_DIR}/meaning/client ${CMAKE_CURRENT_SOURCE_DIR}
     # Accounts: Mail's sign-in code, the shared accounts list and ferrix-pim's socket (last, so their names never shadow ours)
     ${CMAKE_SOURCE_DIR}/mail ${CMAKE_SOURCE_DIR}/pim/core ${CMAKE_SOURCE_DIR}/pim/client
     ${CMAKE_SOURCE_DIR}/clouds/client ${CMAKE_SOURCE_DIR}/clouds/common)
@@ -295,5 +332,6 @@ if(NOT TARGET ferrix-versions-client)
     add_subdirectory(${CMAKE_SOURCE_DIR}/versions ${CMAKE_BINARY_DIR}/versions)
 endif()
 target_link_libraries(ferrix-control-panel PRIVATE ferrix-versions-client)
+target_link_libraries(ferrix-control-panel PRIVATE ferrixfriend)
 install(TARGETS ferrix-control-panel RUNTIME DESTINATION bin)
 install(FILES org.ferrix.ControlPanel.desktop DESTINATION share/applications)

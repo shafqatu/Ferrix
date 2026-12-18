@@ -36,6 +36,8 @@ SearchClient::SearchClient(QObject *parent) : QObject(parent)
                  emit resultsChanged();
              });
     });
+    m_meaningDebounce.setSingleShot(true);
+    connect(&m_meaningDebounce, &QTimer::timeout, this, [this] { if (m_meaningAsk) m_meaningAsk(); });
     QDBusConnection::sessionBus().connect(kService, kPath, kInterface, QStringLiteral("Changed"), this, SLOT(loadStatus()));
     // Wake the service a little after the desktop has started, so the index is
     // ready by the time anyone searches
@@ -64,11 +66,11 @@ void SearchClient::updateHold()
     call(QStringLiteral("Hold"), {hold}, nullptr);
 }
 
-void SearchClient::call(const QString &method, const QVariantList &args, const std::function<void(const QJsonObject &)> &then)
+void SearchClient::call(const QString &method, const QVariantList &args, const std::function<void(const QJsonObject &)> &then, int ms)
 {
     QDBusMessage m = QDBusMessage::createMethodCall(kService, kPath, kInterface, method);
     m.setArguments(args);
-    auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m, 4000), this);
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(m, ms), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this, w, then] {
         w->deleteLater();
         const QDBusPendingCall &r = *w;
@@ -97,6 +99,7 @@ void SearchClient::clear()
     m_debounce.stop();
     ++m_querySerial;
     m_results.clear();
+    forgetMeaning();
     m_preview.clear();
     emit resultsChanged();
     emit previewChanged();
@@ -125,6 +128,95 @@ void SearchClient::loadPreview(const QString &path, const QString &text)
     });
 }
 
+// ---- by meaning ---------------------------------------------------------------------------------
+
+namespace
+{
+QString text(const QVariantMap &o) { return QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(o)).toJson(QJsonDocument::Compact)); }
+// The first question may wait for the model to be read in, from a slow disk
+constexpr int kMeaningMs = 60 * 1000;
+}
+
+void SearchClient::askMeaning(const QString &words, const QVariantMap &options)
+{
+    if (!byMeaning() || words.trimmed().isEmpty()) { forgetMeaning(); return; }
+    const quint64 serial = ++m_meaningSerial;
+    QVariantMap o = options;
+    o.insert(QStringLiteral("marks"), true);
+    if (!m_meaningBusy) { m_meaningBusy = true; emit meaningChanged(); }
+    m_meaningAsk = [this, serial, words, o] {
+        call(QStringLiteral("Meaning"), {words, text(o)}, [this, serial](const QJsonObject &a) {
+            if (serial != m_meaningSerial) return;
+            m_meaningBusy = false;
+            m_meaning = a.toVariantMap();
+            emit meaningChanged();
+        }, kMeaningMs);
+    };
+    // After a pause in typing: half a word means nothing yet
+    m_meaningDebounce.start(280);
+}
+
+void SearchClient::askSimilar(const QString &path, const QString &words)
+{
+    const quint64 serial = ++m_meaningSerial;
+    m_meaningBusy = true;
+    emit meaningChanged();
+    m_meaningAsk = [this, serial, path, words] {
+        call(QStringLiteral("Similar"), {path, words, text({{"limit", 24}})}, [this, serial](const QJsonObject &a) {
+            if (serial != m_meaningSerial) return;
+            m_meaningBusy = false;
+            m_meaning = a.toVariantMap();
+            m_meaning.insert(QStringLiteral("like"), true);
+            emit meaningChanged();
+        }, kMeaningMs);
+    };
+    m_meaningDebounce.start(words.isEmpty() ? 0 : 280);
+}
+
+void SearchClient::forgetMeaning()
+{
+    ++m_meaningSerial;
+    m_meaningDebounce.stop();
+    if (m_meaning.isEmpty() && !m_meaningBusy) return;
+    m_meaning.clear();
+    m_meaningBusy = false;
+    emit meaningChanged();
+}
+
+void SearchClient::loadWhy(const QString &path, const QString &words, const QVariantMap &options)
+{
+    const quint64 serial = ++m_whySerial;
+    if (path.isEmpty()) {
+        m_why.clear();
+        emit whyChanged();
+        return;
+    }
+    call(QStringLiteral("MeaningPreview"), {path, words, text(options)}, [this, serial](const QJsonObject &a) {
+        if (serial != m_whySerial) return;
+        m_why = a.toVariantMap();
+        emit whyChanged();
+    }, kMeaningMs);
+}
+
+void SearchClient::warm()
+{
+    if (byMeaning()) call(QStringLiteral("Warm"), {}, nullptr);
+}
+
+QString SearchClient::find(const QString &words)
+{
+    const QString ticket = QStringLiteral("find%1").arg(++m_tickets);
+    call(QStringLiteral("Meaning"), {words, text({{"limit", 3}, {"withExact", true}})}, [this, ticket](const QJsonObject &a) { emit found(ticket, a.toVariantMap()); }, kMeaningMs);
+    return ticket;
+}
+
+QString SearchClient::read(const QString &path, const QString &question, int letters)
+{
+    const QString ticket = QStringLiteral("read%1").arg(++m_tickets);
+    call(QStringLiteral("Read"), {path, question, letters}, [this, ticket](const QJsonObject &a) { emit fileRead(ticket, a.toVariantMap()); }, kMeaningMs);
+    return ticket;
+}
+
 void SearchClient::loadStatus()
 {
     call(QStringLiteral("Status"), {}, [this](const QJsonObject &o) {
@@ -150,6 +242,17 @@ void SearchClient::openFile(const QString &path, const QString &text)
         return;
     }
     ferrix::openDocument(path);
+}
+
+void SearchClient::openAt(const QString &path, int page)
+{
+    const QString reader = ferrix::defaultAppFor(path);
+    if (page > 1 && path.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive) && (reader == QLatin1String("org.ferrix.Reader") || reader == QLatin1String("org.ferrix.PDF"))
+        && ferrix::launchDetached({QStringLiteral("ferrix-reader"), QStringLiteral("--page"), QString::number(page), path}, QStringLiteral("org.ferrix.Reader"))) {
+        noteUsed(QStringLiteral("file"), path, QFileInfo(path).fileName());
+        return;
+    }
+    openFile(path, {});
 }
 
 void SearchClient::showInFiles(const QString &path)

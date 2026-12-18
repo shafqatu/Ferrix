@@ -297,6 +297,9 @@ QStringList leaveOutArgs(const Config &c)
         // and boxes properly (ferrix-lockers backup). A VM's picture of its
         // disk taken for a copy is only there while the copy runs.
         ".local/share/containers", "Virtual machines/*/.copy-fleece.qcow2",
+        // Ways back of apps in lockers (src/diary): a week of copies of what's
+        // kept here anyway, hard-linked among themselves
+        ".local/share/ferrix/ways",
     };
     for (const char *p : always) args << QStringLiteral("--exclude") << base + QLatin1String(p);
     // Virtual machines that Lockers copied properly this past week: their

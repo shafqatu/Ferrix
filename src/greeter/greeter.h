@@ -1,4 +1,6 @@
 #pragma once
+#include "kernelnews.h"
+#include "minuteclock.h"
 #include <QJsonObject>
 #include <QLocalSocket>
 #include <QObject>
@@ -93,7 +95,9 @@ private:
     QVariantList m_users;
     QString m_state = "idle", m_message, m_prompt, m_secret, m_user;
     bool m_sessionCreated = false;
-    QTimer m_clock, m_facts;
+    ferrix::MinuteClock m_clock;
+    ferrix::KernelNews m_news;
+    QTimer m_facts;
     QString m_timeText, m_dateText;
     QVariantMap m_network, m_battery;
     // Fingerprint login

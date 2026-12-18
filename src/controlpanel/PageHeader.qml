@@ -17,6 +17,22 @@ Item {
         anchors.right: toolsLoader.left; anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter
         spacing: 2
+        // A page inside another one: the way back (Notifications › The professor's weekly report)
+        Text {
+            id: crumb
+            visible: !!(header.item && header.item.crumb)
+            text: visible ? header.item.crumb : ""
+            color: crumbMouse.containsMouse || activeFocus ? header.c.accent : header.c.muted
+            font.family: Theme.t.font; font.pixelSize: Theme.fs(12.5)
+            font.underline: activeFocus || (header.c.mono && crumbMouse.containsMouse)
+            activeFocusOnTab: visible
+            Accessible.role: Accessible.Link
+            Accessible.name: text
+            Accessible.onPressAction: header.item.back()
+            Keys.onReturnPressed: header.item.back()
+            Keys.onSpacePressed: header.item.back()
+            MouseArea { id: crumbMouse; anchors.fill: parent; anchors.margins: -3; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: header.item.back() }
+        }
         Text {
             width: parent.width
             text: header.item ? header.item.label : ""

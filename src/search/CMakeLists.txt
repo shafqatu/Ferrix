@@ -8,7 +8,7 @@
 #   ferrix-search-read --check-sandbox --root DIR
 #   ferrix-search.service           user unit: no network, idle priority
 #   org.ferrix.Search.service       D-Bus activation file for the session bus
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui DBus)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui DBus Network)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SEARCH_SQLITE REQUIRED IMPORTED_TARGET sqlite3>=3.43)
 pkg_check_modules(SEARCH_QALC REQUIRED IMPORTED_TARGET libqalculate)
@@ -32,15 +32,23 @@ install(TARGETS ferrix-search-read RUNTIME DESTINATION libexec)
 add_executable(ferrix-search
     service/main.cpp
     service/service.cpp service/service.h
+    service/servicemeaning.cpp
+    service/picturesdoor.cpp service/picturesdoor.h
     service/index.cpp service/index.h
     service/crawler.cpp service/crawler.h
     service/reader.cpp service/reader.h
     service/settings.cpp service/settings.h
     service/sums.cpp service/sums.h
-    service/kinds.h)
-target_link_libraries(ferrix-search PRIVATE Qt6::Core Qt6::DBus PkgConfig::SEARCH_SQLITE PkgConfig::SEARCH_QALC)
+    service/kinds.h
+    # Search by meaning (src/meaning): reads and finds through the model, which ferrix-aid runs
+    ../meaning/core/vectors.cpp ../meaning/core/passages.cpp ../meaning/core/when.cpp ../meaning/core/tongue.cpp
+    ../meaning/core/topics.cpp ../meaning/core/store.cpp
+    ../meaning/search/embedder.cpp ../meaning/search/embedder.h ../meaning/search/away.cpp ../meaning/search/away.h
+    ../meaning/search/meaning.cpp ../meaning/search/meaning.h)
+# (Qt6::Network: QLocalServer only, Ferrix Pictures' door; the unit lets it open no other kind of socket)
+target_link_libraries(ferrix-search PRIVATE Qt6::Core Qt6::DBus Qt6::Network PkgConfig::SEARCH_SQLITE PkgConfig::SEARCH_QALC)
 # Search compares text as Ferrix does (textfold.h, foldtokenizer.h): Urdu and Arabic letter forms alike
-target_include_directories(ferrix-search PRIVATE ${CMAKE_SOURCE_DIR}/common)
+target_include_directories(ferrix-search PRIVATE ${CMAKE_SOURCE_DIR}/common ../meaning/core ../meaning/search service)
 target_compile_options(ferrix-search PRIVATE -Wall -Wextra)
 # A service running from the build tree uses the reader built next to it
 target_compile_definitions(ferrix-search PRIVATE FERRIX_SEARCH_READ_DEV="$<TARGET_FILE:ferrix-search-read>")

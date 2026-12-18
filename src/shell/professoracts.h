@@ -14,6 +14,8 @@
 //   folder {name, place}     a new folder in a home folder (Undo: removed while empty)
 //   openFolder {place} · screenshot · showDesktop · lock
 //   power {id: restart | shutdown | logout}                  the shell's own question, once
+//   block {id: "app's key|site"}   one place for one app, from his weekly report
+//                            (src/report, the only asker; Undo: unblock, the same)
 //
 // Undo actions are the same kinds, plus timerDelete {id}, alarmDelete {id}
 // and folderRemove {path}. The Ask Professor window asks through the shell's

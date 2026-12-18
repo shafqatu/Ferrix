@@ -14,6 +14,7 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(VERSIONS_SQLITE REQUIRED IMPORTED_TARGET sqlite3>=3.43)
 
 add_library(ferrix-versions-core STATIC core/rules.cpp core/rules.h core/store.cpp core/store.h core/opens.cpp core/opens.h)
+target_include_directories(ferrix-versions-core PRIVATE ${CMAKE_SOURCE_DIR}/common)
 target_link_libraries(ferrix-versions-core PUBLIC Qt6::Core PkgConfig::VERSIONS_SQLITE)
 target_compile_options(ferrix-versions-core PRIVATE -Wall -Wextra)
 
@@ -21,7 +22,7 @@ add_library(ferrix-versions-watch STATIC EXCLUDE_FROM_ALL service/gate.cpp servi
 target_link_libraries(ferrix-versions-watch PUBLIC ferrix-versions-core)
 target_compile_options(ferrix-versions-watch PRIVATE -Wall -Wextra)
 
-add_executable(ferrix-versiond service/main.cpp service/service.cpp service/service.h)
+add_executable(ferrix-versiond service/main.cpp service/service.cpp service/service.h ${CMAKE_SOURCE_DIR}/capture/trust.cpp)
 target_include_directories(ferrix-versiond PRIVATE ${CMAKE_SOURCE_DIR}/common)
 target_link_libraries(ferrix-versiond PRIVATE ferrix-versions-watch Qt6::DBus)
 target_compile_options(ferrix-versiond PRIVATE -Wall -Wextra)

@@ -54,7 +54,10 @@ void Traffic::seen(const Identity &who, const Connection &c, const QString &acti
     s.action = action;
     s.why = why;
     s.count += 1;
+    if (action == QLatin1String("deny")) s.denied += 1;
     s.last = when;
+    const int moment = QDateTime::fromSecsSinceEpoch(when).time().msecsSinceStartOfDay() / 1000;
+    if (s.at.isEmpty() || moment >= s.at.last() + 900) s.at.append(moment);
     a.last = when;
     if (action == QLatin1String("deny")) a.tries += 1;
     if (action == QLatin1String("allow"))
@@ -106,15 +109,23 @@ void Traffic::poll()
         // Add to today's totals for the app and the site
         App &a = m_days[QDate::currentDate()][it->app];
         if (a.key.isEmpty()) {   // the connection started yesterday: carry the app over
+            QDate from;
             for (auto d = m_days.constBegin(); d != m_days.constEnd(); ++d)
-                if (d->contains(it->app)) { a = d->value(it->app); a.bytes = 0; a.tries = 0; for (Site &s : a.sites) s.bytes = 0; break; }
+                if (d->contains(it->app) && !d->value(it->app).key.isEmpty() && (!from.isValid() || d.key() > from)) from = d.key();
+            if (from.isValid()) {
+                App was = m_days.value(from).value(it->app);
+                was.bytes = 0;
+                was.tries = 0;
+                for (Site &s : was.sites) { s.bytes = 0; s.up = 0; s.count = 0; s.denied = 0; s.at.clear(); }
+                a = was;
+            }
         }
         a.bytes += up + down;
         a.last = now;
         auto &mv = m_moved[it->app];
         mv.first = a.name;
         mv.second += up + down;
-        if (auto s = a.sites.find(it->site); s != a.sites.end()) s->bytes += up + down;
+        if (auto s = a.sites.find(it->site); s != a.sites.end()) { s->bytes += up + down; s->up += up; }
         m_active[it->app] = now;
         m_dirty = true;
     }
@@ -154,10 +165,13 @@ QJsonObject Traffic::view(const QString &range, uint caller, const QSet<QString>
             for (auto s = a.sites.constBegin(); s != a.sites.constEnd(); ++s) {
                 Site &ms = m.sites[s.key()];
                 const qint64 bytes = ms.bytes + s->bytes;
-                const int count = ms.count + s->count;
+                const qint64 up = ms.up + s->up;
+                const int count = ms.count + s->count, denied = ms.denied + s->denied;
                 if (s->last >= ms.last) ms = *s;
                 ms.bytes = bytes;
+                ms.up = up;
                 ms.count = count;
+                ms.denied = denied;
             }
         }
     }
@@ -201,6 +215,66 @@ QJsonObject Traffic::view(const QString &range, uint caller, const QSet<QString>
                        {"apps", out}};
 }
 
+QJsonObject Traffic::day(const QDate &day, uint caller) const
+{
+    // A site copied over from the day before for a connection still open then,
+    // which did nothing since, isn't one of this day's
+    const qint64 begins = day.startOfDay().toSecsSinceEpoch();
+    QJsonArray apps;
+    const auto d = m_days.constFind(day);
+    if (d == m_days.constEnd()) return QJsonObject{{"date", day.toString(Qt::ISODate)}, {"known", false}, {"apps", apps}};
+    for (const App &a : *d) {
+        if (a.key.isEmpty()) continue;
+        // The system's accounts are all kept as 0 (Identity); people's begin at 1000
+        const bool system = a.uid < 1000 || a.uid >= 60000;
+        if (!system && (caller == 0 || a.uid != caller)) continue;
+        QJsonArray sites;
+        for (const Site &s : a.sites) {
+            if (s.bytes == 0 && (s.count == 0 || s.last < begins)) continue;
+            sites.append(QJsonObject{{"host", s.host}, {"ip", s.ip}, {"port", s.port}, {"proto", s.proto}, {"bytes", s.bytes}, {"up", s.up},
+                                     {"count", s.count}, {"denied", s.denied}, {"why", s.why}});
+        }
+        if (a.bytes == 0 && sites.isEmpty()) continue;
+        apps.append(QJsonObject{{"key", a.key}, {"name", a.name}, {"icon", a.icon}, {"kind", a.kind}, {"system", system},
+                                {"bytes", a.bytes}, {"sites", sites}});
+    }
+    return QJsonObject{{"date", day.toString(Qt::ISODate)}, {"known", true}, {"apps", apps}};
+}
+
+QJsonArray Traffic::diary(const QDate &day, uint uid) const
+{
+    QJsonArray apps;
+    for (const App &a : m_days.value(day)) {
+        if (a.uid != uid || !(a.key.startsWith(QLatin1String("windows:")) || a.key.startsWith(QLatin1String("flatpak:")) || a.key.startsWith(QLatin1String("container:")))) continue;
+        QJsonArray sites;
+        for (const Site &s : a.sites) {
+            if (s.at.isEmpty() && s.bytes == 0) continue;
+            QJsonArray at;
+            for (int t : s.at) at.append(t);
+            sites.append(QJsonObject{{"host", s.host.isEmpty() ? s.ip : s.host}, {"bytes", s.bytes}, {"up", s.up}, {"count", s.count}, {"denied", s.denied}, {"why", s.why}, {"last", s.last}, {"at", at}});
+        }
+        if (!sites.isEmpty()) apps.append(QJsonObject{{"key", a.key}, {"name", a.name}, {"icon", a.icon}, {"sites", sites}});
+    }
+    return apps;
+}
+
+Identity Traffic::known(const QString &key, uint caller) const
+{
+    Identity who;
+    QDate at;
+    for (auto d = m_days.constBegin(); d != m_days.constEnd(); ++d) {
+        const auto a = d->constFind(key + u'#' + QString::number(caller));
+        if (a == d->constEnd() || a->key != key || (at.isValid() && d.key() < at)) continue;
+        at = d.key();
+        who.key = a->key;
+        who.uid = a->uid;
+        who.name = a->name;
+        who.icon = a->icon;
+        who.kind = a->kind;
+    }
+    return who;
+}
+
 void Traffic::load()
 {
     QDir dir(kDir);
@@ -233,8 +307,12 @@ void Traffic::load()
                 s.action = so.value(QLatin1String("action")).toString();
                 s.why = so.value(QLatin1String("why")).toString();
                 s.bytes = so.value(QLatin1String("bytes")).toInteger();
+                s.up = so.value(QLatin1String("up")).toInteger();
                 s.count = so.value(QLatin1String("count")).toInt();
+                // (files from before 18 Dec 2026 have only the last answer)
+                s.denied = so.contains(QLatin1String("denied")) ? so.value(QLatin1String("denied")).toInt() : s.action == QLatin1String("deny") ? s.count : 0;
                 s.last = so.value(QLatin1String("last")).toInteger();
+                for (const QJsonValue &t : so.value(QLatin1String("at")).toArray()) s.at.append(t.toInt());
                 a.sites.insert((s.host.isEmpty() ? s.ip : s.host) + u'|' + QString::number(s.port) + u'|' + s.proto, s);
             }
             day.insert(a.key + u'#' + QString::number(a.uid), a);
@@ -247,9 +325,12 @@ void Traffic::writeDay(const QDate &day) const
     QJsonArray apps;
     for (const App &a : m_days.value(day)) {
         QJsonArray sites;
-        for (const Site &s : a.sites)
+        for (const Site &s : a.sites) {
+            QJsonArray at;
+            for (int t : s.at) at.append(t);
             sites.append(QJsonObject{{"host", s.host}, {"ip", s.ip}, {"proto", s.proto}, {"port", s.port}, {"action", s.action},
-                                     {"why", s.why}, {"bytes", s.bytes}, {"count", s.count}, {"last", s.last}});
+                                     {"why", s.why}, {"bytes", s.bytes}, {"up", s.up}, {"count", s.count}, {"denied", s.denied}, {"last", s.last}, {"at", at}});
+        }
         apps.append(QJsonObject{{"key", a.key}, {"name", a.name}, {"icon", a.icon}, {"kind", a.kind}, {"uid", qint64(a.uid)},
                                 {"bytes", a.bytes}, {"tries", a.tries}, {"last", a.last}, {"sites", sites}});
     }

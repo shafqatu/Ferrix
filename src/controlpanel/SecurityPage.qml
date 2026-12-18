@@ -44,7 +44,8 @@ Column {
     // opens "Set a start-up password" over this one)
     property string view: ""
     property string virusPart: ""            // Viruses' own page: "away", what's locked away
-    readonly property var views: ["ailog", "once", "viruses"]
+    property string diaryPart: ""            // the diary's: an app, its day, its ways back, the settings
+    readonly property var views: ["ailog", "once", "viruses", "diary", "visits"]
     function show(v) {
         view = v || ""
         let p = page.parent
@@ -71,6 +72,7 @@ Column {
         show(views.indexOf(at[0]) >= 0 ? at[0] : "")
         if (down) { scrollLater.y = parseInt(down[1]); scrollLater.restart() }
         virusPart = at[0] === "viruses" ? at[1] || "" : ""
+        diaryPart = at[0] === "diary" ? at.slice(1).join("/") : ""
         if (at[0] === "once" && at[1]) { oncePart.part = at[1]; oncePart.restart() }
         return sub
     }
@@ -450,6 +452,18 @@ Column {
         width: parent.width
         onOpened: page.go("viruses")
     }
+    // What every app did in its locker, and the way back to a day before (src/diary)
+    DiarySummary {
+        visible: page.view === ""
+        width: parent.width
+        onOpened: page.go("diary")
+    }
+    // Who helped on this computer, with Help from a friend (src/friend)
+    FriendVisitsSummary {
+        visible: page.view === ""
+        width: parent.width
+        onOpened: page.go("visits")
+    }
 
     // The assistant's engine in its walls, and what was handed to it lately
     AiSecurity {
@@ -717,6 +731,22 @@ Column {
         width: parent.width
         source: "VirusesPage.qml"
         onLoaded: { item.page = page; item.host = page.host; item.part = Qt.binding(() => page.virusPart) }
+    }
+    // The diary, a fourth (an app, a day, its ways back, its settings: security/diary/…)
+    Loader {
+        active: page.view === "diary"
+        visible: active
+        width: parent.width
+        source: "DiaryPage.qml"
+        onLoaded: { item.page = page; item.host = page.host; item.part = Qt.binding(() => page.diaryPart) }
+    }
+    // The visits of friends who helped, a fifth (src/friend)
+    Loader {
+        active: page.view === "visits"
+        visible: active
+        width: parent.width
+        source: "FriendVisitsPage.qml"
+        onLoaded: { item.page = page; item.host = page.host }
     }
 
     // A new recovery key (the disk tile's "Make a recovery key…")

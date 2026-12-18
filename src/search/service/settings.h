@@ -14,6 +14,8 @@
 //   notBusy       step aside while the processor or the disk is busy
 //   pauseFullscreen  pause during full-screen apps and calls
 //   pausedUntil   seconds since 1970 ("Pause for an hour")
+//   meaning       {words, pictures, mains, away, paused}: search by meaning (off at
+//                 first); reads only while charging and while the person is away
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
@@ -33,6 +35,8 @@ class Settings
     bool on() const { return m_all.value("on").toBool(true); }
     bool finds(const QString &what) const { return m_all.value("find").toObject().value(what).toBool(true); }
     bool reads(const QString &group) const;
+    /** Search by meaning: words, pictures, mains, away, paused */
+    bool means(const QString &what) const { return m_all.value("meaning").toObject().value(what).toBool(); }
     QStringList leftOut() const;
     QStringList namesOnly() const;
     int recentDays() const { return m_all.value("recentDays").toInt(30); }

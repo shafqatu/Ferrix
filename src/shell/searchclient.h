@@ -25,6 +25,11 @@ class SearchClient : public QObject
     Q_PROPERTY(QVariantMap preview READ preview NOTIFY previewChanged)
     Q_PROPERTY(QVariantMap status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY resultsChanged)
+    // Search by meaning (src/meaning; off until it's turned on in Control Panel › Search)
+    Q_PROPERTY(bool byMeaning READ byMeaning NOTIFY statusChanged)
+    Q_PROPERTY(QVariantMap meaning READ meaning NOTIFY meaningChanged)
+    Q_PROPERTY(bool meaningBusy READ meaningBusy NOTIFY meaningChanged)
+    Q_PROPERTY(QVariantMap why READ why NOTIFY whyChanged)
 
   public:
     explicit SearchClient(QObject *parent = nullptr);
@@ -36,6 +41,25 @@ class SearchClient : public QObject
     QVariantMap status() const { return m_status; }
     bool busy() const { return m_waiting > 0; }
 
+    bool byMeaning() const { return m_status.value(QStringLiteral("meaning")).toMap().value(QStringLiteral("on")).toBool(); }
+    QVariantMap meaning() const { return m_meaning; }
+    bool meaningBusy() const { return m_meaningBusy; }
+    QVariantMap why() const { return m_why; }
+
+    /** Files and photos that mean the same; answers a moment after query()'s. options: query()'s and anyTime */
+    Q_INVOKABLE void askMeaning(const QString &text, const QVariantMap &options = {});
+    /** Files or photos like this one, and then like these words */
+    Q_INVOKABLE void askSimilar(const QString &path, const QString &words);
+    Q_INVOKABLE void forgetMeaning();
+    /** Why a file was found by meaning: the closest passage, the words it hasn't got */
+    Q_INVOKABLE void loadWhy(const QString &path, const QString &text, const QVariantMap &options = {});
+    /** The box opened: the model is read in while the person types */
+    Q_INVOKABLE void warm();
+    /** The professor: file names that mean the same; found(ticket, {state, files, photos}) */
+    Q_INVOKABLE QString find(const QString &words);
+    /** The professor, once the person has said so: a file's words about a question; read(ticket, {name, text, page}) */
+    Q_INVOKABLE QString read(const QString &path, const QString &question, int letters);
+
     /** Ask for files, inside files, a sum… (options: {kinds:[…], when, where, limit}) */
     Q_INVOKABLE void query(const QString &text, const QVariantMap &options = {});
     Q_INVOKABLE void clear();
@@ -44,6 +68,8 @@ class SearchClient : public QObject
     Q_INVOKABLE void loadStatus();
     /** Open a file found (a PDF at the words found); Ctrl+Enter shows it in Files instead */
     Q_INVOKABLE void openFile(const QString &path, const QString &text);
+    /** A PDF in Ferrix Reader at a page (found by meaning: there are no words to look for); anything else as openFile */
+    Q_INVOKABLE void openAt(const QString &path, int page);
     Q_INVOKABLE void showInFiles(const QString &path);
     Q_INVOKABLE void searchMail(const QString &text);
     Q_INVOKABLE void searchWeb(const QString &text);
@@ -59,9 +85,13 @@ class SearchClient : public QObject
     void recentChanged();
     void previewChanged();
     void statusChanged();
+    void meaningChanged();
+    void whyChanged();
+    void found(const QString &ticket, const QVariantMap &answer);
+    void fileRead(const QString &ticket, const QVariantMap &answer);
 
   private:
-    void call(const QString &method, const QVariantList &args, const std::function<void(const QJsonObject &)> &then);
+    void call(const QString &method, const QVariantList &args, const std::function<void(const QJsonObject &)> &then, int ms = 4000);
     void setAvailable(bool on);
     // A full-screen app or a call (camera, microphone): search waits (Hold), if the person wants that
     void updateHold();
@@ -74,4 +104,10 @@ class SearchClient : public QObject
     QTimer m_debounce;
     QString m_pendingText;
     QVariantMap m_pendingOptions;
+    QVariantMap m_meaning, m_why;
+    bool m_meaningBusy = false;
+    quint64 m_meaningSerial = 0, m_whySerial = 0;
+    QTimer m_meaningDebounce;
+    std::function<void()> m_meaningAsk;
+    int m_tickets = 0;
 };

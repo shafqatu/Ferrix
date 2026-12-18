@@ -11,6 +11,8 @@ enable apparmor.service
 enable ferrix-securityd.service
 # Older versions of people's files, kept when a program changes them (Files)
 enable ferrix-versiond.service
+# What apps in lockers did: their diary (Security Center), for each person their own
+enable ferrix-diaryd.service
 # Remote login stays off until Control Panel > Sharing turns it on (the
 # security service starts and stops it; it is never enabled at boot)
 disable ssh.service

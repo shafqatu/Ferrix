@@ -88,6 +88,7 @@ class ShellClocks : public QObject
     void onState();
     void noteMissed();
     ClocksClient *m_client = nullptr;
+    QTimer m_tick;                   // runs only while something counts down or rings
     QTimer m_holdCheck;
     QDBusUnixFileDescriptor m_hold;
     QSet<QString> m_noted;

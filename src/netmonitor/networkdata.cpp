@@ -1,6 +1,7 @@
 #include "networkdata.h"
 #include "lookup.h"
 #include "rowsmodel.h"
+#include "themeicon.h"
 
 #include <QCoreApplication>
 #include <QDBusError>
@@ -15,6 +16,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include <QProcess>
 #include <QSet>
 #include <QtConcurrent>
 
@@ -666,8 +668,10 @@ void NetworkData::colour(QVariantMap &row)
     row.insert("light", QString::fromLatin1(hue->light));
     row.insert("dark", QString::fromLatin1(hue->dark));
     const QString icon = row.value("icon").toString();
-    if (!icon.isEmpty() && !m_hasIcon.contains(icon))
+    if (!icon.isEmpty() && !m_hasIcon.contains(icon)) {
+        const QMutexLocker locked(&ferrix::iconThemes());   // (its pictures are looked up in another thread)
         m_hasIcon.insert(icon, icon.startsWith('/') ? QFileInfo(icon).isFile() : QIcon::hasThemeIcon(icon));
+    }
     row.insert("hasIcon", !icon.isEmpty() && m_hasIcon.value(icon));
 }
 
@@ -825,4 +829,6 @@ void NetworkData::setSiteRule(const QString &appKey, const QString &appName, con
 void NetworkData::clearHistory()
 {
     act(QStringLiteral("ClearHistory"), {}, tr("The history wasn’t cleared."), tr("The history is cleared."));
+    // The professor's weekly reports let go of the names of sites as well (src/report)
+    if (!sample()) QProcess::startDetached(QStringLiteral("/usr/libexec/ferrix/ferrix-weekly"), {QStringLiteral("forget")});
 }

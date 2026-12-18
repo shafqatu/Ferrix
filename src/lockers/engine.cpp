@@ -1,6 +1,7 @@
 #include "engine.h"
 #include "boxanswers.h"
 #include "unixhttp.h"
+#include "../common/diarytell.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -612,6 +613,15 @@ void Engine::start(const QString &name)
     if (!unit.isEmpty()) {
         run("systemctl", {"--user", "start", unit}, [this, name](int code, QByteArray, QByteArray err) {
             emit done("start", code == 0, code == 0 ? QString() : QString::fromUtf8(err).trimmed());
+            refresh();
+        });
+        return;
+    }
+    // A box being put back to an earlier day: that's finished first, or it stays closed (src/diary)
+    if (ferrix::putBackLeft(QStringLiteral("box_") + name)) {
+        run("/usr/bin/ferrix-diary", {"ready", "box:" + name, "--quiet"}, [this, name](int code, QByteArray, QByteArray err) {
+            if (code == 0) return action("start", name, {"start", name});
+            emit done("start", false, QString::fromUtf8(err).trimmed().section('\n', -1));
             refresh();
         });
         return;

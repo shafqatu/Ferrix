@@ -25,6 +25,7 @@
 #include "boxindex.h"
 #include "boxpm.h"
 #include "boxuse.h"
+#include "../common/diarytell.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -330,6 +331,17 @@ volatile sig_atomic_t s_signal = 0;
 
 int runJob(const Job &job)
 {
+    // A putting back to an earlier day that was left in the middle is finished first, before
+    // the box's lock below, which that needs for itself. When it can't be, the box stays
+    // closed, and ferrix-diary says why (src/diary)
+    if (ferrix::putBackLeft(QStringLiteral("box_") + job.box)) {
+        QProcess p;
+        p.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        p.setStandardInputFile(QProcess::nullDevice());
+        p.start(QStringLiteral("/usr/bin/ferrix-diary"), {QStringLiteral("ready"), QStringLiteral("box:") + job.box});
+        p.waitForFinished(-1);
+        if (ferrix::putBackLeft(QStringLiteral("box_") + job.box)) return 126;
+    }
     // Held while it runs: a box that stops by itself (boxidle.cpp) doesn't now.
     // Touched: it's in use.
     const QByteArray lockFile = QFile::encodeName(boxLockFile(job.box));

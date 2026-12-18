@@ -667,6 +667,65 @@ static void testStore(const QString &tmp)
         CHECK(QFileInfo::exists(kept + "/login.keyring"));
         CHECK(k.isOpen() && k.collection("passwords")->items.isEmpty());
     }
+
+    // Travel mode: what stays at home goes out sealed, then goes for good, then comes back
+    {
+        Keyring k(tmp + "/trip");
+        k.load();
+        k.create(sb("home-login"));
+        k.openPasswords(sb("home-login"));
+        auto add = [&](const char *title, const char *password) {
+            EntryChanges e;
+            e.title = QString::fromLatin1(title);
+            e.password = QString::fromLatin1(password);
+            e.sites = QStringList{QString::fromLatin1(title).toLower() + ".example"};
+            return k.addEntry(e);
+        };
+        const QString train = add("Train", "train-pw"), bank = add("Bank", "bank-pw"), shop = add("Shop", "shop-pw"), old = add("Old", "old-pw");
+        k.setDeleted(old, true);
+        k.addItem("login", {{"label", "Backup"}, {"attributes", QJsonObject{{"xdg:schema", "org.ferrix.Backup"}, {"repo", "r1"}}}}, "backup-pw");
+        k.addItem("login", {{"label", "Mail"}, {"attributes", QJsonObject{{"xdg:schema", "org.ferrix.Mail"}, {"account", "work"}, {"key", "password"}}}}, "work-pw");
+        k.addItem("login", {{"label", "Mail"}, {"attributes", QJsonObject{{"xdg:schema", "org.ferrix.Mail"}, {"account", "own"}, {"key", "password"}}}}, "own-pw");
+        int home = 0, here = 0, removed = 0, kept = 0;
+        k.closePasswords();
+        CHECK(k.travelOut(sb("trip"), {train}, {}, &home, &here).isEmpty());          // needs the re-ask first
+        k.openPasswords(sb("home-login"));
+        const QList<QMap<QString, QString>> apps{{{"xdg:schema", "org.ferrix.Backup"}}, {{"xdg:schema", "org.ferrix.Mail"}, {"account", "work"}}, {}};
+        const QByteArray out = k.travelOut(sb("trip"), {train}, apps, &home, &here);
+        CHECK_EQ(home, 2);
+        CHECK_EQ(here, 1);
+        CHECK(!out.contains("shop") && !out.contains("backup-pw"));
+        CHECK_EQ(k.collection("passwords")->items.size(), 4);                           // nothing has gone yet
+        // One is changed while the sealing goes on: that one isn't in the store as it is now, and stays
+        EntryChanges newer;
+        newer.password = QStringLiteral("shop-pw-2");
+        k.updateEntry(shop, newer);
+        k.markUsed(bank);
+        k.closePasswords();
+        QFile held(tmp + "/trip/passwords.keyring");
+        CHECK(held.open(QIODevice::ReadOnly));                                          // the old file, by its open descriptor
+        const QByteArray before = held.readAll();
+        CHECK(k.travelForget(&removed, &kept));
+        CHECK_EQ(removed, 4);                                                           // bank, old, Backup's, the work account's
+        CHECK_EQ(kept, 1);
+        held.seek(0);
+        const QByteArray after = held.readAll();
+        CHECK(after.size() == before.size() && !after.contains("ferrix") && !after.contains("items"));   // written over
+        CHECK(k.travelForget(&removed, &kept) && removed == 0);
+        CHECK(k.collection("passwords")->item(train) && k.collection("passwords")->item(shop) && !k.collection("passwords")->item(bank));
+        CHECK_EQ(k.collection("login")->items.size(), 1);
+        k.openPasswords(sb("home-login"));
+        int added = 0, skipped = 0;
+        CHECK(k.travelBack(out, sb("not it"), &added, &skipped) == Keyring::Result::WrongPassword);
+        CHECK(k.travelBack(out, sb("trip"), &added, &skipped) == Keyring::Result::Ok);
+        CHECK_EQ(added, 5);                                                             // the old Shop too, beside the new one
+        CHECK(k.travelBack(out, sb("trip"), &added, &skipped) == Keyring::Result::Ok && added == 0);
+        int deleted = 0;
+        for (const Item &it : k.collection("passwords")->items) deleted += it.meta.value("deleted").toInteger() > 0;
+        CHECK_EQ(deleted, 1);
+        CHECK_EQ(k.collection("login")->items.size(), 3);
+        CHECK(!k.passwordsSettings().contains("travel"));
+    }
     crypto::overrideDefaultKdfForTests(nullptr);
 }
 

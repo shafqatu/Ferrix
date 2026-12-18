@@ -10,6 +10,8 @@
 #include "tailscale.h"
 #include "vpn.h"
 
+#include "../travel/locks/locks.h"
+
 #include <QDBusContext>
 #include <QDBusMessage>
 #include <QHash>
@@ -53,6 +55,8 @@ public:
     // The finger broker (fingerbroker.h) reads the level and hears when it changes
     QString level() const { return m_level; }
     std::function<void()> onLevelChanged;
+    // Travel mode: this person's finger isn't taken while they're away
+    bool fingerRests(uint uid) const { return m_travel.has(uid, QStringLiteral("finger")); }
 
     // snitch::Handler, called on gRPC's threads
     std::future<snitch::Verdict> ask(const snitch::Connection &c) override;
@@ -82,6 +86,11 @@ public slots:
     void Hold(const QString &id);
     QString Questions();
     QString Monitor(const QString &range);
+    // One past day's sums ("2026-12-22"), for the professor's weekly report
+    // (src/report/CONTRACT.md): the caller's own apps and the system's only
+    QString Day(const QString &date);
+    // For ferrix-diaryd (src/diary), root only: one person's apps in lockers on that day
+    QString DiaryDay(uint uid, const QString &date);
     QString Later();
     void DecideLater(const QString &id, const QString &verdict);
     QString Apps();
@@ -91,6 +100,13 @@ public slots:
     void SetBlocklist(const QString &id, bool on);
     QString Activity();
     void ClearHistory();
+    // Travel mode's stricter locks (src/travel/CONTRACT.md), the caller's own:
+    // {away, usb, finger, idle, vpn, hidden}, and for the VPN's row {vpns, openWifi}.
+    // Away and stricter: no question. Home (by travel mode's engine, once the trip is
+    // unpacked) neither; anybody else, or a switch turned off while away: your password.
+    QString Travel();
+    void SetTravel(bool away);
+    void SetTravelLock(const QString &lock, bool on);
     // Remote access (Control Panel > Sharing)
     QString Remote();
     void SetRemoteLogin(bool on, const QString &choices);
@@ -230,6 +246,7 @@ private:
     void checkChangedApps();
     void dropEndedRules();
     void applyLevel();
+    void applyTravel();
     void applyBlocklists();
     // Incoming connections
     void scanListeners();
@@ -237,6 +254,8 @@ private:
     bool isNearbyDoor(const Listener &l) const;
     bool isCastDoor(const Listener &l) const;
     bool isCastProgram(uint pid) const;
+    bool isFriendLine(const Listener &l) const;
+    bool isProgram(uint pid, const QString &program) const;
     bool isPhoneLinkDoor(const Listener &l) const;
     bool fromPhoneBridge();
     bool fromCloudService();
@@ -253,6 +272,7 @@ private:
     mutable QString m_wifiId, m_wifiName;             // the last Wi-Fi name iwd gave, for currentNetwork()
     mutable qint64 m_wifiAt = 0;
     mutable bool m_wifiFound = false;
+    mutable bool m_wifiOpen = false;                  // and that it has no password of its own
     // Bits
     void authorize(const QString &action, const std::function<void()> &then, bool interactive = false);
     // The same, where then() can still refuse: "" or why not (the caller's error)
@@ -291,10 +311,12 @@ private:
     QSet<QString> m_castOpen;                // "peer|port" open now in cast_peers
     QSet<uint> m_phoneShut;                  // helpers whose door was closed in Security Center (pid)
     QHash<QString, bool> m_nearbyOpen;       // Nearby Share's door open now: "uid|proto" → only for a while
+    bool m_friendOpen = false;               // a friend may come in on this network (src/friend)
     QHash<uint, QPair<QString, qint64>> m_nearbyHere;   // uid → the network opened for a while, until
     QHash<QString, QString> m_phoneLinkOpen;              // Ferrix Phone's door open now: "uid|proto" → why
     QHash<uint, QPair<QString, qint64>> m_phoneHere;      // uid → the network opened for a while, until
     QString m_level = QStringLiteral("standard");
+    travel::Locks m_travel;
     bool m_offline = false;
     qint64 m_quietUntil = 0;                // 0 off; -1 until turned off
     QJsonObject m_blocklists;               // id → on

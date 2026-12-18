@@ -70,6 +70,8 @@ class FingerBroker : public QObject, protected QDBusContext
 public:
     using LevelFn = std::function<QString()>;
     explicit FingerBroker(LevelFn level, QObject *parent = nullptr);
+    // Travel mode's lock: passwords only for this person, sign-in and lock screen too
+    std::function<bool(uint)> rests;
     ~FingerBroker() override;
     bool start();
     /** The level changed (Service::SetLevel): the password comes first again for everyone. */

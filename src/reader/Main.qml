@@ -660,6 +660,7 @@ Window {
             const o = PdfApp.testOptions
             if (o.tool) root.chooseTool(o.tool)
             if (o.find) { root.findOpen = true; findBar.show(o.find) }
+            if (o.page > 1 && root.pane && root.pane.isPdf) root.pane.goToPage(o.page - 1)
             switch (o.view || "") {
             case "pages": root.mode = "pages"; break
             case "sign": root.mode = "sign"; break

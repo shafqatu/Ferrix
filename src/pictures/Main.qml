@@ -46,7 +46,7 @@ Window {
     readonly property var ed: PicturesApp.editor
 
     // ---- what's shown ----
-    property string mode: "picture"              // picture | folder | compare
+    property string mode: "picture"              // picture | folder | compare | found (by what's in them)
     property bool infoOpen: PicturesApp.settings.showInfo === true
     readonly property bool editing: ed.active
     property bool slideshow: false
@@ -128,6 +128,7 @@ Window {
         case "info": toggleInfo(); break
         case "edit": startEdit(); break
         case "grid": mode = mode === "folder" ? "picture" : "folder"; break
+        case "find": mode = mode === "found" ? "picture" : "found"; if (mode === "found") foundPane.enter(); else Qt.callLater(takeKeysBack); break
         case "compare": if (mode === "compare") mode = "picture"; else startCompare(picked); break
         case "slideshow": startSlideshow(); break
         case "turnLeft": case "turnRight": {
@@ -154,6 +155,7 @@ Window {
         switch (id) {
         case "with": { const p = moreMenu.mapToItem(frame, moreMenu.width, 0); withMenu.openAt(p.x - 6, moreMenu.y + 4, PicturesApp.openWithApps().map((a) => ({ id: "app:" + a.id, label: a.name }))); break }
         case "files": PicturesApp.showInFiles(); break
+        case "similar": Found.findSimilar(PicturesApp.path); break
         case "versions": PicturesApp.olderVersions(); break
         case "copy": PicturesApp.copyPicture(stage.view.currentImage()); break
         case "path": PicturesApp.copyPath(); break
@@ -174,6 +176,7 @@ Window {
             { id: "with", label: qsTr("Open with") + "  ›" },
             { id: "files", label: qsTr("Show in Files") },
             { id: "versions", label: qsTr("Older Versions…") },
+            { id: "similar", label: qsTr("Find similar") },
             { separator: true },
             { id: "copy", label: qsTr("Copy the picture"), shortcut: "Ctrl+C" },
             { id: "path", label: qsTr("Copy its path"), shortcut: "Ctrl+Shift+C" },
@@ -192,7 +195,8 @@ Window {
     }
 
     // ---- keys ----
-    component Key: Shortcut { enabled: !root.modal && !root.slideshow && !root.editing }
+    component Key: Shortcut { enabled: !root.modal && !root.slideshow && !root.editing && root.mode !== "found" }
+    Key { sequences: [StandardKey.Find, "S"]; onActivated: root.run("find") }
     Key { sequences: ["Right", "Space"]; onActivated: PicturesApp.next() }
     Key { sequences: ["Left", "Backspace"]; onActivated: PicturesApp.previous() }
     Key { sequence: "Home"; onActivated: PicturesApp.first() }
@@ -297,10 +301,19 @@ Window {
                         visible: !root.editing && root.mode === "folder"
                         anchors.horizontalCenter: parent.horizontalCenter; y: 12
                         PillButton { path: Icons.ic.grid; label: qsTr("Back to the picture (G)"); on: true; onClicked: root.mode = "picture" }
+                        PillButton { path: Icons.ic.find; label: qsTr("Find by what’s in it (Ctrl+F)"); onClicked: root.run("find") }
                         PillButton { path: Icons.ic.compare; label: qsTr("Compare the picked ones"); enabled: root.picked.length >= 2; onClicked: root.startCompare(root.picked) }
                         PillButton { path: Icons.ic.play; label: qsTr("Slideshow (F5)"); onClicked: root.startSlideshow() }
                         PillSep {}
                         PillButton { path: Icons.ic.export; label: qsTr("Convert the picked ones…"); enabled: root.picked.length > 0; onClicked: batchSheet.open(root.picked) }
+                    }
+                    // Found by what's in them, and the albums that make themselves
+                    FoundPane {
+                        id: foundPane
+                        anchors.fill: parent
+                        visible: !root.editing && root.mode === "found"
+                        onOpened: (title, paths, path) => { PicturesApp.openList(title, paths, path); root.mode = "picture"; Qt.callLater(root.takeKeysBack) }
+                        onClosed: { root.mode = "picture"; Qt.callLater(root.takeKeysBack) }
                     }
                     ComparePane {
                         anchors.fill: parent
@@ -325,8 +338,9 @@ Window {
                     }
                     EmptyState {
                         anchors.centerIn: parent
-                        visible: !root.hasPicture && !root.editing
+                        visible: !root.hasPicture && !root.editing && root.mode !== "found"
                         onOpenPictures: PicturesApp.open(PicturesApp.picturesFolder)
+                        onFindPictures: root.run("find")
                     }
                     Toast {
                         id: toast
@@ -337,7 +351,7 @@ Window {
                 Panel {
                     id: strip
                     kind: "side"
-                    visible: !root.editing && root.mode !== "folder" && PicturesApp.folder.count > 1
+                    visible: !root.editing && root.mode !== "folder" && root.mode !== "found" && PicturesApp.folder.count > 1
                     anchors.bottom: parent.bottom
                     width: parent.width; height: 80
                     FilmStrip {
@@ -473,6 +487,7 @@ Window {
     function setUpDemo() {
         const s = step
         if (s === "Folder") mode = "folder"
+        else if (s.startsWith("Found")) { mode = "found"; foundPane.enter(); if (s.length > 6) foundPane.find(s.slice(6)) }   // ("Found", "Found:a red car")
         else if (s === "Info") PicturesApp.set("showInfo", true)
         else if (s === "Compare") startCompare([PicturesApp.path, PicturesApp.neighbour(1)])
         else if (s === "Slideshow") startSlideshow()

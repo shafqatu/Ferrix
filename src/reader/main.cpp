@@ -55,11 +55,12 @@ int main(int argc, char *argv[])
                                        "book-notes, book-highlight, book-search, pdf-night", "view");
     QCommandLineOption toolOpt("tool", "Start with a markup tool, for tests", "tool");
     QCommandLineOption findOpt("find", "Start with a search, for tests", "text");
+    QCommandLineOption pageOpt("page", "Open at a page, counted from 1 (the search box: the part closest in meaning)", "number");
     QCommandLineOption zoomOpt("zoom", "Zoom in percent, for tests", "percent");
     QCommandLineOption demoOpt("demo", "Add sample markup to the first page, for tests");
     QCommandLineOption shotOpt("screenshot", "Save a picture of the window to FILE once it has settled, then quit (for tests)", "file");
     QCommandLineOption selftestOpt("selftest", "Run the headless checks, with pictures of the results in DIR, and quit", "dir");
-    parser.addOptions({infoOpt, viewOpt, toolOpt, findOpt, zoomOpt, demoOpt, selftestOpt, shotOpt});
+    parser.addOptions({infoOpt, viewOpt, toolOpt, findOpt, pageOpt, zoomOpt, demoOpt, selftestOpt, shotOpt});
     parser.process(app);
 
     if (parser.isSet(selftestOpt)) return runSelftest(parser.value(selftestOpt));
@@ -76,6 +77,7 @@ int main(int argc, char *argv[])
     if (parser.isSet(viewOpt)) test["view"] = parser.value(viewOpt);
     if (parser.isSet(toolOpt)) test["tool"] = parser.value(toolOpt);
     if (parser.isSet(findOpt)) test["find"] = parser.value(findOpt);
+    if (parser.isSet(pageOpt)) test["page"] = parser.value(pageOpt).toInt();
     if (parser.isSet(zoomOpt)) test["zoom"] = parser.value(zoomOpt).toInt();
     if (parser.isSet(demoOpt)) test["demo"] = true;
     if (parser.isSet(shotOpt)) test["screenshot"] = QFileInfo(parser.value(shotOpt)).absoluteFilePath();

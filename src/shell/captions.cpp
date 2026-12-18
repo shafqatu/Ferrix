@@ -207,6 +207,7 @@ void LiveCaptions::start()
     }
     m_listener = new QProcess(this);
     m_listener->setProcessChannelMode(QProcess::SeparateChannels);
+    // (setgid: it asks the kernel itself to be ended with the desktop, src/captions/listen.cpp)
     connect(m_listener, &QProcess::readyReadStandardOutput, this, &LiveCaptions::readListener);
     connect(m_listener, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
         QProcess *p = m_listener;

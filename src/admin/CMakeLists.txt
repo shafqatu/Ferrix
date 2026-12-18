@@ -12,6 +12,15 @@ add_executable(ferrix-power-helper power-helper.cpp helperutil.h)
 install(TARGETS ferrix-users-helper ferrix-power-helper RUNTIME DESTINATION libexec/ferrix)
 install(FILES org.ferrix.users.policy org.ferrix.power.policy DESTINATION share/polkit-1/actions)
 install(FILES ferrix-power.service DESTINATION lib/systemd/system)
+install(FILES 90-ferrix-power.rules DESTINATION lib/udev/rules.d)
+# The power modes on a made-up laptop, and src/common/powerstate.h beside them
+# (make tests APP=power)
+find_package(Qt6 REQUIRED COMPONENTS Core Test)
+add_executable(ferrix-power-tests EXCLUDE_FROM_ALL tests/tst_power.cpp)
+add_dependencies(ferrix-power-tests ferrix-power-helper)
+target_include_directories(ferrix-power-tests PRIVATE ${CMAKE_SOURCE_DIR}/common)
+target_compile_definitions(ferrix-power-tests PRIVATE FERRIX_POWER_HELPER="$<TARGET_FILE:ferrix-power-helper>")
+target_link_libraries(ferrix-power-tests PRIVATE Qt6::Core Qt6::Test)
 
 # Everyday system-wide settings (Control Panel › Language & Region, Privacy,
 # Updates & Recovery), and the one-time recovery start

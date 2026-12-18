@@ -1233,6 +1233,13 @@ Identity Identities::identify(uint pid, uint uid, const QString &exePath, const 
         id.name = QStringLiteral("Dictionary");
         id.icon = QStringLiteral("org.ferrix.Dictionary");
     }
+    // Help from a friend (src/friend): the line to the other computer, and nothing but that
+    if (real == QLatin1String("/usr/libexec/ferrix/ferrix-friend-line")) {
+        id.key = QStringLiteral("ferrix:friend");
+        id.name = QStringLiteral("Help from a friend");
+        id.icon = QStringLiteral("org.ferrix.Friend");
+        id.origin = QStringLiteral("Came with Ferrix: finds a friend’s computer with a code, then goes straight there");
+    }
     // "Check for viruses" (src/viruscheck): ClamAV's own freshclam, in the checker's add-on,
     // which fetches the list of known viruses before a check (ClamAV's servers only: the
     // rules 040/060-ferrix-viruses-*.json)

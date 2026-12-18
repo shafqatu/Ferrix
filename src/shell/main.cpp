@@ -8,12 +8,15 @@
 #include "warnings.h"
 #include "chromiumflags.h"
 #include "clipboard.h"
+#include "diary.h"
 #include "emoji.h"
 #include "keysheet.h"
 #include "lookup.h"
 #include "typing.h"
 #include "activation.h"
 #include "drives.h"
+#include "travelguard.h"
+#include "friendhelp.h"
 #include "fullframes.h"
 #include "iconprovider.h"
 #include "shell.h"
@@ -29,6 +32,7 @@
 #include "btagent.h"
 #include "uninstall.h"
 #include "maclink.h"
+#include "aiclient.h"
 #include <LayerShellQt/Shell>
 #include <LayerShellQt/Window>
 #include <QCommandLineParser>
@@ -45,6 +49,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlApplicationEngine>
+#include <QRegularExpression>
 #include <QQmlContext>
 #include <QQuickWindow>
 #include <QQuickItem>
@@ -53,6 +58,7 @@
 #include <QScreen>
 #include <QTimer>
 #include <QDebug>
+#include <QEvent>
 #include <algorithm>
 #include <memory>
 
@@ -84,6 +90,8 @@ public slots:
     void ToggleLauncher() { m_c->toggleLauncher(); }
     // Super+Space and Super+S: the launcher straight into search (again: closed)
     void OpenSearch() { m_c->openSearch(); }
+    // "Find Similar" in Files and Pictures (search by meaning, src/meaning): the box with this file in it
+    void FindSimilar(const QString &path) { if (path.startsWith(QLatin1Char('/'))) m_c->findSimilar(path.left(4096)); }
     // Super+V and Super+.: clipboard history and the emoji picker
     void OpenClipboard() { m_c->openClipboard(); }
     void OpenEmoji() { m_c->openEmoji(); }
@@ -113,6 +121,9 @@ public slots:
     // Visual alerts: an app rang (Terminal's bell); the shell flashes its
     // window or the screen if the person asked for that (a11ykeys.h)
     void Alert(const QString &appId) { if (A11yKeys *a = A11yKeys::instance()) a->alert(appId); }
+    // A Windows app closed by itself, as its diary has it now (src/diary): perhaps there's
+    // a day before its update to offer. Only a hint: what it offers comes from the diary
+    void LockerAppStopped(const QString &key) { if (LockerDiary *d = LockerDiary::instance()) d->fellOver(key); }
     // The window in front, pinned on top of the others or not (its shortcut)
     void PinOnTop() { m_c->toggleOnTop(m_c->focused().value(QStringLiteral("id")).toInt()); }
     // Control Panel › Notifications: everything the page shows, as JSON
@@ -179,8 +190,24 @@ public slots:
     void MarkPressed(int n) { if (Guide *g = Guide::instance()) g->markPressed(n); }
     void MarkPlaced(int n, int x, int y, int w, int h) { if (Guide *g = Guide::instance()) g->markPlaced(n, QRect(x, y, w, h)); }
     void Professor() { if (Guide *g = Guide::instance()) emit g->keyPressed(); }
+    // "Get help from a friend" (src/friend): its window, which asks first; and Security
+    // Center's "Change back" for something in a visit's record ("" or why not)
+    void HelpFromAFriend() { if (FriendHelp *f = FriendHelp::instance()) f->open(); }
+    QString HelpPutBack(const QString &visit, int row) { FriendHelp *f = FriendHelp::instance(); return f ? f->putBack(visit, row) : QStringLiteral("The desktop isn't ready."); }
     void OpenHelp(const QString &about) { if (Guide *g = Guide::instance()) g->openHelp(about); }
     void AskProfessor(const QString &question) { if (Guide *g = Guide::instance()) emit g->asked(question.simplified().left(300)); }
+    // "Ask about it" in the weekly report (src/report): his card, about that week; and
+    // whether the AI that would answer is on
+    void AskAboutWeek(const QString &week)
+    {
+        static const QRegularExpression ok(QStringLiteral("^\\d{4}-W\\d{2}$"));
+        if (Guide *g = Guide::instance(); g && ok.match(week).hasMatch()) emit g->askedAboutWeek(week);
+    }
+    bool ProfessorAnswers()
+    {
+        const AiClient *ai = AiClient::instance();
+        return ai && ai->present() && ai->on() && QStringList{"asleep", "ready", "working", "starting", "broken"}.contains(ai->state());
+    }
     // The professor's list (professoracts.h), for the Ask Professor window: the
     // same things done the same way as from his card. Answers {ok, said, sub, why, undo} as JSON.
     QString ProfessorDo(const QString &json, const QDBusMessage &msg)
@@ -246,6 +273,13 @@ static void takePicture()
         for (QWindow *w : QGuiApplication::topLevelWindows()) {
             const QString type = QString::fromLatin1(w->metaObject()->className());
             if (!typed.isEmpty() && type.startsWith(QLatin1String("Launcher"))) QMetaObject::invokeMethod(w, "typeText", Q_ARG(QVariant, typed));
+            // A friend who helps (src/friend): point, use, see, paused, window, ask, file
+            if (const QString friends = qEnvironmentVariable("FERRIX_SHELL_PICTURE_FRIEND"); !friends.isEmpty() && type.startsWith(QLatin1String("TopBar"))) FriendHelp::create(nullptr, nullptr)->sample(friends);
+            // The weekly report (src/report): "card", or a week his card is about ("2026-W52", with _ASK)
+            if (const QString weekly = qEnvironmentVariable("FERRIX_SHELL_PICTURE_WEEKLY"); !weekly.isEmpty()) {
+                if (weekly == QLatin1String("card") && type.startsWith(QLatin1String("SecurityPrompts"))) QMetaObject::invokeMethod(w, "showWeekly");
+                if (QObject *panel = w->findChild<QObject *>(QStringLiteral("professorPanel")); panel && weekly != QLatin1String("card")) QMetaObject::invokeMethod(panel, "aboutWeek", Q_ARG(QVariant, weekly));
+            }
             // Ask Professor (ProfessorPanel.qml), with a question asked
             if (const QString ask = qEnvironmentVariable("FERRIX_SHELL_PICTURE_ASK"); !ask.isEmpty())
                 if (QObject *panel = w->findChild<QObject *>(QStringLiteral("professorPanel"))) QMetaObject::invokeMethod(panel, "ask", Q_ARG(QVariant, ask));
@@ -346,6 +380,25 @@ static int sendAction(const QString &method, const QVariantList &args = {})
     return r.isValid() ? 0 : 1;
 }
 
+/** What's set in the environment for the desktop's own windows (main) isn't for the programs it starts itself:
+    they'd get a layer instead of a window, and be drawn without the graphics card. Qt has read both by the time
+    the first surface is on the screen, so they're taken out again then. */
+class OwnSettings : public QObject
+{
+public:
+    using QObject::QObject;
+    bool eventFilter(QObject *on, QEvent *event) override
+    {
+        const auto *window = event->type() == QEvent::Expose ? qobject_cast<QWindow *>(on) : nullptr;
+        if (!window || !window->isExposed()) return false;
+        qunsetenv("QT_WAYLAND_SHELL_INTEGRATION");
+        qunsetenv("QT_QUICK_BACKEND");
+        qApp->removeEventFilter(this);
+        deleteLater();
+        return false;
+    }
+};
+
 int main(int argc, char *argv[])
 {
     // Installed setgid ferrix-shell (src/capture/capture.h, "Starting a
@@ -357,6 +410,10 @@ int main(int argc, char *argv[])
     FerrixCapture::cleanStart(argc, argv);
     if (argc > 1) FerrixCapture::giveUpGroup();
     else FerrixCapture::connectProtected(FerrixCapture::Protected::Shell);
+    // The desktop before this one stopped by itself (ferrix-desktop-keeper): what ended it,
+    // for the professor only, and not for the programs started from here
+    const QByteArray stopped = qgetenv("FERRIX_SHELL_STOPPED");
+    qunsetenv("FERRIX_SHELL_STOPPED");
 
     // Must come before the application object: it switches Qt's Wayland
     // windows to the layer-shell protocol.
@@ -365,6 +422,7 @@ int main(int argc, char *argv[])
         qputenv("QT_QUICK_BACKEND", "software");
 
     QGuiApplication app(argc, argv);
+    app.installEventFilter(new OwnSettings(&app));
     app.setApplicationName("ferrix-shell");
     app.setDesktopFileName("org.ferrix.Shell");
     app.setQuitOnLastWindowClosed(false);
@@ -461,11 +519,19 @@ int main(int argc, char *argv[])
     A11yKeys::create(nullptr, nullptr);
     // Apps that stop or freeze, the battery, the disk (warnings.h)
     Warnings::create(nullptr, nullptr);
+    if (!stopped.isEmpty()) QTimer::singleShot(2500, Warnings::instance(), [signal = stopped.toInt()] { Warnings::instance()->desktopCameBack(signal); });
     // The network's notes: a VPN that dropped, a metered network, the hotspot
     // turning itself off (NetExtras is the QML singleton the panels use)
     NetNotes netNotes(engine.singletonInstance<NetExtras *>("Ferrix.Shell", "NetExtras"));
+    // Travel mode: what the desktop holds while away, and the trip's drive back in (src/travel)
+    TravelGuard *travelGuard = TravelGuard::create(nullptr, nullptr);
+    // Help from a friend: the line, the covers, the key that stops it (src/friend)
+    FriendHelp::create(nullptr, nullptr);
     // Drives you plug in are mounted for you (the desktop, Files, Backup)
     DriveMounter drives;
+    QObject::connect(&drives, &DriveMounter::mounted, travelGuard, &TravelGuard::driveHere);
+    QObject::connect(travelGuard, &TravelGuard::wanted, &drives, &DriveMounter::mountNow);
+    QTimer::singleShot(7000, travelGuard, &TravelGuard::atStart);
     QObject::connect(&drives, &DriveMounter::mounted, controller, &ShellController::offerStickCheck);
     // Chromium-based and Electron apps already installed get Wayland's and the
     // input method's switches, a little after login (chromiumflags.h)

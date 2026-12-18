@@ -34,6 +34,8 @@ class FolderModel : public QAbstractListModel
 
     // Show this folder; the list is ready when it returns (dates follow)
     void setFolder(const QString &folder);
+    // Or these, from anywhere, in this order (an album, pictures found by what's in them)
+    void setList(const QString &title, const QStringList &paths);
     QString folder() const { return m_folder; }
     QString folderName() const;
     int count() const { return int(m_items.size()); }
@@ -71,7 +73,8 @@ class FolderModel : public QAbstractListModel
     void scan();
     void sort();
     void readDates();
-    QString m_folder;
+    QString m_folder, m_title;   // (m_title: a list of pictures, with no folder)
+    QString m_sortBefore;        // what a folder was sorted by, before the list
     QList<Item> m_items;
     int m_videos = 0;
     QString m_sortBy = "taken";

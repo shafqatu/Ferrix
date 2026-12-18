@@ -1,6 +1,7 @@
 #include "language.h"
 #include "apps.h"
 
+#include "diarytell.h"
 #include "launchtoken.h"
 #include <QDir>
 #include <QFile>
@@ -178,9 +179,10 @@ const AppEntry *Apps::forAppId(const QString &appId) const
     return best;
 }
 
-bool Apps::launchCommand(const QStringList &argv, const QString &unitHint) const
+bool Apps::launchCommand(const QStringList &command, const QString &unitHint) const
 {
-    if (argv.isEmpty()) return false;
+    if (command.isEmpty()) return false;
+    const QStringList argv = ferrix::readyFirst(command);   // (a Store app being put back to an earlier day)
     QString unit = unitHint;
     unit.replace(QRegularExpression("[^A-Za-z0-9_.-]"), "-");
     unit = QString("app-ferrix-%1-%2").arg(unit).arg(QRandomGenerator::global()->bounded(100000, 999999));
@@ -192,6 +194,8 @@ bool Apps::launchCommand(const QStringList &argv, const QString &unitHint) const
         QStringList args{"--user", "--quiet", "--collect", "--same-dir",
                          "--unit=" + unit, "--slice=app.slice", "--property=ExitType=cgroup"};
         if (!token.isEmpty()) args << "--setenv=XDG_ACTIVATION_TOKEN=" + token;
+        // (the computer's log keeps this line; without it, it would name every file that's opened)
+        args << "--description=" + (unitHint.isEmpty() ? argv.first().section(u'/', -1) : unitHint);
         args << "--";
         args += argv;
         QProcess p;

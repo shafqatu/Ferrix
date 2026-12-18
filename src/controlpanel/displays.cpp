@@ -1,4 +1,5 @@
 #include "displays.h"
+#include "powerstate.h"
 #include "screens.h"
 #include "sunclock.h"
 
@@ -43,6 +44,16 @@ static Output outputFrom(const QVariantMap &m)
     o.model = m.value("model").toString();
     o.serial = m.value("serial").toString();
     return o;
+}
+
+// The built-in screen's own rate while the battery keeps it slower, else 0
+static double slowerOnBattery(const Output &o, const QString &saved)
+{
+    if (!o.builtIn() || !ferrix::power::read().onBattery) return 0;
+    const QString kept = saved.section(u'@', 1), size = saved.section(u'@', 0, 0);
+    const bool mine = size == QStringLiteral("%1x%2").arg(o.current.width).arg(o.current.height);
+    const double plugged = mine ? kept.toDouble() : o.preferred.refresh;
+    return plugged > o.current.refresh + 1 ? plugged : 0;
 }
 
 static QVariantMap modeMap(const Mode &m)
@@ -117,6 +128,8 @@ void DisplayConfig::refresh()
             {"defaultScale", defaultScale(o)},
             {"current", modeMap(o.current)}, {"preferred", modeMap(o.preferred)},
             {"modes", modes}, {"sizes", sizes}, {"rates", rates},
+            // The rate this screen has plugged in, while the battery keeps it slower (onbattery.h); 0: it isn't
+            {"fasterPlugged", slowerOnBattery(o, savedFor(all, o).value("mode").toString())},
             // A VM window's size made even (screens.h: fittedMode), set as a custom mode
             {"fitted", o.fit.width ? QString("%1x%2").arg(o.fit.width).arg(o.fit.height) : QString()},
             {"main", o.name == m_main}};

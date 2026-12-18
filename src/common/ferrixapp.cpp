@@ -78,7 +78,7 @@ void Appearance::load()
     // Accessibility › Reduce transparency makes everything solid (the Basic look)
     const bool solid = o.value("prefs").toObject().value("a11y.solid").toBool(false);
     const QString level = solid ? QStringLiteral("Basic")
-                        : effects == "Auto" ? (m_gpu ? "Full" : "Basic")
+                        : effects == "Auto" ? (!m_gpu ? "Basic" : o.value("plain").toBool(false) ? "Balanced" : "Full")   // plain: no blur now, on battery (the shell)
                         : (QStringList{"Full", "Balanced", "Basic"}.contains(effects) ? effects : "Basic");
     const QString accent = o.value("accent").toString();
     const bool reduce = o.value("reduceMotion").toBool(false);

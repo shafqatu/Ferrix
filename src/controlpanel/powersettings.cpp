@@ -13,6 +13,7 @@ namespace {
 const QString kHelper = QStringLiteral("/usr/libexec/ferrix/ferrix-power-helper");
 const QString kButtons = QStringLiteral("/etc/systemd/logind.conf.d/60-ferrix-power.conf");
 const QString kState = QStringLiteral("/var/lib/ferrix/power.conf");
+const QString kNow = QStringLiteral("/run/ferrix/power");          // what's in force (ferrix-power-helper)
 
 QString readText(const QString &path)
 {
@@ -52,8 +53,12 @@ void PowerSettings::setWatching(bool on)
 void PowerSettings::batteryTick()
 {
     const QVariantMap before = m_battery;
+    const QString mode = m_modeNow, why = m_modeWhy;
+    const int bright = m_brightness;
     readBattery();
-    if (m_battery != before) emit changed();
+    readModes();
+    readBrightness();
+    if (m_battery != before || mode != m_modeNow || why != m_modeWhy || bright != m_brightness) emit changed();
 }
 
 QString PowerSettings::sys(const QString &path) const
@@ -66,6 +71,7 @@ void PowerSettings::refresh()
 {
     readBattery();
     readModes();
+    readBrightness();
     readButtons();
     QFile f(sessionPath());
     m_idle = f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object().value(QLatin1String("power")).toObject() : QJsonObject();
@@ -118,8 +124,35 @@ void PowerSettings::readModes()
     if (epp.contains(QLatin1String("performance")) || profiles.contains(QLatin1String("performance"))) m_modes << QStringLiteral("performance");
     if (m_modes.size() < 2) m_modes.clear();
     m_mode = QStringLiteral("balanced");
-    for (const QString &line : readText(kState).split(u'\n'))
+    m_modeBattery.clear();
+    m_saverAt = 20;
+    m_backgroundWaits = true;
+    for (const QString &line : readText(kState).split(u'\n')) {
         if (line.startsWith(QLatin1String("mode="))) m_mode = line.mid(5).trimmed();
+        if (line.startsWith(QLatin1String("mode-battery="))) m_modeBattery = line.mid(13).trimmed();
+        if (line.startsWith(QLatin1String("saver-at="))) m_saverAt = line.mid(9).trimmed().toInt();
+        if (line.startsWith(QLatin1String("background="))) m_backgroundWaits = line.mid(11).trimmed() != QLatin1String("go");
+    }
+    // As the helper takes it when nobody chose one (power-helper.cpp, batteryMode)
+    if (m_modeBattery.isEmpty()) m_modeBattery = m_mode == QLatin1String("power-saver") ? m_mode : QStringLiteral("balanced");
+    m_modeNow = m_battery.value("present").toBool() && m_battery.value("state") == QLatin1String("discharging") ? m_modeBattery : m_mode;
+    m_modeWhy = QStringLiteral("chosen");
+    for (const QString &line : readText(kNow).split(u'\n')) {
+        if (line.startsWith(QLatin1String("mode="))) m_modeNow = line.mid(5).trimmed();
+        if (line.startsWith(QLatin1String("why="))) m_modeWhy = line.mid(4).trimmed();
+    }
+}
+
+void PowerSettings::readBrightness()
+{
+    m_brightness = -1;
+    const QDir dir(sys(QStringLiteral("/sys/class/backlight")));
+    for (const QString &name : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const int max = readText(dir.filePath(name + QStringLiteral("/max_brightness"))).toInt();
+        if (max <= 0) continue;
+        m_brightness = qRound(100.0 * readText(dir.filePath(name + QStringLiteral("/brightness"))).toInt() / max);
+        return;
+    }
 }
 
 void PowerSettings::readButtons()
@@ -136,7 +169,8 @@ QVariantMap PowerSettings::idle() const
 {
     // The shell's own defaults when nothing was chosen (src/shell/sessionsettings.cpp)
     const bool laptop = m_battery.value("present").toBool();
-    QVariantMap m{{"screenOffBattery", laptop ? 120 : 600}, {"screenOffAC", 600}, {"sleepBattery", laptop ? 900 : 0}, {"sleepAC", laptop ? 3600 : 0}};
+    QVariantMap m{{"screenOffBattery", laptop ? 120 : 600}, {"screenOffAC", 600}, {"sleepBattery", laptop ? 900 : 0}, {"sleepAC", laptop ? 3600 : 0},
+                  {"batteryHz", 1}, {"batteryDim", 1}, {"batteryPlain", 1}};
     for (auto it = m_idle.begin(); it != m_idle.end(); ++it) m.insert(it.key(), it.value().toInt());
     return m;
 }
@@ -171,6 +205,24 @@ void PowerSettings::setMode(const QString &mode)
 {
     if (!m_modes.contains(mode) || mode == m_mode) return;
     helper({QStringLiteral("mode"), mode});
+}
+
+void PowerSettings::setModeBattery(const QString &mode)
+{
+    if (!m_modes.contains(mode)) return;
+    helper({QStringLiteral("on-battery"), QStringLiteral("mode"), mode});
+}
+
+void PowerSettings::setSaverAt(int percent)
+{
+    if (percent == m_saverAt) return;
+    helper({QStringLiteral("on-battery"), QStringLiteral("saver-at"), QString::number(percent)});
+}
+
+void PowerSettings::setBackgroundWaits(bool on)
+{
+    if (on == m_backgroundWaits) return;
+    helper({QStringLiteral("on-battery"), QStringLiteral("background"), on ? QStringLiteral("wait") : QStringLiteral("go")});
 }
 
 void PowerSettings::setChargeLimit(bool on) { helper({QStringLiteral("charge-limit"), on ? QStringLiteral("on") : QStringLiteral("off")}); }

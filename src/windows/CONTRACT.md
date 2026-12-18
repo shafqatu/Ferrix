@@ -78,6 +78,8 @@ document for queries. Errors: `{"error": "<plain words>", "code": "<word>"}` and
   (the Installer reads the same through src/common/peinfo.h itself).
 - `install FILE --sha256 HEX [--into ID] [--name NAME]` and `keep FILE --sha256 HEX [--name NAME]`:
   asks polkit `org.ferrix.software.windows` first (auth_admin, the shell's password card).
+  With `--into`, as `run` and `reset`, first finishes a putting back that was left in the middle
+  (`ferrix-diary ready`, src/diary/CONTRACT.md); `code` `unfinished`: it can't be, and nothing was done.
   Lines: `{"step": "password"}`, `{"step": "first", "progress": 0.0–1.0}` (only when the
   account's base is made now, once), `{"step": "drive"}`, `{"step": "running"}` (the
   program's own installer windows are up; for keep: copying), `{"step": "apps"}`,
@@ -126,6 +128,17 @@ they run hands the start over through the door, so an app's programs always shar
 set of walls (wineserver signals and reads them: one Landlock domain).
 Links the app opens: `/usr/libexec/ferrix-windows-link` (the drive's browser) → the walls'
 link socket → `ferrix-open url URL` outside (http, https, mailto; 12 a minute).
+
+**An app that falls over** (`crash.h`). For every exception nobody handles, the runtime starts
+its own debugger, `winedbg --auto`, beside the failing program and waits for it. Every program
+of the app is a child of the walls' keeper, so it sees both end, and sends the porter
+`C, FIRST(0|1), FROM, GONE, RUN` (ms): was it the program the person started, when did it
+begin, when was it gone, when was the app started. The porter checks these and runs
+`ferrix-diary crashed windows:<id> …` (src/diary/CONTRACT.md). Nothing is read from the app.
+- So the runtime must keep `winedbg` and its AeDebug entry, and `ShowCrashDialog=0`.
+- Not told: programs ended with `K` or by signing out, installers, Open once.
+- With `FERRIX_DIARY_CHECKING` in the environment (the start check after a put-back) a fall in
+  the first 16 seconds isn't told; the walls then end with 71 instead of 0.
 
 ## Who calls what
 

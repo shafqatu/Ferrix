@@ -27,7 +27,7 @@ qt_add_executable(ferrix-lock
 )
 # libdbus calls the program's own getresgid() (keptgroup.cpp): exported for it
 target_link_options(ferrix-lock PRIVATE -Wl,--export-dynamic-symbol=getresgid)
-target_include_directories(ferrix-lock PRIVATE ${CMAKE_SOURCE_DIR}/clocks/client ${CMAKE_SOURCE_DIR}/clocks/common)
+target_include_directories(ferrix-lock PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_SOURCE_DIR}/clocks/client ${CMAKE_SOURCE_DIR}/clocks/common)
 qt6_generate_wayland_protocol_client_sources(ferrix-lock
     FILES ${LOCK_PROTOCOLS}/staging/ext-session-lock/ext-session-lock-v1.xml)
 qt_add_qml_module(ferrix-lock

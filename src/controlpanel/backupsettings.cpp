@@ -1,4 +1,5 @@
 #include "backupsettings.h"
+#include "powerstate.h"
 #include "../backup/backupsecret.h"
 #include "opener.h"
 
@@ -393,6 +394,8 @@ void BackupSettings::readStatus()
         {QStringLiteral("lastError"), s.value(QLatin1String("lastError")).toString()},
         {QStringLiteral("lastErrorKind"), s.value(QLatin1String("lastErrorKind")).toString()},
         {QStringLiteral("lastErrorAt"), ms("lastErrorAt")},
+        // Due, and waiting for the charger (src/backup/runner.cpp)
+        {QStringLiteral("waitingPower"), s.value(QLatin1String("waitingPower")).toBool() && ferrix::power::read().onBattery},
         {QStringLiteral("lastAdded"), double(s.value(QLatin1String("lastAdded")).toInteger(-1))},
         {QStringLiteral("lastFiles"), double(s.value(QLatin1String("lastFiles")).toInteger(-1))},
         {QStringLiteral("homeBytes"), double(s.value(QLatin1String("homeBytes")).toInteger())},

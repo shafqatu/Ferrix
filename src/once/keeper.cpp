@@ -321,7 +321,7 @@ void Keeper::copyLook()
 {
     const QJsonObject all = readJson(QDir::homePath() + QStringLiteral("/.config/ferrix/shell.json"), 1024 * 1024).object();
     QJsonObject look;
-    for (const char *k : {"theme", "dark", "accent", "effects", "reduceMotion", "uiFont", "monoFont", "textSize"})
+    for (const char *k : {"theme", "dark", "accent", "effects", "plain", "reduceMotion", "uiFont", "monoFont", "textSize"})
         if (all.contains(QLatin1String(k))) look.insert(QLatin1String(k), all.value(QLatin1String(k)));
     // The windows' backdrop: Ferrix's own pictures only, never a photo of the person's
     QJsonObject papers;

@@ -11,6 +11,7 @@
 // and Files.
 #include "catalog.h"
 #include "flow.h"
+#include "mountwatch.h"
 #include "run.h"
 #include "trust.h"
 
@@ -71,7 +72,7 @@ class Agent : public QObject
 
         // Drives: Debian mounts them under /media/USER (udisks2)
         // (it may not be there until the first drive ever): watched when it is, and
-        // looked at every few seconds either way
+        // looked at whenever something is mounted or goes
         const QString user = QString::fromLocal8Bit(qgetenv("USER"));
         m_mediaRoots = {QStringLiteral("/media/") + user, QStringLiteral("/run/media/") + user};
         for (const QString &m : std::as_const(m_mediaRoots)) {
@@ -79,9 +80,14 @@ class Agent : public QObject
             for (const QString &l : there) m_mounted.insert(l);   // plugged in before: not new
         }
         connect(&m_mediaWatch, &QFileSystemWatcher::directoryChanged, this, [this] { QTimer::singleShot(1500, this, &Agent::checkDrives); });
-        m_drivePoll.setInterval(5000);
+        m_drivePoll.setInterval(1000);
+        m_drivePoll.setSingleShot(true);
         connect(&m_drivePoll, &QTimer::timeout, this, &Agent::checkDrives);
-        m_drivePoll.start();
+        if (!ferrix::watchMounts(this, [this] { m_drivePoll.start(); })) {
+            m_drivePoll.setSingleShot(false);
+            m_drivePoll.setInterval(10000);
+            m_drivePoll.start();
+        }
 
         // Wi-Fi: iwd's Station says when it's connected, and to which network
         QDBusConnection::systemBus().connect(QStringLiteral("net.connman.iwd"), QString(), QStringLiteral("org.freedesktop.DBus.Properties"),

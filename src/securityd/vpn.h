@@ -63,6 +63,10 @@ public:
     void answer(const QString &askId, const QJsonObject &o);
     QString askId() const { return m_askId; }
     // Every couple of seconds; network = the network this computer is on (id)
+    // Travel mode's "VPN first": on Wi-Fi without a password, nothing but a VPN's
+    // tunnel goes out, whatever the VPN's own kill switch says, and it goes on by itself
+    void setOpenFirst(bool on, bool openWifi);
+    int wholeOnes() const;             // how many carry everything (0.0.0.0/0): the lock needs one
     void tick(const QString &network);
     bool blocking() const { return m_killOn; }
     QString tunnelIface() const;
@@ -125,6 +129,7 @@ private:
     Parsed parseOpenVpn(const QString &text) const;
     QJsonObject describe(const Profile &p) const;
     Profile *find(const QString &id);
+    const Profile *wholeOne() const;   // one that carries everything: the last used
     QString lookUp(const QString &host) const;   // the first address, through systemd-resolved
     QString bringUp(Profile &p);
     void bringDown();
@@ -161,6 +166,7 @@ private:
     QString m_askId, m_askKind;          // the sign-in being asked
     bool m_wrong = false;                // the last sign-in wasn't accepted
     int m_ticks = 0;
+    bool m_openFirst = false, m_openWifi = false;   // travelling, "VPN first"; on Wi-Fi without a password now
     Rosenpass m_pq;
     bool m_exitOn = false, m_exitLocal = true, m_exitKill = true;   // Tailscale's exit node
 };

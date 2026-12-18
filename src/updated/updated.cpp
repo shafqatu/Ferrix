@@ -198,7 +198,9 @@ bool Updates::start()
     // joined mid-way), and starts by itself once off it
     auto *meteredWatch = new QTimer(this);
     meteredWatch->setInterval(15 * 1000);
-    connect(meteredWatch, &QTimer::timeout, this, [this] {
+    connect(meteredWatch, &QTimer::timeout, this, [this, meteredWatch] {
+        // (quick only while something downloads)
+        if (const int every = m_phase == QLatin1String("downloading") ? 15 * 1000 : 60 * 1000; every != meteredWatch->interval()) meteredWatch->setInterval(every);
         static QString was = metered();
         const QString m = metered();
         if (m == was) return;

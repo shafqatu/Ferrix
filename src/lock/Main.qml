@@ -45,6 +45,7 @@ Window {
         if (f === "missed") return qsTr("Not a match. Try again, or type your password.")
         if (f === "matched") return qsTr("That’s you")
         return ({ "restart": qsTr("After a restart, your password first. Then your finger works again."),
+                  "travel": qsTr("While you’re travelling, only your password opens this."),
                   "hours": qsTr("It’s been 48 hours: your password this time."),
                   "misses": qsTr("Fingers rest after 5 misses in a row: type your password."),
                   "tries": qsTr("Three tries: now your password."),

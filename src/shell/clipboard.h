@@ -72,6 +72,8 @@ public:
     /** Everything but the pins */
     Q_INVOKABLE void clear();
     Q_INVOKABLE void clearPins();
+    /** Unpacked after a trip (src/travel): the pins the login keyring has again */
+    void readPins();
 
 signals:
     void changed();
