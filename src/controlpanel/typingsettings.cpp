@@ -61,18 +61,18 @@ const Offer kOffers[] = {
      "pXtw → پښتو", "", ""},
     {"keyboard-af-ps", "پښتو", "Pashto (Afghanistan)", "ps", "Pashto", "",
      QT_TRANSLATE_NOOP("TypingSettings", "Afghanistan’s Pashto keyboard; ے, ٹ, ڈ, ڑ, ں and گ are on Right Alt."),
-     "", "", ""},
+     "sghl → سلام", "", ""},
     // Arabic and Hindi (14 Dec 2026): the usual Arabic keyboard; Hindi by
     // sound (m17n's ITRANS map, kept in the image) or InScript, India's standard
     {"keyboard-ara", "عربي", "Arabic", "ar", "Arabic", "",
      QT_TRANSLATE_NOOP("TypingSettings", "The Arabic keyboard of Windows and most printed keys: ت on J, م on L."),
-     "", "", ""},
+     "sghl → سلام", "", ""},
     {"m17n_hi_itrans", "हि", "Hindi (by sound)", "hi", "Hindi", "",
      QT_TRANSLATE_NOOP("TypingSettings", "Type the sound in Latin letters: k for क, aa or A for आ, .n for the dot of ं."),
      "namaste → नमस्ते", "", ""},
     {"keyboard-in", "हि", "Hindi (InScript)", "hi", "Hindi", "",
      QT_TRANSLATE_NOOP("TypingSettings", "India’s standard Hindi keyboard, printed on Indian keys: vowels on the left, consonants on the right."),
-     "", "", ""},
+     "vcmdls → नमस्ते", "", ""},
 };
 
 const char *kUpdates = "org.ferrix.Updates";

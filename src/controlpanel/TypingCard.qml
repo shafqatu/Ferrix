@@ -21,7 +21,9 @@ PageHero {
     readonly property var h: Paint.hue("#22C55E", t, c)
     readonly property var prefs: Appearance.prefs
     function set(key, value) { const why = ControlPanel.setPref(key, value); if (why && host) host.toast(why) }
-    // Samples for the cards: what you press, what you get
+    // Samples for the cards: what you press, what you get. A language's own
+    // keyboard (Urdu, Arabic) has them from the list it was added from
+    readonly property var offers: { const o = {}; for (const x of TypingSettings.offers) o[x.id] = x; return o }
     readonly property var samples: ({ pinyin: "nihao → 你好", shuangpin: "nihk → 你好", wbx: "wqvb → 你好", cangjie: "onf vnd → 你好",
                                       mozc: "kaigi → 会議", hangul: "gksrmf → 한글" })
     readonly property var notes: ({ pinyin: qsTr("Shuangpin and Wubi in its options"), mozc: qsTr("Romaji or kana keys"),
@@ -113,11 +115,11 @@ PageHero {
                         color: card.c.mono ? card.c.bg : card.c.fieldBg
                         border.width: 1; border.color: card.c.mono ? card.c.text : card.c.cardBorder
                         Text { x: 8; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 16; elide: Text.ElideRight
-                               text: way.layout ? "hello → hello" : (card.samples[way.modelData.id] || "")
+                               text: card.samples[way.modelData.id] || card.offers[way.modelData.id]?.sample || (way.layout ? "hello → hello" : "")
                                color: card.c.text; font.family: card.t.monoFont || card.t.font; font.pixelSize: Theme.fs(12) }
                     }
                     Text { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-                           text: way.layout ? qsTr("Layouts are in Keyboard & Mouse") : (card.notes[way.modelData.id] || "")
+                           text: card.notes[way.modelData.id] || card.offers[way.modelData.id]?.about || (way.layout ? qsTr("Layouts are in Keyboard & Mouse") : "")
                            color: card.c.muted; font.family: card.t.font; font.pixelSize: Theme.fs(10.5) }
                 }
                 // Order and removal (never the last one)

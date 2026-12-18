@@ -180,7 +180,7 @@ Item {
                                 width: Math.max(24, contentWidth)
                                 color: Tokens.fieldText
                                 font.family: Tokens.font; font.pixelSize: Theme.fs(13)
-                                validator: IntValidator { bottom: 1; top: 16384 }
+                                validator: NumberValidator { bottom: 1; top: 16384 }
                                 selectByMouse: true
                                 onTextEdited: if (acceptableInput) nf.edited(parseInt(text))
                                 Accessible.name: nf.label

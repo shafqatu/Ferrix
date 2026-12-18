@@ -57,6 +57,7 @@ qt_add_qml_module(ferrixui
     SOURCES
         wallpaperindex.cpp wallpaperindex.h
         say.h
+        numbervalidator.h                   # whole numbers from any keyboard (Urdu's ۲۱ is 21)
         roundpicture.cpp roundpicture.h     # small pictures with round corners (search, albums)
         ${UI_QRCODE}
 )

@@ -152,7 +152,7 @@ Item {
                                         activeFocusOnTab: true
                                         maximumLength: 2
                                         inputMethodHints: Qt.ImhDigitsOnly
-                                        validator: IntValidator { bottom: 0; top: unit.isHour ? 23 : 59 }
+                                        validator: NumberValidator { bottom: 0; top: unit.isHour ? 23 : 59 }
                                         color: Theme.c.text; selectionColor: Look.accentFill; selectedTextColor: "#FFFFFF"
                                         font.family: sheet.t.font; font.pixelSize: Theme.fs(38); font.weight: Font.DemiBold
                                         font.features: { "tnum": 1 }

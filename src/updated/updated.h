@@ -81,6 +81,7 @@ class Updates : public QObject, protected QDBusContext
 
 public:
     explicit Updates(QObject *parent = nullptr);
+    ~Updates() override;
     bool start();
 
     QString current() const { return m_current; }

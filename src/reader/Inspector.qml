@@ -80,7 +80,7 @@ Rectangle {
                     width: 52
                     text: insp.pdf ? String(insp.pane.currentPage + 1) : ""
                     input.horizontalAlignment: TextInput.AlignHCenter
-                    input.validator: IntValidator { bottom: 1; top: 99999 }
+                    input.validator: NumberValidator { bottom: 1; top: 99999 }
                     name: qsTr("Page number")
                     onAccepted: insp.pane.goToPage(parseInt(text) - 1, 0)
                 }

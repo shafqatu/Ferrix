@@ -6,6 +6,7 @@
 //   xdg-desktop-portal-ferrix --demo screenshot       (snapshots: FERRIX_SNAPSHOT=…)
 #include "capture.h"
 #include "capturegrabber.h"
+#include "desktopgone.h"
 #include "ferrixapp.h"
 #include "portal.h"
 #include "sharecard.h"
@@ -53,6 +54,10 @@ int main(int argc, char *argv[])
     const QByteArray platform = qgetenv("QT_QPA_PLATFORM");
     const bool wayland = platform.startsWith("wayland") || (platform.isEmpty() && qEnvironmentVariableIsSet("WAYLAND_DISPLAY"));
     if (!wayland && platform.isEmpty()) qputenv("QT_QPA_PLATFORM", "offscreen");   // no display at all: answer "no"
+    if (ferrix::desktopGone()) {
+        std::fprintf(stderr, "The desktop isn't there any more.\n");
+        return 1;
+    }
     // Before the application object: Qt's Wayland windows go on the layer shell.
     if (wayland) LayerShellQt::Shell::useLayerShell();
     ferrix::prepareRendering();

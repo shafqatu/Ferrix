@@ -6,6 +6,7 @@
 //   xdg-desktop-portal-ferrix-apps --demo open      a window with sample choices:
 //                                     save, savefiles, folder, apps (snapshots: FERRIX_SNAPSHOT=…)
 #include "appsportal.h"
+#include "desktopgone.h"
 #include "ferrixapp.h"
 #include "themeicon.h"
 #include "../../files/thumbnails.h"   // Files' previews (src/portal has a thumbnails.h of its own)
@@ -45,6 +46,10 @@ int main(int argc, char *argv[])
                                              : (qEnvironmentVariableIsSet("WAYLAND_DISPLAY") || qEnvironmentVariableIsSet("DISPLAY"));
     // No display at all: settings and notifications still work; windows can't, so they're refused
     if (!display && platform.isEmpty()) qputenv("QT_QPA_PLATFORM", "offscreen");
+    if (ferrix::desktopGone()) {
+        std::fprintf(stderr, "The desktop isn't there any more.\n");
+        return 1;
+    }
     ferrix::prepareRendering();
 
     QGuiApplication app(argc, argv);

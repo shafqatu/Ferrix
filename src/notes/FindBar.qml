@@ -171,7 +171,7 @@ Item {
         }
         BarButton { text: qsTr("Go"); onClicked: lineField.accepted() }
     }
-    IntValidator { id: lineValidator; bottom: 1 }
+    NumberValidator { id: lineValidator; bottom: 1 }
 
     BarButton {
         anchors.right: parent.right; anchors.rightMargin: 12

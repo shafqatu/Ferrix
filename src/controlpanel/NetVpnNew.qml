@@ -208,7 +208,7 @@ Column {
                         Small { width: parent.width; elide: Text.ElideRight; wrapMode: Text.NoWrap; text: qsTr("0 turns it off") }
                     }
                     Field { id: keepField; anchors.right: secs.left; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; width: 52; text: "25"; mono: true
-                            name: qsTr("Seconds between keep-alives"); input.validator: IntValidator { bottom: 0; top: 3600 } }
+                            name: qsTr("Seconds between keep-alives"); input.validator: NumberValidator { bottom: 0; top: 3600 } }
                     Small { id: secs; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: qsTr("seconds") }
                 }
                 Item {

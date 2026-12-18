@@ -1550,9 +1550,11 @@ class plugin_t : public wf::plugin_interface_t
         }
 
         // Only Fcitx may be an input method (src/capture/gate.cpp), so there is one
-        wlr_input_method_v2 *typing = nullptr;
-        typing = wl_container_of(manager->input_methods.next, typing, link);
-        if (!typing->keyboard_grab)
+        // (wlroots 0.18 keeps that list by the resources' links, not by the
+        // structs' own "link" its header names)
+        auto typing = static_cast<wlr_input_method_v2*>(
+            wl_resource_get_user_data(wl_resource_from_link(manager->input_methods.next)));
+        if (!typing || !typing->keyboard_grab)
         {
             return nullptr;
         }

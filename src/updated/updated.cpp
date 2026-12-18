@@ -108,6 +108,10 @@ QString readCountVar()
 
 Updates::Updates(QObject *parent) : QObject(parent) {}
 
+// Stopped while pieces are on their way (the computer is turned off): the jobs
+// go before m_net, whose replies they let go of
+Updates::~Updates() { qDeleteAll(findChildren<PieceJob *>(Qt::FindDirectChildrenOnly)); }
+
 // systemd-sysupdate for the system itself finds the disk to write through
 // the block device under /usr (Path=auto). With a system add-on merged, /usr
 // is systemd-sysext's overlay, which has none ("Failed to find whole disk

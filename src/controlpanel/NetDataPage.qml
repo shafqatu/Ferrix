@@ -246,7 +246,7 @@ Column {
                         spacing: 8
                         Field { id: gbField; width: 64; mono: true; name: qsTr("Plan size in gigabytes"); placeholder: "10"; input.inputMethodHints: Qt.ImhFormattedNumbersOnly }
                         Small { anchors.verticalCenter: parent.verticalCenter; text: qsTr("GB a month, starting on day") }
-                        Field { id: dayField; width: 44; mono: true; name: qsTr("Day of the month it starts again"); placeholder: "1"; input.validator: IntValidator { bottom: 1; top: 28 } }
+                        Field { id: dayField; width: 44; mono: true; name: qsTr("Day of the month it starts again"); placeholder: "1"; input.validator: NumberValidator { bottom: 1; top: 28 } }
                     }
                     Row {
                         spacing: 8

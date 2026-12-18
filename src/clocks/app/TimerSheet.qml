@@ -78,7 +78,7 @@ Item {
                                 Component.onCompleted: text = Look.two(value)
                                 activeFocusOnTab: true
                                 maximumLength: 2
-                                validator: IntValidator { bottom: 0; top: unit.modelData.top }
+                                validator: NumberValidator { bottom: 0; top: unit.modelData.top }
                                 color: Theme.c.text; selectionColor: Look.accentFill; selectedTextColor: "#FFFFFF"
                                 font.family: sheet.t.font; font.pixelSize: Theme.fs(30); font.weight: Font.DemiBold
                                 font.features: { "tnum": 1 }
