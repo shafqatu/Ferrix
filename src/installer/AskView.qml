@@ -190,6 +190,10 @@ FocusScope {
             font.family: view.t.font; font.pixelSize: Theme.fs(12)
         }
 
+        // "Checking it for known viruses…" when Install came first: it goes on by itself
+        // (asked of the line itself: "(Installer.virus || {}).waiting" here crashed, compiled wrongly by Qt 6.8)
+        VirusLine { id: checking; visible: checking.v.waiting === true; width: parent.width }
+
         Item {
             width: parent.width; height: 32
             Row {

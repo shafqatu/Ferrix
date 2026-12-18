@@ -22,6 +22,7 @@ Window {
                                      : step === "store" ? storeView.implicitHeight
                                      : step === "ask" ? askView.implicitHeight
                                      : step === "cant" ? cantView.implicitHeight
+                                     : step === "virus" || step === "away" ? virusView.implicitHeight
                                      : step === "locked" ? lockedView.implicitHeight
                                      : step === "busy" ? busyView.implicitHeight : doneView.implicitHeight
     width: 540
@@ -31,7 +32,7 @@ Window {
     visible: true
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
-    title: step === "package" || step === "store" || step === "cant" || step === "locked" ? appName
+    title: step === "package" || step === "store" || step === "cant" || step === "locked" || step === "virus" || step === "away" ? appName
          : step === "busy" ? (Installer.windowsAction === "once" ? qsTr("Opening %1").arg(appName)
                               : Installer.windowsAction === "keep" ? qsTr("Adding %1").arg(appName) : qsTr("Installing %1").arg(appName))
          : qsTr("Install %1").arg(appName)
@@ -157,6 +158,16 @@ Window {
             onCloseRequested: win.close()
             onOtherWayRequested: Installer.openOtherWay()
             onBackRequested: Installer.back()
+        }
+
+        VirusView {
+            id: virusView
+            visible: win.step === "virus" || win.step === "away"
+            away: win.step === "away"
+            focus: visible
+            width: parent.width
+            info: win.info
+            onCloseRequested: win.close()
         }
 
         LockedView {

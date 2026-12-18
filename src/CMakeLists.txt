@@ -127,6 +127,9 @@ set(FERRIX_PROGRAMS
                     # Open it just this once: any file or link in a locker that's thrown away when
                     # it closes (ferrix-once, its walls, its windows)
                     once
+                    # Check for viruses, when asked (ferrix-viruscheck, its service ferrix-virusd);
+                    # the checker itself is ClamAV's, from the "viruscheck" add-on
+                    viruscheck
                     # Ferrix for Mac: ferrix-mac, the link to the Mac app (mac/) in Apple's
                     # virtual machines; the shell's side is src/shell/maclink.cpp
                     mac)
@@ -154,7 +157,7 @@ endforeach()
 set(FERRIX_WINDOWLESS ferrix-apps-box ferrix-backup ferrix-box-commands ferrix-clocks-agent ferrix-clouds ferrix-crontab
                       ferrix-health-notices ferrix-job-run ferrix-jobs-agent ferrix-jobs-helper ferrix-keyring
                       ferrix-lockers-copy ferrix-nearby-bridge ferrix-office-ai ferrix-once ferrix-open ferrix-passwords-bridge
-                      ferrix-phone-engine ferrix-pim ferrix-search ferrix-securityd ferrix-updated ferrix-weather-fetch
+                      ferrix-phone-engine ferrix-pim ferrix-search ferrix-securityd ferrix-updated ferrix-virusd ferrix-weather-fetch
                       ferrix-windows ferrix-workflow-run ferrix-workflows-agent)
 foreach(program IN LISTS FERRIX_WINDOWLESS)
     if(TARGET ${program})

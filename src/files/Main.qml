@@ -684,12 +684,14 @@ Window {
         menu.openAt(x, y, [
             { id: "drive:open", label: d.state === "locked" ? qsTr("Unlock…") : qsTr("Open"), enabled: idle && d.state !== "blank" },
             { separator: true },
+            { id: "drive:viruses", label: qsTr("Check for viruses"), detail: qsTr("On this computer only"), icon: lensMark },
             { id: "drive:format", label: qsTr("Format…"), enabled: idle && d.canFormat, danger: true },
-            { id: "drive:eject", label: qsTr("Eject"), enabled: idle && d.drive !== "" } ])
+            { id: "drive:eject", label: qsTr("Eject"), enabled: idle && d.drive !== "" } ].filter(i => i.id !== "drive:viruses" || (d.state === "open" && FileOps.canCheckViruses())))
     }
     function driveAction(id, d) {
         if (!d) return
         if (id === "drive:open") { if (d.state === "open") { toolbar.clearSearch(); folder.path = d.path } else if (d.state === "locked") unlockDrive(d); else openDrive(d) }
+        else if (id === "drive:viruses") { const why = FileOps.checkForViruses([d.path]); if (why) toast(why) }
         else if (id === "drive:format") formatDrive(d)
         else if (id === "drive:eject") ejectDrive(d)
     }
@@ -749,6 +751,9 @@ Window {
         if (!archive) list.push({ id: "compress", label: selection.length === 1 ? qsTr("Compress to Zip") : qsTr("Compress %1 Items to Zip").arg(selection.length), enabled: !FileOps.busy })
         // Right under Open, whatever else came between
         if (once) list.splice(1, 0, { id: "once", label: qsTr("Open just this once"), detail: qsTr("Thrown away when it closes"), icon: hourglass })
+        // (not what's only at a cloud service: checking it would fetch it all)
+        if (FileOps.canCheckViruses() && !selection.slice(0, 300).some(p => ["online", "fetching"].indexOf((folder.itemAt(folder.indexOfPath(p)) || {}).cloud) >= 0))
+            list.splice(once ? 2 : 1, 0, { id: "viruses", label: qsTr("Check for viruses"), detail: qsTr("On this computer only"), icon: lensMark })
         if (picture) list.push({ id: "wallpaper", label: qsTr("Set as Wallpaper") })
         // Workflows ›: the ones that take these files (Ferrix Workflows), asked for now, filled in when known
         workflowFiles = FileWorkflows.filesFor(selection)
@@ -783,6 +788,8 @@ Window {
             { separator: true },
             trashItem ]))
     }
+    // "Check for viruses" (src/viruscheck)
+    readonly property string lensMark: "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z M16 16l4.5 4.5"
     // "Open it just this once" (src/once)
     readonly property string hourglass: "M7 3h10 M7 21h10 M8 3c0 4.5 8 4.5 8 9s-8 4.5-8 9 M16 3c0 4.5-8 4.5-8 9s8 4.5 8 9"
     readonly property string globeMark: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M3 12h18 M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9s1.3-6.4 3.8-9z"
@@ -904,6 +911,7 @@ Window {
         if (id.startsWith("wf:")) { const why = FileWorkflows.run(id.slice(3), workflowFiles); if (why) toast(why); return }
         switch (id) {
         case "open": openRow(selectedRow); break
+        case "viruses": { const why = FileOps.checkForViruses(selection); if (why) toast(why); break }
         case "once": { const why = FileOps.openOnce(selection[0]); if (why) toast(why); break }
         case "origin": if (selection.length === 1) originSheet.ask(selection[0], folder.itemAt(selectedRow)); break
         case "menu": itemMenu(600, 90); break        // (for tests)

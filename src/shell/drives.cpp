@@ -7,6 +7,7 @@
 #include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDBusReply>
 #include <QTimer>
 
@@ -61,8 +62,11 @@ void DriveMounter::mountIfWanted(const QString &path)
     QDBusMessage m = QDBusMessage::createMethodCall(kService, path, QStringLiteral("org.freedesktop.UDisks2.Filesystem"), QStringLiteral("Mount"));
     m << QVariantMap{{QStringLiteral("auth.no_user_interaction"), true}};
     auto *watch = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(m), this);
-    connect(watch, &QDBusPendingCallWatcher::finished, this, [path](QDBusPendingCallWatcher *w) {
-        if (w->isError()) qInfo().noquote() << "ferrix-shell: a drive wasn't mounted:" << path << w->error().message();
+    const QString label = block.property("IdLabel").toString();
+    connect(watch, &QDBusPendingCallWatcher::finished, this, [this, path, label](QDBusPendingCallWatcher *w) {
+        const QDBusPendingReply<QString> r = *w;
+        if (r.isError()) qInfo().noquote() << "ferrix-shell: a drive wasn't mounted:" << path << r.error().message();
+        else if (!r.value().isEmpty()) emit mounted(r.value(), label.isEmpty() ? r.value().section(u'/', -1) : label);
         w->deleteLater();
     });
 }

@@ -475,6 +475,14 @@ QString FileOps::openOnce(const QString &path)
     return tr("“%1” didn’t open.").arg(QFileInfo(path).fileName());
 }
 
+bool FileOps::canCheckViruses() const { return QFileInfo::exists(QStringLiteral("/usr/bin/ferrix-viruscheck")); }
+
+QString FileOps::checkForViruses(const QStringList &paths)
+{
+    if (!paths.isEmpty() && ferrix::launchDetached(QStringList{QStringLiteral("/usr/bin/ferrix-viruscheck")} + paths, QStringLiteral("ferrix-viruscheck"))) return {};
+    return tr("The virus check didn’t start.");
+}
+
 QVariantMap FileOps::cameFrom(const QString &path) const
 {
     const origin::Facts f = origin::Facts::of(path);

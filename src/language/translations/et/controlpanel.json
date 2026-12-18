@@ -146,6 +146,7 @@
  "%1 keys today with %2": "%1 võtit täna serveriga %2",
  "%1 keys today.": "%1 võtit täna.",
  "%1 leaves Files’ sidebar and ~/Clouds. Kept folders stay kept; nothing at the service changes. Turn it on again to bring it back.": "%1 lahkub rakenduse Failid külgribalt ja kaustast ~/Clouds. Hoitud kaustad jäävad hoituks; teenuses ei muutu midagi. Lülitage see uuesti sisse, et see tagasi tuua.",
+ "%1 let through": "%1 läbi lastud",
  "%1 min after the last device leaves": "%1 min pärast viimase seadme lahkumist",
  "%1 min in all": "%1 min kokku",
  "%1 minutes after the last device leaves": "%1 minutit pärast viimase seadme lahkumist",

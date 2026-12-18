@@ -43,6 +43,11 @@ enable ferrix-store-update.timer
 # The built-in AI: its service starts when someone uses it (D-Bus); at start-up
 # only when a model download waits (the resume unit checks for that)
 enable ferrix-aid-resume.service
+# "Check for viruses" (src/viruscheck): the checker starts when a program hands
+# it a file (its socket; the checker itself is an add-on), and what's locked
+# away is deleted after its 30 days
+enable ferrix-virus-engine.socket
+enable ferrix-viruses-tidy.timer
 # Podman's own start-up services are for root's containers: restart them
 # (podman-restart), update them (podman-auto-update), clear their temporary
 # storage (podman-clean-transient), its API and netavark's DHCP helper running

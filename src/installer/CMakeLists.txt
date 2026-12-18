@@ -19,6 +19,8 @@ qt_add_executable(ferrix-installer
     ${CMAKE_SOURCE_DIR}/common/themeicon.cpp ${CMAKE_SOURCE_DIR}/common/themeicon.h
     # Starting apps over the session bus, as ferrix-open does (the Installer is confined too)
     ${CMAKE_SOURCE_DIR}/open/launch.cpp ${CMAKE_SOURCE_DIR}/open/launch.h
+    # …and comparing one from the internet with the list of known viruses
+    ${CMAKE_SOURCE_DIR}/common/viruscheck.cpp ${CMAKE_SOURCE_DIR}/common/viruscheck.h
 )
 set_source_files_properties(Look.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(ferrix-installer
@@ -44,6 +46,9 @@ qt_add_qml_module(ferrix-installer
         OriginLine.qml
         SuggestedChip.qml
         WindowsView.qml
+        # "Check for viruses" of a program from the internet (src/viruscheck)
+        VirusLine.qml
+        VirusView.qml
     SOURCES
         installer.cpp installer.h
         storematch.cpp storematch.h

@@ -206,6 +206,7 @@ Installer::Installer(QObject *parent) : QObject(parent)
         return;
     }
     m_origin = originOf(m_path);
+    checkForViruses();
     auto *watcher = new QFutureWatcher<ferrix::PackageInfo>(this);
     connect(watcher, &QFutureWatcher<ferrix::PackageInfo>::finished, this, [this, watcher] {
         watcher->deleteLater();
@@ -471,6 +472,7 @@ void Installer::install()
         runWindows(m_info.value(QStringLiteral("windows")).toMap().value(QStringLiteral("choice")).toString());
         return;
     }
+    if (waitForCheck(QStringLiteral("install"))) return;
     m_error.clear();
     m_once = false;
     m_windowsAction.clear();
@@ -644,6 +646,116 @@ bool Installer::openApp()
     return startDesktopApp(id);
 }
 
+// ---- "Check for viruses" (src/viruscheck/CONTRACT.md) --------------------------------------
+// A program that came from the internet is compared with the list of known viruses while its
+// window is already there: the list first (at most a day old; without the internet the one
+// that's here), then the file, in the sealed checker. What can be chosen stays open meanwhile,
+// but installing it waits for the answer. Nothing here when the checker isn't on this computer,
+// or Security Center › Viruses says not to.
+void Installer::checkForViruses()
+{
+    namespace v = ferrix::viruses;
+    if (!v::engineHere() || !v::Settings::load().programs || !ferrix::once::originOf(m_path).known()) return;
+    m_virus = {{"state", "checking"}, {"title", tr("Checking it for viruses…")}, {"text", tr("On this computer only")}};
+    m_viruses = new v::Service(this);
+    m_checker = new v::Checker(this);
+    connect(m_checker, &v::Checker::finished, this, &Installer::virusChecked);
+    const auto go = [this, begun = std::make_shared<bool>(false)] {
+        if (std::exchange(*begun, true)) return;      // once: whichever of the three below comes first
+        m_checker->start({m_path});
+    };
+    connect(m_viruses, &v::Service::changed, this, [this, go] {
+        if (m_virus.value("asked").toBool() && !m_viruses->info().value("fetching").toBool()) go();
+    });
+    m_viruses->fetch(false, [this, go](const QString &answer) {
+        if (answer == QLatin1String("started") || answer == QLatin1String("busy")) m_virus.insert("asked", true);
+        else go();
+    });
+    QTimer::singleShot(15000, this, go);          // a slow connection: the list that's here
+}
+
+void Installer::virusChecked()
+{
+    const ferrix::viruses::Progress p = m_checker->progress();
+    const QString waiting = std::exchange(m_waitingFor, QString());
+    if (!p.known.isEmpty()) {
+        m_known = p.known.first();
+        const ferrix::viruses::Threat t = ferrix::viruses::threat(m_known.virus);
+        m_virus = {{"state", "found"}, {"name", m_known.virus}, {"system", t.system}, {"does", t.does}, {"test", t.test}, {"file", m_known.name()}};
+    } else if (p.letThrough > 0) {
+        m_virus = {{"state", "none"}, {"title", tr("On the list of known viruses, but let through")}, {"text", tr("You put it back yourself.")}};
+    } else if (p.phase == QLatin1String("done") && p.skippedCount == 0) {
+        m_virus = {{"state", "none"}, {"title", tr("Checked just now: no known virus")}, {"text", tr("A brand-new one wouldn’t be on the list yet.")}};
+    } else {
+        m_virus = {{"state", "not"}, {"title", tr("Not checked for viruses")},
+                   {"text", p.error == QLatin1String("memory") ? tr("There isn’t enough memory for it right now.") : p.error == QLatin1String("busy") ? tr("Other checks are still going on.")
+                            : p.skippedCount > 0 ? tr("The checker couldn’t look into it.") : tr("The checker didn’t answer.")}};
+    }
+    if (p.filesDone > 0) {
+        ferrix::viruses::Check c;
+        c.what = QStringLiteral("program");
+        c.name = QFileInfo(m_path).fileName();
+        c.path = m_path;
+        c.when = QDateTime::currentSecsSinceEpoch() - p.seconds;
+        c.files = p.filesDone;
+        c.bytes = p.bytesDone;
+        c.seconds = p.seconds;
+        c.known = int(p.known.size());
+        c.skipped = int(p.skippedCount);
+        c.through = int(p.letThrough);
+        ferrix::viruses::remember(c);
+        m_virus.insert("when", c.when);
+    }
+    const bool asking = m_state == QStringLiteral("package") || m_state == QStringLiteral("store") || m_state == QStringLiteral("ask") || m_state == QStringLiteral("cant");
+    if (!p.known.isEmpty() && asking) {
+        setState(QStringLiteral("virus"));
+        return;
+    }
+    emit changed();
+    if (waiting == QLatin1String("install")) install();
+    else if (!waiting.isEmpty()) runWindows(waiting);
+}
+
+bool Installer::waitForCheck(const QString &what)
+{
+    if (m_virus.value("state").toString() != QLatin1String("checking")) return false;
+    m_waitingFor = what;
+    m_virus.insert("waiting", true);
+    emit changed();
+    return true;
+}
+
+void Installer::lockAway()
+{
+    if (m_state != QStringLiteral("virus") || m_virus.value("busy").toBool()) return;
+    if (!m_viruses) {                          // (pictures)
+        setState(QStringLiteral("away"));
+        return;
+    }
+    m_virus.insert("busy", true);
+    m_error.clear();
+    emit changed();
+    m_viruses->lockAway({m_known}, [this](int done, const QString &why) {
+        m_virus.insert("busy", false);
+        if (done < 1) {
+            setState(QStringLiteral("virus"), why);
+            return;
+        }
+        for (ferrix::viruses::Check c : ferrix::viruses::lastChecks())
+            if (c.when == m_virus.value("when").toLongLong() && c.path == m_path) {
+                c.away = 1;
+                ferrix::viruses::remember(c);
+                break;
+            }
+        setState(QStringLiteral("away"));
+    });
+}
+
+void Installer::openVirusOnce()
+{
+    if (m_state == QStringLiteral("virus") && !m_virus.value("busy").toBool()) openOnce();
+}
+
 // ---- Windows programs ------------------------------------------------------------------
 // What the card offers, and which first: installers install, portable programs
 // are kept, batch files run once (what came from the internet: just this once first,
@@ -753,6 +865,7 @@ void Installer::runWindows(const QString &action)
         setState(QStringLiteral("cant"), windowsWords(m_failCode, {}));
         return;
     }
+    if (waitForCheck(action)) return;
     m_windowsAction = action;
     m_once = action == QStringLiteral("start");
     m_windowsReady = false;
@@ -904,6 +1017,11 @@ void Installer::sample(const QString &show)
                     {"line", downloadedLine(QStringLiteral("example.com"), QDateTime::currentDateTimeUtc(), QStringLiteral("Orbit Browser"))}};
     if (show == QStringLiteral("store"))
         m_store = {{"id", "com.example.OrbitBrowser"}, {"name", i.value(QStringLiteral("name"))}, {"developer", "Orbit Software"}, {"summary", ""}, {"icon", ""}};
+    if (show == QStringLiteral("virus") || show == QStringLiteral("away"))
+        m_virus = {{"state", "found"}, {"name", "Win.Trojan.MadeUp-2"}, {"system", ferrix::viruses::threat(QStringLiteral("Win.Trojan.MadeUp-2")).system},
+                   {"does", ferrix::viruses::threat(QStringLiteral("Win.Trojan.MadeUp-2")).does}, {"file", QFileInfo(m_path).fileName()}};
+    else if (qEnvironmentVariable("FERRIX_INSTALLER_SAMPLE") == QLatin1String("checked"))
+        m_virus = {{"state", "none"}, {"title", tr("Checked just now: no known virus")}, {"text", tr("A brand-new one wouldn’t be on the list yet.")}};
     m_box = boxFor(kind == QStringLiteral("rpm") ? QStringLiteral("fedora") : QStringLiteral("debian"));
     const bool fedoraNew = kind == QStringLiteral("rpm") && show == QStringLiteral("ask");
     m_box.insert(QStringLiteral("here"), !fedoraNew);

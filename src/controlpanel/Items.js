@@ -54,6 +54,7 @@ var items = [
 // Pages inside a page that searching finds by themselves (words: what people
 // may type for them); the grid and the sidebar show only the page they're in
 var parts = [
+    { id: "security/viruses", group: "Security & Privacy", label: "Viruses", desc: "Check for viruses, when you ask", long: "Compares files, folders and USB sticks with a list of known viruses, only when you ask.", words: "antivirus anti-virus anti virus virus viruses malware trojan worm ransomware spyware scan scanner clamav defender infected locked away quarantine usb stick", bg: "#E0E7FF", fg: "#4338CA", page: true, d: "M12 8a5 5 0 0 1 5 5v2a5 5 0 0 1-10 0v-2a5 5 0 0 1 5-5z M9 8.5a3 3 0 0 1 6 0 M12 11v9 M7 12l-3.5-2 M7 15H3 M7.5 18L4.5 20.5 M17 12l3.5-2 M17 15h4 M16.5 18l3 2.5 M10 5.5L8.5 3.5 M14 5.5l1.5-2" },
     { id: "security/once", group: "Security & Privacy", label: "Just this once", desc: "Open files in a throwaway locker", long: "Anything opened just this once runs in a locker that sees only it, and is thrown away when it closes.", words: "open it just this once throwaway throw away disposable temporary sandbox sandboxed isolate isolated container macro macros suspicious suspect untrusted unknown unsafe risky attachment attachments exe installer virus malware quarantine test try", bg: "#DBEAFE", fg: "#1D4ED8", page: true, d: "M7 3h10 M7 21h10 M8 3c0 4.5 8 4.5 8 9s-8 4.5-8 9 M16 3c0 4.5-8 4.5-8 9s8 4.5 8 9" }
 ]
 
@@ -125,6 +126,12 @@ function grouped(query) {
         if (list.length) out.push({ label: groups[g], name: groupName(groups[g]), items: list })
     }
     return out
+}
+
+// What Enter opens: the first that was found, or the page inside it that was found too
+function exact(found) {
+    var first = found[0].items[0]
+    return found[0].items.filter(function (it) { return it.id.indexOf(first.id + "/") === 0 })[0] || first
 }
 
 // Colour mixing for the themed tiles

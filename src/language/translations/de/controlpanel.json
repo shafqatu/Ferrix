@@ -146,6 +146,7 @@
  "%1 keys today with %2": "%1 Schlüssel heute mit %2",
  "%1 keys today.": "%1 Schlüssel heute.",
  "%1 leaves Files’ sidebar and ~/Clouds. Kept folders stay kept; nothing at the service changes. Turn it on again to bring it back.": "%1 verschwindet aus der Seitenleiste von Dateien und aus ~/Clouds. Behaltene Ordner bleiben behalten; beim Dienst ändert sich nichts. Schalte es wieder ein, um es zurückzubringen.",
+ "%1 let through": "%1 durchgelassen",
  "%1 min after the last device leaves": "%1 Min. nach dem Weggang des letzten Geräts",
  "%1 min in all": "%1 Min. insgesamt",
  "%1 minutes after the last device leaves": "%1 Minuten nach dem Weggang des letzten Geräts",

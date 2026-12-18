@@ -16,6 +16,7 @@ Some parts come from others and keep their own licences:
 | Code from Wayfire's plugins | `src/capture/`, `src/decoration/`, `src/desktop-plugin/` | MIT, `LICENSE.wayfire` there |
 | Cast's trusted roots, from Open Screen | `src/cast/roots/` | BSD-3-Clause, `LICENSE.openscreen` there |
 | llama.cpp and whisper.cpp, Debian's source packages unchanged | `src/ai/llama.cpp/`, `src/captions/whisper.cpp/` | MIT (their `debian/copyright`) |
+| The virus check's engine, linked with ClamAV's library (GPL 2 only) | `src/viruscheck/engine/engine.cpp` | GPL-2.0-or-later |
 | Changes to Wine | `mkosi/wine/patches/` | LGPL-2.1-or-later, Wine's licence |
 | Places for Clocks and Weather, downloaded when an image is built | `scripts/build-places.sh` | GeoNames, CC BY 4.0 |
 | Urdu and Pashto dictionary, downloaded when an image is built | `scripts/build-dictionary-ur-ps.sh` | Wiktionary (CC BY-SA 4.0 or GFDL 1.3+) and the Austrian Academy of Sciences' Open Pashto-English Dictionary (CC BY 4.0); details in the package's copyright file |

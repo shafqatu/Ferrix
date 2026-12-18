@@ -25,6 +25,8 @@ qt_add_executable(ferrix-shell
     cast.cpp cast.h
     # Open it just this once (src/once): what's open in throwaway lockers now
     once.cpp once.h ${CMAKE_SOURCE_DIR}/common/once.h
+    # "Check it for viruses?" for a stick you plug in (src/viruscheck)
+    ${CMAKE_SOURCE_DIR}/common/viruscheck.cpp ${CMAKE_SOURCE_DIR}/common/viruscheck.h
     media.cpp media.h
     professoracts.cpp professoracts.h ${CMAKE_SOURCE_DIR}/common/professorchat.h
     ${CMAKE_SOURCE_DIR}/capture/trust.cpp ${CMAKE_SOURCE_DIR}/capture/trust.hpp

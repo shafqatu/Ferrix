@@ -163,6 +163,8 @@ FocusScope {
         // Where it came from (Downloads' and browsers' marks)
         Item { width: 1; height: 2 }
         OriginLine { centered: true }
+        Item { visible: virusLine.visible; width: 1; height: 4 }
+        VirusLine { id: virusLine }
 
         // A shortcut: which program it opens
         Rectangle {
@@ -307,9 +309,9 @@ FocusScope {
                 PushButton { text: qsTr("Close"); onClicked: view.closeRequested() }
                 PushButton {
                     visible: view.choices.length > 0 || !view.checked
-                    text: !view.checked ? qsTr("Looking at it…") : (view.cards[view.choice] || {}).title || qsTr("Open")
+                    text: !view.checked ? qsTr("Looking at it…") : view.choice !== "once" && Installer.virus.waiting === true ? qsTr("Checking it first…") : (view.cards[view.choice] || {}).title || qsTr("Open")
                     primary: true
-                    enabled: view.can && view.choice !== ""
+                    enabled: view.can && view.choice !== "" && !(view.choice !== "once" && Installer.virus.waiting === true)
                     onClicked: view.go()
                 }
             }

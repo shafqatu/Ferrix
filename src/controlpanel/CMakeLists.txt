@@ -10,6 +10,13 @@ qt_add_executable(ferrix-control-panel
     ${CMAKE_SOURCE_DIR}/common/sysfacts.cpp ${CMAKE_SOURCE_DIR}/common/sysfacts.h
     ${CMAKE_SOURCE_DIR}/common/wallpapers.cpp ${CMAKE_SOURCE_DIR}/common/wallpapers.h
 )
+# "Check for viruses" lends its pictures and cards (src/viruscheck/window)
+set(FERRIX_VIRUS_SHARED)
+foreach(qml IN ITEMS VirusLook VirusArt VirusPath VirusBug VirusPage HeroCard PlainCard IconBox TwoLines ProgressLine LinkText)
+    set_source_files_properties(${CMAKE_SOURCE_DIR}/viruscheck/window/${qml}.qml PROPERTIES QT_RESOURCE_ALIAS ${qml}.qml)
+    list(APPEND FERRIX_VIRUS_SHARED ${CMAKE_SOURCE_DIR}/viruscheck/window/${qml}.qml)
+endforeach()
+set_source_files_properties(${CMAKE_SOURCE_DIR}/viruscheck/window/VirusLook.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(ferrix-control-panel
     URI Ferrix.ControlPanel
     VERSION 1.0
@@ -170,6 +177,11 @@ qt_add_qml_module(ferrix-control-panel
         OnceWeek.qml
         OnceMark.qml
         OnceSummary.qml
+        # Security Center › Viruses (src/viruscheck; canvas board VirusAround), with the window's own pictures
+        VirusesPage.qml
+        VirusesAway.qml
+        VirusesSummary.qml
+        ${FERRIX_VIRUS_SHARED}
         # Accounts: one list for Mail, Calendar and Contacts (ferrix-pim, src/pim)
         AccountsPage.qml
         AccountsHero.qml
@@ -193,6 +205,8 @@ qt_add_qml_module(ferrix-control-panel
         security.cpp security.h
         # Just this once: its settings, its diary and the once-lockers open now
         onceinfo.cpp onceinfo.h ${CMAKE_SOURCE_DIR}/common/once.h ${CMAKE_SOURCE_DIR}/common/packagekind.h
+        # Viruses: the list, the last checks and what's locked away (ferrix-virusd)
+        virusinfo.cpp virusinfo.h ${CMAKE_SOURCE_DIR}/common/viruscheck.cpp ${CMAKE_SOURCE_DIR}/common/viruscheck.h
         fingerprints.cpp fingerprints.h
         sharing.cpp sharing.h
         webapps.cpp webapps.h

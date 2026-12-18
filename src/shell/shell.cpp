@@ -12,6 +12,7 @@
 #include "notifications.h"
 #include "warnings.h"
 #include "once.h"
+#include "viruscheck.h"
 #include "clocks.h"
 #include "installedpackages.h"
 #include "packagekind.h"
@@ -1876,6 +1877,25 @@ void ShellController::offerInstalledPackages()
     }
 }
 
+// "Sara's stick is plugged in. Check it for viruses?", with Check. Only when
+// it's switched on (it's off at first) and the checker is here already.
+void ShellController::offerStickCheck(const QString &place, const QString &name)
+{
+    namespace viruses = ferrix::viruses;
+    NotificationServer *notes = NotificationServer::instance();
+    if (!notes || place.isEmpty() || !viruses::Settings::load().sticks || !viruses::engineHere()) return;
+    if (!m_sticksHooked) {
+        m_sticksHooked = true;
+        connect(notes, &NotificationServer::actionInvoked, this, [this](uint id, const QString &key) {
+            const QString at = m_sticks.take(id);
+            if (!at.isEmpty() && key == QLatin1String("check")) ferrix::launchDetached({QString::fromLatin1(viruses::kProgram), at}, QStringLiteral("ferrix-viruscheck"));
+        });
+    }
+    const uint id = notes->notify(tr("Check for viruses"), 0, QString(), tr("%1 is plugged in").arg(name), tr("Check it for known viruses before you open anything on it?"),
+                                  {QStringLiteral("check"), tr("Check"), QStringLiteral("no"), tr("Not now")},
+                                  {{QStringLiteral("desktop-entry"), QStringLiteral("org.ferrix.VirusCheck")}}, -1);
+    m_sticks.insert(id, place);
+}
 
 // ---- prefs ------------------------------------------------------------------
 

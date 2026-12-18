@@ -466,6 +466,7 @@ int main(int argc, char *argv[])
     NetNotes netNotes(engine.singletonInstance<NetExtras *>("Ferrix.Shell", "NetExtras"));
     // Drives you plug in are mounted for you (the desktop, Files, Backup)
     DriveMounter drives;
+    QObject::connect(&drives, &DriveMounter::mounted, controller, &ShellController::offerStickCheck);
     // Chromium-based and Electron apps already installed get Wayland's and the
     // input method's switches, a little after login (chromiumflags.h)
     QTimer::singleShot(20000, [] { (void)QtConcurrent::run([] { ferrix::chromium::sweep(); }); });

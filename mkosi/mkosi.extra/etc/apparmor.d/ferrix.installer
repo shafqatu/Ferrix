@@ -54,6 +54,8 @@ profile ferrix-installer /usr/bin/ferrix-installer {
   # builds its own walls for the Windows program (src/windows), so it must not
   # inherit this profile, the same as the apps box tool
   /usr/bin/ferrix-windows Ux,
+  # "Check for viruses": the open package handed to the sealed checker (src/viruscheck)
+  @{run}/ferrix-virus-engine.sock rw,
   # Opening the installed app: a user service asked of systemd --user over
   # the session bus (src/open/launch.cpp), so no rule to run anything here
 

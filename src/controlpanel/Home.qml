@@ -94,7 +94,7 @@ Item {
                     onEdited: home.queryEdited(text)
                     onAccepted: {
                         // Enter opens the first match
-                        if (home.groups.length) home.opened(home.groups[0].items[0].id)
+                        if (home.groups.length) home.opened(Items.exact(home.groups).id)
                     }
                     PathIcon {
                         x: 11; anchors.verticalCenter: parent.verticalCenter

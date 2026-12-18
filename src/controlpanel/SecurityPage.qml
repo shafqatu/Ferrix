@@ -15,7 +15,8 @@ import "AiPaint.js" as AiPaint
 // assistant's engine is a guard too (the board AIRecords): its tile, the
 // engine drawn in its walls, what was handed to it lately, and its own page,
 // the AI log (security/ailog, AiLogView.qml). Throwaway lockers have one too:
-// Just this once (security/once, OncePage.qml), reached by its card.
+// Just this once (security/once, OncePage.qml), reached by its card. So does
+// the check for viruses (security/viruses, VirusesPage.qml).
 Column {
     id: page
     property var host
@@ -42,7 +43,8 @@ Column {
     // Security Center's own pages: "" (this one), "ailog" or "once" (and --page security/startpassword
     // opens "Set a start-up password" over this one)
     property string view: ""
-    readonly property var views: ["ailog", "once"]
+    property string virusPart: ""            // Viruses' own page: "away", what's locked away
+    readonly property var views: ["ailog", "once", "viruses"]
     function show(v) {
         view = v || ""
         let p = page.parent
@@ -68,6 +70,7 @@ Column {
         const at = sub.split("/")
         show(views.indexOf(at[0]) >= 0 ? at[0] : "")
         if (down) { scrollLater.y = parseInt(down[1]); scrollLater.restart() }
+        virusPart = at[0] === "viruses" ? at[1] || "" : ""
         if (at[0] === "once" && at[1]) { oncePart.part = at[1]; oncePart.restart() }
         return sub
     }
@@ -441,6 +444,12 @@ Column {
         width: parent.width
         onOpened: page.go("once")
     }
+    // The check with a list of known viruses, when it's asked for
+    VirusesSummary {
+        visible: page.view === ""
+        width: parent.width
+        onOpened: page.go("viruses")
+    }
 
     // The assistant's engine in its walls, and what was handed to it lately
     AiSecurity {
@@ -699,6 +708,15 @@ Column {
         width: parent.width
         source: "OncePage.qml"
         onLoaded: { item.page = page; item.host = page.host }
+    }
+
+    // Viruses, a third (and what's locked away, security/viruses/away)
+    Loader {
+        active: page.view === "viruses"
+        visible: active
+        width: parent.width
+        source: "VirusesPage.qml"
+        onLoaded: { item.page = page; item.host = page.host; item.part = Qt.binding(() => page.virusPart) }
     }
 
     // A new recovery key (the disk tile's "Make a recovery key…")

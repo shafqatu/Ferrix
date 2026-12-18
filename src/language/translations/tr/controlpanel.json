@@ -144,6 +144,7 @@
  "%1 keys today with %2": "Bugün %2 ile %1 anahtar",
  "%1 keys today.": "Bugün %1 anahtar.",
  "%1 leaves Files’ sidebar and ~/Clouds. Kept folders stay kept; nothing at the service changes. Turn it on again to bring it back.": "%1 Dosyalar’ın kenar çubuğundan ve ~/Clouds klasöründen çıkar. Tutulan klasörler tutulmuş kalır; hizmette hiçbir şey değişmez. Geri getirmek için yeniden açın.",
+ "%1 let through": "%1 dosyaya izin verildi",
  "%1 min after the last device leaves": "Son cihaz ayrıldıktan %1 dk sonra",
  "%1 min in all": "Toplam %1 dk",
  "%1 minutes after the last device leaves": "Son cihaz ayrıldıktan %1 dakika sonra",

@@ -1,0 +1,9 @@
+import QtQuick
+import Ferrix.Ui
+
+Rectangle {
+    radius: VirusLook.cardR
+    color: VirusLook.card
+    border.width: 1
+    border.color: VirusLook.cardBorder
+}

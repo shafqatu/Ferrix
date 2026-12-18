@@ -146,6 +146,7 @@
  "%1 keys today with %2": "今天与 %2 共有 %1 个密钥",
  "%1 keys today.": "今天 %1 个密钥。",
  "%1 leaves Files’ sidebar and ~/Clouds. Kept folders stay kept; nothing at the service changes. Turn it on again to bring it back.": "%1 会从文件管理器的侧边栏和 ~/Clouds 中消失。已保留的文件夹仍会保留；该服务上不会有任何更改。再次开启即可恢复。",
+ "%1 let through": "已放行 %1 个",
  "%1 min after the last device leaves": "最后一台设备离开 %1 分钟后",
  "%1 min in all": "共 %1 分钟",
  "%1 minutes after the last device leaves": "最后一台设备离开 %1 分钟后",

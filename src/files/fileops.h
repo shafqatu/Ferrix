@@ -130,6 +130,10 @@ class FileOps : public QObject
     Q_INVOKABLE bool canOpenOnce(const QString &path) const;
     /** Open it just this once (ferrix-once shows what happens from there); "" or why not. */
     Q_INVOKABLE QString openOnce(const QString &path);
+    /** "Check for viruses" (src/viruscheck) is here; and: compare these with the list of known
+        viruses, in a window of its own. "" or why not. */
+    Q_INVOKABLE bool canCheckViruses() const;
+    Q_INVOKABLE QString checkForViruses(const QStringList &paths);
     /** Where a file came from, by its marks (origin.h): { known, kind: "web" | "mail" | "nearby" | "",
         site, url, page, by, when, check, from, newSender, line: "tinytasks.example, saved by Firefox" } */
     Q_INVOKABLE QVariantMap cameFrom(const QString &path) const;

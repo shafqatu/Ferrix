@@ -1233,6 +1233,15 @@ Identity Identities::identify(uint pid, uint uid, const QString &exePath, const 
         id.name = QStringLiteral("Dictionary");
         id.icon = QStringLiteral("org.ferrix.Dictionary");
     }
+    // "Check for viruses" (src/viruscheck): ClamAV's own freshclam, in the checker's add-on,
+    // which fetches the list of known viruses before a check (ClamAV's servers only: the
+    // rules 040/060-ferrix-viruses-*.json)
+    if (real == QLatin1String("/usr/libexec/ferrix/freshclam")) {
+        id.key = QStringLiteral("ferrix:viruses");
+        id.name = QStringLiteral("Check for viruses");
+        id.icon = QStringLiteral("org.ferrix.VirusCheck");
+        id.origin = QStringLiteral("Came with the virus check’s add-on: fetches ClamAV’s list of known viruses, before a check");
+    }
     // Ferrix Notes (src/notes): its picture helper, which fetches a Markdown
     // note's pictures from the sites the person allowed (by the bar over the page)
     if (real == QLatin1String("/usr/libexec/ferrix-notes-pictures")) {

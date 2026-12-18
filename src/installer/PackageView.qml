@@ -189,6 +189,8 @@ FocusScope {
         // Where it came from (Downloads' and browsers' marks)
         Item { width: 1; height: 2 }
         OriginLine { centered: true }
+        Item { visible: virusLine.visible; width: 1; height: 4 }
+        VirusLine { id: virusLine }
         Item { width: 1; height: 10 }
         // Where it goes, in plain words
         Rectangle {

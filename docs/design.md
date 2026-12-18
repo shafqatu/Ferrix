@@ -1545,6 +1545,42 @@ Any file or link can be opened in a locker made for it alone: right-click, "Open
 
 **Tested (arm64 test machine, 18 December):** documents, pictures, a `.docm`, a zip with documents and one with programs, PuTTY, the 7-Zip and Notepad++ installers, scripts, an AppImage, `.deb` and `.rpm` packages with parts to fetch, a web page in a file, links, a sign-in page (Ferrix Passwords' notice), Keep in Downloads, Cancel while opening, internet Off, Ask and On, the app firewall at Standard and Strict, logging out with things open, all six looks, Urdu (mirrored) and German. All 34 languages have every text. **Not tested:** x86-64, a second screen, a real PC, "Install…" on the card to the end, Java programs in a box (`_JAVA_AWT_WM_NONREPARENTING` was added from the Lockers work, where it was tested).
 
+### Check for viruses (designed and built 18 December 2026)
+
+Canvas: VirusCheck, VirusAround. The user took all five recommendations as drawn. Code: `src/viruscheck`; how its parts talk to each other is in `src/viruscheck/CONTRACT.md`.
+
+A virus check for when someone wants one: right-click a file, a folder or a stick, "Check for viruses". Nothing watches in the background.
+
+**Why not an anti-virus that is always on.** It would open every file with the most rights on the computer, so a hole in it is a hole in everything; it costs about 1 GB of memory all day; and its list only knows viruses someone has already caught. Ferrix stops most of them without a list: bad sites are blocked, apps run in lockers, the system is sealed, and older versions of your files can be put back. The check is the fifth gate.
+
+**The five picks**
+1. ClamAV is an add-on, fetched the first time (arm64: 5 MB, and its list 113 MB; 131 MB on the disk). It isn't in the image.
+2. It runs when asked. By itself only in the question about a program from the internet ("Open it just this once"). Offering it for USB sticks is there, off.
+3. A known virus is locked away for 30 days, then deleted. Never deleted at once.
+4. Never "safe", "clean" or "protected": the most it says is "No known virus found", without a green tick.
+5. The list comes straight from ClamAV's own servers, just before a check, once a day at most. Offline, the check uses the list that's here and says how old it is.
+
+**The walls.** A virus checker opens files made to break it, so `ferrix-virus-engine` is treated as taken over already. systemd starts one for each check, as a user that exists only then, with no network, no home folders, no rights, and 2.2 GB of memory at most; AppArmor (`ferrix.virus-engine`) holds it as well, and `ferrix-ai-wallcheck` tries the ways out before it starts. It can't open a single file of yours: the window opens each one and hands it over, open to read only. It answers one word about each. The list is fetched by another program (ClamAV's freshclam), as another user, with the network and without any files; the app firewall knows it as "Check for viruses" and lets it reach ClamAV's servers only. ClamAV is GPL 2 only, so the engine is a program of its own under GPL 2 or later.
+
+**Locked away** means copied, scrambled with a key of its own, into root's `/var/lib/ferrix-viruses`, then removed from where it was. "Put back…" asks for your password, and lets that one file (its SHA-256) through from then on.
+
+**The question about a downloaded program** starts the check as soon as it opens. Install and Keep wait for the answer; "Open just this once" doesn't have to. A known virus takes the question's place: "Don't open this one", with Lock it away and Open just this once anyway.
+
+**Other downloads aren't checked by themselves.** A quiet check of every download in the background was considered and left out for now (user, 18 December): photos, music and PDFs rarely carry viruses, and each check needs several seconds and about 1 GB of memory. Only programs wait for the check, when they're opened.
+
+**Waiting for the list.** With a list already here nobody waits long for a newer one: 15 seconds in the Installer, 20 without anything coming in the window. Then the check uses the old one and says "A newer one couldn't be fetched."
+
+**What's counted.** A file nobody could look into (locked, damaged, over 2 GB, not yours to read) is never part of "no known virus": it's named on its own, with "Unlock and check…" for an archive. A file that vanished before its turn isn't counted at all. A file you put back says "let through", and the headline becomes "No other known virus found".
+
+**Measured** (arm64 test machine on an M4 Mac, 18 Dec): the first list 36 s; a check starts after 5 to 8 s, then goes through about 30 MB a second; 984 MB of memory at most, all given back; the list's fetcher 121 MB.
+
+**Tested** live on arm64, with the signed add-on merged by systemd-sysext and ClamAV's own servers: Files' menus (file, folder, stick), an archive in an archive, an archive with a password, a Windows installer with the test virus inside (stopped before it was opened), Install pressed before the check was done, Lock it away from a folder and from a FAT stick, Put back with the password, the offer for a stick, three checks at once (the third is turned away), no way to the servers, Delete it and Delete now, Open just this once anyway (it ran in its throwaway locker), all six looks, German and Urdu. `src/viruscheck/tests/trial.sh` tries the engine and its walls from outside on any machine that has the add-on; the "viruses" are the test file every checker knows by agreement (EICAR).
+
+**Known limits**
+- Not tried yet: x86-64, a real computer, and fetching the add-on from a release ("Get it"), which needs a sealed Ferrix with updates.
+- A known virus that's locked away or deleted may still be in a backup. Older versions hides its copies at once and drops them within a week (src/versions); that pair wasn't tried live.
+- The list doesn't know new viruses. ClamAV is weaker than the big commercial ones on Windows malware; the walls do the work, the list only helps.
+
 ### Urdu and Pashto (stage 3: writing and reading everywhere, built 13 December 2026)
 
 Stage 2 (12–13 Dec) translated the desktop and turned windows round (the "Languages read from the right" row under

@@ -146,6 +146,7 @@
  "%1 keys today with %2": "%1 avainta tänään: %2",
  "%1 keys today.": "%1 avainta tänään.",
  "%1 leaves Files’ sidebar and ~/Clouds. Kept folders stay kept; nothing at the service changes. Turn it on again to bring it back.": "%1 poistuu Tiedostojen sivupalkista ja kansiosta ~/Clouds. Säilytetyt kansiot pysyvät säilytettyinä; palvelussa mikään ei muutu. Ota se uudelleen käyttöön palauttaaksesi sen.",
+ "%1 let through": "%1 päästetty läpi",
  "%1 min after the last device leaves": "%1 min viimeisen laitteen lähdettyä",
  "%1 min in all": "%1 min yhteensä",
  "%1 minutes after the last device leaves": "%1 minuuttia viimeisen laitteen lähdettyä",

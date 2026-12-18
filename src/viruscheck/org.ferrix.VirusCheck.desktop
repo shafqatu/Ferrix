@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Check for viruses
+GenericName=Virus Check
+Comment=Compare a file, a folder or a USB stick with the list of known viruses
+Keywords=antivirus;anti-virus;virus;malware;trojan;scan;clamav;security;usb;
+Exec=ferrix-viruscheck %F
+Icon=org.ferrix.VirusCheck
+Terminal=false
+StartupNotify=true
+Categories=System;Security;

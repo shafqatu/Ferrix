@@ -303,6 +303,11 @@ private:
     void refreshFacts();
     QVariantMap readBattery() const;
     void offerInstalledPackages();
+public:
+    /** "Check it for viruses?", for a drive you just plugged in, when that's switched on
+        (Security Center › Viruses; src/viruscheck). Off unless someone turns it on. */
+    void offerStickCheck(const QString &place, const QString &name);
+private:
     void refreshSound();
     void refreshWifiName(const QString &iface);
     void refreshBluetooth();
@@ -371,7 +376,9 @@ private:
     void powerNow(const QString &what);
     void checkAppsClosed();
     QHash<uint, QString> m_offers;     // notification id → package
+    QHash<uint, QString> m_sticks;     // notification id → a drive's place
     bool m_offersHooked = false;
+    bool m_sticksHooked = false;
     QString m_wifiName;
     // Wi-Fi's name and Bluetooth are looked up again when iwd or BlueZ says
     // something changed, or after a minute (0: at the next facts tick)

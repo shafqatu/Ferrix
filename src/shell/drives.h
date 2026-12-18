@@ -13,6 +13,10 @@ class DriveMounter : public QObject
 public:
     explicit DriveMounter(QObject *parent = nullptr);
 
+signals:
+    /** One you just plugged in is open, at this place. */
+    void mounted(const QString &place, const QString &name);
+
 private slots:
     // org.freedesktop.DBus.ObjectManager.InterfacesAdded (o, a{sa{sv}})
     void onInterfacesAdded(const QDBusMessage &message);

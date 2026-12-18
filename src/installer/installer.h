@@ -38,6 +38,8 @@
 #include <QObject>
 #include <QTimer>
 #include <QVariantMap>
+
+#include "viruscheck.h"
 #include <QtQml/qqmlregistration.h>
 
 class QProcess;
@@ -47,6 +49,7 @@ class Installer : public QObject
     Q_OBJECT
     QML_NAMED_ELEMENT(Installer)
     QML_SINGLETON
+    // "virus" (it's on the list of known viruses: src/viruscheck; "away" once it's locked away),
     // "package" (the package's window), "store" (the store has it), "ask"
     // (the question), "cant" (needs the system), "locked" (its checksum
     // didn't match: not installed), "busy", "done"
@@ -83,6 +86,10 @@ class Installer : public QObject
     Q_PROPERTY(QString failCode READ failCode NOTIFY changed)
     // Where it came from: { known, line, check, tone ("ok", "warn", ""), site, locked }
     Q_PROPERTY(QVariantMap origin READ origin NOTIFY changed)
+    // The virus check of a program from the internet, when its checker is here and Security
+    // Center says so: { state: "" (none) | "checking" | "none" | "not" | "found", title, text,
+    // waiting (Install was pressed: it goes on when the check is done), name, system, does, busy }
+    Q_PROPERTY(QVariantMap virus READ virus NOTIFY changed)
   public:
     explicit Installer(QObject *parent = nullptr);
 
@@ -110,6 +117,7 @@ class Installer : public QObject
     QString windowsAction() const { return m_windowsAction; }
     QString failCode() const { return m_failCode; }
     QVariantMap origin() const { return m_origin; }
+    QVariantMap virus() const { return m_virus; }
 
     /** The app was dragged to Applications (or Install… pressed): the question. */
     Q_INVOKABLE void ask();
@@ -131,6 +139,10 @@ class Installer : public QObject
     Q_INVOKABLE bool openWindowsApp(int index);
     /** The window was hidden while installing: say so when it's done. */
     Q_INVOKABLE void carryOnHidden();
+    /** A known virus: sealed for 30 days (Security Center › Viruses › Locked away), or opened
+     *  just this once anyway. */
+    Q_INVOKABLE void lockAway();
+    Q_INVOKABLE void openVirusOnce();
     /** A locked package: Downloads, with its download chosen. */
     Q_INVOKABLE bool openDownloads();
 
@@ -152,6 +164,9 @@ class Installer : public QObject
     void sample(const QString &show);
     void sampleWindows(const QString &show);
     void askDownloads();
+    void checkForViruses();
+    void virusChecked();
+    bool waitForCheck(const QString &what);   // true: it goes on by itself when the check is done
     void windowsEvent(const QVariantMap &e);
     void windowsFailed(const QString &code, const QString &message);
     void addWindowsChoices();
@@ -169,6 +184,11 @@ class Installer : public QObject
     bool m_checked = false, m_storeLooked = false;
     QString m_windowsAction, m_failCode, m_windowsId, m_runPath;
     QStringList m_runArgs;
+    QVariantMap m_virus;
+    ferrix::viruses::Service *m_viruses = nullptr;
+    ferrix::viruses::Checker *m_checker = nullptr;
+    ferrix::viruses::Item m_known;
+    QString m_waitingFor;        // "install", "keep", …: pressed while the check was still on
     QVariantMap m_shortcutApp;   // a shortcut's program, installed here: { id, n, name }
     bool m_windowsReady = false; // Open once: the account's Windows drive is made
     QProcess *m_process = nullptr;

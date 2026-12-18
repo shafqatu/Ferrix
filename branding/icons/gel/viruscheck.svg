@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64" role="img" aria-label="Check for viruses">
+    <defs>
+      <linearGradient id="ti-Gel-viruscheck-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#dfdefa"/>
+        <stop offset="1" stop-color="#b9b5f5"/>
+      </linearGradient>
+      <linearGradient id="bl-Gel-viruscheck-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#b0acf3"/>
+        <stop offset="1" stop-color="#6159e8"/>
+      </linearGradient>
+      <radialGradient id="br-Gel-viruscheck-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#b0acf3"/>
+        <stop offset="0.55" stop-color="#6159e8"/>
+        <stop offset="1" stop-color="#3b35ac"/>
+      </radialGradient>
+      <radialGradient id="ar-Gel-viruscheck-128" cx="0.5" cy="0.25" r="0.85">
+        <stop offset="0" stop-color="#ec8888"/>
+        <stop offset="1" stop-color="#c62222"/>
+      </radialGradient>
+      <linearGradient id="pa-Gel-viruscheck-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="1" stop-color="#E5E7EB"/>
+      </linearGradient>
+      <linearGradient id="dk-Gel-viruscheck-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#334155"/>
+        <stop offset="1" stop-color="#0F172A"/>
+      </linearGradient>
+      <linearGradient id="gl-Gel-viruscheck-128" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.85"/>
+        <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      </linearGradient>
+      <pattern id="ch-Gel-viruscheck-128" width="2" height="2" patternUnits="userSpaceOnUse">
+        <rect width="2" height="2" fill="#FFFFFF"/>
+        <rect width="1" height="1" fill="#2b277e"/>
+        <rect x="1" y="1" width="1" height="1" fill="#2b277e"/>
+      </pattern>
+      <pattern id="dg-Gel-viruscheck-128" width="3" height="3" patternUnits="userSpaceOnUse">
+        <rect width="3" height="3" fill="#FFFFFF"/>
+        <path d="M0 3L3 0" stroke="#000000" stroke-width="1"/>
+      </pattern>
+      <filter id="sh-Gel-viruscheck-128" x="-20%" y="-20%" width="140%" height="150%">
+        <feDropShadow dx="0" dy="2.5" stdDeviation="1.8" flood-color="#000000" flood-opacity="0.35"/>
+      </filter>
+    </defs>
+
+    <g filter="none">
+      </g>
+    <g transform="translate(2 1) scale(0.94)" filter="url(#sh-Gel-viruscheck-128)" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M43.500 38.500L58 53a3.600 3.600 0 0 1-5 5L38.500 43.500z" fill="url(#br-Gel-viruscheck-128)" stroke="#2f2a89" stroke-width="1.2" opacity="1"/>
+      <path d="M27 4a23 23 0 1 0 0 46a23 23 0 1 0 0-46z" fill="url(#br-Gel-viruscheck-128)" stroke="#2f2a89" stroke-width="1.2" opacity="1"/>
+      <path d="M27 9.500a17.500 17.500 0 1 0 0 35a17.500 17.500 0 1 0 0-35z" fill="url(#pa-Gel-viruscheck-128)" stroke="#9CA3AF" stroke-width="1.2" opacity="1"/>
+      <path d="M20.500 23.500l-5-3.500 M19.500 29h-6 M20.500 34l-4.500 4 M33.500 23.500l5-3.500 M34.500 29h6 M33.500 34l4.500 4 M24 18l-2-3.500 M30 18l2-3.500" fill="none" stroke="#2b277e" stroke-width="2.2" opacity="1"/>
+      <path d="M27 17.500c4.800 0 8 4.400 8 10.300s-3.200 10.700-8 10.700s-8-4.800-8-10.700s3.200-10.300 8-10.300z" fill="url(#ar-Gel-viruscheck-128)" stroke="#841717" stroke-width="1.2" opacity="1"/>
+      <path d="M19.800 24.200h14.400 M27 24.500v13.600" fill="none" stroke="#2b277e" stroke-width="1.8" opacity="1"/>
+      <path d="M12 14a19 19 0 0 1 30 0l-3 2.400a15.200 15.200 0 0 0-24 0z" fill="url(#gl-Gel-viruscheck-128)"/>
+    </g>
+  </svg>
