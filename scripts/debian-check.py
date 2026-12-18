@@ -130,6 +130,28 @@ newest = functools.partial(max, key=functools.cmp_to_key(compare))
 
 # ---------- fetching ----------
 
+TRICKLE = (20, 25_000)   # fewer bytes a second than this, for this many seconds: try another connection
+LONGEST = 600            # the last try goes on however slow it is (a slow line), but no longer than this
+
+
+def body(r, last):
+    """What a server sends, unless it slows to a trickle: a timeout only counts silence."""
+    data, start = bytearray(), time.monotonic()
+    since, had = start, 0
+    while piece := r.read1(1 << 16):
+        data += piece
+        now = time.monotonic()
+        if last and now - start > LONGEST:
+            raise TimeoutError(f"still not all here after {LONGEST // 60} minutes")
+        if now - since >= TRICKLE[0]:
+            if not last and len(data) - had < TRICKLE[1] * (now - since):
+                raise TimeoutError("the download slowed to a trickle")
+            since, had = now, len(data)
+    if r.length:   # (read1 doesn't say so itself when it was cut off)
+        raise http.client.IncompleteRead(bytes(data), r.length)
+    return bytes(data)
+
+
 def fetch(url, timeout=45, keep=None):
     """A file from the web. keep: a name to keep it by, then it's only fetched
     again when the server says it changed."""
@@ -140,7 +162,7 @@ def fetch(url, timeout=45, keep=None):
     for attempt in (1, 2, 3):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
-                data = r.read()
+                data = body(r, last=attempt == 3)
                 if r.headers.get("Content-Encoding") == "gzip":
                     data = gzip.decompress(data)
                 if keep and r.headers.get("ETag"):
