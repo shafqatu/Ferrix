@@ -48,6 +48,9 @@ target/
 # scripts/build.sh)
 !/mkosi/mkosi.profiles/sealed/mkosi.extra/usr/lib/systemd/tpm2-pcr-public-key.pem
 !/mkosi/mkosi.profiles/sealed/mkosi.extra/usr/lib/ferrix/mldsa.d/ferrix.pem
+# ... and Google Cast's two public root certificates: src/cast needs them to compile
+!/src/cast/roots/cast-root-ca.pem
+!/src/cast/roots/eureka-root-ca.pem
 # ... and the release keys' public parts (scripts/release-keys.sh export).
 # The private ones live only in the encrypted key image, never here: no
 # .key, .asc, keyring or disk image in the repository at all, and a TEST
