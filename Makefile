@@ -235,6 +235,17 @@ publish-serve: ## Serve out/publish on http://127.0.0.1:8431 for QEMU (PORT=)
 publish-how: ## How to upload out/publish (HOW=github: the exact gh commands)
 	scripts/publish.sh how $(HOW)
 
+##@ Staying in step with Debian
+debian-check: ## What Debian has fixed that the released Ferrix doesn't have yet, security first
+##| Also newer Wine, rclone and others set by hand; VERSION=0.9.3: a release build before you publish it
+	@python3 scripts/debian-check.py $(VERSION)
+
+debian-check-daily: ## The same every morning on this Mac: a notification only when it matters
+	@python3 scripts/debian-check.py --daily-on
+
+debian-check-off: ## Stop the morning check
+	@python3 scripts/debian-check.py --off
+
 ##@ Ferrix USB Maker (usb-maker/)
 usb-maker: ## Build the Mac app, a .dmg and a zipped .app, into usb-maker/dist
 	cd usb-maker && scripts/build-macos.sh
@@ -268,5 +279,6 @@ site-offline: ## The same without asking GitHub: the page then says no release i
 	pkg-obexd pkg-places pkg-rclone pkg-rosenpass pkg-xwayland pkg-windows check-pipewire run run-console \
 	run-usb push usb-list usb vm-create vm-start vm-stop vm-shell vm-status space vm-trim vm-delete \
 	updates-publish updates-withdraw keys-create keys-mount keys-unmount keys-status keys-export \
-	keys-backup publish-add publish-withdraw publish-check publish-serve publish-how usb-maker \
+	keys-backup publish-add publish-withdraw publish-check publish-serve publish-how debian-check \
+	debian-check-daily debian-check-off usb-maker \
 	usb-maker-test site site-offline

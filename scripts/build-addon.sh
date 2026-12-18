@@ -452,6 +452,14 @@ if [ -n "$PACKAGES" ]; then
     R="$W/p/root"
     # shellcheck disable=SC2086
     install_pkgs "$R" $PACKAGES
+    # The packages it brings (the add-on itself has no package database), for
+    # scripts/debian-check.py: has Debian fixed any of them since?
+    if [ -z "${FERRIX_ADDON_OUT:-}" ]; then
+        mkdir -p "$ROOT/out/$TARGET/packages"
+        chroot "$R" dpkg-query -W -f '${Package} ${Version} ${source:Package} ${source:Version}\n' | sort \
+            | awk 'NR == FNR { base[$1 " " $2] = 1; next } !(($1 " " $2) in base)' "$W/log/before.txt" - \
+            > "$ROOT/out/$TARGET/packages/addon-${NAME}_$VERSION.txt"
+    fi
     if [ -n "$MODDIR" ]; then
         mkdir -p "$R/usr/lib/modules/$KVER"
         cp -a "$MODDIR/updates" "$R/usr/lib/modules/$KVER/"

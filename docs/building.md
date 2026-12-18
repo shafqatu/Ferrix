@@ -141,6 +141,26 @@ A release is built from a commit (no uncommitted changes), pushed to GitHub firs
 
 The release build has no development account or wording, keeps the keys in the build VM's memory only while it runs, checks its own result, and refuses the development keys or an address that isn't https. `out/publish/` is the signed folder for any static web host: `scripts/publish.sh how` says how to upload it (nothing uploads it for you), and `FERRIX_UPDATE_URL` is where it will be. `--release-test` and `scripts/publish.sh --test` do the same with a TEST RELEASE key image (`scripts/release-keys.sh --test create`) and a local address, for trying it in QEMU. Details: docs/design.md, "Release builds, keys and publishing".
 
+## Staying in step with Debian
+
+Every image build takes Debian 13's newest packages, so a rebuild catches up by itself. Installed Ferrix has no apt, though: a Debian fix reaches people only with the next version. To see what the released one (the newest in `out/publish`, both chips, with its add-ons) doesn't have yet:
+
+```bash
+make debian-check
+```
+
+It lists security fixes to release soon (the kernel, Firefox, OpenSSL, what opens files from others…; the list is `URGENT` in `scripts/debian-check.py`), other security fixes, ordinary updates, and newer versions of what Debian doesn't update for us: Wine, rclone, Rosenpass, xwayland-satellite, Tailscale and the AI's engine, each with the file its version is set in. `VERSION=0.9.3` checks a release build before you publish it.
+
+To have this Mac look every morning at 10:00, or when it next wakes:
+
+```bash
+make debian-check-daily
+```
+
+It notifies you only when it matters: the day a fix to release soon appears (then weekly while it's missing), once a week for other security fixes, and when no check has worked for three days. The last report is in `out/debian-check/report.txt`. `make debian-check-off` stops it.
+
+A new version's packages are read from its image once, with the build VM running, so run `make debian-check` after publishing. Add-ons note theirs as they're built (`out/<target>/packages/`). Not covered: the pictures add-on's stable-diffusion.cpp, which is set to one commit (`mkosi/addons/ai-pictures/sources.sh`), and Wine's Mono and Gecko, which go with the Wine version.
+
 ## Branding
 
 The logo and splash images start as SVGs in `branding/`. After changing one, render the PNGs the image uses, then commit them:
@@ -162,5 +182,5 @@ scripts/branding.sh
 | `packages/` | Ferrix's own Debian packages, built by `scripts/build.sh` |
 | `src/` | The shell (`src/shell`), the login screen (`src/greeter`), Files (`src/files`), Notes (`src/notes`), Terminal (`src/terminal`), Control Panel (`src/controlpanel`), Task Manager (`src/taskmanager`), Console (`src/console`), Disk Usage (`src/diskusage`), their shared QML (`src/ui`) and C++ (`src/common`), the root helper for uninstalling apps (`src/admin`), the keyring (`src/keyring`), Calculator, Ferrix Reader, Mail, Passwords and its Firefox add-on (`src/calculator`, `src/reader`, `src/mail`, `src/passwords`, `src/passwords-firefox`), and the Wayfire plugin that draws window frames (`src/decoration`) |
 | `build/lima-ferrix.yaml` | The build VM definition |
-| `scripts/` | `vm.sh` manages the build VM, `build.sh` builds an image, `run.sh` boots it in QEMU, `usb.sh` writes it to a USB stick, `branding.sh` renders the branding PNGs, `lint.sh` checks the QML |
+| `scripts/` | `vm.sh` manages the build VM, `build.sh` builds an image, `run.sh` boots it in QEMU, `usb.sh` writes it to a USB stick, `branding.sh` renders the branding PNGs, `lint.sh` checks the QML, `debian-check.py` finds Debian fixes the released Ferrix doesn't have |
 | `out/` | Built images (not committed) |

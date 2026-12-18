@@ -39,7 +39,7 @@ Every decision is tested against these rules:
 - **Sealed system:** `/usr` is read-only and verified with dm-verity at every boot.
 - **A/B updates:** with systemd-sysupdate, each update goes into the spare slot and takes over on restart. If the new version fails to start twice, the machine falls back to the previous one automatically.
 - **Secure Boot:** uses our own key, which the user enrolls once at install through MOK.
-- **Channels:** Beta and Stable. A weekly build, plus emergency rebuilds within about a day of a critical Debian security fix.
+- **Channels:** Beta and Stable. A weekly build, plus emergency rebuilds within about a day of a critical Debian security fix. `make debian-check` says when one is needed, every morning if asked (built 18 Dec 2026; docs/building.md, "Staying in step with Debian").
 - **System extensions (sysext):** signed add-ons such as the NVIDIA driver and the EDA pack. The system loads only extensions signed by Ferrix or by a key the user registered.
 - **No unlock switch.** Power users extend the system with their own signed extensions.
 
