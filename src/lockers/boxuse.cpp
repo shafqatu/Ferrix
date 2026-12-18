@@ -17,10 +17,11 @@ static const QSet<QString> kHelpers{
     "kded5", "kded6", "kiod5", "kiod6", "kglobalacceld", "kglobalaccel5",
     "gpg-agent", "keyboxd", "dirmngr", "scdaemon"};
 
-static bool isHelper(const BoxProgram &p)
+bool boxHelper(const QString &comm)
 {
-    return kHelpers.contains(p.comm) || p.comm.startsWith(QLatin1String("gvfsd")) || p.comm.startsWith(QLatin1String("gvfs-"));
+    return kHelpers.contains(comm) || comm.startsWith(QLatin1String("gvfsd")) || comm.startsWith(QLatin1String("gvfs-"));
 }
+static bool isHelper(const BoxProgram &p) { return boxHelper(p.comm); }
 
 static QString nameOf(const BoxProgram &p)
 {
@@ -147,6 +148,19 @@ BoxUse boxUse(const QString &containerId)
     for (const QByteArray &l : readAll(dir + QStringLiteral("/cpu.stat")).split('\n'))
         if (l.startsWith("usage_usec ")) use.cpu = l.mid(11).toULongLong();
     return use;
+}
+
+static void pidsIn(const QString &dir, QList<int> *out)
+{
+    for (const QByteArray &l : readAll(dir + QStringLiteral("/cgroup.procs")).split('\n'))
+        if (const int pid = l.toInt(); pid > 0) *out << pid;
+    for (const QString &d : QDir(dir).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) pidsIn(dir + QLatin1Char('/') + d, out);
+}
+QList<int> boxPids(const QString &containerId)
+{
+    QList<int> pids;
+    pidsIn(containersDir() + QStringLiteral("libpod-%1.scope").arg(containerId), &pids);
+    return pids;
 }
 
 QString boxLockFile(const QString &box)

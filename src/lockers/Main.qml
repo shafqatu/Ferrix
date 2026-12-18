@@ -45,7 +45,7 @@ Window {
     readonly property real radius: maximized ? 0 : t.appRadius
 
     // Where we are: all, containers, boxes, projects, images, data, vms,
-    // discs (lists); item (a container), box, project, vm (a virtual
+    // discs (lists); commands (Terminal commands; tabs commands, folders); item (a container), box, project, vm (a virtual
     // machine), newContainer, newBox, newVm
     property string page: "all"
     property string selected: ""            // the container, box or project open
@@ -61,7 +61,7 @@ Window {
     function go(p, name) {
         page = p
         selected = name || ""
-        if (p === "item" || p === "vm" || p === "box") tab = "overview"
+        if (p === "item" || p === "vm" || p === "box" || p === "commands") tab = "overview"
         if (p !== "newVm") { newVmSource = ""; newVmDisc = "" }
         if (p === "box") Boxes.current = selected
     }
@@ -78,6 +78,13 @@ Window {
         tab = "copies"
     }
     function askPutBack(name, copy) { putBackSheet.open(name, copy) }
+    function askWho(command) { whoSheet.open(command) }
+    // --page commands --tab who:gcc shows the question for one command
+    Timer {
+        running: win.page === "commands" && win.tab.startsWith("who:")
+        interval: 300
+        onTriggered: { const c = win.tab.slice(4); win.tab = "overview"; win.askWho(c) }
+    }
     // Pictures with the sample: --page copies --tab putback[:NAME] shows the Put back sheet
     Timer {
         running: Copies.sample && win.tab.startsWith("putback")
@@ -127,7 +134,8 @@ Window {
             if (what === "vms") { win.go("vms"); win.raise(); win.requestActivate(); return }
             if (win.visibility === Window.Minimized) win.showNormal()
             win.raise(); win.requestActivate()
-            if (what !== "") win.open(what)
+            if (what.startsWith("page:")) { if (what.slice(5) !== win.page) win.go(what.slice(5)) }
+            else if (what !== "") win.open(what)
         }
     }
 
@@ -202,7 +210,8 @@ Window {
                 sourceComponent: ({
                     all: listPage, containers: listPage, boxes: listPage, images: imagesPage, data: dataPage, projects: projectsPage,
                     project: projectsPage, item: detailPage, box: boxPage, newContainer: newContainerPage, newBox: newBoxPage,
-                    vms: vmsComp, vm: vmComp, newVm: newVmComp, discs: discsComp, copies: copiesComp
+                    vms: vmsComp, vm: vmComp, newVm: newVmComp, discs: discsComp, copies: copiesComp,
+                    commands: commandsComp
                 })[win.page] || listPage
             }
             Component { id: listPage; AllPage { kind: win.page; filter: win.filter } }
@@ -218,6 +227,7 @@ Window {
             Component { id: newVmComp; NewVm { startSource: win.newVmSource; startDisc: win.newVmDisc } }
             Component { id: discsComp; DiscsPage {} }
             Component { id: copiesComp; CopiesPage {} }
+            Component { id: commandsComp; CommandsPage {} }
         }
 
         Glass {
@@ -252,6 +262,7 @@ Window {
 
         ContextMenu { id: menu; z: 70 }
         PutBackSheet { id: putBackSheet; confirm: confirmDialog }
+        WhoAnswers { id: whoSheet }
         ConfirmDialog { id: confirmDialog; z: 90 }
     }
 
@@ -274,6 +285,15 @@ Window {
             qsTr("Download"), go, { danger: false, cancel: qsTr("Not now") })
     }
 
+    // A shell inside one opens in Ferrix Terminal, in a window of its own
+    function boxTerminal(name) {
+        Lockers.openTerminal(Boxes.terminalCommand(name), qsTr("sudo here works inside the box only"))
+    }
+    function containerTerminal(name) {
+        Lockers.openTerminal(["podman", "exec", "-it", "--detach-keys=", name, "sh", "-c", "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi"],
+                             qsTr("“root” here is root only inside %1, never on Ferrix").arg(name))
+    }
+
     // A container's or box's menu (the "…" button in lists)
     function itemMenu(button, row) {
         const running = row.running
@@ -289,7 +309,7 @@ Window {
             if (id === "open") win.open(row.name)
             else if (id === "logs") { win.go("item", row.name); win.tab = "logs" }
             else if (id === "walls") { win.go("item", row.name); win.tab = "walls" }
-            else if (id === "terminal") { win.go("box", row.name) }
+            else if (id === "terminal") win.boxTerminal(row.name)
             else if (id === "start") Lockers.start(row.name)
             else if (id === "stop") Lockers.stop(row.name)
             else if (id === "restart") Lockers.restart(row.name)

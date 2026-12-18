@@ -5,7 +5,8 @@
 //
 //   ferrix-lockers               the window (one per session)
 //   ferrix-lockers NAME          … showing a container, box or VM by name
-//   ferrix-lockers --page images all, containers, boxes, projects, images, data, newBox, newContainer, vms, newVm, discs
+//   ferrix-lockers --page images all, containers, boxes, projects, images, data, newBox, newContainer, vms, newVm, discs, copies,
+//                                commands (--tab folders, or --tab who:gcc)
 //   ferrix-lockers --vm NAME     a virtual machine's own window (one per VM)
 //   ferrix-lockers backup|copies|copy-settings|restore …
 //                                Lockers' copies in Ferrix Backup, without a
@@ -131,7 +132,8 @@ int main(int argc, char *argv[])
         // The token from the person's click brings the open window forward
         ferrix::activateRunning("org.ferrix.Lockers", "/org/ferrix/Lockers");
         QDBusMessage m = QDBusMessage::createMethodCall("org.ferrix.Lockers", "/org/ferrix/Lockers", "org.ferrix.Lockers", "Show");
-        m.setArguments({name});
+        // (a page of its own, from Ferrix Terminal's card: "page:commands")
+        m.setArguments({name.isEmpty() && parser.isSet(pageOption) ? QStringLiteral("page:") + parser.value(pageOption) : name});
         bus.call(m, QDBus::Block, 3000);
         return 0;
     }

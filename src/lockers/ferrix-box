@@ -5,6 +5,12 @@
 #
 #   ferrix-box run BOX PROGRAM [ARGUMENTS…]
 #   ferrix-box enter BOX
+#   ferrix-box cmd COMMAND [ARGUMENTS…]      whichever box answers it, in this folder
+#
+# For ferrix-box-commands (boxcmd.cpp), which looks after the folder and the
+# box's lock itself:
+#   ferrix-box start BOX                     only start it
+#   ferrix-box in BOX FOLDER [--env NAME=VALUE]… BOX PROGRAM [ARGUMENTS…]
 #
 # A box is a rootless Podman container; this starts it if it was stopped,
 # and restarts it once if it was started before this session (its window
@@ -28,51 +34,66 @@ set -eu
 # Without it the box gets a place of its own, as from the dock. (12 Dec 2026)
 unset INVOCATION_ID
 
-usage() { echo "usage: ferrix-box run BOX PROGRAM [ARGUMENTS…] | ferrix-box enter BOX" >&2; exit 2; }
+usage() { echo "usage: ferrix-box run BOX PROGRAM [ARGUMENTS…] | ferrix-box enter BOX | ferrix-box cmd COMMAND [ARGUMENTS…]" >&2; exit 2; }
 [ $# -ge 2 ] || usage
+# (with the person's own search path: it looks there for Ferrix's command)
+[ "$1" != cmd ] || { shift; exec /usr/libexec/ferrix/ferrix-box-commands cmd "$@"; }
+# Ferrix's own tools below, whatever the person changed
+PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
 what=$1 box=$2
 shift 2
 
 runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 lock="$runtime/ferrix-lockers/$box.lock"
 locked=
-case $box in
-    */*|.*) ;;
-    *) if mkdir -p "$runtime/ferrix-lockers" 2>/dev/null && touch "$lock" 2>/dev/null; then
-           # (closed for every podman below: what it leaves running, like the
-           # box's keeper, would hold the lock for good)
-           exec 9>>"$lock"
-           locked=1
-           flock -s -w 60 9 || true
-       fi ;;
-esac
+if [ "$what" != in ]; then
+    case $box in
+        */*|.*) ;;
+        *) if mkdir -p "$runtime/ferrix-lockers" 2>/dev/null && touch "$lock" 2>/dev/null; then
+               # (closed for every podman below: what it leaves running, like the
+               # box's keeper, would hold the lock for good)
+               exec 9>>"$lock"
+               locked=1
+               flock -s -w 60 9 || true
+           fi ;;
+    esac
 
-if ! state=$(podman container inspect --format '{{.State.Status}} {{.State.StartedAt.Unix}} {{index .Config.Labels "org.ferrix.box"}}' "$box" 2>/dev/null 9>&-); then
-    echo "ferrix-box: there is no box called $box" >&2
-    exit 1
-fi
-status=${state%% *}
-rest=${state#* }
-started=${rest%% *}
-label=${rest#* }
-if [ "$label" != 1 ]; then
-    echo "ferrix-box: $box is a container, not a Linux box" >&2
-    exit 1
-fi
-
-sock="$runtime/${WAYLAND_DISPLAY:-wayland-1}"
-if [ "$status" = running ]; then
-    made=$(stat -c %Y "$sock" 2>/dev/null || echo 0)
-    if [ "$started" -lt "$made" ]; then
-        podman restart --time 2 "$box" >/dev/null 9>&-
+    if ! state=$(podman container inspect --format '{{.State.Status}} {{.State.StartedAt.Unix}} {{index .Config.Labels "org.ferrix.box"}}' "$box" 2>/dev/null 9>&-); then
+        echo "ferrix-box: there is no box called $box" >&2
+        exit 1
     fi
-else
-    podman start "$box" >/dev/null 9>&-
+    status=${state%% *}
+    rest=${state#* }
+    started=${rest%% *}
+    label=${rest#* }
+    if [ "$label" != 1 ]; then
+        echo "ferrix-box: $box is a container, not a Linux box" >&2
+        exit 1
+    fi
+
+    sock="$runtime/${WAYLAND_DISPLAY:-wayland-1}"
+    if [ "$status" = running ]; then
+        made=$(stat -c %Y "$sock" 2>/dev/null || echo 0)
+        if [ "$started" -lt "$made" ]; then
+            # One at a time, and looked at again: the two ends of a pipe, typed
+            # first thing, would restart it twice, the second under the first's program
+            exec 8>>"$runtime/ferrix-lockers/.restart"
+            flock -w 60 8 || true
+            started=$(podman container inspect --format '{{.State.StartedAt.Unix}}' "$box" 2>/dev/null 8>&- 9>&- || echo 0)
+            [ "$started" -ge "$made" ] || podman restart --time 2 "$box" >/dev/null 8>&- 9>&-
+            exec 8>&-
+        fi
+    else
+        podman start "$box" >/dev/null 9>&-
+    fi
 fi
+[ "$what" != start ] || exit 0
 
 x11=
+: "${FERRIX_BOX_X11:=}"
 if grep -qxF -- "$box" "${XDG_CONFIG_HOME:-$HOME/.config}/ferrix/lockers/x11-boxes" 2>/dev/null; then
-    /usr/libexec/ferrix/ferrix-box-x11 "$box" >/dev/null 2>&1 9>&- || true
+    [ "$what$FERRIX_BOX_X11" = inup ] || /usr/libexec/ferrix/ferrix-box-x11 "$box" >/dev/null 2>&1 9>&- || true
     # Wayland first, X11 when an app can't use Wayland: GTK, Qt and SDL apps that
     # only allow X11 (Emacs's X build, KiCad) skip a backend list without x11 and
     # find no screen at all. (Boxes made before 11 Dec 2026 have "wayland" alone.)
@@ -104,6 +125,19 @@ case $what in
     run)
         [ $# -ge 1 ] || usage
         exec podman exec -i $tty $x11 $pointer $client --user "$(id -u)" --workdir "$HOME" "$box" "$@" ;;
+    in)
+        [ $# -ge 3 ] || usage
+        dir=$1
+        shift
+        # A terminal of its own only when all three are one: with "2> errors.txt"
+        # the box's side would mix the errors into what's on screen. Every key
+        # goes to the program (Podman keeps Ctrl+P back otherwise).
+        # Into a pipe or a file (make | less), what's typed isn't passed on:
+        # Podman reads ahead, so it would take the keys meant for less.
+        input=-i
+        if [ -n "$tty" ] && [ -t 2 ]; then input="-i -t --detach-keys="
+        elif [ -t 0 ] && [ ! -t 1 ]; then input=; exec </dev/null; fi
+        exec podman exec $input $x11 $pointer $client --user "$(id -u)" --workdir "$dir" "$@" ;;
     enter)
         exec podman exec -i $tty $x11 $pointer $client --user "$(id -u)" --workdir "$HOME" --env "TERM=${TERM:-xterm-256color}" "$box" \
             sh -c 'if command -v bash >/dev/null 2>&1; then exec bash -l; else exec sh -l; fi' ;;

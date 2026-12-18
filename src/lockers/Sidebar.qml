@@ -20,6 +20,7 @@ Item {
         { page: "boxes", label: qsTr("Linux boxes"), icon: "box", count: totals.boxes ?? "" },
         { page: "vms", label: qsTr("Virtual machines"), icon: "vm", count: Machines.names.length },
         { page: "projects", label: qsTr("Projects"), icon: "project", count: totals.projectCount ?? "" },
+        { page: "commands", label: qsTr("Terminal commands"), icon: "term", count: "", isNew: BoxCommands.chosen === 0 && BoxCommands.folders.length === 0 },
         { head: qsTr("Stored") },
         { page: "images", label: qsTr("Images"), icon: "layers", count: Lockers.images.count },
         { page: "discs", label: qsTr("Disc images"), icon: "disc", count: Machines.discs.length || "" },
@@ -100,14 +101,14 @@ Item {
                     }
                     Text {
                         anchors.left: iconBox.right; anchors.leftMargin: 9
-                        anchors.right: countText.left; anchors.rightMargin: 6
+                        anchors.right: countText.left; anchors.rightMargin: countText.text === "" ? 0 : 6
                         anchors.verticalCenter: parent.verticalCenter
                         text: entry.modelData.label || ""
                         elide: Text.ElideRight
                         color: entry.on ? side.t.selText : side.t.sideText
                         font.family: side.t.font; font.pixelSize: Theme.fs(12.5); font.weight: entry.on ? Font.DemiBold : Font.Normal
                     }
-                    // A new page: a small "New" until the first copy is kept
+                    // A new page: a small "New" until it's used (a copy kept, a box chosen)
                     Rectangle {
                         visible: !!entry.modelData.isNew
                         anchors.right: parent.right; anchors.rightMargin: 8
@@ -118,7 +119,7 @@ Item {
                     }
                     Text {
                         id: countText
-                        anchors.right: parent.right; anchors.rightMargin: 9
+                        anchors.right: parent.right; anchors.rightMargin: text === "" ? 3 : 9
                         anchors.verticalCenter: parent.verticalCenter
                         text: entry.modelData.count !== undefined ? String(entry.modelData.count) : ""
                         color: entry.on ? side.t.selText : side.t.sideMuted

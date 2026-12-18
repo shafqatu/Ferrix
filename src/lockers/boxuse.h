@@ -49,6 +49,10 @@ BoxUse judge(const QList<BoxProgram> &programs);
 // control groups, where rootless Podman keeps them.
 QStringList runningContainers();
 BoxUse boxUse(const QString &containerId);
+// Every program in a running box, and whether one by the kernel's name for it
+// is a helper (kHelpers): for a command that waits for what it started (boxcmd.cpp)
+QList<int> boxPids(const QString &containerId);
+bool boxHelper(const QString &comm);
 
 // Held while a box is being stopped by itself (exclusive), or while something
 // must not lose it (shared: ferrix-box as it starts a program, the apps

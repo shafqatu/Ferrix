@@ -151,7 +151,7 @@ endforeach()
 # language too, through src/language's loader without its window parts.
 # (Programs with windows have it through ferrixuiplugin; one in both lists
 # would fail to link, which is how a mix-up shows.)
-set(FERRIX_WINDOWLESS ferrix-apps-box ferrix-backup ferrix-clocks-agent ferrix-clouds ferrix-crontab
+set(FERRIX_WINDOWLESS ferrix-apps-box ferrix-backup ferrix-box-commands ferrix-clocks-agent ferrix-clouds ferrix-crontab
                       ferrix-health-notices ferrix-job-run ferrix-jobs-agent ferrix-jobs-helper ferrix-keyring
                       ferrix-lockers-copy ferrix-nearby-bridge ferrix-office-ai ferrix-once ferrix-open ferrix-passwords-bridge
                       ferrix-phone-engine ferrix-pim ferrix-search ferrix-securityd ferrix-updated ferrix-weather-fetch

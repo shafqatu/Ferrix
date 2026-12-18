@@ -145,8 +145,9 @@ class Engine : public QObject
     Q_INVOKABLE QVariantMap metered() const;
     // Whether an image is here already (nothing to download)
     Q_INVOKABLE bool hasImage(const QString &ref) const;
-    // Opens Ferrix Terminal running this command (a shell in a container or box)
-    Q_INVOKABLE void openTerminal(const QStringList &command) const;
+    // Opens Ferrix Terminal: with nothing, as from the dock; else in a window that
+    // runs this (a shell in a container or box), under a line saying what's special there
+    Q_INVOKABLE void openTerminal(const QStringList &command = {}, const QString &note = {}) const;
     // Colour and letter for an image or box name, the same everywhere
     Q_INVOKABLE QVariantMap tileFor(const QString &name) const;
 

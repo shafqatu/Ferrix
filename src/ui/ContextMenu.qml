@@ -84,7 +84,8 @@ Item {
     }
     // pointer: a click, so a submenu opens without a row lit
     function choose(i, pointer) {
-        if (!usable(i)) return
+        // (the closed menu can still hold the keyboard: Enter then chose the same again)
+        if (!visible || !usable(i)) return
         if (submenuOf(i)) { openSub(i, !pointer); return }
         const id = entries[i].id
         close()
@@ -150,7 +151,7 @@ Item {
         else if (row.y + row.height > subFlick.contentY + subFlick.height) subFlick.contentY = row.y + row.height - subFlick.height
     }
     function chooseSub(i) {
-        if (!usableIn(subEntries, i)) return
+        if (!visible || !usableIn(subEntries, i)) return
         const id = subEntries[i].id
         close()
         chosen(id)

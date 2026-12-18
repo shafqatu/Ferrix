@@ -112,8 +112,6 @@ class Boxes : public QObject
     Q_INVOKABLE QString homeOf(const QString &name) const;
     Q_INVOKABLE void scan();
     Q_INVOKABLE void setApp(const QString &appKey, bool dock, bool search);
-    Q_INVOKABLE void addCommand(const QString &command);
-    Q_INVOKABLE void removeCommand(const QString &command);
     Q_INVOKABLE void findPackages(const QString &text);
     Q_INVOKABLE void install(const QString &package);
     Q_INVOKABLE void removeBox(const QString &name, bool withHome);
@@ -169,8 +167,6 @@ class Boxes : public QObject
     void readExported();
     void watchApps(const QString &box);
     void exportApp(const QVariantMap &app, bool dock, bool search);
-    void addAppCommands(const QString &box, const QString &appKey, const QString &exec);
-    void removeAppCommands(const QString &box, const QString &appKey);
     void setPinned(const QString &desktopId, bool on);
     QString appsDir() const;
     QString desktopIdFor(const QString &box, const QString &appKey) const;

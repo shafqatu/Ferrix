@@ -21,7 +21,7 @@ Column {
     readonly property var tone: AiPaint.tones(t, c)
     readonly property var ic: AiPaint.icons
     readonly property int keep: AiHistory.keepDays
-    readonly property var days: { AiHistory.count; return AiHistory.perDay(36) }
+    readonly property var days: AiHistory.count >= 0 ? AiHistory.perDay(36) : []
     readonly property int most: Math.max(1, ...days.map((d) => d.count))
 
     function pastAnswers() {

@@ -613,6 +613,7 @@ QJsonArray addCommands(const Kind &k, const QString &package)
     const QString dir = QDir::homePath() + "/.local/bin";
     QStringList path = qEnvironmentVariable("PATH", "/usr/local/bin:/usr/bin:/bin").split(':', Qt::SkipEmptyParts);
     path.removeAll(dir);
+    path.removeIf([](const QString &p) { return p.endsWith(QLatin1String("/ferrix/box-commands")); });   // other boxes' (boxanswers.h)
     for (const QString &file : QString::fromUtf8(r.out).split('\n', Qt::SkipEmptyParts)) {
         const QString name = QFileInfo(file).fileName();
         if (!QRegularExpression("^[A-Za-z0-9_.+-]+$").match(name).hasMatch()) continue;
@@ -625,7 +626,7 @@ QJsonArray addCommands(const Kind &k, const QString &package)
         QDir().mkpath(dir);
         QSaveFile f(target);
         if (!f.open(QIODevice::WriteOnly)) continue;
-        f.write(QStringLiteral("#!/bin/sh\n# ferrix-box %1\n# %2 from the %3 (installed by Ferrix's Installer)\nexec ferrix-box run %1 %2 \"$@\"\n")
+        f.write(QStringLiteral("#!/bin/sh\n# ferrix-box %1\n# %2 from the %3 (installed by Ferrix's Installer)\nexec ferrix-box cmd --box %1 %2 \"$@\"\n")
                     .arg(k.box, name, k.title).toUtf8());
         if (!f.commit()) continue;
         QFile::setPermissions(target, QFile::permissions(target) | QFile::ExeOwner | QFile::ExeGroup | QFile::ExeOther);

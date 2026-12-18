@@ -33,7 +33,7 @@ Item {
     readonly property bool ready: Scanning.state === "" && Scanning.device !== "" && opts.glass !== undefined
     readonly property bool running: Scanning.state === "previewing" || Scanning.state === "scanning"
     readonly property bool cropped: cropX > 0.001 || cropY > 0.001 || cropW < 0.999 || cropH < 0.999
-    readonly property string fileName: { dlg.clock; return Scanning.fileName(dlg.format) }
+    readonly property string fileName: dlg.clock >= 0 ? Scanning.fileName(dlg.format) : ""
 
     // The dialog's own colours: on the theme's pop-up surface (dark in Glass)
     readonly property bool glassTheme: t.style === "glass"

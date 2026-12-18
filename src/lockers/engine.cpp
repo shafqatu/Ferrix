@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "boxanswers.h"
 #include "unixhttp.h"
 
 #include <QDateTime>
@@ -366,28 +367,10 @@ bool Engine::hasImage(const QString &ref) const
     return false;
 }
 
-QVariantMap Engine::tileFor(const QString &nameIn) const
+QVariantMap Engine::tileFor(const QString &name) const
 {
-    // The image's own name (nginx for docker.io/library/nginx:alpine), its first letter and a colour from it
-    QString name = nameIn.section('/', -1).section(':', 0, 0).section('@', 0, 0);
-    if (name.isEmpty()) name = nameIn;
-    static const QHash<QString, QString> known{
-        {"postgres", "#2563EB"}, {"nginx", "#16A34A"}, {"valkey", "#DC2626"}, {"redis", "#DC2626"}, {"ubuntu", "#E95420"},
-        {"fedora", "#3C6EB4"}, {"debian", "#A80030"}, {"arch", "#1793D1"}, {"alpine", "#0D597F"}, {"opensuse", "#4D9A2A"},
-        {"rocky", "#0F9D76"}, {"mariadb", "#0E7490"}, {"mysql", "#0E7490"}, {"httpd", "#B91C1C"}, {"node", "#15803D"},
-        {"python", "#2563EB"}, {"golang", "#0891B2"}, {"rust", "#B45309"}, {"jupyter", "#D97706"}, {"minimal-notebook", "#D97706"}};
-    static const QStringList palette{"#2563EB", "#7C3AED", "#DB2777", "#DC2626", "#EA580C", "#16A34A", "#0D9488", "#0891B2", "#4F46E5", "#B45309"};
-    QString hue;
-    for (auto it = known.begin(); it != known.end(); ++it)
-        if (name.startsWith(it.key())) { hue = it.value(); break; }
-    if (hue.isEmpty()) {
-        uint h = 0;
-        for (const QChar ch : name) h = h * 31 + ch.unicode();
-        hue = palette.at(h % palette.size());
-    }
-    QString letter = name.left(1).toUpper();
-    if (letter.isEmpty() || !letter.at(0).isLetterOrNumber()) letter = "?";
-    return {{"letter", letter}, {"hue", hue}};
+    const answers::Tile t = answers::tileFor(name);
+    return {{"letter", t.letter}, {"hue", t.hue}};
 }
 
 void Engine::rebuildItems()
@@ -1225,9 +1208,16 @@ QStringList Engine::homeFolders() const
 
 QString Engine::homePath() const { return QDir::homePath(); }
 
-void Engine::openTerminal(const QStringList &command) const
+void Engine::openTerminal(const QStringList &command, const QString &note) const
 {
-    QProcess::startDetached("ferrix-terminal", QStringList{"-e"} + command);
+    // The window closes when its shell ends. One that couldn't start (a container
+    // without any shell) has said why: the window waits for Enter, so it can be read.
+    static const QString run = QStringLiteral(
+        "[ -z \"$1\" ] || printf '\\033[2m%s\\033[0m\\n' \"$1\"; shift; t=$(date +%s); \"$@\"; s=$?; "
+        "if [ $s -ge 125 ] && [ $s -le 127 ] && [ $(($(date +%s) - t)) -lt 3 ]; then read -r _; fi; exit $s");
+    QStringList args;
+    if (!command.isEmpty()) args = QStringList{"--working-directory", QDir::homePath(), "-e", "sh", "-c", run, "sh", note} + command;
+    QProcess::startDetached("ferrix-terminal", args);
 }
 
 QStringList Engine::composeFiles() const

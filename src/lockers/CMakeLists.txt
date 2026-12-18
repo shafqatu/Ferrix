@@ -1,13 +1,11 @@
 # Lockers: containers and Linux boxes with Podman, rootless, in the
 # desktop's look (Qt Quick, no GTK or KDE). Talks to Podman's API on its
 # socket for what is there (live), runs podman and docker-compose for
-# changes. The terminal inside a container is Ferrix Terminal's own view
-# (libvterm), built in here too. Virtual machines: QEMU run as you
+# changes. A terminal inside a container or box opens in Ferrix Terminal.
+# Virtual machines: QEMU run as you
 # (ferrix-vm, in the user unit ferrix-vm@NAME.service), their windows a
 # client of QEMU's D-Bus display (GIO's D-Bus, sound with Qt Multimedia).
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(VTERM REQUIRED IMPORTED_TARGET vterm)
-pkg_check_modules(FRIBIDI REQUIRED IMPORTED_TARGET fribidi)
 pkg_check_modules(LOCKERS_GIO REQUIRED IMPORTED_TARGET gio-2.0 gio-unix-2.0)
 find_package(Qt6 REQUIRED COMPONENTS Network Multimedia)
 
@@ -19,8 +17,6 @@ qt_add_executable(ferrix-lockers
     ${CMAKE_SOURCE_DIR}/common/themeicon.cpp ${CMAKE_SOURCE_DIR}/common/themeicon.h
 )
 set_source_files_properties(Look.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-# Ferrix Terminal's colours and type for each theme, shared with it
-set_source_files_properties(${CMAKE_SOURCE_DIR}/terminal/Looks.js PROPERTIES QT_RESOURCE_ALIAS TerminalLooks.js)
 qt_add_qml_module(ferrix-lockers
     URI Ferrix.Lockers
     VERSION 1.0
@@ -45,7 +41,6 @@ qt_add_qml_module(ferrix-lockers
         DetailPage.qml
         WallsView.qml
         WallsMini.qml
-        TermPane.qml
         NewBox.qml
         BoxPage.qml
         VmsPage.qml
@@ -60,8 +55,10 @@ qt_add_qml_module(ferrix-lockers
         CopiesPage.qml
         CopiesTab.qml
         PutBackSheet.qml
+        CommandsPage.qml
+        WhoAnswers.qml
+        WhoTile.qml
         AddonCard.qml
-        ${CMAKE_SOURCE_DIR}/terminal/Looks.js
     SOURCES
         engine.cpp engine.h
         boxes.cpp boxes.h
@@ -73,18 +70,33 @@ qt_add_qml_module(ferrix-lockers
         vmconfig.cpp vmconfig.h
         vmscreen.cpp vmscreen.h
         copies.cpp copies.h
-        ${CMAKE_SOURCE_DIR}/terminal/terminalview.cpp ${CMAKE_SOURCE_DIR}/terminal/terminalview.h
+        boxanswers.cpp boxanswers.h boxpm.h
+        boxfolder.cpp boxfolder.h
+        commands.cpp commands.h
 )
-target_include_directories(ferrix-lockers PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/terminal)
+target_include_directories(ferrix-lockers PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ferrix-lockers PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate Qt6::DBus Qt6::Network Qt6::Multimedia
-    PkgConfig::VTERM PkgConfig::FRIBIDI PkgConfig::LOCKERS_GIO util crypt
+    PkgConfig::LOCKERS_GIO util crypt
     ferrixuiplugin
 )
 install(TARGETS ferrix-lockers RUNTIME DESTINATION bin)
 install(PROGRAMS ferrix-box DESTINATION bin)
 # A box's own X server for apps that only draw with X11 (ferrix-box starts it)
 install(PROGRAMS ferrix-box-x11 DESTINATION libexec/ferrix)
+
+# Commands typed in Ferrix Terminal that a Linux box has and Ferrix doesn't
+# (boxanswers.h): the program that answers them, and `box`, its name for people
+qt_add_executable(ferrix-box-commands boxcmd.cpp boxanswers.cpp boxanswers.h boxindex.cpp boxindex.h boxfolder.cpp boxfolder.h boxpm.h
+    boxuse.cpp boxuse.h)
+target_include_directories(ferrix-box-commands PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ferrix-box-commands PRIVATE Qt6::Core)
+install(TARGETS ferrix-box-commands RUNTIME DESTINATION libexec/ferrix)
+install(CODE "file(CREATE_LINK ../libexec/ferrix/ferrix-box-commands \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin/box\" SYMBOLIC)")
+find_package(Qt6 REQUIRED COMPONENTS Test)
+add_executable(ferrix-boxanswers-tests EXCLUDE_FROM_ALL tests/tst_boxanswers.cpp boxanswers.cpp boxanswers.h)
+target_include_directories(ferrix-boxanswers-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ferrix-boxanswers-tests PRIVATE Qt6::Core Qt6::Test)
 
 # The Debian apps box and the Fedora box, which software packages install
 # into (the Installer, Control Panel › Software, the shell's uninstall and a

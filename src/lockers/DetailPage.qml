@@ -4,14 +4,12 @@ import Ferrix.Lockers
 
 // One container: Overview (live processor and memory, where it is reached,
 // what it was made from), Logs (live, searchable, errors picked out) and
-// Walls (what it can reach), with a terminal inside it below.
+// Walls (what it can reach). Terminal opens a shell inside it in Ferrix Terminal.
 Item {
     id: page
     property string name: ""
     // Read again whenever the lists change (totals changes with every refresh)
     readonly property var row: Lockers.totals.all >= 0 ? Lockers.item(name) : ({})
-    property bool terminal: false
-    readonly property string shellCommand: "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi"
 
     PageHeader {
         id: head
@@ -59,17 +57,17 @@ Item {
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             width: termRow.implicitWidth + 20; height: 26
             radius: Look.pillR
-            color: page.terminal ? Look.accentSoft : (termMouse.containsMouse ? Theme.c.hover : "transparent")
-            border.width: Look.mono || !page.terminal ? 1 : 0; border.color: Look.mono ? Look.ink : Look.cardBorder
+            color: termMouse.containsMouse ? Theme.c.hover : "transparent"
+            border.width: 1; border.color: Look.mono ? Look.ink : Look.cardBorder
             opacity: page.row.running ? 1 : 0.45
             Row {
                 id: termRow
                 anchors.centerIn: parent
                 spacing: 6
-                PathIcon { anchors.verticalCenter: parent.verticalCenter; path: Look.icons.term; size: 14; lineWidth: 2.2; color: page.terminal ? Look.accent : Theme.c.text }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: page.terminal ? qsTr("Terminal open") : qsTr("Terminal"); color: page.terminal ? Look.accent : Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                PathIcon { anchors.verticalCenter: parent.verticalCenter; path: Look.icons.term; size: 14; lineWidth: 2.2; color: Theme.c.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Terminal"); color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
             }
-            MouseArea { id: termMouse; anchors.fill: parent; hoverEnabled: true; enabled: !!page.row.running; cursorShape: Qt.PointingHandCursor; onClicked: page.terminal = !page.terminal }
+            MouseArea { id: termMouse; anchors.fill: parent; hoverEnabled: true; enabled: !!page.row.running; cursorShape: Qt.PointingHandCursor; onClicked: win.containerTerminal(page.name) }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Terminal inside %1").arg(page.name)
         }
     }
@@ -79,8 +77,8 @@ Item {
         anchors.top: tabs.bottom; anchors.topMargin: 12
         anchors.left: parent.left; anchors.leftMargin: 18
         anchors.right: parent.right; anchors.rightMargin: 18
-        anchors.bottom: term.visible ? term.top : parent.bottom
-        anchors.bottomMargin: term.visible ? 10 : 16
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 16
 
         // ---- overview ----
         Flickable {
@@ -281,25 +279,6 @@ Item {
             anchors.fill: parent
             visible: win.tab === "walls"
             name: win.tab === "walls" ? page.name : ""
-        }
-    }
-
-    // ---- a terminal inside it ----
-    Loader {
-        id: term
-        visible: page.terminal && !!page.row.running
-        active: visible
-        anchors.left: parent.left; anchors.leftMargin: 18
-        anchors.right: parent.right; anchors.rightMargin: 18
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 16
-        height: visible ? Math.min(240, parent.height * 0.42) : 0
-        sourceComponent: Component {
-            TermPane {
-                command: ["podman", "exec", "-it", "--detach-keys=", page.name, "sh", "-c", page.shellCommand]
-                title: qsTr("Inside %1").arg(page.name)
-                note: qsTr("“root” here is root only inside %1, never on Ferrix").arg(page.name)
-                onCloseAsked: page.terminal = false
-            }
         }
     }
 }

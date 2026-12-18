@@ -6,6 +6,7 @@ import Ferrix.Lockers
 Rectangle {
     id: mini
     property string name: ""
+    readonly property var row: Lockers.totals.all >= 0 ? Lockers.item(name) : ({})
     property var walls: ({ files: [], online: true, devices: 0 })
     Component.onCompleted: if (name !== "") Lockers.walls(name)
     onNameChanged: if (name !== "") Lockers.walls(name)
@@ -26,7 +27,7 @@ Rectangle {
         }
         Text {
             width: parent.width; wrapMode: Text.Wrap
-            text: mini.shared.length === 0 ? qsTr("None of your folders: only its own home.")
+            text: mini.shared.length === 0 ? (mini.row.kind === "box" && !mini.row.appsBox ? qsTr("Only its own home. A folder of yours opens while a command you typed there runs.") : qsTr("None of your folders: only its own home."))
                                            : qsTr("Your folders: %1.").arg(mini.shared.map(f => f.source + (f.write ? "" : qsTr(" (read only)"))).join(", "))
             color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
         }

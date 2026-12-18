@@ -79,6 +79,9 @@ profile ferrix-workflow-run /usr/libexec/ferrix-workflow-run {
   deny "@{HOME}/Linux files/*/bin/{,**}" wl,
   deny @{HOME}/.config/{systemd,environment.d,autostart,containers}/{,**} wl,
   deny @{HOME}/.local/bin/{,**} wl,
+  # Which Linux box answers a command in Terminal, and which folders it sees
+  deny @{HOME}/.local/share/ferrix/box-commands/{,**} wl,
+  deny @{HOME}/.{config,cache}/ferrix/lockers/{,**} wl,
   deny @{HOME}/.local/share/applications/{,**} wl,
 
   # Run a command: shell text from the workflow, as you. It can do what you

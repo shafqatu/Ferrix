@@ -19,6 +19,7 @@
 #include <QSGRectangleNode>
 #include <QStyleHints>
 #include <QTextLayout>
+#include <QSysInfo>
 #include <QUrl>
 #include <QtMath>
 
@@ -756,7 +757,11 @@ int TerminalView::onOsc(int command, VTermStringFragment frag, void *user)
     if (v->m_oscBuf.size() < 8192) v->m_oscBuf.append(frag.str, qsizetype(frag.len));
     if (frag.final) {
         const QUrl url(QString::fromUtf8(v->m_oscBuf));
-        const QString dir = url.isLocalFile() ? url.toLocalFile() : QString();
+        // file://HOST/folder: with the host in it, toLocalFile() would say
+        // //HOST/folder. Another computer's, or a box's, folder isn't one here.
+        const QString host = url.host();
+        const bool here = host.isEmpty() || host == QLatin1String("localhost") || host.compare(QSysInfo::machineHostName(), Qt::CaseInsensitive) == 0;
+        const QString dir = url.scheme() == QLatin1String("file") && here ? url.path() : QString();
         if (!dir.isEmpty() && dir != v->m_cwd) { v->m_cwd = dir; emit v->workingDirectoryChanged(); }
     }
     return 1;

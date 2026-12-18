@@ -137,7 +137,7 @@ Window {
 
     function zoomBy(step) { TerminalApp.zoom = Math.max(50, Math.min(300, TerminalApp.zoom + step)) }
 
-    // ---- the title bar's cards (Colours, Settings, Commands) ------------------------
+    // ---- the title bar's cards (Colours, Settings, Commands, the box) ------------------------
     property string openTool: ""
     property string lastClosedTool: ""
     property double lastClosedAt: 0
@@ -155,7 +155,8 @@ Window {
         if (lastClosedTool === name && Date.now() - lastClosedAt < 400) return
         openTool = name
         Qt.callLater(() => {
-            const card = name === "colours" ? coloursSheet : name === "settings" ? settingsCard : name === "cmds" ? commandsLoader.item : null
+            const card = name === "colours" ? coloursSheet : name === "settings" ? settingsCard : name === "cmds" ? commandsLoader.item
+                       : name === "box" ? boxLoader.item : null
             if (card) card.forceActiveFocus()
         })
     }
@@ -385,6 +386,7 @@ Window {
             z: 5                      // its tooltips over the page
             width: parent.width
             title: win.title
+            titleSlides: true
             clear: true
             active: win.active
             maximized: win.maximized
@@ -397,6 +399,65 @@ Window {
             Row {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
+                // Which Linux box answers in this folder (Lockers' boxes; not there without one)
+                Rectangle {
+                    id: boxButton
+                    readonly property var here: BoxFolders.boxes ? BoxFolders.here(win.current ? win.current.workingDirectory : "") : ({})
+                    readonly property string box: here.box || ""
+                    readonly property bool on: win.openTool === "box"
+                    readonly property color ink: win.t.titleClear ? win.t.winText : win.t.toolText
+                    // (a tab that is a shell inside a box, or another program, has no folder to choose for)
+                    visible: BoxFolders.boxes.length > 0 && !(win.current && win.currentPage.ownCommand(win.current))
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: boxRow.implicitWidth + 16; height: 28
+                    radius: win.t.appRadius > 0 ? 6 : 0
+                    color: on ? Qt.rgba(ink.r, ink.g, ink.b, 0.2) : boxMouse.containsMouse ? Qt.rgba(ink.r, ink.g, ink.b, 0.12) : "transparent"
+                    border.width: on && win.t.style === "mono" ? 1 : 0
+                    border.color: ink
+                    Accessible.role: Accessible.Button
+                    Accessible.name: box ? qsTr("This folder uses %1").arg(box) : qsTr("Box for this folder: as usual")
+                    Row {
+                        id: boxRow
+                        x: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 6
+                        PathIcon {
+                            visible: boxButton.box === ""
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: 17; lineWidth: 1.9; color: boxButton.ink
+                            path: "M12 3l8 4.2v9.6L12 21l-8-4.2V7.2z M4 7.2l8 4.3l8-4.3 M12 11.5V21"
+                        }
+                        BoxTile {
+                            visible: boxButton.box !== ""
+                            anchors.verticalCenter: parent.verticalCenter
+                            size: 18; letter: boxButton.here.letter || "?"; hue: boxButton.here.hue || "#475569"
+                        }
+                        Text {
+                            visible: frame.width > 640
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, 150); elide: Text.ElideRight
+                            text: boxButton.box || qsTr("As usual")
+                            color: boxButton.ink
+                            font.family: win.t.font; font.pixelSize: Theme.fs(12.5); font.weight: Font.DemiBold
+                        }
+                        PathIcon { anchors.verticalCenter: parent.verticalCenter; size: 11; lineWidth: 2.6; path: "M6 9.5l6 6l6-6"; color: boxButton.ink }
+                    }
+                    MouseArea { id: boxMouse; anchors.fill: parent; hoverEnabled: true; onClicked: win.toggleTool("box") }
+                    Timer { id: boxTip; interval: 650; running: boxMouse.containsMouse && !boxMouse.pressed }
+                    Glass {
+                        kind: "menu"
+                        visible: boxMouse.containsMouse && !boxTip.running && win.openTool === ""
+                        x: 0; y: boxButton.height + 6
+                        width: boxTipText.implicitWidth + 18; height: boxTipText.implicitHeight + 10
+                        Text {
+                            id: boxTipText
+                            anchors.centerIn: parent
+                            text: qsTr("The Linux box this folder uses")
+                            color: win.t.text
+                            font.family: win.t.font; font.pixelSize: Theme.fs(12)
+                        }
+                    }
+                }
                 ToolButton {
                     tip: qsTr("Find"); keys: "Ctrl+Shift+F"; on: win.findOpen
                     path: "M16.5 10.5a6 6 0 1 1-12 0a6 6 0 1 1 12 0 M15 15l5 5"
@@ -521,6 +582,10 @@ Window {
                             }
                             return names
                         }
+                        function ownCommand(v) {
+                            for (let i = 0; i < paneBoxes.count; ++i) if (viewAt(i) === v) return paneBoxes.itemAt(i).own
+                            return false
+                        }
                         function foregroundName() { const n = busyNames(); return n.length ? n[0] : "" }
                         function addPane(directory) {
                             panes.append({ pid: nextPane++, pdir: directory || "", pcmd: "[]" })
@@ -554,6 +619,8 @@ Window {
                                 required property string pdir
                                 required property string pcmd
                                 readonly property alias view: view
+                                // Started with a command of its own (a shell inside a box, from Lockers)
+                                readonly property bool own: pcmd !== "[]"
                                 readonly property bool second: index === 1
                                 readonly property real cut: Math.round(tabPage.line)
                                 x: second && !tabPage.vertical ? cut + 1 : 0
@@ -810,11 +877,11 @@ Window {
             border.color: win.t.winOutline
         }
 
-        // A press outside Settings or Commands closes it (and goes on to what's under it)
+        // A press outside Settings, Commands or the box's card closes it (and goes on to what's under it)
         MouseArea {
             anchors.fill: parent
             z: 40
-            visible: win.openTool === "settings" || win.openTool === "cmds"
+            visible: win.openTool === "settings" || win.openTool === "cmds" || win.openTool === "box"
             onPressed: (e) => { win.closeTool(); e.accepted = false }
         }
         SettingsCard {
@@ -838,6 +905,26 @@ Window {
             sourceComponent: CommandsCard {
                 onTypeCommand: (command) => win.typeCommand(command)
                 onSaveRequested: win.openSaveCommand()
+                onCloseRequested: win.closeTool()
+            }
+        }
+
+        Loader {
+            id: boxLoader
+            z: 41
+            active: win.openTool === "box"
+            x: under(frame.width, win.openTool)
+            function under(width, tool) {       // (where the button is, each time it's opened)
+                return Math.max(8, Math.min(boxButton.mapToItem(frame, 0, 0).x, width - 408 - 12))
+            }
+            y: titleBar.height + 2
+            sourceComponent: BoxCard {
+                directory: win.current ? win.current.workingDirectory : ""
+                onOpenInside: (box) => {
+                    const dir = directory
+                    win.closeTool(false)
+                    win.newTab(dir, ["box", box])
+                }
                 onCloseRequested: win.closeTool()
             }
         }

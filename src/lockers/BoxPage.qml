@@ -2,15 +2,16 @@ import QtQuick
 import Ferrix.Ui
 import Ferrix.Lockers
 
-// One Linux box: its apps (each on the dock and in search, or not, with a
-// badge naming the box), its commands for Ferrix Terminal, adding software
+// One Linux box: how many commands it has for Ferrix Terminal and which it was
+// chosen for (commands.cpp), its apps (each on the dock and in search, or not,
+// with a badge naming the box), adding software
 // from its own Linux, where its files are, its USB and serial devices (the
-// switch, and what is plugged in and passed), and a terminal inside it.
+// switch, and what is plugged in and passed). "Terminal in it" opens a shell
+// inside it in Ferrix Terminal.
 Item {
     id: page
     property string name: ""
     readonly property var row: Lockers.totals.all >= 0 ? Lockers.item(name) : ({})
-    property bool terminal: false
     readonly property var hero: Look.heroOf(row.hue || "#E95420")
     readonly property var uses: []
     readonly property var hw: Boxes.hardware
@@ -18,6 +19,28 @@ Item {
     // "Stop when I'm not using it": its minutes (0: off), and what its agent sees
     readonly property int stopAfter: (Boxes.idle.minutes || {})[name] || 0
     readonly property var use: (Boxes.idle.boxes || {})[name] || null
+    // An Installer's box: its commands are in Terminal already, and no folder opens to it
+    readonly property bool appsBox: (row.appsBox || "") !== ""
+    property int looked: 0                  // counts up, so that "is running" follows what runs
+    // (asked in a condition, not on a line of its own: the QML compiler leaves such a line out)
+    readonly property var cmds: looked >= 0 && BoxCommands.total >= 0 ? BoxCommands.of(name) : ({})
+    readonly property var clash: BoxCommands.total >= 0 ? BoxCommands.clash(name) : ({})
+    Timer { interval: 3000; repeat: true; running: page.visible && !page.appsBox && page.row.running === true && Qt.application.state === Qt.ApplicationActive; onTriggered: page.looked++ }
+
+    // Under a long list of packages, what an install says and asks would be out of sight
+    property string clashSeen: ""
+    onClashChanged: {
+        const now = clash.command || ""
+        if (now !== "" && now !== clashSeen) Qt.callLater(page.showIt, clashCard)
+        clashSeen = now
+    }
+    readonly property bool installing: Boxes.installing.running === true && Boxes.installing.box === name
+    onInstallingChanged: if (installing) Qt.callLater(page.showIt, logCard)
+    function showIt(card) {
+        leftCol.forceLayout()
+        const end = card.y + card.height + 8 - leftFlick.height
+        if (card.visible && end > leftFlick.contentY) leftFlick.contentY = Math.min(end, Math.max(0, leftCol.implicitHeight - leftFlick.height))
+    }
 
     // Its words follow what opens and closes while the page is in front
     Timer {
@@ -53,7 +76,7 @@ Item {
         showTile: true; box: true; letter: page.row.letter || "?"; hue: page.row.hue || "#64748B"
         title: page.name
         sub: qsTr("%1 · Linux box · %2").arg(page.row.system || page.row.image || "").arg(page.row.running ? qsTr("running for %1").arg(page.row.since) : qsTr("stopped"))
-        PushButton { text: page.terminal ? qsTr("Hide terminal") : qsTr("Terminal in it"); onClicked: page.terminal = !page.terminal }
+        PushButton { text: qsTr("Terminal in it"); onClicked: win.boxTerminal(page.name) }
         PushButton { text: page.row.running ? qsTr("Stop") : qsTr("Start"); onClicked: page.row.running ? Lockers.stop(page.name) : Lockers.start(page.name) }
         PushButton { text: qsTr("Remove…"); danger: true; onClicked: win.askRemove(page.row) }
     }
@@ -112,8 +135,8 @@ Item {
         anchors.top: tabs.bottom; anchors.topMargin: 12
         anchors.left: parent.left; anchors.leftMargin: 18
         anchors.right: parent.right; anchors.rightMargin: 18
-        anchors.bottom: term.visible ? term.top : parent.bottom
-        anchors.bottomMargin: term.visible ? 10 : 16
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 16
 
         // ---- left: its apps, its commands, more software ----
         Flickable {
@@ -126,6 +149,69 @@ Item {
                 id: leftCol
                 width: leftFlick.width - 12
                 spacing: 10
+
+                // Every command in it works in Ferrix Terminal
+                Rectangle {
+                    id: cmdCard
+                    readonly property var look: Look.heroOf("#0F766E")
+                    visible: !page.appsBox
+                    width: parent.width
+                    height: cmdCol.implicitHeight + 24
+                    radius: Look.heroR
+                    border.width: 1; border.color: look.border
+                    gradient: Gradient { GradientStop { position: 0; color: cmdCard.look.a } GradientStop { position: 1; color: cmdCard.look.b } }
+                    Column {
+                        id: cmdCol
+                        x: 12; y: 12; width: parent.width - 24
+                        spacing: 10
+                        Row {
+                            width: parent.width
+                            spacing: 12
+                            Rectangle {
+                                id: cmdTile
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 38; height: 38; radius: Look.square ? 0 : 10
+                                color: Look.mono ? Look.ink : "#0F766E"
+                                PathIcon { anchors.centerIn: parent; path: Look.icons.term; size: 20; lineWidth: 2.4; color: Look.mono ? Look.paper : "#FFFFFF" }
+                            }
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 38 - seeThem.width - 24
+                                spacing: 1
+                                Text {
+                                    width: parent.width; wrapMode: Text.Wrap
+                                    text: page.cmds.count > 0 ? (page.cmds.count === 1 ? qsTr("1 command, ready in Ferrix Terminal") : qsTr("%1 commands, ready in Ferrix Terminal").arg(page.cmds.count.toLocaleString(Qt.locale(), "f", 0)))
+                                        : BoxCommands.reading ? qsTr("Looking for its commands…") : qsTr("Its commands work in Ferrix Terminal")
+                                    color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold
+                                }
+                                Text { width: parent.width; wrapMode: Text.Wrap; text: page.cmds.count > 0 || BoxCommands.reading || page.row.running ? qsTr("Found when you type them. Nothing to add here.") : qsTr("Start the box once, and they are found."); color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5) }
+                            }
+                            PushButton { id: seeThem; anchors.verticalCenter: parent.verticalCenter; text: qsTr("See them"); fontSize: 12; enabled: page.cmds.count > 0; onClicked: { BoxCommands.show = "all"; win.go("commands") } }
+                        }
+                        Flow {
+                            visible: page.cmds.chosen !== undefined && page.cmds.chosen.length > 0
+                            width: parent.width
+                            spacing: 6
+                            Text { height: 24; verticalAlignment: Text.AlignVCenter; text: qsTr("You chose this box for"); color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12) }
+                            Repeater {
+                                model: page.cmds.chosen || []
+                                delegate: Rectangle {
+                                    id: cmdChip
+                                    required property string modelData
+                                    width: chipText.implicitWidth + 34; height: 24; radius: Look.square ? 0 : 12
+                                    color: Look.cardSolid
+                                    border.width: 1; border.color: Look.cardBorder
+                                    Text { id: chipText; x: 10; anchors.verticalCenter: parent.verticalCenter; text: cmdChip.modelData; color: Theme.c.text; font.family: Theme.t.monoFont; font.pixelSize: Theme.fs(11.5) }
+                                    PathIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; path: Look.icons.x; size: 10; lineWidth: 2.6; color: Theme.c.muted }
+                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: BoxCommands.choose(cmdChip.modelData, "") }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Remove %1").arg(cmdChip.modelData)
+                                    Accessible.onPressAction: BoxCommands.choose(cmdChip.modelData, "")
+                                }
+                            }
+                        }
+                    }
+                }
 
                 Rectangle {
                     width: parent.width
@@ -183,32 +269,14 @@ Item {
                             text: page.row.running ? qsTr("No apps with windows in it yet. Add some below.") : qsTr("Start the box to see its apps.")
                             color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
                         }
-                        // Commands for Ferrix Terminal
-                        Item {
-                            width: parent.width; height: cmdFlow.implicitHeight + 20
-                            Flow {
-                                id: cmdFlow
-                                x: 12; y: 10; width: parent.width - 24
-                                spacing: 6
-                                Row {
-                                    spacing: 6; height: 24
-                                    PathIcon { anchors.verticalCenter: parent.verticalCenter; path: Look.icons.term; size: 15; lineWidth: 2.2; color: Theme.c.text }
-                                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Commands for Ferrix Terminal:"); color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12) }
-                                }
-                                Repeater {
-                                    model: Boxes.commands
-                                    delegate: Pill {
-                                        required property string modelData
-                                        height: 24
-                                        tone: "info"; text: modelData + "  ✕"
-                                        Accessible.role: Accessible.Button
-                                        Accessible.name: qsTr("Remove %1").arg(modelData)
-                                        Accessible.onPressAction: Boxes.removeCommand(modelData)
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Boxes.removeCommand(parent.modelData) }
-                                    }
-                                }
-                                Field { width: 120; mono: true; placeholder: qsTr("add one"); onAccepted: { Boxes.addCommand(text); text = "" } }
-                            }
+                        // An Installer's box: the commands that came with its apps
+                        Text {
+                            visible: page.appsBox && Boxes.commands.length > 0
+                            x: 12; width: parent.width - 24
+                            topPadding: 10; bottomPadding: 12
+                            wrapMode: Text.Wrap
+                            text: qsTr("In Ferrix Terminal: %1").arg(Boxes.commands.join(", "))
+                            color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
                         }
                     }
                 }
@@ -248,6 +316,7 @@ Item {
                     }
                 }
                 Rectangle {
+                    id: logCard
                     visible: Boxes.installing.name !== undefined && Boxes.installing.box === page.name
                     width: leftCol.width; height: 150
                     radius: Look.ir
@@ -267,6 +336,39 @@ Item {
                         clip: true
                         onContentHeightChanged: contentY = Math.max(0, contentHeight - height)
                         Text { id: logText; width: parent.width; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText; text: (Boxes.installing.log || "").split("\n").slice(-60).join("\n"); color: Theme.c.muted; font.family: Theme.t.monoFont; font.pixelSize: Theme.fs(10.5) }
+                    }
+                }
+                // It brought a command that somebody else answers: who, from now on?
+                Rectangle {
+                    id: clashCard
+                    visible: !!page.clash.command && !Boxes.installing.running
+                    width: leftCol.width; height: clashCol.implicitHeight + 24
+                    radius: Look.ir + 2
+                    color: Look.tone("ok").soft
+                    border.width: 1; border.color: Look.mono ? Look.ink : Look.tone("ok").fill
+                    PathIcon { property bool upright: true; x: 12; y: 13; path: Look.icons.ok; size: 18; lineWidth: 2.6; color: Look.tone("ok").ink }
+                    Column {
+                        id: clashCol
+                        x: 40; y: 12; width: parent.width - 52
+                        spacing: 8
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("%1 is installed in %2").arg(page.clash.command || "").arg(page.name); color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(13); font.weight: Font.DemiBold }
+                        Text {
+                            readonly property var k: page.clash
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: (k.who === "Ferrix" ? qsTr("When you type %1, Ferrix’s own answers.").arg(k.command || "")
+                                 : !k.who ? qsTr("When you type %1, Ferrix Terminal asks which box answers.").arg(k.command || "")
+                                 : k.today ? qsTr("When you type %1, %2 answers: you chose it today.").arg(k.command).arg(k.who)
+                                 : k.since ? qsTr("When you type %1, %2 answers: you chose it on %3.").arg(k.command).arg(k.who).arg(k.since)
+                                 : qsTr("When you type %1, %2 answers.").arg(k.command).arg(k.who))
+                                + " " + qsTr("Should %1 answer from now on?").arg(page.name)
+                            color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12); lineHeight: 1.15
+                        }
+                        Flow {
+                            width: parent.width
+                            spacing: 8
+                            PushButton { primary: true; fontSize: 12; text: page.clash.who === "Ferrix" ? qsTr("Keep Ferrix’s") : page.clash.who ? qsTr("Keep %1’s").arg(page.clash.who) : qsTr("Ask me"); onClicked: BoxCommands.settleClash("") }
+                            PushButton { fontSize: 12; text: qsTr("Use %1’s").arg(page.name); onClicked: BoxCommands.settleClash(page.name) }
+                        }
                     }
                 }
                 Text {
@@ -316,6 +418,59 @@ Item {
                                 color: Look.accent; font.family: Theme.t.font; font.pixelSize: Theme.fs(12)
                                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Open in Files")
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Qt.openUrlExternally("file://" + (page.row.boxHome || Boxes.homeOf(page.name))) }
+                            }
+                        }
+                    }
+                    // Your folders it has been in through Ferrix Terminal, and the one it's in now
+                    Text { visible: !page.appsBox; text: qsTr("WHAT IT CAN OPEN"); color: page.hero.ink; font.family: Theme.t.font; font.pixelSize: Theme.fs(11); font.weight: Font.Bold; font.letterSpacing: 0.8; topPadding: 4 }
+                    Rectangle {
+                        visible: !page.appsBox
+                        width: parent.width; height: openCol.implicitHeight + 20
+                        radius: Look.ir
+                        color: Look.cardSolid
+                        border.width: 1; border.color: Look.cardBorder
+                        Column {
+                            id: openCol
+                            x: 11; y: 10; width: parent.width - 22
+                            spacing: 0
+                            Repeater {
+                                model: [{ icon: "folder", line: "solid", name: qsTr("Its own home"), text: qsTr("Linux files › %1, always").arg(page.name) }]
+                                    .concat((page.cmds.folders || []).slice().sort((a, b) => (b.open ? 1 : 0) - (a.open ? 1 : 0)).slice(0, 3).map(f => ({
+                                        icon: "folder", line: f.open ? "dash" : "shut", name: f.name,
+                                        text: f.open ? (f.now ? qsTr("%1, %2 is running").arg(f.shown).arg(f.now) : qsTr("%1, open now").arg(f.shown)) : qsTr("%1, shut now").arg(f.shown) })))
+                                    .concat([{ icon: "lock", line: "none", name: qsTr("Everything else of yours"), text: qsTr("Stays shut") }])
+                                delegate: Item {
+                                    id: openRow
+                                    required property var modelData
+                                    width: openCol.width; height: 40
+                                    Canvas {
+                                        id: lineTo
+                                        property bool upright: false   // (src/language) the folder is on its other side there
+                                        y: 0; width: 46; height: parent.height
+                                        readonly property color ink: Look.mono ? Look.ink : openRow.modelData.line === "shut" || openRow.modelData.line === "none" ? Theme.c.muted : page.hero.mid
+                                        onInkChanged: requestPaint()
+                                        onPaint: {
+                                            const g = getContext("2d"); g.reset()
+                                            const kind = openRow.modelData.line
+                                            if (kind === "none" || kind === "shut") return
+                                            g.strokeStyle = ink; g.lineWidth = 2.4; g.lineCap = "round"
+                                            if (kind === "dash") g.setLineDash([1.5, 2.2])
+                                            g.beginPath(); g.moveTo(24, height / 2); g.lineTo(42, height / 2); g.stroke()
+                                        }
+                                    }
+                                    Tile { anchors.verticalCenter: parent.verticalCenter; size: 20; letter: page.row.letter || "?"; hue: page.row.hue || "#64748B"; opacity: openRow.modelData.line === "none" || openRow.modelData.line === "shut" ? 0.35 : 1 }
+                                    PathIcon { x: 48; anchors.verticalCenter: parent.verticalCenter; path: Look.icons[openRow.modelData.icon]; size: 17; lineWidth: 2; color: openRow.modelData.line === "none" || openRow.modelData.line === "shut" ? Theme.c.muted : Theme.c.text }
+                                    Column {
+                                        x: 74; width: parent.width - 74; anchors.verticalCenter: parent.verticalCenter
+                                        Text { width: parent.width; elide: Text.ElideRight; text: openRow.modelData.name; color: Theme.c.text; font.family: Theme.t.font; font.pixelSize: Theme.fs(12); font.weight: Font.DemiBold }
+                                        Text { width: parent.width; elide: Text.ElideMiddle; text: openRow.modelData.text; color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11) }
+                                    }
+                                }
+                            }
+                            Text {
+                                width: parent.width; wrapMode: Text.Wrap; topPadding: 4
+                                text: qsTr("A dashed line is open only while a command you typed there runs.")
+                                color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11)
                             }
                         }
                     }
@@ -621,24 +776,6 @@ Item {
                         color: Theme.c.muted; font.family: Theme.t.font; font.pixelSize: Theme.fs(11.5)
                     }
                 }
-            }
-        }
-    }
-
-    Loader {
-        id: term
-        visible: page.terminal
-        active: visible
-        anchors.left: parent.left; anchors.leftMargin: 18
-        anchors.right: parent.right; anchors.rightMargin: 18
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 16
-        height: visible ? Math.min(260, parent.height * 0.45) : 0
-        sourceComponent: Component {
-            TermPane {
-                command: Boxes.terminalCommand(page.name)
-                title: qsTr("Inside %1").arg(page.name)
-                note: qsTr("sudo here works inside the box only")
-                onCloseAsked: page.terminal = false
             }
         }
     }

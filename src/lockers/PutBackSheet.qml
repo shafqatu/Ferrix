@@ -13,7 +13,7 @@ Item {
     property string name: ""
     property var copy: null
     property string mode: "beside"
-    readonly property var info: { Copies.lockers; return Copies.locker(name) }
+    readonly property var info: Copies.lockers ? Copies.locker(name) : ({})
     readonly property string kind: info.kind || "box"
     readonly property bool here: info.here !== false
     readonly property string newName: copy ? Copies.besideName(name, copy.time) : ""

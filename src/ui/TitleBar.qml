@@ -19,6 +19,9 @@ Item {
     property bool maximized: false
     property real radius: 0                 // top corners, 0 when maximized
     property bool windowButtons: true       // false: the window has its system's own (the Mac Whiteboard)
+    // The app has much more on the right than the window has buttons on the
+    // left (Terminal): a long title moves over rather than being cut short
+    property bool titleSlides: false
     default property alias trailing: trailingSlot.data
     // Beside the window buttons: an app's back button (Control Panel). A Row,
     // so a hidden one takes no room.
@@ -109,18 +112,19 @@ Item {
         const full = Math.min(200, Math.ceil(chipWords.advanceWidth)) + 39
         return bar.width >= Math.max(260, full + 110) ? full + 8 : bar.width >= 131 ? 31 + 8 : 0
     }
-    // With the chip the two sides are far from the same: the title has all the
-    // room between them, and is in the middle of the bar when it fits there
-    readonly property real titleRoom: Theme.once ? bar.width - 2 * (12 + 24) - buttonsSide - trailingSide
+    // With the chip (or titleSlides) the two sides are far from the same: the title
+    // has all the room between them, and is in the middle of the bar when it fits there
+    readonly property bool uneven: Theme.once || titleSlides
+    readonly property real titleRoom: uneven ? bar.width - 2 * (12 + 24) - buttonsSide - trailingSide
                                                  : bar.width - 2 * (12 + sideWidth + 40)
     readonly property real titleShift: {
-        if (!Theme.once) return 0
+        if (!uneven) return 0
         const over = titleText.width / 2 + 12 + 24 + trailingSide - bar.width / 2
         return buttonsRight ? Math.max(0, over) : Math.min(0, -over)
     }
 
     Stripes {
-        anchors.left: parent.left; anchors.leftMargin: 12 + (Theme.once ? (bar.buttonsRight ? bar.trailingSide : bar.buttonsSide) : bar.sideWidth) + 16
+        anchors.left: parent.left; anchors.leftMargin: 12 + (bar.uneven ? (bar.buttonsRight ? bar.trailingSide : bar.buttonsSide) : bar.sideWidth) + 16
         anchors.right: titleText.left; anchors.rightMargin: 8
         anchors.verticalCenter: parent.verticalCenter
         height: 11
@@ -146,7 +150,7 @@ Item {
     }
     Stripes {
         anchors.left: titleText.right; anchors.leftMargin: 8
-        anchors.right: parent.right; anchors.rightMargin: 12 + (Theme.once ? (bar.buttonsRight ? bar.buttonsSide : bar.trailingSide) : bar.sideWidth) + 16
+        anchors.right: parent.right; anchors.rightMargin: 12 + (bar.uneven ? (bar.buttonsRight ? bar.buttonsSide : bar.trailingSide) : bar.sideWidth) + 16
         anchors.verticalCenter: parent.verticalCenter
         height: 11
     }

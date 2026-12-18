@@ -75,6 +75,9 @@ profile ferrix-phone-engine /usr/libexec/ferrix-phone-engine {
   deny /**.desktop wl,
   deny @{HOME}/.config/{systemd,environment.d,autostart}/{,**} wl,
   deny @{HOME}/.local/bin/{,**} wl,
+  # Which Linux box answers a command in Terminal, and which folders it sees
+  deny @{HOME}/.local/share/ferrix/box-commands/{,**} wl,
+  deny @{HOME}/.{config,cache}/ferrix/lockers/{,**} wl,
   deny @{HOME}/.local/share/applications/{,**} wl,
   deny @{HOME}/bin/{,**} wl,
 

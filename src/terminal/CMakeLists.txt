@@ -18,12 +18,17 @@ qt_add_qml_module(ferrix-terminal
         ColoursSheet.qml
         SettingsCard.qml
         CommandsCard.qml
+        BoxCard.qml
+        BoxTile.qml
         Looks.js
     SOURCES
         terminalview.cpp terminalview.h
         terminalapp.cpp terminalapp.h
+        # The box a folder uses: Lockers' rules and files
+        boxfolders.cpp boxfolders.h
+        ${CMAKE_SOURCE_DIR}/lockers/boxanswers.cpp ${CMAKE_SOURCE_DIR}/lockers/boxanswers.h
 )
-target_include_directories(ferrix-terminal PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ferrix-terminal PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/lockers)
 target_link_libraries(ferrix-terminal PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickPrivate
     # The bell asks the shell for a visual alert (org.ferrix.Shell.Alert)

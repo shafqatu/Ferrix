@@ -9,7 +9,7 @@ Column {
     id: tab
     property string name: ""
     property string kind: "box"          // box, container, project, vm
-    readonly property var info: { Copies.lockers; return Copies.locker(name) }
+    readonly property var info: Copies.lockers ? Copies.locker(name) : ({})
     readonly property var copies: (info.copies || []).filter(c => c.complete)   // newest first
     readonly property var job: Copies.job
     readonly property var prog: Copies.progress
@@ -18,7 +18,7 @@ Column {
     property string pickedId: ""
     readonly property var picked: copies.find(c => c.id === pickedId) || copies[0] || null
     property var manifest: ({})
-    readonly property var settings: { Copies.lockers; return Copies.settingsFor(name) }
+    readonly property var settings: Copies.lockers ? Copies.settingsFor(name) : ({})
     spacing: 12
 
     onPickedChanged: if (picked && manifest.copy !== picked.id) Copies.lookInside(name, picked.id)

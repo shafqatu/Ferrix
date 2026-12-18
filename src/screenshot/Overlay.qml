@@ -41,7 +41,7 @@ Window {
     readonly property string mode: ScreenshotApp.mode
     readonly property string what: mode === "record" ? ScreenshotApp.recordWhat : mode
     readonly property bool areaLike: what === "area" || what === "text" || what === "scrolling"
-    readonly property real dpr: { ScreenshotApp.generation; return ScreenshotApp.outputInfo(output).scale || 1 }
+    readonly property real dpr: ScreenshotApp.generation >= 0 ? ScreenshotApp.outputInfo(output).scale || 1 : 1
 
     // The selection, in this window's coordinates
     readonly property bool hasSel: ScreenshotApp.selectionOutput === output && ScreenshotApp.selection.width > 0

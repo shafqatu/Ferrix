@@ -123,6 +123,9 @@ profile ferrix-office /usr/libexec/ferrix-office-edit {
   deny @{HOME}/.config/{systemd,environment.d,autostart,containers}/{,**} wl,
   deny @{HOME}/.config/{,ferrix-}mimeapps.list wl,
   deny @{HOME}/.local/bin/{,**} wl,
+  # Which Linux box answers a command in Terminal, and which folders it sees
+  deny @{HOME}/.local/share/ferrix/box-commands/{,**} wl,
+  deny @{HOME}/.{config,cache}/ferrix/lockers/{,**} wl,
   deny @{HOME}/.local/share/applications/{,**} wl,
   deny @{HOME}/.{,cache/}fontconfig/** w,
   deny @{HOME}/.cache/mesa_shader_cache{,_db}/** w,
