@@ -4,6 +4,7 @@
 #include "chromiumflags.h"
 #include "made.h"
 #include "opener.h"
+#include "windowsdrive.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -446,8 +447,7 @@ void Keeper::startArchive()
     // Windows makes one in there (some seconds longer, and only if one is opened)
     QStringList show;
     const QString bases = QDir::homePath() + QStringLiteral("/.local/share/ferrix/windows/bases");
-    QFile version(QStringLiteral("/usr/lib/ferrix/windows/VERSION"));
-    if (version.open(QIODevice::ReadOnly) && QFileInfo::exists(bases + u'/' + QString::fromUtf8(version.read(100)).trimmed() + QStringLiteral("/.ferrix-base.json")))
+    if (const QString name = windowsDriveName(); !name.isEmpty() && QFileInfo::exists(bases + u'/' + name + QStringLiteral("/.ferrix-base.json")))
         show << bases;
     startWall({QStringLiteral("/usr/bin/ferrix-files"), QStringLiteral("--unpack"), QDir::homePath() + m_file.mid(m_home.size())}, show, true, true);
 }

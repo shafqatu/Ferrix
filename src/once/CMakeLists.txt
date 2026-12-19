@@ -22,7 +22,7 @@ qt_add_executable(ferrix-once
     keeper.cpp keeper.h
     made.cpp made.h
     store.h
-    ${CMAKE_SOURCE_DIR}/common/once.h
+    ${CMAKE_SOURCE_DIR}/common/once.h ${CMAKE_SOURCE_DIR}/common/windowsdrive.h
     ${CMAKE_SOURCE_DIR}/common/packagekind.h
     ${CMAKE_SOURCE_DIR}/common/opener.cpp ${CMAKE_SOURCE_DIR}/common/opener.h ${CMAKE_SOURCE_DIR}/common/launchtoken.h
     ${CMAKE_SOURCE_DIR}/common/chromiumflags.cpp ${CMAKE_SOURCE_DIR}/common/chromiumflags.h

@@ -215,7 +215,9 @@ Window {
                     property string duration: win.once(q) ? "quit" : "always"
                     property string network: "this"
                     property bool remember: true
-                    readonly property real secondsLeft: q.deadline ? Math.max(0, q.deadline - win.now) : -1
+                    // Never more than it was given: the computer's clock can be set right meanwhile
+                    readonly property int secondsGiven: card.screen ? 30 : card.give ? (q.seconds || 60) : 24
+                    readonly property real secondsLeft: q.deadline ? Math.min(secondsGiven, Math.max(0, q.deadline - win.now)) : -1
                     // Explain this request: app-going-online questions only
                     readonly property bool goingOnline: !usb && !give && !screen && !changed && !incoming
                     readonly property bool explaining: SecurityExplain.questionId !== "" && SecurityExplain.questionId === q.id
@@ -477,7 +479,7 @@ Window {
                                     visible: !card.usb && !card.incoming && card.secondsLeft >= 0 && !card.held
                                     width: parent.width; height: 3; radius: win.square ? 0 : 2
                                     color: Qt.alpha(win.t.text, 0.12)
-                                    Rectangle { height: 3; radius: parent.radius; color: win.t.muted; width: parent.width * Math.min(1, card.secondsLeft / (card.screen ? 30 : card.give ? 60 : 24)) }
+                                    Rectangle { height: 3; radius: parent.radius; color: win.t.muted; width: parent.width * Math.min(1, card.secondsLeft / card.secondsGiven) }
                                 }
                             }
                             PushButton {

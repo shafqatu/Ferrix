@@ -10,6 +10,7 @@
 #include "screens.h"
 #include "winrules.h"
 #include "../common/diarytell.h"
+#include "windowsdrive.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -97,18 +98,9 @@ QString runDir() { return QStringLiteral("/run/user/%1").arg(::getuid()); }
 QString doorPath(const QString &id) { return runDir() + QStringLiteral("/ferrix-windows/") + id + QStringLiteral(".door"); }
 QString entriesDir() { return home() + QStringLiteral("/.local/share/applications"); }
 
-// The Windows runtime's version (its package's, "11.16-0ferrix6"), or "" when this copy of Ferrix has none
-QString runtimeVersion()
-{
-    if (!QFileInfo(kWine).isExecutable()) return {};
-    QFile f(kRuntime + QStringLiteral("/VERSION"));
-    if (f.open(QIODevice::ReadOnly)) {
-        const QString v = QString::fromUtf8(f.readAll()).trimmed();
-        static const QRegularExpression plain(QStringLiteral("^[0-9][0-9A-Za-z.+~-]{0,30}$"));
-        if (plain.match(v).hasMatch()) return v;
-    }
-    return QStringLiteral("0");
-}
+// The Windows runtime's version (its package's, "11.16-0ferrix6"), which names the empty
+// drive made with it (bases/), or "" when this copy of Ferrix has none
+QString runtimeVersion() { return windowsDriveName(); }
 
 QString arch()
 {
@@ -762,7 +754,13 @@ bool prepare(const QString &version, bool loud)
         last = p;
     });
     removeTree(scratch);
-    if (code != 0 || !QFileInfo::exists(making + QStringLiteral("/system.reg"))) {
+    // Both halves must be there: Wine says all is well when only its 32-bit part fell over
+    const QString windows = making + QStringLiteral("/drive_c/windows/");
+    const bool half64 = QFileInfo::exists(windows + QStringLiteral("system32/kernel32.dll"));
+    const bool half32 = QFileInfo::exists(windows + QStringLiteral("syswow64/kernel32.dll"));
+    if (code != 0 || !QFileInfo::exists(making + QStringLiteral("/system.reg")) || !half64 || !half32) {
+        qWarning("ferrix-windows: the empty drive wasn't made (code %d, 64-bit half %s, 32-bit half %s)", code,
+                 half64 ? "there" : "missing", half32 ? "there" : "missing");
         removeTree(making);
         return false;
     }

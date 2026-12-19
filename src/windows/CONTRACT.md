@@ -22,6 +22,8 @@ docs/design.md, "Windows apps".
   read: every app's C: drive is an overlay with it underneath. An app keeps the base
   it was made on (`app.json` "base"); after a runtime update its drive is brought up to
   date in its own layer ("runtime"). `.ferrix-base.json` = {"runtime", "made", "arch"}.
+  On x86-64 the version ends in `+2`: the drives made before Ferrix 0.9.3 miss their 32-bit
+  half (the walls stopped what makes it), so they are made again, once.
 - `apps/<id>/`: one per app. `app.json` (below), `upper/` + `work/` (the app's own
   changes: its program files, settings, registry), `icons/<n>.png` (256 px where the
   program has it). `<id>` = `[a-z0-9-]{1,40}`, a slug of the name + 4 hex.

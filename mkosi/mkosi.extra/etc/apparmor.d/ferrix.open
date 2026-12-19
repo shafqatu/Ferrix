@@ -54,6 +54,8 @@ profile ferrix-open /usr/libexec/ferrix-open {
   /etc/xdg/QtProject/qtlogging.ini r,
   /etc/localtime r,
   /usr/share/zoneinfo/{,**} r,
+  # What it says, in the person's language
+  /usr/share/ferrix/translations/{,**} r,
   owner @{PROC}/@{pid}/{cmdline,stat,status,mountinfo} r,
 
   # Inside a sealed app: its socket. Serving it: who asked (the asking

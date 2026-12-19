@@ -103,7 +103,10 @@ bool Keyring::load()
             qWarning("ferrix-keyring: skipping %s: %s", qPrintable(name), qPrintable(why.isEmpty() ? "its id doesn't match" : why));
             continue;
         }
-        m_cols.insert(c->id, c.release());
+        // The name in a line of its own: which argument is worked out first is the
+        // compiler's choice, and on x86-64 the release came before c->id was read
+        const QString id = c->id;
+        m_cols.insert(id, c.release());
     }
     QFile a(d.filePath("aliases.json"));
     if (a.open(QIODevice::ReadOnly)) {

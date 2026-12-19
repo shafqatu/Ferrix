@@ -367,8 +367,20 @@ bool seccompFilter()
 {
     Program p;
     p.stmt(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, arch));
+#if defined(__x86_64__)
+    // 32-bit system calls: two of them are Wine's own, for every 32-bit Windows
+    // program (ntdll's alloc_fs_sel and modify_ldt, through int 0x80: they give
+    // a thread the segment its Windows data is reached by, and touch nothing
+    // else). Windows programs make none, so any other one ends the program.
+    p.jump(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_I386, 0, 5);
+    p.loadNr();
+    p.jump(BPF_JMP | BPF_JEQ | BPF_K, 243 /* i386 set_thread_area */, 1, 0);
+    p.jump(BPF_JMP | BPF_JEQ | BPF_K, 123 /* i386 modify_ldt */, 0, 1);
+    p.ret(SECCOMP_RET_ALLOW);
+    p.ret(SECCOMP_RET_KILL_PROCESS);
+#endif
     p.jump(BPF_JMP | BPF_JEQ | BPF_K, WALL_AUDIT_ARCH, 1, 0);
-    p.ret(SECCOMP_RET_KILL_PROCESS);   // 32-bit system calls: Windows programs never make them
+    p.ret(SECCOMP_RET_KILL_PROCESS);
     p.loadNr();
 #if defined(__x86_64__)
     p.jump(BPF_JMP | BPF_JGE | BPF_K, 0x40000000 /* __X32_SYSCALL_BIT */, 0, 1);

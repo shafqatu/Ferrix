@@ -577,7 +577,7 @@ void Service::openQuestion(Question q, const Promise &p)
           qPrintable(q.port ? q.proto + QString::number(q.port) : (q.c.host.isEmpty() ? q.c.dstIp : q.c.host)), q.port ? "" : qPrintable(QString::number(q.c.dstPort)));
     m_openFor.insert(key, q.id);
     const QJsonObject json = q.json;
-    m_questions.insert(q.id, std::move(q));
+    m_questions.insert(id, std::move(q));
     emit Ask(id, compact(json));
 }
 

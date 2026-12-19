@@ -11,7 +11,7 @@ qt_add_executable(ferrix-windows
     regfile.h
     peglue.cpp peglue.h
     ${CMAKE_SOURCE_DIR}/common/peinfo.cpp ${CMAKE_SOURCE_DIR}/common/peinfo.h
-    ${CMAKE_SOURCE_DIR}/common/packagekind.h
+    ${CMAKE_SOURCE_DIR}/common/packagekind.h ${CMAKE_SOURCE_DIR}/common/windowsdrive.h
 )
 target_include_directories(ferrix-windows PRIVATE ${CMAKE_SOURCE_DIR}/common ${CMAKE_CURRENT_SOURCE_DIR})
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)

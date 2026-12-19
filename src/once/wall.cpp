@@ -159,8 +159,17 @@ void seccomp()
     auto stmt = [&f](__u16 code, __u32 k) { f.push_back(sock_filter{code, 0, 0, k}); };
     auto jump = [&f](__u16 code, __u32 k, __u8 jt, __u8 jf) { f.push_back(sock_filter{code, jt, jf, k}); };
     stmt(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, arch));
+#if defined(__x86_64__)
+    // 32-bit system calls: 32-bit Windows programs run in 64-bit processes, and
+    // only Wine's own two come (src/windows/wall.cpp says what they're for)
+    jump(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_I386, 0, 5);
+    stmt(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr));
+    jump(BPF_JMP | BPF_JEQ | BPF_K, 243 /* i386 set_thread_area */, 1, 0);
+    jump(BPF_JMP | BPF_JEQ | BPF_K, 123 /* i386 modify_ldt */, 0, 1);
+    stmt(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+    stmt(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+#endif
     jump(BPF_JMP | BPF_JEQ | BPF_K, ONCE_AUDIT_ARCH, 1, 0);
-    // (32-bit Windows programs run in 64-bit processes, so no other kind of call comes)
     stmt(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
     stmt(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr));
     for (const int nr : {__NR_bpf, __NR_perf_event_open, __NR_userfaultfd, __NR_io_uring_setup, __NR_io_uring_enter, __NR_io_uring_register,

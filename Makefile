@@ -68,6 +68,10 @@ tests: ## Build and run the test programs, offscreen (APP=clocks: one)
 ##| Passwords' tests build apart, in /var/tmp/ferrix-dev-hooks: their test keyring never goes in an image
 	@FERRIX_JOBS=$(JOBS) scripts/dev.sh tests $(APP)
 
+tests-intel: ## The test programs again as Intel programs, before a release (APP="keyring windows": some)
+##| Under emulation in the build VM, after make image-pc. The first time about an hour, then about 8 minutes
+	@scripts/intel-tests.sh $(APP)
+
 lint: ## Check the QML with qmllint
 	@scripts/lint.sh
 
@@ -274,7 +278,7 @@ site-offline: ## The same without asking GitHub: the page then says no release i
 ##- BY=name               who builds, shown to anyone waiting (your login name)
 ##- CHANNEL=beta (stable)  NAME=  DISK=  PORT=  TEST=1  COPY=  HOW=github  UPDATE_URL=  PROJECT_URL=
 
-.PHONY: help doctor status apps compile tests lint check clean-dev image image-pc image-sealed \
+.PHONY: help doctor status apps compile tests tests-intel lint check clean-dev image image-pc image-sealed \
 	image-stick image-release image-release-test addon branding dictionary-addons code-signing-roots pkg-mupdf \
 	pkg-obexd pkg-places pkg-rclone pkg-rosenpass pkg-xwayland pkg-windows check-pipewire run run-console \
 	run-usb push usb-list usb vm-create vm-start vm-stop vm-shell vm-status space vm-trim vm-delete \
