@@ -13,6 +13,7 @@
 #     serial auto-login, no "development" in os-release or /etc/issue, and
 #     says it's a release (build-kind); its name and stage in os-release and
 #     its update channel are scripts/release.conf's;
+#   - every language Ferrix is translated into can be chosen;
 #   - the ESP has the release MOK certificate;
 #   - no copy of any release private key anywhere in /usr, the ESP, the
 #     initrd or the update files.
@@ -123,6 +124,25 @@ grep -qi 'development' "$F/etc/issue" && bad "/etc/issue: $(head -n 1 "$F/etc/is
 for stub in "$U"/lib/systemd/boot/efi/linux*.efi.stub; do
     grep -a -q "ferrix,1,Ferrix,ferrix-uki,$V,$PROJECT" "$stub" && ok "stub's SBAT line has $PROJECT" || bad "$(basename "$stub")'s SBAT line"
 done
+
+# Every language Ferrix speaks can be chosen: Welcome and Control Panel offer
+# what the two SUPPORTED lists name as "xx_YY.UTF-8 UTF-8", and a sealed /usr
+# can't have a language made later. On 19 Dec 2026 Hindi, Vietnamese, Filipino
+# and Swahili were translated but couldn't be picked: glibc lists them
+# without ".UTF-8".
+made=$(localedef --list-archive "$U/lib/locale/locale-archive" 2> /dev/null || true)
+offered=$(cat "$U/share/i18n/SUPPORTED" "$U/share/ferrix/SUPPORTED" 2> /dev/null | sed -n 's/^\([a-z]\{2,3\}_[A-Z][A-Z]\)\.UTF-8 UTF-8$/\1/p' | sort -u)
+missing="" n=0
+for qm in "$U"/share/ferrix/translations/ferrix_*.qm; do
+    l=$(basename "$qm" .qm); l=${l#ferrix_}; n=$((n + 1)); good=""
+    for c in $(grep -E "^$l(_|\$)" <<< "$offered" || true); do
+        if grep -qx "$c.utf8" <<< "$made"; then good=1; break; fi
+    done
+    [ -n "$good" ] || missing="$missing $l"
+done
+if [ "$n" -lt 2 ]; then bad "no translations in /usr/share/ferrix/translations"
+elif [ -n "$missing" ]; then bad "translated, but can't be chosen:$missing (mkosi/mkosi.extra/usr/share/ferrix/SUPPORTED)"
+else ok "all $n languages Ferrix speaks can be chosen"; fi
 
 # --- The ESP
 LOOP=$(losetup -r -P --show -f "$IMG")

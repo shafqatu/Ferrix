@@ -1698,6 +1698,12 @@ for "all English kind of languages": they chose "The big 28 at once", then added
   first; Office lays it out as ar-EG. **Hindi**: Noto Sans Devanagari (642 KB, OK'd 14 Dec,
   `64-ferrix-devanagari.conf`); typing by sound with m17n's ITRANS map (`hi-itrans.mim`, 11 KB, kept when m17n is
   cut down) or InScript; Office lays it out as hi-IN.
+- **Which can be chosen** (19 Dec 2026): glibc's list writes some languages without ".UTF-8" (`hi_IN UTF-8`), and
+  everything that reads it takes only the full form, so Hindi, Vietnamese, Filipino and Swahili were translated but
+  couldn't be picked on an installed Ferrix (0.9.0 to 0.9.2). `/usr/share/ferrix/SUPPORTED` now names every one of
+  those in a language Ferrix speaks, with their other countries (English in India, Spanish in Cuba …): 15 more, 11 MB
+  in the archive, half a megabyte to download. `scripts/release-check.sh` stops an image in which a language Ferrix
+  speaks can't be chosen. The rest of glibc's short entries (Bengali, Persian, Tamil …) wait for their fonts.
 - **Numbers**: the Language page's Numbers choice (123 or the language's own) shows for Urdu, Pashto, Arabic (١٢٣)
   and Hindi (१२३); the shell sets LC_NUMERIC to ps_PK, the person's Arabic country (else ar_EG) or mr_IN (India's
   formats with Devanagari digits). `ferrix::language::digits` and search folding know all four kinds of digit.
@@ -1998,7 +2004,7 @@ Someone you trust sees your screen and shows you how. You ask for help, read a n
 
 **The proof.** SPAKE2, as Magic Wormhole does it (Debian's gospake2), over the whole code. Out of it come the keys that seal the two notes in which the computers tell each other their addresses and the fingerprints of the connection's keys. The meeting point passes the notes on and can't open them; with a fingerprint it swapped there's no connection. It learns both internet addresses, the time and the number, never the pictures, the names or the screen.
 
-**The meeting point** is the public mailbox server of Magic Wormhole, with an application id of our own. One mailbox for each call for help, opened when the code is made, closed as soon as the two have each other, and on cancel, time-out, a wrong code and a crash. Three small messages from each side. An error in its welcome is its last word. Five tries in all, 2 to 30 seconds apart. Never its relay. Control Panel, then Sharing has the address and a switch that turns help between two homes off; then only the same network is left, where no meeting point is needed. It's a small server with slow moments (18 seconds for an answer, seen on 18 December), so the code waits for its number up to 40 seconds and the window says why.
+**The meeting point** is the public mailbox server of Magic Wormhole, with an application id of our own. Its keepers said yes on 19 December 2026 (their issue 775): fine, as Ferrix never uses their relays, and an application id of our own is what they recommend. One mailbox for each call for help, opened when the code is made, closed as soon as the two have each other, and on cancel, time-out, a wrong code and a crash. Three small messages from each side. An error in its welcome is its last word. Five tries in all, 2 to 30 seconds apart. Never its relay. Control Panel, then Sharing has the address and a switch that turns help between two homes off; then only the same network is left, where no meeting point is needed. It's a small server with slow moments (18 seconds for an answer, seen on 18 December), so the code waits for its number up to 40 seconds and the window says why.
 
 **The way between two homes** is found by each computer asking a STUN server for its own internet address: Cloudflare's free one (`stun.cloudflare.com:3478`; the user, 18 December), a setting like the meeting point. It sees an address and a time, never the screen, the names or the code.
 
