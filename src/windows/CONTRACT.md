@@ -9,7 +9,8 @@ docs/design.md, "Windows apps".
 - `/usr/lib/ferrix/windows/bin/{wine,wineserver,wine-preloader*}`, `lib/wine/<arch>-{unix,windows}/`,
   `share/wine/{mono,gecko}/` (shared installs), x86-64 only: `share/dxvk/{x64,x32}/*.dll`.
 - Nothing on PATH. Only `ferrix-windows` (package ferrix, src/windows) starts it.
-- Wine 11.16 on both arches; arm64 = Hangover (FEX for x86_64 programs, Box64 for 32-bit ones).
+- Wine 11.16 on both arches; arm64 = Hangover, with FEX for x86_64 and for 32-bit
+  programs (`HODLL=libwow64fex.dll`; its own choice for 32-bit, Box64, hangs on a memory fault).
 - Ferrix patch 0001: windows whose process has `FERRIX_WINDOWS_APP=<id>` get the
   Wayland app id `ferrix.windows.<id>.<exe name, lower case>` (e.g.
   `ferrix.windows.notepad-plus-plus-3f9a.notepad++.exe`); ordinary captioned

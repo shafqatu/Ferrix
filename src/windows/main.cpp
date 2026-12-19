@@ -544,11 +544,11 @@ QHash<QString, QString> wineEnv(const QJsonObject &app)
     env.insert("FERRIX_WINDOWS_FRAME", app.value("settings").toObject().value("frame").toBool(true) ? "1" : "0");
     // On the walls' own processes too (Task Manager and the firewall group them by it)
     env.insert("FERRIX_WINDOWS_APP", app.value("id").toString());
-    // Hangover (arm64): FEX for 64-bit programs, Box64 for 32-bit ones (its defaults),
-    // without Box64's lines on every start
 #ifdef __aarch64__
-    env.insert("BOX64_NOBANNER", "1");
-    env.insert("BOX64_LOG", "0");
+    // Hangover's own choice is FEX for 64-bit programs and Box64 for 32-bit ones. Ferrix
+    // takes FEX for both: under Box64 a memory fault never comes back to the program, so
+    // one that crashes hangs, and so does a .NET app that trips over an empty value
+    env.insert("HODLL", "libwow64fex.dll");
 #endif
     return env;
 }
@@ -741,8 +741,7 @@ bool prepare(const QString &version, bool loud)
     wall << QStringLiteral("--") << kWine << QStringLiteral("wineboot") << QStringLiteral("--init");
     QHash<QString, QString> env{{"WINEPREFIX", insideDrive()}, {"WINEDEBUG", "-all,err+winediag"}, {"WINEDLLOVERRIDES", "winemenubuilder.exe=d"}};
 #ifdef __aarch64__
-    env.insert("BOX64_NOBANNER", "1");
-    env.insert("BOX64_LOG", "0");
+    env.insert("HODLL", "libwow64fex.dll");   // as in wineEnv()
 #endif
     QElapsedTimer t;
     t.start();
