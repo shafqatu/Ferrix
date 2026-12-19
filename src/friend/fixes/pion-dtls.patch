@@ -1,0 +1,240 @@
+Debian's golang-github-pion-dtls.v2 2.2.6-1 with pion's own fixes, until Debian has them.
+
+Help from a friend locks its connection with this library, and the friend's certificate comes with a
+proof: a signature over the handshake. 2.2.6 took the kind of signature from the message itself, so a
+signature over nothing, which anybody can make for any key, passed for the friend's. Somebody on the
+way between the two computers could pose as the friend, though Ferrix checks the certificate's
+fingerprint (CVE-2026-135388).
+
+From pion/dtls v3, changed to fit v2:
+  cb56053546  the signature's kind has to fit the key, and is never of nothing (CVE-2026-135388)
+  ab433f039b  the client's "Finished" is checked
+  fa6e8d38a3  no RSA keys over 8192 bits (CVE-2026-135391)
+  90e241cfec  a counter instead of chance for each packet's nonce (CVE-2026-26014)
+
+--- a/crypto.go
++++ b/crypto.go
+@@ -15,12 +15,53 @@
+ 
+ 	"github.com/pion/dtls/v2/pkg/crypto/elliptic"
+ 	"github.com/pion/dtls/v2/pkg/crypto/hash"
++	"github.com/pion/dtls/v2/pkg/crypto/signature"
+ )
+ 
+ type ecdsaSignature struct {
+ 	R, S *big.Int
+ }
+ 
++// Match crypto/tls's default limit to bound peer-controlled RSA verification work.
++const maxPeerRSAKeyBits = 8192
++
++func parsePeerCertificate(raw []byte) (*x509.Certificate, error) {
++	cert, err := x509.ParseCertificate(raw)
++	if err != nil {
++		return nil, err
++	}
++	if key, ok := cert.PublicKey.(*rsa.PublicKey); ok && key.N.BitLen() > maxPeerRSAKeyBits {
++		return nil, errPeerRSAKeyTooLarge
++	}
++	return cert, nil
++}
++
++// validateHandshakeSignatureScheme binds the wire scheme to the key and hash.
++// RSA and ECDSA must never verify a digest-less handshake: anybody can make a
++// signature of nothing for a key they don't have.
++func validateHandshakeSignatureScheme(publicKey crypto.PublicKey, hashAlgorithm hash.Algorithm, signatureAlgorithm signature.Algorithm) error {
++	if _, ok := publicKey.(ed25519.PublicKey); ok {
++		if signatureAlgorithm == signature.Ed25519 && hashAlgorithm == hash.Ed25519 {
++			return nil
++		}
++		return errInvalidSignatureAlgorithm
++	}
++	if hashAlgorithm.CryptoHash() == 0 || hashAlgorithm.Insecure() {
++		return errInvalidSignatureAlgorithm
++	}
++	switch publicKey.(type) {
++	case *ecdsa.PublicKey:
++		if signatureAlgorithm == signature.ECDSA {
++			return nil
++		}
++	case *rsa.PublicKey:
++		if signatureAlgorithm == signature.RSA {
++			return nil
++		}
++	}
++	return errInvalidSignatureAlgorithm
++}
++
+ func valueKeyMessage(clientRandom, serverRandom, publicKey []byte, namedCurve elliptic.Curve) []byte {
+ 	serverECDHParams := make([]byte, 4)
+ 	serverECDHParams[0] = 3 // named curve
+@@ -58,14 +99,17 @@
+ 	return nil, errKeySignatureGenerateUnimplemented
+ }
+ 
+-func verifyKeySignature(message, remoteKeySignature []byte, hashAlgorithm hash.Algorithm, rawCertificates [][]byte) error { //nolint:dupl
++func verifyKeySignature(message, remoteKeySignature []byte, hashAlgorithm hash.Algorithm, signatureAlgorithm signature.Algorithm, rawCertificates [][]byte) error { //nolint:dupl
+ 	if len(rawCertificates) == 0 {
+ 		return errLengthMismatch
+ 	}
+-	certificate, err := x509.ParseCertificate(rawCertificates[0])
++	certificate, err := parsePeerCertificate(rawCertificates[0])
+ 	if err != nil {
+ 		return err
+ 	}
++	if err := validateHandshakeSignatureScheme(certificate.PublicKey, hashAlgorithm, signatureAlgorithm); err != nil {
++		return err
++	}
+ 
+ 	switch p := certificate.PublicKey.(type) {
+ 	case ed25519.PublicKey:
+@@ -131,14 +175,17 @@
+ 	return nil, errInvalidSignatureAlgorithm
+ }
+ 
+-func verifyCertificateVerify(handshakeBodies []byte, hashAlgorithm hash.Algorithm, remoteKeySignature []byte, rawCertificates [][]byte) error { //nolint:dupl
++func verifyCertificateVerify(handshakeBodies []byte, hashAlgorithm hash.Algorithm, signatureAlgorithm signature.Algorithm, remoteKeySignature []byte, rawCertificates [][]byte) error { //nolint:dupl
+ 	if len(rawCertificates) == 0 {
+ 		return errLengthMismatch
+ 	}
+-	certificate, err := x509.ParseCertificate(rawCertificates[0])
++	certificate, err := parsePeerCertificate(rawCertificates[0])
+ 	if err != nil {
+ 		return err
+ 	}
++	if err := validateHandshakeSignatureScheme(certificate.PublicKey, hashAlgorithm, signatureAlgorithm); err != nil {
++		return err
++	}
+ 
+ 	switch p := certificate.PublicKey.(type) {
+ 	case ed25519.PublicKey:
+@@ -179,7 +226,7 @@
+ 
+ 	certs := make([]*x509.Certificate, 0, len(rawCertificates))
+ 	for _, rawCert := range rawCertificates {
+-		cert, err := x509.ParseCertificate(rawCert)
++		cert, err := parsePeerCertificate(rawCert)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+--- a/errors.go
++++ b/errors.go
+@@ -39,6 +39,7 @@
+ 	errInvalidECDSASignature             = &FatalError{Err: errors.New("ECDSA signature contained zero or negative values")}                                        //nolint:goerr113
+ 	errInvalidPrivateKey                 = &FatalError{Err: errors.New("invalid private key type")}                                                                 //nolint:goerr113
+ 	errInvalidSignatureAlgorithm         = &FatalError{Err: errors.New("invalid signature algorithm")}                                                              //nolint:goerr113
++	errPeerRSAKeyTooLarge                = &FatalError{Err: errors.New("peer RSA key exceeds 8192 bits")}                                                           //nolint:goerr113
+ 	errKeySignatureMismatch              = &FatalError{Err: errors.New("expected and actual key signature do not match")}                                           //nolint:goerr113
+ 	errNilNextConn                       = &FatalError{Err: errors.New("Conn can not be created with a nil nextConn")}                                              //nolint:goerr113
+ 	errNoAvailableCipherSuites           = &FatalError{Err: errors.New("connection can not be created, no CipherSuites satisfy this Config")}                       //nolint:goerr113
+--- a/flight4handler.go
++++ b/flight4handler.go
+@@ -3,6 +3,7 @@
+ import (
+ 	"context"
+ 	"crypto/rand"
++	"crypto/subtle"
+ 	"crypto/x509"
+ 
+ 	"github.com/pion/dtls/v2/internal/ciphersuite"
+@@ -72,7 +73,7 @@
+ 			return 0, &alert.Alert{Level: alert.Fatal, Description: alert.InsufficientSecurity}, errNoAvailableSignatureSchemes
+ 		}
+ 
+-		if err := verifyCertificateVerify(plainText, h.HashAlgorithm, h.Signature, state.PeerCertificates); err != nil {
++		if err := verifyCertificateVerify(plainText, h.HashAlgorithm, h.SignatureAlgorithm, h.Signature, state.PeerCertificates); err != nil {
+ 			return 0, &alert.Alert{Level: alert.Fatal, Description: alert.BadCertificate}, err
+ 		}
+ 		var chains [][]*x509.Certificate
+@@ -172,11 +173,33 @@
+ 		// No valid message received. Keep reading
+ 		return 0, nil, nil
+ 	}
+-	state.handshakeRecvSequence = seq
+-
+-	if _, ok = msgs[handshake.TypeFinished].(*handshake.MessageFinished); !ok {
++	finished, ok := msgs[handshake.TypeFinished].(*handshake.MessageFinished)
++	if !ok {
+ 		return 0, &alert.Alert{Level: alert.Fatal, Description: alert.InternalError}, nil
+ 	}
++
++	// Authenticate the full client transcript before accepting the handshake.
++	// pullAndMerge selects the cookie-bearing ClientHello and excludes both
++	// HelloVerifyRequest and the Finished message being verified.
++	transcript := cache.pullAndMerge(
++		handshakeCachePullRule{handshake.TypeClientHello, cfg.initialEpoch, true, false},
++		handshakeCachePullRule{handshake.TypeServerHello, cfg.initialEpoch, false, false},
++		handshakeCachePullRule{handshake.TypeCertificate, cfg.initialEpoch, false, false},
++		handshakeCachePullRule{handshake.TypeServerKeyExchange, cfg.initialEpoch, false, false},
++		handshakeCachePullRule{handshake.TypeCertificateRequest, cfg.initialEpoch, false, false},
++		handshakeCachePullRule{handshake.TypeServerHelloDone, cfg.initialEpoch, false, false},
++		handshakeCachePullRule{handshake.TypeCertificate, cfg.initialEpoch, true, false},
++		handshakeCachePullRule{handshake.TypeClientKeyExchange, cfg.initialEpoch, true, false},
++		handshakeCachePullRule{handshake.TypeCertificateVerify, cfg.initialEpoch, true, false},
++	)
++	expectedVerifyData, err := prf.VerifyDataClient(state.masterSecret, transcript, state.cipherSuite.HashFunc())
++	if err != nil {
++		return 0, &alert.Alert{Level: alert.Fatal, Description: alert.InternalError}, err
++	}
++	if subtle.ConstantTimeCompare(expectedVerifyData, finished.VerifyData) != 1 {
++		return 0, &alert.Alert{Level: alert.Fatal, Description: alert.HandshakeFailure}, errVerifyDataMismatch
++	}
++	state.handshakeRecvSequence = seq
+ 
+ 	if state.cipherSuite.AuthenticationType() == CipherSuiteAuthenticationTypeAnonymous {
+ 		if cfg.verifyConnection != nil {
+--- a/flight5handler.go
++++ b/flight5handler.go
+@@ -323,7 +323,7 @@
+ 		}
+ 
+ 		expectedMsg := valueKeyMessage(clientRandom[:], serverRandom[:], h.PublicKey, h.NamedCurve)
+-		if err = verifyKeySignature(expectedMsg, h.Signature, h.HashAlgorithm, state.PeerCertificates); err != nil {
++		if err = verifyKeySignature(expectedMsg, h.Signature, h.HashAlgorithm, h.SignatureAlgorithm, state.PeerCertificates); err != nil {
+ 			return &alert.Alert{Level: alert.Fatal, Description: alert.BadCertificate}, err
+ 		}
+ 		var chains [][]*x509.Certificate
+--- a/pkg/crypto/ciphersuite/ccm.go
++++ b/pkg/crypto/ciphersuite/ccm.go
+@@ -2,7 +2,6 @@
+ 
+ import (
+ 	"crypto/aes"
+-	"crypto/rand"
+ 	"encoding/binary"
+ 	"fmt"
+ 
+@@ -63,9 +62,8 @@
+ 	raw = raw[:recordlayer.HeaderSize]
+ 
+ 	nonce := append(append([]byte{}, c.localWriteIV[:4]...), make([]byte, 8)...)
+-	if _, err := rand.Read(nonce[4:]); err != nil {
+-		return nil, err
+-	}
++	seq64 := (uint64(pkt.Header.Epoch) << 48) | (pkt.Header.SequenceNumber & 0x0000ffffffffffff)
++	binary.BigEndian.PutUint64(nonce[4:], seq64)
+ 
+ 	additionalData := generateAEADAdditionalData(&pkt.Header, len(payload))
+ 	encryptedPayload := c.localCCM.Seal(nil, nonce, payload, additionalData)
+--- a/pkg/crypto/ciphersuite/gcm.go
++++ b/pkg/crypto/ciphersuite/gcm.go
+@@ -3,7 +3,6 @@
+ import (
+ 	"crypto/aes"
+ 	"crypto/cipher"
+-	"crypto/rand"
+ 	"encoding/binary"
+ 	"fmt"
+ 
+@@ -57,9 +56,8 @@
+ 
+ 	nonce := make([]byte, gcmNonceLength)
+ 	copy(nonce, g.localWriteIV[:4])
+-	if _, err := rand.Read(nonce[4:]); err != nil {
+-		return nil, err
+-	}
++	seq64 := (uint64(pkt.Header.Epoch) << 48) | (pkt.Header.SequenceNumber & 0x0000ffffffffffff)
++	binary.BigEndian.PutUint64(nonce[4:], seq64)
+ 
+ 	additionalData := generateAEADAdditionalData(&pkt.Header, len(payload))
+ 	encryptedPayload := g.localGCM.Seal(nil, nonce, payload, additionalData)

@@ -43,6 +43,14 @@ file(GLOB_RECURSE FRIEND_GO_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/
 set(FRIEND_GOPATH ${CMAKE_CURRENT_BINARY_DIR}/gopath)
 file(MAKE_DIRECTORY ${FRIEND_GOPATH}/src/ferrix.local)
 file(CREATE_LINK ${CMAKE_CURRENT_SOURCE_DIR}/go ${FRIEND_GOPATH}/src/ferrix.local/friend SYMBOLIC)
+# Two of the libraries with security fixes that Debian doesn't have yet (fixes/*.patch): copies, found before Debian's
+file(GLOB FRIEND_FIXES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/fixes/*)
+set(FRIEND_FIXED ${CMAKE_CURRENT_BINARY_DIR}/go-fixed.stamp)
+add_custom_command(OUTPUT ${FRIEND_FIXED}
+    COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/fixes/fixed.sh /usr/share/gocode ${FRIEND_GOPATH}
+    COMMAND ${CMAKE_COMMAND} -E touch ${FRIEND_FIXED}
+    DEPENDS ${FRIEND_FIXES} ${FRIEND_GO_SOURCES}/github.com/pion/dtls/v2/crypto.go ${FRIEND_GO_SOURCES}/github.com/pion/stun/xoraddr.go
+    COMMENT "Putting the security fixes into copies of pion's dtls and stun" VERBATIM)
 # An x86-64 image is built on an arm64 computer through qemu-user, which hands out memory at addresses
 # Go doesn't expect on x86-64: it crashes at once ("lfstack.push", or a fault in its first second).
 # With the older memory layout (setarch -L) it runs, and makes the same file to the byte.
@@ -57,14 +65,14 @@ set(FRIEND_GO_RUN ${CMAKE_COMMAND} -E env GO111MODULE=off GOPATH=${FRIEND_GOPATH
                   GOFLAGS=-buildvcs=false CGO_ENABLED=0 GOOS=linux GOARCH=${FRIEND_GOARCH} GOTOOLCHAIN=local GOPROXY=off ${FRIEND_LAYOUT} ${FRIEND_GO})
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/ferrix-friend-line
     COMMAND ${FRIEND_GO_RUN} build -trimpath -ldflags "-s -w -buildid=" -o ${CMAKE_CURRENT_BINARY_DIR}/ferrix-friend-line ferrix.local/friend/line
-    DEPENDS ${FRIEND_GO_FILES}
+    DEPENDS ${FRIEND_GO_FILES} ${FRIEND_FIXED}
     COMMENT "Building ferrix-friend-line (Go)" VERBATIM)
 # The licences of what's linked in go along with it
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/ferrix-friend-line.licences
     COMMAND ${CMAKE_COMMAND} -E env GO111MODULE=off GOPATH=${FRIEND_GOPATH}:/usr/share/gocode GOCACHE=${CMAKE_CURRENT_BINARY_DIR}/gocache
             CGO_ENABLED=0 GOOS=linux GOARCH=${FRIEND_GOARCH} GOTOOLCHAIN=local GOPROXY=off
             ${FRIEND_LAYOUT} sh ${CMAKE_CURRENT_SOURCE_DIR}/go/notices.sh ${FRIEND_GO} ferrix.local/friend/line ${CMAKE_CURRENT_BINARY_DIR}/ferrix-friend-line.licences
-    DEPENDS ${FRIEND_GO_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/go/notices.sh
+    DEPENDS ${FRIEND_GO_FILES} ${FRIEND_FIXED} ${CMAKE_CURRENT_SOURCE_DIR}/go/notices.sh
     VERBATIM)
 add_custom_target(ferrix-friend-line-go ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/ferrix-friend-line ${CMAKE_CURRENT_BINARY_DIR}/ferrix-friend-line.licences)
 install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/ferrix-friend-line DESTINATION libexec/ferrix)
@@ -152,4 +160,5 @@ target_compile_options(ferrix-friend-tests PRIVATE -Wall -Wextra)
 if(FRIEND_GOPATH)
     target_compile_definitions(ferrix-friend-tests PRIVATE FERRIX_FRIEND_GO="${FRIEND_GO}"
         FERRIX_FRIEND_GOPATH="${FRIEND_GOPATH}:/usr/share/gocode" FERRIX_FRIEND_GOCACHE="${CMAKE_CURRENT_BINARY_DIR}/gocache")
+    add_dependencies(ferrix-friend-tests ferrix-friend-line-go)
 endif()

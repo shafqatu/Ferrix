@@ -1,0 +1,15 @@
+Debian's golang-github-pion-stun 0.6.1-1: an address of fewer than 2 bytes in an answer ended the
+program (CVE-2026-54909).
+
+--- a/xoraddr.go
++++ b/xoraddr.go
+@@ -89,6 +89,9 @@
+ 	if err != nil {
+ 		return err
+ 	}
++	if len(v) <= 4 {
++		return io.ErrUnexpectedEOF
++	}
+ 	family := bin.Uint16(v[0:2])
+ 	if family != familyIPv6 && family != familyIPv4 {
+ 		return newDecodeErr("xor-mapped address", "family",

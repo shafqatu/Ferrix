@@ -487,6 +487,14 @@ private slots:
         QVERIFY2(go.exitCode() == 0, said.constData());
         for (const QByteArray &line : said.split('\n'))
             if (!line.isEmpty()) qInfo("%s", line.constData());
+        // The security fixes put into pion's libraries (fixes/): a forged certificate's proof and so on
+        QProcess fixes;
+        fixes.setProcessEnvironment(env);
+        fixes.setProcessChannelMode(QProcess::MergedChannels);
+        fixes.start(FERRIX_FRIEND_GO, {"test", "-vet=off", "-run", "Ferrix", "github.com/pion/dtls/v2", "github.com/pion/stun"});
+        QVERIFY(fixes.waitForFinished(540000));
+        const QByteArray fixed = fixes.readAll();
+        QVERIFY2(fixes.exitCode() == 0 && !fixed.contains("no tests to run"), fixed.constData());
 #else
         QSKIP("no Go here");
 #endif

@@ -224,6 +224,16 @@ The line and the page's proof are Go, linked into one file each, from Debian's
 packages of pion, gospake2, coder/websocket and x/crypto: nothing more in the
 image, but a security update of one of them reaches Ferrix only with a new
 build. `go/go.mod` is there for the paths' versions; nothing is downloaded.
+Two of them, pion's dtls and stun, have security faults that Debian 13 hasn't
+fixed (19 Dec 2026), one of them serious: somebody on the way between the two
+computers could pose as the friend (CVE-2026-135388). So the build makes copies
+of Debian's and puts pion's own fixes in (`fixes/fixed.sh`, `fixes/*.patch`;
+tests that try the forgery beside them), and stops if a patch doesn't fit any
+more or if Debian's unfixed copy would be linked in (`go/notices.sh`). Left as
+they are: two ways to make a connection that isn't proved yet cost more memory
+or work (CVE-2026-135392, -135393); a visit has one try and ends. At every release,
+look at Debian's security tracker for these libraries and for Go:
+`make debian-check` doesn't know what's linked into a program.
 The view and the picture use libvpx (already in the image), the spoken numbers
 ICU. Without Go, libvpx's or ICU's development files the build leaves that part
 out and says so in one line; the window then says that help can't be had. An
