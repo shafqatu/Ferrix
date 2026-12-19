@@ -1,0 +1,25 @@
+Ferrix: selected text stays when a Windows window loses focus
+
+Wine's Wayland driver sends an empty composition string each time its text
+input leaves a window, to clear what an input method was composing. It did
+so even when nothing was being composed, and a text field answers any
+composition message by replacing its selection, as it should when somebody
+starts to compose. So selecting words in a Windows program and clicking
+another window deleted the words (and an installer's folder field, selected
+from the start, emptied itself: "Incorrect path"). The composition is now
+cleared only when there is one.
+
+--- a/dlls/winewayland.drv/wayland_text_input.c
++++ b/dlls/winewayland.drv/wayland_text_input.c
+@@ -112,7 +112,10 @@
+     zwp_text_input_v3_commit(text_input->zwp_text_input_v3);
+     if (text_input->focused_hwnd)
+     {
+-        post_ime_update(text_input->focused_hwnd, 0, NULL, NULL);
++        /* Ferrix: only when something is being composed (a text field answers
++         * any composition message by replacing its selected text) */
++        if (text_input->current_preedit.string)
++            post_ime_update(text_input->focused_hwnd, 0, NULL, NULL);
+         text_input->focused_hwnd = NULL;
+     }
+     wayland_text_input_reset_all_state(text_input);
